@@ -6,7 +6,8 @@
    « occasions manquées » : un AUTRE drone est passé à < 150 px du blessé déjà connu, puis s'est éloigné en se
    rapprochant de la base (il aurait pu l'emporter en chemin).
 2. Délai découverte -> fin de la piste libre (pris), selon la distance du blessé à la base.
-3. Dégagement (vraie carte des murs) : classes 1 drone (< 25 px du mur) / 2 drones (< 45 px) / ouvert ; part de
+3. Largeur de passage (vraie carte des murs ; plus grand dégagement à 30 px autour) : 1 drone (< 25) / 2 drones
+   (< 45) / ouvert ; part de
    l'espace libre et part des drones immobiles (embouteillages) dans chaque classe.
 """
 from __future__ import annotations
@@ -42,7 +43,9 @@ def truth_clearance(map_name):
     img = m.explored_map._map_playground
     img = img[..., 0] if img.ndim == 3 else img
     free = (img >= 128).astype(np.uint8)
-    return cv2.distanceTransform(free, cv2.DIST_L2, 5), free.shape
+    dist = cv2.distanceTransform(free, cv2.DIST_L2, 5)
+    # largeur du passage : plus grand dégagement à 30 px autour (pas la distance au mur le plus proche)
+    return cv2.dilate(dist, np.ones((61, 61), np.uint8)), free.shape
 
 
 def analyse(path, clear, shape, base):

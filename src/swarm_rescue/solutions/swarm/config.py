@@ -101,6 +101,8 @@ class Params:
     wounded_lm_gap: int = 10           # pas : sans GPS, recalage sur un même blessé fixe au plus tous les N pas
 
     # ================================================================================== CHEMINS (pathing.py)
+    route_avoid_radius: float = 0.0    # px : surcoût de route autour des autres drones seulement à moins de ça (et état
+                                       # récent) ; 0 = tous, même lointains ou périmés (ancien comportement)
     inflate_cells: int = 2             # gonflage des obstacles (cellules) : contrainte dure (16 px + rayon du drone)
     inflate_cells_tight: int = 1       # repli si le but est injoignable
     inflate_cells_carry: int = 3       # porteur : le blessé dépasse, on garde plus de marge (repli 2 puis 1)
@@ -128,6 +130,9 @@ class Params:
     yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
     yield_path_dist: float = 40.0      # px : ... si la route annoncée de l'autre passe à moins de ça de lui
     yield_speed: float = 1.5
+    narrow_yield: bool = False         # voie unique (attendre / reculer devant un plus prioritaire en sens inverse) ;
+                                       # désactivé : aucun passage « un drone » sur les cartes du dépôt (jamais déclenché)
+    narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
     queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
     recover_steps: int = 30            # durée de la manœuvre de dégagement après un blocage
     recover_carry_turn: float = 60.0   # deg : en portant, rotation bornée pendant le dégagement (sens alterné)

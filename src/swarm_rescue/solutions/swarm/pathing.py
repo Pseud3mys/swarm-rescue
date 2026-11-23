@@ -312,15 +312,20 @@ class PlanGrid:
 
 
 def extra_cost_from_agents(world: WorldModel, t: int, m, shape, me: int, horizon: int = 400,
-                           radius_px: float = 35.0, weight: float = 2.5) -> Optional[np.ndarray]:
-    """Surcoût autour des positions actuelles et futures (trajectoires annoncées) des autres drones."""
+                           radius_px: float = 35.0, weight: float = 2.5, center=None, max_dist: float = 0.0,
+                           max_age: int = 600) -> Optional[np.ndarray]:
+    """Surcoût autour des positions actuelles et futures (trajectoires annoncées) des autres drones.
+    `max_dist` > 0 : seulement les drones à moins de ça de `center` (moi) et d'information de moins de `max_age` pas
+    (un drone lointain ou une position périmée ne doit pas faire dévier une route ; le local, c'est le contrôleur)."""
     others = world.others()
     if not others:
         return None
     img = np.zeros(shape, np.float32)
     rc = max(int(radius_px / m.res), 1)
     for a in others:
-        if t - a.t > 600:             # information trop ancienne
+        if t - a.t > max_age:         # information trop ancienne
+            continue
+        if max_dist > 0.0 and center is not None and math.hypot(a.pos[0] - center[0], a.pos[1] - center[1]) > max_dist:
             continue
         pts = [(a.pos, 1.0)]
         for w in a.route:

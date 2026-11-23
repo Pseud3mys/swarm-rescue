@@ -14,6 +14,7 @@ from collections import deque
 from dataclasses import replace
 from typing import Optional
 
+import cv2
 import numpy as np
 
 from .comms import Gossip, GossipConfig, extract_packets
@@ -74,6 +75,7 @@ class Brain:
         self._near_t: dict = {}                  # origine -> pas du dernier état d'un autre drone marqué dans world.near
         self._task: tuple = ()                   # tâche exclusive tenue (tasks.py), publiée avec son enchère
         self._task_bid = None                    # (coût au choix, chemin restant au choix)
+        self._narrow = None                      # (pas, masque des cellules « un drone ») : voie unique
         self._lost_t = None                      # pas où ma tâche a été vue perdue (reprise au contrôle suivant)
         self._task_list = self._task_grid = None
         self._task_cut = False
@@ -427,7 +429,7 @@ class Brain:
         Rien à prendre : je reste en place si je relie deux parties du réseau radio (relais émergent), sinon base."""
         p, w = self.p, self.world
         if recompute or self._task_list is None:
-            extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
+            extra = self._agent_cost(t, pose)
             grid = PlanGrid(w, p, pose.pos, extra_cost=extra)
             grid.solve()
             net = build_network(w, t, fresh=p.lease, link_range=0.0)      # graphe radio réellement entendu
@@ -468,6 +470,14 @@ class Brain:
         goal = pose.pos if (self._task_cut or home is None) else home
         r = grid.route_to(goal, t, self._speed(False))
         self._set_route(t, Mission(MissionKind.RELAY, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")
+
+    def _agent_cost(self, t, pose):
+        """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents)."""
+        w, p = self.world, self.p
+        if p.route_avoid_radius > 0.0:
+            return extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me, center=pose.pos,
+                                          max_dist=p.route_avoid_radius, max_age=p.lease)
+        return extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
 
     def _set_route(self, t, mission, route, src) -> None:
         self.mission, self.route, self.mission_src = mission, route, src
@@ -580,7 +590,7 @@ class Brain:
         if self.mission.kind == MissionKind.RECEIVE and not f.carrying:
             self._refresh_follow(t, pose, f)                   # passage de relais en cours : on ne réaffecte pas
             return
-        extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
+        extra = self._agent_cost(t, pose)
         route, chosen = None, None
         if self._homing and not f.carrying and self._home_xy is not None:     # fin de partie : retour au départ
             for k in (None, p.inflate_cells_tight):
@@ -762,6 +772,54 @@ class Brain:
                 MissionKind.EXPLORE: 2, MissionKind.FOLLOW: 2, MissionKind.RETURN: 1,
                 MissionKind.RELAY: 1}.get(kind, 0)
 
+    def _narrow_mask(self, t) -> np.ndarray:
+        """Cellules « un drone » (libres à moins de narrow_px d'un mur connu), recalculées tous les 20 pas."""
+        if self._narrow is None or t - self._narrow[0] >= 20:
+            m = self.world.map
+            occ = (m.view() >= OCC_THR).astype(np.uint8)
+            dist = cv2.distanceTransform(1 - occ, cv2.DIST_L2, 3) * m.res
+            # LARGEUR du passage, pas distance au mur le plus proche (sinon tout le long d'un mur était « étroit ») :
+            # plus grand dégagement à ~30 px autour ; étroit si nulle part assez de place pour se croiser
+            k = 2 * int(round(30.0 / m.res)) + 1
+            width = cv2.dilate(dist, np.ones((k, k), np.uint8))
+            self._narrow = (t, (occ == 0) & (width < self.p.narrow_px))
+        return self._narrow[1]
+
+    def _narrow_yield(self, t, pose, f) -> Optional[np.ndarray]:
+        """Voie unique : les ~100 px devant moi traversent un passage à un drone ET un drone plus prioritaire (même règle
+        que _yield_dir) va le traverser en sens inverse (route annoncée) : j'attends à l'entrée si je n'y suis pas encore,
+        je recule le long de ma route si j'y suis. L'esquive latérale de _yield_dir est impossible dans un tel passage."""
+        mine_dir = self._my_dir(pose)
+        if mine_dir is None or self.route is None:
+            return None
+        m = self.world.map
+        nar = self._narrow_mask(t)
+        ahead = np.array([pose.pos + mine_dir * s for s in (0.0, 25.0, 50.0, 75.0, 100.0)])
+        ix, iy = m.world_to_cell(ahead)
+        hit = nar[ix, iy]
+        if not hit.any():
+            return None
+        pts_n = ahead[hit]
+        mine = 5 if f.carrying else self._prio(self.mission.kind)
+        for a in self.world.others():
+            if t - a.t > 3:
+                continue
+            pa = self._prio(a.mission.kind)
+            if pa < mine or (pa == mine and a.origin > self.me):
+                continue
+            route = [np.array(a.pos)] + [np.array((w.x, w.y)) for w in a.route if t <= w.eta <= t + 60]
+            if len(route) < 2:
+                continue
+            their = route[1] - route[0]
+            nt = float(np.linalg.norm(their))
+            if nt < 1e-6 or float(mine_dir @ (their / nt)) > -0.3:
+                continue                                   # même sens : la file d'attente (_yield_dir) suffit
+            q, dq = _closest_on_polyline(np.array(route), pts_n.mean(axis=0))
+            if dq > 30.0:
+                continue
+            return -mine_dir if hit[0] else np.zeros(2)   # dedans : je recule ; devant : j'attends à l'entrée
+        return None
+
     def _my_dir(self, pose) -> Optional[np.ndarray]:
         if self.route is None or len(self.route.pts) < 2:
             return None
@@ -855,7 +913,7 @@ class Brain:
         p, w = self.p, self.world
         if self._take_nearby_wounded(t, pose):
             return
-        grid = PlanGrid(w, p, pose.pos, extra_cost=extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me))
+        grid = PlanGrid(w, p, pose.pos, extra_cost=self._agent_cost(t, pose))
         grid.solve()
         fr = grid.frontiers(p.frontier_min_cells)
         if not fr:
@@ -964,7 +1022,7 @@ class Brain:
         """Suiveur : la route vers le meneur est recalculée souvent, sans refaire l'allocation d'équipe."""
         self._last_follow = t
         w = self.world
-        grid = PlanGrid(w, self.p, pose.pos, extra_cost=extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me))
+        grid = PlanGrid(w, self.p, pose.pos, extra_cost=self._agent_cost(t, pose))
         grid.solve()
         r = self._route_for(grid, self.mission, t, pose, f.carrying)
         if r is None:
@@ -1087,6 +1145,8 @@ class Brain:
         expect_move = (not hold and not spin and self.route is not None
                        and (override_dir is not None or self.follower.remaining(pose.pos) > 25.0))
         ydir = None if t < self._recover_until else self._yield_dir(t, pose, f)
+        if ydir is None and t >= self._recover_until and p.narrow_yield:
+            ydir = self._narrow_yield(t, pose, f)  # passage à un drone réservé par un plus prioritaire en sens inverse
         if ydir is not None and not ydir.any():      # même sens, il est juste devant : on attend (pas trop longtemps)
             if self._wait_since is None:
                 self._wait_since = t
