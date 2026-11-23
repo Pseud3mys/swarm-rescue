@@ -1,5 +1,8 @@
 # perf/ : mesurer vite le temps de calcul et la qualité (pour humains et agents IA)
 
+> Sorties (journaux, vidéos, cartes de debug) : **hors d'OneDrive**, dans `%USERPROFILE%\swarm_debug\` (réglable par la
+> variable `SWARM_DEBUG_DIR`). Les chemins `debug_export/...` plus bas sont historiques.
+
 À lancer depuis la racine du dépôt avec le venv (`.venv312\Scripts\python.exe`). Tout est **sans fenêtre** (le
 simulateur tourne en `headless`, la fenêtre de debug est rendue hors écran). Les scripts ne modifient pas le code :
 les réglages se changent en ligne de commande (`--set champ=valeur`, champs de `src/swarm_rescue/solutions/swarm/config.py`).

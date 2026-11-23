@@ -1,6 +1,6 @@
 """Où « rapprocher les blessés du trafic » et « gérer les passages étroits » serviraient-ils ? (journaux de record_debug)
 
-    python perf/opportunity.py --map MapFinal_2023_24_01 debug_export/runs_analysis/log_F_tasks_seed7.json [...]
+    python perf/opportunity.py --map MapFinal_2023_24_01 %USERPROFILE%/swarm_debug/runs_analysis/log_F_tasks_seed7.json [...]
 
 1. Trajets à vide : pour chaque blessé, distance faite à vide par le drone qui va le chercher (GOTO_WOUNDED), et
    « occasions manquées » : un AUTRE drone est passé à < 150 px du blessé déjà connu, puis s'est éloigné en se

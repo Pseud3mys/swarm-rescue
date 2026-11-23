@@ -1,6 +1,6 @@
 """Analyses systémiques d'une partie enregistrée par perf/record_debug.py (journal avec `trace` et `wounded`).
 
-    python perf/analyze_run.py debug_export/runs/log_tasks_seed7.json [autres journaux ...]
+    python perf/analyze_run.py %USERPROFILE%/swarm_debug/runs/log_tasks_seed7.json [autres journaux ...]
 
 1. Embouteillages : drones quasi immobiles (< 0,5 px/pas) alors qu'ils ont une mission de déplacement (pas relais /
    base / sans tâche), regroupés par case de 100 px : les endroits où ça bloque.

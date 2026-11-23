@@ -1,6 +1,6 @@
 """Topologie du réseau radio au fil d'une partie (journal de perf/record_debug.py, trace tous les 10 pas).
 
-    python perf/network_anim.py debug_export/stage_full/log_vcarry_seed7.json --map MapFinal_2023_24_01 --out reseau.avi
+    python perf/network_anim.py %USERPROFILE%/swarm_debug/stage_full/log_vcarry_seed7.json --map MapFinal_2023_24_01 --out reseau.avi
 
 Radio du simulateur : lien si distance < 250 px (les murs ne coupent pas). Sorties :
   - tableau par tranche de 250 pas : réseaux, drones isolés, plus grand réseau, degré moyen, durée moyenne d'isolement ;
