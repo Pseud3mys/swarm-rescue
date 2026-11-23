@@ -1,11 +1,11 @@
 """Illustration de l'estimateur de pose : erreur réelle vs incertitude annoncée (±3σ), périodes sans GPS en gris.
 
     # 1) enregistrer une partie (sans fenêtre) : vraie pose, pose estimée, covariance, GPS dispo, pour chaque drone
-    python perf/plot_estimator.py record --zones NO_GPS_ZONE --steps 1000 --out %USERPROFILE%/swarm_debug/est_nogps.npz
-    python perf/plot_estimator.py record --steps 400 --set rot_drift_deg=1e9 --out %USERPROFILE%/swarm_debug/est_avant.npz
+    python perf/plot_estimator.py record --zones NO_GPS_ZONE --steps 1000 --out debug_export/est_nogps.npz
+    python perf/plot_estimator.py record --steps 400 --set rot_drift_deg=1e9 --out debug_export/est_avant.npz
     # 2) tracer un drone (par défaut : celui qui passe le plus de temps sans GPS), une ou plusieurs parties superposées
-    python perf/plot_estimator.py plot %USERPROFILE%/swarm_debug/est_nogps.npz --png fig.png
-    python perf/plot_estimator.py plot %USERPROFILE%/swarm_debug/est_avant.npz %USERPROFILE%/swarm_debug/est_apres.npz --drone 2 --t 250 360 --png f.png
+    python perf/plot_estimator.py plot debug_export/est_nogps.npz --png fig.png
+    python perf/plot_estimator.py plot debug_export/est_avant.npz debug_export/est_apres.npz --drone 2 --t 250 360 --png f.png
 """
 from __future__ import annotations
 

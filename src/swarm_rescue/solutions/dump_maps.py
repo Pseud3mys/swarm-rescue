@@ -31,8 +31,7 @@ import numpy as np
 from .swarm.pathing import PlanGrid
 from .swarm.schema import ObjKind, ObjState
 
-# hors d'OneDrive (dossier utilisateur) : les sorties de debug n'ont pas à être synchronisées ; réglable par SWARM_DEBUG_DIR
-ROOT = os.environ.get("SWARM_DEBUG_DIR", os.path.join(os.path.expanduser("~"), "swarm_debug"))
+ROOT = "debug_export"
 _LEVELS = {  # pos_period, snap_gap, sheet_period, cible
     0: (0, None, 0, False),
     1: (10, 60, 500, False),

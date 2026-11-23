@@ -1,7 +1,7 @@
 """Vidéo de l'ÉCRAN DE DEBUG (SwarmDebugView rendu hors écran, tous les panneaux redessinés à chaque image) +
 journal des missions / cibles (hésitations) + événements « libre écrit dans un vrai mur ».
 
-    python perf/record_debug.py --seed 7 --steps 1000 --out %USERPROFILE%/swarm_debug/videos
+    python perf/record_debug.py --seed 7 --steps 1000 --out debug_export/videos
     python perf/record_debug.py --set sm_trim=0 --set int_move_px=0 --set int_max_period=0 --set rot_drift_deg=1e9 \
         --tag avant                                   # même partie avec les anciens réglages
 
@@ -34,8 +34,7 @@ def main():
     ap.add_argument("--no-video", action="store_true", help="journal et résumé seulement (beaucoup plus rapide)")
     ap.add_argument("--idle", type=int, default=0, help="arrêt si ni exploration ni sauvetage ne progresse pendant N pas")
     ap.add_argument("--tag", default="run")
-    ap.add_argument("--out", default=os.path.join(os.environ.get("SWARM_DEBUG_DIR", os.path.join(os.path.expanduser("~"),
-                                                                                         "swarm_debug")), "videos"))
+    ap.add_argument("--out", default="debug_export/videos")
     a = ap.parse_args()
     os.environ["SWARM_DEBUG"] = "0"
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
