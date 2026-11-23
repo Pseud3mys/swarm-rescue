@@ -5,10 +5,12 @@ Une fenêtre pyqtgraph (Qt) séparée de la fenêtre du simulateur (celle-ci n'e
     radio parfaite), liens radio réels, routes et cibles, poses estimées reliées à la vraie position (trait rouge
     = erreur), vrais blessés (cercles noirs) et blessés tels que l'essaim les croit (fusion de toutes les pistes) ;
   - un petit panneau par drone : SA carte (sa couche + tuiles reçues), ses objets, sa route.
-Couleur = mission (légende sous le grand panneau).
+Couleur = mission (légende sous le grand panneau, générée depuis _ROLE : à garder cohérente avec schema.MissionKind).
 
 Performance : un seul morceau de dessin par pas de simulation (grand panneau un pas sur trois, petits panneaux
-à tour de rôle), carte affichée via une table de couleurs (pas de conversion RVB), pinceaux mis en cache.
+à tour de rôle : chaque petit panneau affiche le pas de sa dernière mise à jour), carte affichée via une table de
+couleurs (pas de conversion RVB), pinceaux mis en cache. Mesuré (perf/README.md) : ~30 ms/pas pour 10 drones,
+~10 % d'un pas ; l'essentiel du temps est dans le code des drones.
 Utilise la vérité terrain uniquement pour l'affichage. Aucun effet sur le comportement des drones.
 """
 from __future__ import annotations
@@ -32,15 +34,18 @@ _ROLE = {
     MissionKind.RELAY: ("R", (150, 60, 200), "relais / base"),
     MissionKind.GOTO_WOUNDED: ("B", (225, 30, 30), "va chercher un blessé"),
     MissionKind.CARRY: ("P", (245, 140, 0), "porte un blessé"),
-    MissionKind.RECEIVE: ("T", (0, 160, 60), "prend le relais"),
-    MissionKind.RETURN: ("H", (120, 120, 120), "retour"),
-    MissionKind.IDLE: ("I", (120, 120, 120), "sans tâche"),
     MissionKind.DROP: ("D", (200, 120, 40), "dépose un blessé à la porte"),
+    MissionKind.RECEIVE: ("T", (0, 160, 60), "prend le relais"),       # seulement si handoff_enabled
+    MissionKind.RETURN: ("H", (120, 120, 120), "retour (fin de partie)"),
+    MissionKind.IDLE: ("I", (120, 120, 120), "sans tâche"),
 }
 _DEAD = (60, 60, 60)
 _W_COLOR = {ObjState.SEEN: (230, 30, 30), ObjState.CARRIED: (245, 140, 0)}
 # blessé libre selon sa classe de mouvement (world.motion_class) : fixe (amer sans GPS) / mobile / pas encore classé
+# (symboles pyqtgraph : "s" carré, "t" triangle pointe en bas, "o" disque)
 _W_CLASS = {"fixed": ((120, 0, 0), "s"), "moving": ((230, 0, 230), "t"), "unknown": ((230, 30, 30), "o")}
+_CORRIDOR_RGB = (255, 120, 0)
+_RESCUE_RGB = (40, 90, 230)
 
 
 def _wounded_spot(o, cls: str, brush) -> dict:
@@ -61,18 +66,35 @@ def _lut() -> np.ndarray:
 
 
 def _topo_lut() -> np.ndarray:
-    """0 transparent, 1..20 pièces (pastels), 21 porte (jaune), 22 couloir (orange)."""
+    """0 transparent, 1..20 pièces (pastels), 22 couloir (orange). Les portes sont des points (big.doors)."""
     lut = np.zeros((256, 4), np.uint8)
     rng = np.random.RandomState(7)
     lut[1:21, :3] = rng.randint(90, 230, (20, 3))
     lut[1:21, 3] = 70
-    lut[21] = (255, 215, 0, 150)
-    lut[22] = (255, 120, 0, 120)
+    lut[22] = (*_CORRIDOR_RGB, 120)
     return lut
 
 
 def _index(view: np.ndarray) -> np.ndarray:
     return (np.clip(view, -VIEW_CLIP, VIEW_CLIP) + VIEW_CLIP).astype(np.uint8)
+
+
+def _legend(params) -> str:
+    """Légende (HTML) : générée depuis _ROLE et les symboles réellement dessinés."""
+    def dot(rgb, sym="&#9679;"):
+        return f"<span style='color:rgb{tuple(rgb)}'>{sym}</span>"
+    kinds = [MissionKind.EXPLORE, MissionKind.FOLLOW, MissionKind.RELAY, MissionKind.GOTO_WOUNDED, MissionKind.CARRY,
+             MissionKind.DROP] + ([MissionKind.RECEIVE] if getattr(params, "handoff_enabled", False) else []) +         [MissionKind.RETURN]
+    roles = " ".join(f"{dot(_ROLE[k][1])} <b>{_ROLE[k][0]}</b> {_ROLE[k][2]}" for k in kinds)
+    drones = (f"anneau = pose estimée, {dot((70, 70, 70), '&#8226;')} vraie position, trait rouge = erreur ; "
+              f"&#215; cible ; trait gris = route ; vert = lien radio ; "
+              f"{dot((150, 60, 200), '&#9671;')} poste relais, {dot((150, 60, 200), '&#9734;')} poste base")
+    wounded = (f"<b>&#9675;</b> vrai blessé ; blessé cru : {dot(_W_CLASS['unknown'][0])} vu, "
+               f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
+               f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
+    topo = (f"pièces en pastel, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
+            f"{dot((230, 50, 50))} passage/porte, arbre des pièces en bleu")
+    return f"{roles}<br>{drones} &nbsp;|&nbsp; {wounded} &nbsp;|&nbsp; {topo}"
 
 
 class _Panel:
@@ -189,16 +211,8 @@ class SwarmDebugView:
             lab = pg.TextItem("", anchor=(0, 1))
             self._big.plot.addItem(lab)
             self._big.labels.append(lab)
-        legend = "  ".join(f"<span style='color:rgb{c}'>&#9679; {l} {txt}</span>" for l, c, txt in
-                           (_ROLE[k] for k in (MissionKind.EXPLORE, MissionKind.FOLLOW, MissionKind.RELAY,
-                                               MissionKind.GOTO_WOUNDED, MissionKind.CARRY, MissionKind.RECEIVE)))
-        legend += ("  &nbsp;|&nbsp; <b>O</b> vrai blessé &nbsp; <span style='color:rgb(230,30,30)'>&#9679;</span> blessé cru"
-                   " (<span style='color:rgb(120,0,0)'>&#9632;</span> fixe = amer,"
-                   " <span style='color:rgb(230,0,230)'>&#9650;</span> mobile)"
-                   " &nbsp; &#9671; poste relais/base &nbsp; trait rouge = erreur de pose &nbsp; vert = lien radio"
-                   " &nbsp;|&nbsp; <span style='color:rgb(230,50,50)'>&#9679;</span> passage/porte"
-                   " <span style='background:rgb(255,160,60)'>couloir</span> pièces en pastel, arbre en bleu")
-        lab = QLabel(legend)
+        lab = QLabel(_legend(drones[0]._brain.p))
+        lab.setWordWrap(True)
         grid.addWidget(lab, 1, 0, 1, ncol)
         self._panels = []
         for i, d in enumerate(drones):
@@ -239,7 +253,7 @@ class SwarmDebugView:
             else:
                 k = (self._job // 3) * 2 + (self._job % 3) - 1
                 i = k % len(drones)
-                self._draw_drone(self._panels[i], drones[i])
+                self._draw_drone(self._panels[i], drones[i], t)
             self._job += 1
         self._app.processEvents()                 # fenêtre réactive à chaque pas (pas seulement quand on dessine)
         self._restore_gl()
@@ -364,7 +378,7 @@ class SwarmDebugView:
                 return np.array(pts).reshape(-1, 2)
         return np.zeros((0, 2))
 
-    def _draw_drone(self, panel: _Panel, d) -> None:
+    def _draw_drone(self, panel: _Panel, d, t: int = -1) -> None:
         b = d._brain
         w = b.world
         view = w.map.view()
@@ -384,11 +398,12 @@ class SwarmDebugView:
             if o.kind == ObjKind.WOUNDED and o.state in _W_COLOR:
                 spots.append(_wounded_spot(o, w.wounded_class(o), self._brush))
             elif o.kind == ObjKind.RESCUE_CENTER:
-                spots.append({"pos": o.pos, "brush": self._brush((40, 90, 230)), "symbol": "s"})
+                spots.append({"pos": o.pos, "brush": self._brush(_RESCUE_RGB), "symbol": "s"})
         panel.objects.setData(spots)
         sub = view[:w.map.w0, :w.map.h0]
         known = float(np.mean((sub >= OCC_THR) | (sub <= FREE_THR)))
         err = float(np.linalg.norm(pose.pos - d.true_position())) if not d.removed else float("nan")
         name = "MORT" if d.removed else _ROLE.get(b.mission.kind, ("?", None, "?"))[2]
         panel.plot.setTitle(f"<span style='color:rgb{col}'>D{d.identifier} {letter}</span> {name} | "
-                            f"{100 * known:.0f}% | err {err:.0f} | pv {d.drone_health}", size="8pt")
+                            f"carte {100 * known:.0f}% | err pose {err:.0f}px | pv {d.drone_health}"
+                            + (f" | pas {t}" if t >= 0 else ""), size="8pt")
