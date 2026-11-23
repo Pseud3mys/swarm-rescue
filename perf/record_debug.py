@@ -107,6 +107,23 @@ def main():
             if b.ekf.initialized:
                 therr[b.me] = abs(math.degrees((b.ekf.pose().theta - d.true_angle() + math.pi) % (2 * math.pi)
                                                - math.pi))
+        if t % 10 == 0:                                # trace pour perf/analyze_run.py : drones et blessés
+            for d in ds:
+                b = d._brain
+                if d.removed:
+                    continue
+                tp = d.true_position()
+                v = b.ekf.pose().vel if b.ekf.initialized else (0.0, 0.0)
+                S.setdefault("trace", []).append((t, b.me, round(float(tp[0])), round(float(tp[1])),
+                                                  round(float(math.hypot(v[0], v[1])), 2), b.mission.kind.name,
+                                                  None if b.mission.target is None else [round(x) for x in b.mission.target],
+                                                  bool(d.grasped_wounded_persons())))
+            known = {}
+            for d in ds:                               # blessés libres connus d'au moins un drone (position fusionnée)
+                for o in d._brain.world.objects_view():
+                    if o.kind.name == "WOUNDED" and o.state.name == "SEEN":
+                        known.setdefault((round(o.pos[0] / 40), round(o.pos[1] / 40)), [round(o.pos[0]), round(o.pos[1])])
+            S.setdefault("wounded", []).append((t, list(known.values())))
         if S["wall"] is None and getattr(em, "_map_playground", None) is not None:
             mp = em._map_playground
             mp = mp[..., 0] if mp.ndim == 3 else mp
@@ -163,7 +180,8 @@ def main():
         S["vw"].release()
     summary = dict(steps=S["t"], rescued=int(gui._rescued_number), total=int(the_map.number_wounded_persons),
                    rescues=S.get("rescues", []), explo=round(em.score() * 100, 1))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events),
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []),
+                   wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
     print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
           "explo", round(em.score() * 100, 1))

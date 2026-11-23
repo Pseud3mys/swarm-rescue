@@ -26,6 +26,8 @@ class Params:
     lease: int = 10
     claim_margin: float = 40.0         # px
     stall_bid_rate: float = 5.0        # px par pas : l'enchère monte quand le chemin restant ne baisse plus (> 10 pas)
+    frontier_size_cap: int = 30        # cellules : (mode tasks) le bonus de taille d'une zone est plafonné (un blessé proche
+                                       # passe devant toute frontière)
     zone_size: float = 160.0           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)

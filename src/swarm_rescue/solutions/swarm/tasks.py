@@ -147,7 +147,9 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
         members = [frs[k] for k in range(len(frs)) if root(k) == r]
         ref = min(min(zip(*m.cells)) if m.cells is not None and len(m.cells[0]) else m.cell for m in members)
         tid = zone_id(grid.m.cell_to_world(np.array([ref[0]]), np.array([ref[1]]))[0], p.zone_size)
-        score = (fx.cost - p.frontier_size_gain * sum(m.size for m in members)) * res
+        # bonus de taille plafonné : sans plafond, une grande frontière (120 cellules = 1900 px) passait devant un blessé
+        # à 143 px (blessés orphelins pendant 500 pas)
+        score = (fx.cost - p.frontier_size_gain * min(sum(m.size for m in members), p.frontier_size_cap)) * res
         if tid not in zones or fx.cost * res < zones[tid][1]:
             zones[tid] = (score, fx.cost * res, tid, Mission(MissionKind.EXPLORE, (float(xy[0]), float(xy[1])), t))
     book = book or {}

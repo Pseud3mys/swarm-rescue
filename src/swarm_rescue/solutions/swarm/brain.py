@@ -74,6 +74,7 @@ class Brain:
         self._near_t: dict = {}                  # origine -> pas du dernier état d'un autre drone marqué dans world.near
         self._task: tuple = ()                   # tâche exclusive tenue (tasks.py), publiée avec son enchère
         self._task_bid = None                    # (coût au choix, chemin restant au choix)
+        self._lost_t = None                      # pas où ma tâche a été vue perdue (reprise au contrôle suivant)
         self._task_list = self._task_grid = None
         self._task_cut = False
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
@@ -445,7 +446,10 @@ class Brain:
         grid = self._task_grid
         # engagement (CBBA) : je garde ma tâche tant qu'elle existe et qu'on ne me surenchérit pas, au lieu de passer à
         # une autre qui paraît un peu meilleure (blessé abandonné pour une zone, changements de tâche incessants)
-        order = sorted(self._task_list, key=lambda x: (x[2] != self._task,))
+        # (une zone à explorer n'engage pas : l'exploration se reprend à tout moment, un blessé apparu passe devant si
+        # sa préférence est meilleure ; seuls blessé / dépose / suivi engagent)
+        committed = bool(self._task) and self._task[0] != "z"
+        order = sorted(self._task_list, key=lambda x: (x[2] != self._task,)) if committed else self._task_list
         for _, c, tid, m in order:
             if not tasks_mod.mine(tid, c, self.me, book.get(tid), tid == self._task, p.claim_margin):
                 continue
@@ -827,6 +831,12 @@ class Brain:
         if tasks_mod.mine(tid, self._bid(pose), self.me, holder, True, self.p.claim_margin):
             return
         if self.p.alloc_mode == "tasks":
+            # battu : on attend le contrôle suivant (3 pas) que les annonces des autres arrivent, puis on prend la
+            # suivante LIBRE de la liste (sinon cascade : la suivante est prise par un autre pas encore vu)
+            if self._lost_t is None:
+                self._lost_t = t
+                return
+            self._lost_t = None
             self._tasks_assign(t, pose, recompute=False)
             return
         if m.kind == MissionKind.FOLLOW:
