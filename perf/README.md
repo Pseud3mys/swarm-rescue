@@ -13,6 +13,7 @@ les réglages se changent en ligne de commande (`--set champ=valeur`, champs de 
 | `bench.py --debug` | + coût de la fenêtre de debug (chemin `update()` réel, comme en direct) | +10 % |
 | `record_debug.py` | vidéo de l'écran de debug + journal des missions (hésitations) + événements « libre écrit dans un mur » | ~6 min / 1000 pas |
 | `hesitations.py log.json` | changements de mission / cible, allers-retours A→B→A | instantané |
+| `trace_replans.py` | **pourquoi** les drones changent de tâche : raison de chaque replan, conflits, cohérence des plans entre drones (taille d'équipe vs vrai réseau radio, rôles divergents), meneurs en double, sauvetages ; `--set` / `--comms` pour tester un réglage | ~2 min / 700 pas |
 
 ```powershell
 python perf/bench.py                                         # MapMedium02, 300 pas, graine 7
@@ -22,7 +23,10 @@ python perf/bench.py --set sm_trim=0 --set int_move_px=0     # même partie, aut
 python perf/bench.py --profile
 python perf/record_debug.py --tag apres --out debug_export/videos
 python perf/hesitations.py debug_export/videos/log_apres_seed7.json
+python perf/trace_replans.py --steps 700 --seed 11 --quiet --comms meta_period=1
 ```
+
+Règles spéciales codées à la main (où regarder quand un comportement surprend) : `src/swarm_rescue/solutions/swarm/MECANISMES.md`.
 
 **Avant un gros changement de code** : `python perf/bench.py --steps 300` avant et après (même graine), comparer
 `drones_total_ms`, `pos_err`, `wall_bad_pct`, `explo`. Une seule graine est bruitée (la trajectoire diverge dès

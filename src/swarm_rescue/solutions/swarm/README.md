@@ -8,6 +8,9 @@ Copier `solutions/` dans `src/swarm_rescue/solutions/` (le dossier `swarm/` et `
 
 Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3 test_pipeline.py 3 3000`
 
+**Règles spéciales codées à la main** (tourner pour poser, porte, évitement, voies réservées...) : voir
+[MECANISMES.md](MECANISMES.md) (vérifié contre le code). Mesure et diagnostic : `perf/README.md`.
+
 ## Qui fait quoi (on change un fichier sans toucher aux autres)
 
 | Fichier | Rôle | Lit | Écrit |

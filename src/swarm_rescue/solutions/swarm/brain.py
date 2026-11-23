@@ -763,6 +763,8 @@ class Brain:
         lane = np.array(self.mission.target) if self.mission.target is not None else None
         best, bc = None, float("inf")
         cur, cc = None, float("inf")                          # meilleure frontière de ma voie actuelle
+        cur_claim = best_claim = False
+        n_lane = 0                                            # frontières encore dans ma voie (diagnostic)
         for fx in fr:
             cxy = grid.m.cell_to_world(np.array([fx.cell[0]]), np.array([fx.cell[1]]))[0]
             if self.planner._banned(cxy, t):
@@ -772,12 +774,15 @@ class Brain:
                 c -= p.lane_region_bonus
             if lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius:
                 c -= p.lane_sticky_bonus
-            if any(np.linalg.norm(cxy - q) < p.frontier_spacing for q in others):
+            claimed = any(np.linalg.norm(cxy - q) < p.frontier_spacing for q in others)
+            if claimed:
                 c += p.claim_penalty
-            if lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius and c < cc:
-                cur, cc = cxy, c
+            if lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius:
+                n_lane += 1
+                if c < cc:
+                    cur, cc, cur_claim = cxy, c, claimed
             if c < bc:
-                best, bc = cxy, c
+                best, bc, best_claim = cxy, c, claimed
         if best is None:
             return
         # La carte est fusionnée par gossip avec quelques pas de retard. Sans hystérésis ici, deux frontières presque
@@ -786,6 +791,9 @@ class Brain:
         # coûts négatifs (bonus de voie et de taille).
         if cur is not None and bc > cc - (1.0 - p.switch_gain) * abs(cc):
             best = cur
+        # diagnostic : pourquoi la cible change (lu par perf/trace_replans.py ; aucun effet sur le comportement)
+        self._dbg_explore = dict(n_fr=len(fr), n_lane=n_lane, cur_claim=cur_claim, best_claim=best_claim,
+                                 kept=best is cur and cur is not None)
         # on quitte une pièce finie qui contient encore un blessé : on le dépose d'abord devant la porte
         drop = self.team.drop_task(t, pose.pos, leaving_to=best)
         if drop is not None and not self.planner._banned(np.array(drop.target), t):
