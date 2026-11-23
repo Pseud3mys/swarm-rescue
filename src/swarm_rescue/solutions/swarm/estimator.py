@@ -58,7 +58,10 @@ class PoseEKF:
         self._rejects = 0
         self.v = np.zeros(2)            # vitesse pour le contrôle (filtre séparé : modèle + odomètre), px/pas
         self.pv = 0.05
-        self.stats = {"gps": 0, "gps_rej": 0, "landmark": 0, "landmark_rej": 0, "odo_shock": 0, "rot_shock": 0}
+        self.stats = {"gps": 0, "gps_rej": 0, "landmark": 0, "landmark_rej": 0, "odo_shock": 0, "rot_shock": 0,
+                      "rot_drift": 0}
+        self._rot_ign = 0.0             # rotation mesurée par l'odomètre mais ignorée par le filtre (cumul amorti)
+        self._rot_follow = 0            # pas restants à suivre l'odomètre seul après une rotation subie
 
     # ------------------------------------------------------------------ initialisation
     def _maybe_init(self, gps, compass) -> None:
@@ -87,7 +90,7 @@ class PoseEKF:
 
     # ------------------------------------------------------------------ prédiction
     def predict(self, odom, gps_avail: bool, compass_avail: bool, last_cmd=(0.0, 0.0), last_rot: float = 0.0,
-                accel: Optional[float] = None, carrying: bool = False) -> None:
+                accel: Optional[float] = None, carrying: bool = False, contact: bool = False) -> None:
         """odom = (dist, alpha, dtheta) ou None. `last_cmd` = (forward, lateral) et `last_rot` = ordres du pas précédent
         (appliqués entre le pas précédent et celui-ci, que l'odomètre mesure)."""
         p = self.p
@@ -103,9 +106,23 @@ class PoseEKF:
             elif abs(wrap(d_odo - d_model)) > math.radians(p.rot_shock_deg):   # choc
                 dth, var_th = d_odo, s_odo ** 2
                 self.stats["rot_shock"] += 1
+                self._rot_ign = 0.0
+            elif contact and self._rot_follow > 0:  # rotation subie en cours : odomètre seul
+                dth, var_th = d_odo, s_odo ** 2
+                self._rot_follow -= 1
             else:
                 w_m, w_o = 1.0 / s_model ** 2, 1.0 / s_odo ** 2
                 dth, var_th = (w_m * d_model + w_o * d_odo) / (w_m + w_o), 1.0 / (w_m + w_o)
+                if contact:                          # rotation subie lente (cf. rot_drift_deg)
+                    self._rot_ign = p.rot_drift_decay * self._rot_ign + wrap(d_odo - dth)
+                    if abs(self._rot_ign) > math.radians(p.rot_drift_deg):
+                        dth += self._rot_ign
+                        var_th = s_odo ** 2 + self._rot_ign ** 2
+                        self._rot_ign = 0.0
+                        self._rot_follow = p.rot_follow_steps
+                        self.stats["rot_drift"] += 1
+                else:
+                    self._rot_ign, self._rot_follow = 0.0, 0
         else:
             dth, var_th = d_model, s_model ** 2 + math.radians(0.5) ** 2
         th_old = x[TH]

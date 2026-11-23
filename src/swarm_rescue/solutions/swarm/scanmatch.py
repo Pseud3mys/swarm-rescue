@@ -143,6 +143,10 @@ class ScanMatcher:
                 res = 1.0 - M
                 dqt_x, dqt_y = -s * bx - c * by, c * bx - s * by
                 J = -np.stack((gx, gy, gx * dqt_x + gy * dqt_y), axis=1)
+                if p.sm_trim > 0.0:                          # moindres carrés tronqués : pires résidus écartés
+                    keep = res <= np.quantile(res, 1.0 - p.sm_trim)
+                    if keep.sum() >= p.sm_min_points:
+                        J, res = J[keep], res[keep]
                 H = J.T @ J
                 g = J.T @ res
                 Hd = H + 1e-2 * np.diag(np.maximum(np.diag(H), 1e-9)) + np.diag((1e-6, 1e-6, 1e-3))
@@ -166,7 +170,10 @@ class ScanMatcher:
             return None
         # covariance : variance des résidus x H^-1, gonflée (points corrélés : n / sm_n_eff), planchers ; directions
         # dégénérées (couloir) -> grande variance, l'EKF n'y corrige presque rien
-        sig2 = max(float(np.mean((1.0 - M) ** 2)), p.sm_res_floor ** 2) * max(len(M) / p.sm_n_eff, 1.0)
+        rf = 1.0 - M
+        if p.sm_trim > 0.0 and len(rf) * (1.0 - p.sm_trim) >= p.sm_min_points:   # mêmes points que H
+            rf = np.sort(rf)[:int(len(rf) * (1.0 - p.sm_trim))]
+        sig2 = max(float(np.mean(rf ** 2)), p.sm_res_floor ** 2) * max(len(rf) / p.sm_n_eff, 1.0)
         try:
             R = sig2 * np.linalg.inv(H + np.diag((1e-6, 1e-6, 1e-4)))
         except np.linalg.LinAlgError:

@@ -66,6 +66,7 @@ class Brain:
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
+        self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
         self._pending_drop = None      # (clé de piste, échéance, instant de dépose)
         self._nudge = 0
@@ -114,7 +115,8 @@ class Brain:
         # ---- estimation
         self.ekf.predict(f.odom, f.gps is not None, f.compass is not None,
                          (self.last_cmd.forward, self.last_cmd.lateral), self.last_cmd.rotation,
-                         accel=p.accel_per_cmd_carry if f.carrying else p.accel_per_cmd, carrying=f.carrying)
+                         accel=p.accel_per_cmd_carry if f.carrying else p.accel_per_cmd, carrying=f.carrying,
+                         contact=self._contact(f))
         self.ekf.update_gps(f.gps, f.compass)
         self.ekf.update_compass(f.compass)
         if not self.ekf.initialized:
@@ -146,7 +148,9 @@ class Brain:
                 if fix is not None and (self.ekf.update_pose(fix[1], fix[2]) if fix[0] == "pose"
                                         else self.ekf.update_heading(fix[1], fix[2])):
                     pose = self.ekf.pose()
-            self.scan.integrate(pose, f.lidar, f.angles, mask)
+            if self._moved_since_scan(pose, t):
+                if self.scan.integrate(pose, f.lidar, f.angles, mask) > 0:
+                    self._last_int = (pose.x, pose.y, pose.theta, t)
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
             if pose.sigma < p.max_pose_sigma_for_mapping:
                 self._mark_near(pose.pos)
@@ -233,6 +237,26 @@ class Brain:
         return cmd
 
     # ------------------------------------------------------------------ carte : objets mobiles
+    def _contact(self, f) -> bool:
+        """Obstacle (mur, drone, blessé) assez près pour me pousser / me faire tourner."""
+        if f.lidar is not None and len(f.lidar):
+            r = np.asarray(f.lidar, float)
+            r = r[np.isfinite(r)]
+            if r.size and float(r.min()) < self.p.contact_range:
+                return True
+        return any(d.kind == "drone" and 0.0 < d.distance < self.p.contact_range for d in f.semantic)
+
+    def _moved_since_scan(self, pose, t) -> bool:
+        """Scan à intégrer ? Oui si le drone a bougé (int_move_px) ou tourné (int_turn_deg) depuis le dernier scan
+        intégré, ou si celui-ci date de int_max_period pas. Immobile (relais, base), il ne voit rien de neuf ; ses scans
+        répétés partagent la même erreur de pose et rendraient la carte surconfiante."""
+        if self._last_int is None:
+            return True
+        p = self.p
+        x, y, th, t0 = self._last_int
+        return (t - t0 >= p.int_max_period or math.hypot(pose.x - x, pose.y - y) >= p.int_move_px
+                or abs((pose.theta - th + math.pi) % (2 * math.pi) - math.pi) >= math.radians(p.int_turn_deg))
+
     def _bodies(self, t) -> list:
         """Corps mobiles connus à ne pas graver comme murs : autres drones (position annoncée extrapolée, porteurs avec
         leur blessé) et blessés connus. Couvre le lidar au-delà des 200 px du capteur sémantique."""

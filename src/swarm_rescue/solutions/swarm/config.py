@@ -44,6 +44,13 @@ class Params:
     rot_model_sigma: float = math.radians(0.12)        # rotation = commande x ang_per_cmd (résidu mesuré 0,07°)
     rot_model_sigma_carry: float = math.radians(2.0)   # en portant : couple du blessé (résidu mesuré 1,9°)
     rot_shock_deg: float = 4.0         # écart modèle / odomètre au-delà duquel on suit l'odomètre (choc)
+    # rotation SUBIE lente (poussé par un drone / un porteur : ~2,5°/pas, sous rot_shock_deg) : en contact, la rotation
+    # que le filtre ignore (odomètre - cap retenu) est cumulée ; au-delà de rot_drift_deg elle est réinjectée, l'odomètre
+    # est suivi seul rot_follow_steps pas et l'incertitude du cap gonflée (boussole et recalage reprennent la main)
+    rot_drift_deg: float = 5.0
+    rot_drift_decay: float = 0.8
+    rot_follow_steps: int = 5
+    contact_range: float = 40.0        # px : obstacle (lidar) plus près que ça = contact possible
     # vitesse = frottement + accel x commande : résidu mesuré 0,06 px/pas (odomètre 0,30), MAIS en rejouant l'EKF sur
     # des parties enregistrées, faire confiance au modèle dégrade la POSITION (petit biais intégré ; en portant, le blessé
     # traîné tire le drone de côté et corrompt le cap) : odomètre dominant. Le modèle sert à la vitesse du contrôle.
@@ -68,6 +75,11 @@ class Params:
     map_rel_sin: float = 0.5           # ... et incidence franche (sin de l'angle rayon / mur)
     map_far_buffer: float = 16.0       # px : un rayon sans impact n'écrit pas de libre dans les 2 cellules avant sa portée
     map_far_hit: float = 250.0         # px : impact plus loin que ça : poids 1 (décalage latéral dû au cap)
+    # intégration d'un scan seulement si le drone a bougé depuis le dernier scan intégré (relais, base, drone bloqué :
+    # rien de neuf à voir, et des scans répétés du même point partagent la même erreur de pose -> surconfiance)
+    int_move_px: float = 6.0           # px parcourus ...
+    int_turn_deg: float = 4.0          # ... ou degrés tournés ...
+    int_max_period: int = 10           # ... sinon au plus tard tous les N pas (la scène bouge : drones, blessés)
     # recalage scan -> carte (scanmatch.py)
     sm_enabled: bool = True
     sm_field_period: int = 10          # pas : champs lissés de la carte recalculés à cette cadence
@@ -78,7 +90,9 @@ class Params:
     sm_max_dth: float = 8.0            # deg : correction max acceptée
     sm_max_dxy: float = 15.0           # px
     sm_res_floor: float = 0.15         # plancher de l'écart-type des résidus (occupation, sans unité)
-    sm_n_eff: int = 10                 # points réellement indépendants (erreurs de carte corrélées)
+    sm_trim: float = 0.2               # part des impacts au plus grand résidu ignorés à chaque itération (zones neuves,
+                                       # objets mobiles non masqués) ; 0 = tous
+    sm_n_eff: int = 10                # points réellement indépendants (erreurs de carte corrélées)
     sm_floor_xy: float = 2.5           # px : plancher de la mesure (la carte des autres a sa propre erreur)
     sm_floor_th: float = 0.7           # deg
     sm_own_floor_th: float = 1.5       # deg : cap recalé sur MA carte alors que la boussole marche
