@@ -94,7 +94,11 @@ def _legend(params) -> str:
                f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
     topo = (f"pièces en teintes neutres, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
-            f"&#9633; porte, pointillé gris = arbre des pièces")
+            f"&#9633; porte, pointillé gris = arbre des pièces ; {dot((220, 0, 0), '&#11096;')} zone mortelle déduite ; "
+            f"{dot((230, 190, 0))}&#8212; entrée / sortie sans radio (trait vers l'intérieur) ; "
+            f"{dot((255, 120, 0), '&#8212;')} voisin tu d'un coup (à vérifier, sa dernière marche) ; "
+            f"<b>&#215;</b> drone mort détecté ; "
+            f"rectangles (vidéos) : vraies zones, jaune sans radio, gris sans GPS, rouge mortelle")
     return f"{roles}<br>{drones} &nbsp;|&nbsp; {wounded} &nbsp;|&nbsp; {topo}"
 
 
@@ -131,6 +135,19 @@ class _Panel:
         self.links = plot.plot([], [], pen=pg.mkPen((0, 170, 0, 140), width=1), connect="pairs") if big else None
         self.routes = pg.PlotDataItem([], [], connect="finite", pen=pg.mkPen((60, 60, 60, 160), width=w))
         self.errors = plot.plot([], [], pen=pg.mkPen((220, 0, 0), width=2), connect="pairs") if big else None
+        self.kills = pg.ScatterPlotItem(pxMode=False, pen=pg.mkPen((220, 0, 0), width=2.5),
+                                        brush=pg.mkBrush(220, 0, 0, 50)) if big else None   # zones mortelles déduites
+        if big:
+            plot.addItem(self.kills)
+        self.gates = plot.plot([], [], pen=pg.mkPen((200, 160, 0), width=3), connect="pairs") if big else None
+        self.gate_pts = pg.ScatterPlotItem(size=9, pen=pg.mkPen((0, 0, 0), width=1), brush=pg.mkBrush(230, 190, 0))             if big else None
+        if big:
+            plot.addItem(self.gate_pts)
+        self.suspects = plot.plot([], [], pen=pg.mkPen((255, 120, 0), width=3), connect="pairs") if big else None
+        self.dead = pg.ScatterPlotItem(size=16, symbol="x", pen=pg.mkPen((0, 0, 0), width=1),
+                                       brush=pg.mkBrush(0, 0, 0)) if big else None
+        if big:
+            plot.addItem(self.dead)
         self.slots = pg.ScatterPlotItem(size=11, pen=pg.mkPen((150, 60, 200), width=2), brush=None) if big else None
         self.true_wounded = pg.ScatterPlotItem(size=18, symbol="o", pen=pg.mkPen((0, 0, 0), width=2), brush=None) \
             if big else None
@@ -315,6 +332,26 @@ class SwarmDebugView:
         big.est.setData(pos=est, pen=est_pens) if est else big.est.setData([])
         seg = np.array(err).reshape(-1, 2)
         big.errors.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.errors.setData([], [])
+        kd = {(x, y): r for d in drones for x, y, r in getattr(d._brain.world, "blocked_discs", ())}
+        big.kills.setData([k[0] for k in kd], [k[1] for k in kd], size=[2 * r for r in kd.values()])
+        gs = sorted({g for d in drones for a in d._brain.world.agents.values() for g in a.gates})  # sans radio
+        sus = {o: s for d in drones for o, s in getattr(d._brain.world, "suspects", {}).items()}
+        sx, sy = [], []
+        for x, y, ux, uy in sus.values():               # voisin tu d'un coup : sa dernière marche (60 px)
+            sx += [x - 60 * ux, x]
+            sy += [y - 60 * uy, y]
+        big.suspects.setData(sx, sy)
+        dk = {}                                          # drones morts détectés : centre de la zone déduite
+        for d in drones:
+            for o, (x, y, r) in getattr(d._brain, "_kills", {}).items():
+                dk[o] = (x, y)
+        big.dead.setData([v[0] for v in dk.values()], [v[1] for v in dk.values()])
+        gx, gy = [], []
+        for x, y, ux, uy in gs:
+            gx += [x, x + 40 * ux]
+            gy += [y, y + 40 * uy]
+        big.gates.setData(gx, gy)
+        big.gate_pts.setData([g[0] for g in gs], [g[1] for g in gs])
         big.targets.setData(tgts)
         truth = np.array([d.true_position() for d in alive]).reshape(-1, 2)
         big.truth.setData(pos=truth)

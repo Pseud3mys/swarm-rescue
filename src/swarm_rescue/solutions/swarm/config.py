@@ -18,7 +18,7 @@ class Params:
     # ---- mode d'allocation ---------------------------------------------------------------------------------------
     # "plan" = chacun applique sa ligne du plan d'équipe ; "tasks" = tâches à un seul élu (blessés, zones à explorer)
     # générées au fil de l'eau, une règle d'arbitrage unique (tasks.py), sans plan global
-    alloc_mode: str = "plan"
+    alloc_mode: str = "tasks"
     replan_period: int = 30          # l'allocation doit suivre les cartes et objets gossipés, pas seulement les blocages
     switch_gain: float = 0.75          # une nouvelle cible doit coûter < 75 % de l'actuelle pour la remplacer
 
@@ -33,9 +33,17 @@ class Params:
     unk_min_cells: int = 0             # poche d'inconnu plus petite que ça : pas de frontière (0 = toutes)
     trail_gain: float = 0.0            # px : (mode tasks) préférence ajoutée à une zone près des traces récentes des autres
     trail_radius: float = 150.0        # px
-    kill_detect: bool = False          # voisin silencieux ET invisible là où je devrais l'entendre -> zone mortelle probable
+    kill_detect: bool = True           # voisin muet dont l'épave reste VUE au même endroit -> zone mortelle probable
     kill_radius: float = 70.0          # px : disque bloqué dans la planification, devant sa dernière position
-    kill_confirm: int = 20             # pas de silence avant de conclure
+    kill_confirm: int = 40             # pas d'observation de l'épave immobile avant de conclure
+    # ---- zone sans communication (cf. ZONES.md) -------------------------------------------------------------------
+    nocom_probe: bool = True           # radio perdue loin de toute entrée connue : demi-tour jusqu'à la retrouver, puis
+                                       # annonce du point d'entrée orienté (champ gates de l'état publié)
+    nocom_probe_max: int = 100         # pas : abandon du demi-tour
+    nocom_cost: float = 300.0          # px : (mode tasks) préférence ajoutée à une zone devant une entrée connue
+    nocom_range: float = 300.0         # px : portée de cette pénalité devant l'entrée
+    verify_bonus: float = 10000.0      # (mode tasks) vérifier un voisin tu d'un coup passe avant tout (tâche ("v", o))
+    verify_back: float = 60.0          # px : poste d'observation en retrait de son dernier point, hors de la zone
     anon_yield_radius: float = 0.0     # px : évitement des drones vus sans message (0 = yield_radius)
     anon_closing: float = 0.3          # px/pas : vitesse de rapprochement minimale pour céder           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante

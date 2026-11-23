@@ -123,6 +123,16 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
         if math.isfinite(c):
             out.append(((c - p.wounded_bonus) * res, c * res, wounded_id(o),
                         Mission(MissionKind.GOTO_WOUNDED, tuple(o.pos), t)))
+    # vérification : un voisin s'est tu d'un coup (brain._watch_silences) -> UN drone va voir, depuis l'extérieur, si
+    # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît
+    for o, (x, y, ux, uy) in getattr(world, "suspects", {}).items():
+        for back in (p.verify_back, 0.5 * p.verify_back, 0.0):
+            q = np.array((x - back * ux, y - back * uy))
+            c = grid.cost_to(q)
+            if math.isfinite(c):
+                out.append(((c - p.verify_bonus) * res, c * res, ("v", o),
+                            Mission(MissionKind.RELAY, (float(q[0]), float(q[1])), t)))
+                break
     # zones : morceaux de frontière regroupés à moins de `frontier_spacing` (lien simple) = UNE zone, un explorateur
     # (comme l'espacement des voies du plan d'équipe) ; identité = case de la plus petite cellule de la zone
     frs = [fx for fx in grid.frontiers(p.frontier_min_cells)]
@@ -162,6 +172,14 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
                    for a in world.others() for _, x, y in a.trail):
                 zones[tid] = (zones[tid][0] + p.trail_gain,) + zones[tid][1:]
                 z = zones[tid]
+        if p.nocom_cost > 0.0:                 # devant une entrée de zone sans radio : on n'y va pas tous
+            x, y = z[3].target
+            for gx, gy, ux, uy in world.nocom_gates():
+                along = (x - gx) * ux + (y - gy) * uy
+                if 0.0 < along < p.nocom_range and abs((x - gx) * uy - (y - gy) * ux) < p.nocom_range:
+                    zones[tid] = (zones[tid][0] + p.nocom_cost,) + zones[tid][1:]
+                    z = zones[tid]
+                    break
         if p.burgard_gain > 0.0:
             gain = sum(max(0.0, 1.0 - math.dist(z[3].target, q) / p.burgard_range) for q, _ in held)
             zones[tid] = (z[0] + p.burgard_gain * gain,) + z[1:]

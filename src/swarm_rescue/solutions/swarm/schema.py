@@ -100,8 +100,11 @@ class AgentState:
     bid: float = float("inf")       # enchère sur ma tâche exclusive : coût restant de mon chemin (px), tasks.py
     trail: tuple = ()               # trace récente ((t, x, y) tous les 10 pas, 30 au plus) : ce que j'ai approché, même
                                     # hors réseau (amas suspects réglés pour tout l'essaim, cf. brain._mark_near)
-    task: tuple = ()
-    kills: tuple = ()               # zones mortelles probables connues ((x, y), ...) : diffusées de proche en proche                # identité stable de cette tâche (tasks.py) : ("w", ...) blessé, ("z", i, j) zone, ("f", meneur)
+    task: tuple = ()                # identité stable de cette tâche (tasks.py) : ("w", ...) blessé, ("z", i, j) zone, ("f", meneur)
+    kills: tuple = ()               # zones mortelles confirmées par moi ((origine du drone mort, x, y, r), ...)
+    suspects: tuple = ()            # voisins tus d'un coup vus par moi ((origine, x, y, ux, uy, t), ...) : à vérifier
+    gates: tuple = ()               # MES points d'entrée / sortie de zone sans radio observés ((x, y, ux, uy), ...),
+                                    # u vers l'intérieur de la zone
 
 
 @dataclass(frozen=True)

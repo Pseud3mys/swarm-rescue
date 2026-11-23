@@ -207,11 +207,13 @@ class WorldModel:
     # ---- écritures locales (je suis propriétaire) -----------------------
     def publish_self(self, t: int, pos: Vec, vel: Vec, health: float,
                      mission: Mission, route: tuple[Waypoint, ...] = (), heard=(), pos_sigma: float = 0.0,
-                     bid: float = float("inf"), task: tuple = (), trail: tuple = (), kills: tuple = ()) -> AgentState:
+                     bid: float = float("inf"), task: tuple = (), trail: tuple = (), kills: tuple = (),
+                     gates: tuple = (), suspects: tuple = ()) -> AgentState:
         self._agent_seq += 1
         a = AgentState(self.me, self._agent_seq, t, (float(pos[0]), float(pos[1])),
                        (float(vel[0]), float(vel[1])), float(health), mission, tuple(route),
-                       tuple(sorted(int(h) for h in heard)), float(pos_sigma), float(bid), tuple(trail), tuple(task), tuple(kills))
+                       tuple(sorted(int(h) for h in heard)), float(pos_sigma), float(bid), trail=tuple(trail), task=tuple(task),
+                       kills=tuple(kills), gates=tuple(gates), suspects=tuple(suspects))
         self.agents[self.me] = a
         return a
 
@@ -408,6 +410,11 @@ class WorldModel:
             self._views[kind] = c
         return c[1]
 
+
+    def nocom_gates(self) -> list:
+        """Points d'entrée / sortie de zone sans radio connus (les miens, ceux diffusés, et mes suspects : voisins tus
+        d'un coup, cf. brain._watch_silences) : (x, y, ux, uy)."""
+        return sorted({g for a in self.agents.values() for g in a.gates} | set(getattr(self, "suspect_gates", ())))
 
     def others(self) -> list[AgentState]:
         return [a for o, a in self.agents.items() if o != self.me]

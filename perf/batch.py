@@ -19,19 +19,28 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 Z = ["NO_COM_ZONE", "NO_GPS_ZONE", "KILL_ZONE"]
 T = ["alloc_mode=tasks"]
-ALL = ["kill_detect=1", "unk_min_cells=9", "trail_gain=300"]
+ALL = ["unk_min_cells=9", "trail_gain=300"]   # kill_detect : faux positifs (cf. ZONES.md), hors série
 # (nom, carte, zones, réglages, vidéo)
 EXPERIMENTS = [
-    ("M02z_base", "MapMedium02", Z, T, False),
+    # MapMedium02 (essais courts) : sans zones, toutes zones, détection des zones mortelles (vidéo), sans radio
+    ("M02_base", "MapMedium02", [], T, False),
+    ("M02z_base", "MapMedium02", Z, T, True),
+    ("M02nc_base", "MapMedium02NoCom", [], T, True),
+    ("M02ncw_base", "MapMedium02NoComWest", [], T, True),
+    ("M02z_nokill", "MapMedium02", ["NO_COM_ZONE", "NO_GPS_ZONE"], T, False),
     ("M02z_kill", "MapMedium02", Z, T + ["kill_detect=1"], False),
-    ("M02z_all", "MapMedium02", Z, T + ALL, True),
-    ("M02nc_base", "MapMedium02NoCom", [], T, False),
-    ("M02nc_anon", "MapMedium02NoCom", [], T + ["anon_yield_radius=110", "anon_closing=0.1"], False),
+    # MapFinal_2023_24_01 : référence plan, tasks, options d'exploration ; avec zones
+    ("F23_plan", "MapFinal_2023_24_01", [], ["alloc_mode=plan"], False),
     ("F23_base", "MapFinal_2023_24_01", [], T, False),
     ("F23_unk", "MapFinal_2023_24_01", [], T + ["unk_min_cells=9"], False),
     ("F23_unk_trail", "MapFinal_2023_24_01", [], T + ["unk_min_cells=9", "trail_gain=300"], False),
+    ("F23z_base", "MapFinal_2023_24_01", Z, T, False),
+    ("F23z_nokill", "MapFinal_2023_24_01", ["NO_COM_ZONE", "NO_GPS_ZONE"], T, False),
+    # MapFinal_2025_26_02 : sans zones, toutes zones, + détection, + toutes options (vidéo)
+    ("F25_base", "MapFinal_2025_26_02", [], T, False),
     ("F25z_base", "MapFinal_2025_26_02", Z, T, False),
-    ("F25z_all", "MapFinal_2025_26_02", Z, T + ALL, True),
+    ("F25z_nokill", "MapFinal_2025_26_02", ["NO_COM_ZONE", "NO_GPS_ZONE"], T, False),
+    ("F25z_kill", "MapFinal_2025_26_02", Z, T + ["kill_detect=1"], True),
 ]
 
 
@@ -45,7 +54,7 @@ def metrics(log):
     from analyze_run import analyse
     a = analyse(log)
     return dict(sauves=f"{s['rescued']}/{s['total']}", dernier=(s["rescues"] or [None])[-1], pas=s["steps"],
-                explo=s.get("explo"), detruits=s.get("destroyed_pct"), sante=s.get("health"),
+                explo=s.get("explo"), morts=s.get("dead"), sante_vivants=s.get("health_alive"),
                 chocs_drone=round(hits["drone"]), chocs_mur=round(hits["mur"]), clignot=a["flicker"][0],
                 orphelins=len(a["orphans"]))
 

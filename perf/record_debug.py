@@ -23,6 +23,28 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+def draw_zones(view, the_map, zones) -> None:
+    """Zones actives de la carte (vérité terrain, pour référence) en rectangles sur la grande vue du debug :
+    jaune = sans communication, gris = sans GPS, rouge = mortelle."""
+    import pyqtgraph as pg
+    from PySide6.QtWidgets import QGraphicsRectItem
+    from swarm_rescue.simulation.elements.sensor_disablers import KillZone, NoComZone, NoGpsZone
+    style = {NoComZone: ("NO_COM_ZONE", (200, 170, 0)), NoGpsZone: ("NO_GPS_ZONE", (120, 120, 120)),
+             KillZone: ("KILL_ZONE", (220, 0, 0))}
+    for name, z in vars(the_map).items():
+        st = style.get(type(z))
+        pos = getattr(the_map, name + "_pos", None)
+        if st is None or pos is None or (st[0] not in zones and not name.startswith("_test_")):
+            continue
+        (x, y), _ = pos
+        w, h = z.texture.width, z.texture.height
+        r = QGraphicsRectItem(x - w / 2, y - h / 2, w, h)
+        r.setPen(pg.mkPen(st[1], width=2.5))
+        r.setBrush(pg.mkBrush(*st[1], 40))
+        r.setZValue(50)
+        view._big.plot.addItem(r)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="MapMedium02")
@@ -95,7 +117,7 @@ def main():
             return
         for d in ds:
             b = d._brain
-            if d.removed:
+            if d.removed or d.is_dead:
                 continue
             mk = b.mission.kind.name
             tg = None if b.mission.target is None else [round(float(v)) for v in b.mission.target]
@@ -107,14 +129,33 @@ def main():
             if b.ekf.initialized:
                 therr[b.me] = abs(math.degrees((b.ekf.pose().theta - d.true_angle() + math.pi) % (2 * math.pi)
                                                - math.pi))
+        for d in ds:                                   # événements de zones (perf/zone_events.py) : changements d'état
+            b = d._brain
+            if b is None or d.is_dead:
+                continue
+            st = dict(sus=tuple(sorted(getattr(b, "_suspects", {}))), kills=tuple(sorted(getattr(b, "_kills", {}))),
+                      gates=len(getattr(b, "_gates", ())), probe=getattr(b, "_probe", None) is not None,
+                      task=tuple(b._task) if getattr(b, "_task", ()) and b._task[0] == "v" else (),
+                      comm=not d.communicator_is_disabled())
+            pv = S.setdefault("zst", {}).get(b.me)
+            if pv != st:
+                tp = d.true_position()
+                S.setdefault("zone_events", []).append((t, b.me, round(float(tp[0])), round(float(tp[1])),
+                                                        {k: v for k, v in st.items() if pv is None or pv[k] != v}))
+                S["zst"][b.me] = st
+        for d in ds:                                   # morts (zone mortelle : l'épave reste, santé non nulle)
+            if (d.is_dead or d.drone_health <= 0) and d._brain.me not in S.setdefault("dead", {}):
+                tp = d.true_position()
+                S["dead"][d._brain.me] = (t, d._brain.me, round(float(tp[0])), round(float(tp[1])),
+                                          d._brain.mission.kind.name)
         for d in ds:                                   # pertes de santé : contexte au pas près (chocs)
             if d._brain is None:
                 continue
             hp = float(d.drone_health)
             hp_last = S.setdefault("hp", {}).get(d._brain.me)
-            if hp_last is not None and hp < hp_last and not d.removed:
+            if hp_last is not None and hp < hp_last and not d.removed and not d.is_dead:
                 tp = d.true_position()
-                others = [o.true_position() for o in ds if o is not d and not o.removed]
+                others = [o.true_position() for o in ds if o is not d and not o.removed and not o.is_dead]
                 dmin = min((math.dist(tp, q) for q in others), default=1e9)
                 lid = d.lidar_values()
                 wall = float(np.nanmin(lid)) if lid is not None else -1.0
@@ -125,7 +166,7 @@ def main():
         if t % 10 == 0:                                # trace pour perf/analyze_run.py : drones et blessés
             for d in ds:
                 b = d._brain
-                if d.removed:
+                if d.removed or d.is_dead:
                     continue
                 tp = d.true_position()
                 v = b.ekf.pose().vel if b.ekf.initialized else (0.0, 0.0)
@@ -166,6 +207,7 @@ def main():
             S["view"] = SwarmDebugView(1)
             S["view"].update(ds, t)
             S["view"]._win.setFixedSize(1600, 1000)
+            draw_zones(S["view"], the_map, a.zones)
         if t % a.every:
             return
         v = S["view"]
@@ -195,8 +237,11 @@ def main():
         S["vw"].release()
     summary = dict(steps=S["t"], rescued=int(gui._rescued_number), total=int(the_map.number_wounded_persons),
                    rescues=S.get("rescues", []), explo=round(em.score() * 100, 1),
-                   health=round(float(gui.mean_drones_health), 1), destroyed_pct=round(float(gui.percent_drones_destroyed), 1))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []),
+                   health=round(float(gui.mean_drones_health), 1), destroyed_pct=round(float(gui.percent_drones_destroyed), 1),
+                   dead=len(S.get("dead", {})), dead_list=sorted(S.get("dead", {}).values()),
+                   health_alive=round(float(np.mean([d.drone_health for d in the_map.drones if not d.is_dead]
+                                                    or [0.0])), 1))
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []),
                    wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
     print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
