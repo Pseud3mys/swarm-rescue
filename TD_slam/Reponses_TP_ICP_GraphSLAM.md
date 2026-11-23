@@ -1,5 +1,12 @@
 ﻿# GraphSLAM with ICP — Report
 
+> Besides the questions below, additional work was done in a side project that
+> fits this course well: an agent for the **Swarm Rescue** challenge, where a team of drones must
+> explore an unknown map and rescue wounded people. The agent was built step by step during the
+> course. It uses ideas from the course (laser scan matching, mapping, localization), and many
+> other things the challenge needs: multi-agent communication, map sharing, exploration and path
+> planning. It is described in section 6.
+
 All runs were done with `run_experiments.py` (code in appendix). It sets the script parameters, runs
 without display and saves the final map. Maps were checked visually. Times are approximate
 (several runs in parallel, including ~4 s of dataset loading).
@@ -232,6 +239,125 @@ The way back now overlaps the way out and the map matches the reference map.
 **Best parameters for FR079: STEP = 1, DIST_THRESHOLD_ADD = 0.05 m, and DIST_THRESHOLD_MATCH ≈
 0.2 m for GraphSLAM.** GraphSLAM becomes slow with ~500 nodes. A better fix, beyond tuning, would
 be to also add a key scan when the heading changes a lot (e.g. |Δθ| > 20°).
+
+---
+
+## 6. Going further — Swarm Rescue agent
+
+In the Swarm Rescue challenge, a team of 10 drones explores an unknown 2D map, finds wounded people,
+carries them to a rescue center and comes back to a return area before the time limit. Each drone
+runs its own copy of the agent, with no central computer. All sensors are noisy:
+- a lidar with only 181 rays over 360° (one every 2°), σ = 2.5 px, range 300 px;
+- an odometer whose heading drifts by about 1° per step;
+- a GPS and a compass with a slowly varying bias (≈ 5 px and ≈ 4°). Both are cut in "no-GPS" zones;
+- a semantic sensor that sees wounded people and drones;
+- a radio with limited range, cut in "no-com" zones.
+
+The agent must also run fast enough: with 10 drones, every millisecond per drone counts. The code is
+in `src/swarm_rescue/solutions/swarm/` (about 5000 lines, one file per role, described in its
+`README.md`).
+
+Most of the course is used somewhere in the agent:
+
+| Course / practical work | Where it appears in the agent |
+|---|---|
+| TP02 Kalman filter | 8-state EKF for the pose (`estimator.py`), Kalman tracks of wounded people and wall corners (`fusion.py`, `world.py`) |
+| TP01/TP05 ICP | scan matching, but **scan-to-map** instead of scan-to-scan (`scanmatch.py`) |
+| TP04 EKF-SLAM | wall corners used as landmarks, but kept outside the state and shared between drones (`landmarks.py`) |
+| TP05 GraphSLAM | not used: the map is incremental (see the limits in 6.1) |
+| TP03 particle filter | not used: the start pose is known from the GPS, so the problem stays unimodal, and 10 drones × N particles would not fit the time budget |
+
+### 6.1 Pose estimator and mapping (link with this course)
+
+**EKF.** The state is `[x, y, θ, vx, vy, bx, by, bθ]`: pose, last displacement, and the GPS and
+compass biases. The biases are AR(1) states (φ = 0.98), as in the Kalman TP, and they evolve only
+while their sensor works. The motion model was measured on the simulator: the commanded rotation
+is very accurate (0.07°/step against 1°/step for the odometer), so the heading increment fuses the
+two. For the position, the odometer dominates. GPS and compass updates use a χ² gate.
+
+**Scan matching against the map.** The ICP of this TP is not used as is. With one ray every 2°,
+two neighbouring points are 7 px apart at 200 px, which is more than the lidar noise. Point-to-point
+nearest neighbours are then wrong matches, and they mostly bias the heading. Matching two noisy
+scans also adds their noise. So the scan is matched against the **map**, smoothed at two scales,
+with damped Gauss-Newton on (x, y, θ), in the style of Hector SLAM. As in Q1 of this TP, the
+reference comes from the map and not from the previous scan, so the pose does not drift while the
+drone stays in a known area. Two ideas come directly from the TP:
+- only 80 % of the matches are kept at each iteration (trimmed least squares, the `MATCH_RATIO`
+  of `icp.py`);
+- the Hessian gives a covariance. The result is therefore an EKF measurement and not just a
+  correction. Along a corridor, the direction where the match is degenerate gets a large variance,
+  and the EKF hardly moves along it.
+
+**Which reference.** Matching a drone on its *own* recent scans confirms itself: it is the drift
+of incremental SLAM again. The full pose is therefore matched only against the walls mapped by the
+**other** drones, which is independent information. A drone's own map is used for the heading
+only, when the heading is really uncertain. Wall corners (two perpendicular segments in the scan)
+are landmarks, as in EKF-SLAM. Each drone estimates them with a covariance and shares them, and a
+drone re-localizes on "the swarm's estimate minus its own contribution". Without GPS, wounded people
+that do not move are also used as landmarks.
+
+**Occupancy grid.** It is a log-odds grid with 8 px cells, stored as one layer per drone. The layers
+of two drones are independent evidence, so the fused map is their sum. This is the information form
+of the Kalman filter applied to a map. The weight of a scan decreases with the pose uncertainty, and
+nothing is written above σ = 14 px. Most effort went into not erasing walls with a slightly wrong
+heading: at 250 px, 5° is 22 px. Free space stops one cell before the hit, divided by the sine of
+the incidence angle; walls already sure can only be contradicted by reliable rays; and moving
+bodies (drones, wounded people) are masked. As with the key scans of this TP (`DIST_THRESHOLD_ADD`),
+a scan is integrated only if the drone has moved or turned since the last one (or at most every 10
+steps). This removes 40 % of the integrations with a map that is at least as good.
+
+**No-GPS zones and loop closure.** This is the same situation as Q2 of this TP. When the GPS comes
+back, or when the drone re-localizes on the map of others, the **pose** is corrected, but the
+walls already written during the drift are not moved. Only their weight (which depends on σ) and the
+saturation of the log-odds limit the damage. A graph of key poses with re-rendering of the map, as
+in GraphSLAM, or a fixed-lag smoother, would fix this. Neither is done yet.
+
+![](figures/swarm/ekf_nogps.png)
+
+*One drone during a 1000-step run with the no-GPS zone (gray: no GPS/compass; orange: carrying a
+wounded person). With GPS, the real error (≈ 2-5 px) stays below the announced 3σ. Without GPS,
+the error grows to ≈ 14 px while the announced 3σ stays ≈ 6 px: map matching keeps σ small without
+fully correcting the drift, so the filter is over-confident.* Collisions (with walls or other
+drones) are the other main source of error: the drone is pushed or rotated in a way the motion
+model does not predict. They are now detected from the odometer, but a cleaner fix would be an
+extra "external disturbance" state.
+
+### 6.2 Rest of the agent: communication and planning
+
+**Communication (`comms.py`).** The drones gossip with version vectors: each drone tells what it
+already has, and its neighbours send only what is missing. What circulates is each drone's **own**
+contribution (its map layer, its tracks with covariance), never the fused result. Since the fusion
+is a sum of independent information, sending a sum around a loop of drones (A→B→C→A) would count
+the same information twice. Each receiver adds the contributions itself.
+
+**Planning.** From the fused map, the agent builds an inflated grid, a Dijkstra cost field (all goals
+in one pass), the frontiers between free and unknown space (`pathing.py`), and a topological map of
+rooms, doors and corridors (`topo.py`). Tasks are allocated per connected radio network
+(`teamplan.py`). Every drone of a network runs the same deterministic algorithm on the same data, so
+they all get the same allocation without a leader:
+- **leaders** explore frontiers, depth first, and finish their current room;
+- **relays** keep a radio chain back to the base;
+- **followers** stay in radio range of a leader;
+- wounded people and base posts are assigned with the Hungarian method.
+
+The controller (`controller.py`) flies holonomically in velocity, with braking distance and obstacle
+avoidance.
+
+![](figures/swarm/debug_t650.png)
+
+*Debug window, step 652 on MapMedium02. Top: union of all drones' map layers, with the rooms (pastel),
+doors (red), room tree (blue), radio links (green), routes and targets; each ring is an estimated
+pose and its color is the drone's task. Bottom: the map of each drone.*
+
+**Results and limits.** On MapMedium02 with 10 drones, exploration reaches 99-100 % in 1000 steps. The
+pose error is ≈ 4 px with GPS (p50) and ≈ 8 px without it. The drones take ≈ 180 ms per step in total
+(≈ 18 ms each), and this cost is spread over the whole code (planning, mapping, gossip), with no
+single hot spot. The main limits are:
+- the map is not corrected after a re-localization (no graph optimization);
+- the filter is over-confident without GPS;
+- the team plan is recomputed by every drone;
+- some drones hesitate: two leaders sometimes alternate between the same two frontiers, because
+  each one reacts to the other's announced target with a few steps of radio delay.
 
 ---
 
