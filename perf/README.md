@@ -93,3 +93,15 @@ Tâches à un seul élu générées au fil de l'eau (`tasks.py`), règle d'arbit
 Bug trouvé en chemin : l'enchère incluait des bonus (coûts négatifs -> enchères toutes à 0 -> 9 drones sur la même
 zone) ; l'enchère est maintenant le coût de chemin pur. 300 pas, graine 7 : plan 114 changements / sauvetage t=220 /
 28 meneurs voisins après t=100 ; tasks 80 / t=214 / 63. Vidéo : `debug_export/videos_tasks/`.
+
+## Analyse par étapes, mode `tasks` (fin de session 2026-11-23)
+
+Outils : `record_debug.py --no-video` (une partie à la fois : la machine rame sinon), `--steps 1300` pour tester une
+hypothèse sur le début / milieu de partie, `analyze_run.py [--until=N]` (embouteillages, orphelins, clignotements au pas
+près, distance par sauvetage), `report_run.py` (tranches de 500 pas).
+
+Grande carte, dernier sauvetage (16/16) : plan 2771 (g7) ; tasks 2639 -> 2682 (corrections milieu de partie : 6e
+sauvetage 1185 -> 803) -> **2413 (g7) / 2285 (g11) avec v_carry 3,2**. Blessés orphelins restants : 53 % information pas
+reçue (explorateurs hors réseau), le reste = blessés lointains (préférer la zone proche est légitime). Fin de partie =
+blessés de l'ouest découverts vers t=1500-1700 puis portés ~1500 px. Burgard seul : découverte plus rapide mais 15/16 en
+g11 -> laissé à 0.
