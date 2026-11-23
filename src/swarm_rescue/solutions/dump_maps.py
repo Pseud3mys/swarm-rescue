@@ -109,9 +109,16 @@ class Recorder:
         self.root = root
         lvl = int(os.environ.get("SWARM_TRACE", "1"))
         self.pos_period, self.snap_gap, self.sheet_period, self.track_target = _LEVELS.get(lvl, _LEVELS[1])
-        shutil.rmtree(root, ignore_errors=True)
+        # seulement NOS fichiers : debug_export/ contient aussi les sorties de perf/ (journaux, vidéos) qu'un run en
+        # direct effaçait toutes (rmtree du dossier entier)
         for sub in ("final", "snapshots", "sheets"):
+            shutil.rmtree(os.path.join(root, sub), ignore_errors=True)
             os.makedirs(os.path.join(root, sub), exist_ok=True)
+        for f in ("events.jsonl", "positions.csv", "timeline.txt"):
+            try:
+                os.remove(os.path.join(root, f))
+            except OSError:
+                pass
         self._events = open(os.path.join(root, "events.jsonl"), "w", encoding="utf-8")
         self._timeline = open(os.path.join(root, "timeline.txt"), "w", encoding="utf-8")
         self._pos = open(os.path.join(root, "positions.csv"), "w", encoding="utf-8")
