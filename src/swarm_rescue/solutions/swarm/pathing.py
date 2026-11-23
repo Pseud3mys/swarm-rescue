@@ -28,6 +28,36 @@ from .world import WorldModel
 _NB = ((1, 0, 1.0), (0, 1, 1.0), (1, 1, math.sqrt(2)), (1, -1, math.sqrt(2)))
 
 
+def kill_mask(m, discs) -> Optional[np.ndarray]:
+    """Zones mortelles (probables) en cases : pour chaque (x, y, r), ce qu'on atteint depuis (x, y) sans traverser
+    de mur connu, à moins de r (disque « géodésique » : il couvre le fond de la zone mais pas le couloir voisin
+    derrière un mur), élargi d'une case. None s'il n'y en a pas."""
+    if not discs:
+        return None
+    view = m.view()
+    wall = view >= OCC_THR
+    out = np.zeros(view.shape, bool)
+    k3 = np.ones((3, 3), np.uint8)
+    for bx, by, br in discs:
+        cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
+        rr = int(br / m.res) + 1
+        x0, x1 = max(cx - rr, 0), min(cx + rr + 1, view.shape[0])
+        y0, y1 = max(cy - rr, 0), min(cy + rr + 1, view.shape[1])
+        if not (x0 <= cx < x1 and y0 <= cy < y1):
+            continue
+        gx, gy = np.ogrid[x0:x1, y0:y1]
+        ok = ((((gx - cx) ** 2 + (gy - cy) ** 2) <= rr * rr) & ~wall[x0:x1, y0:y1]).astype(np.uint8)
+        reg = np.zeros(ok.shape, np.uint8)
+        reg[cx - x0, cy - y0] = 1
+        for _ in range(rr):
+            nxt = cv2.dilate(reg, k3) & ok
+            if (nxt == reg).all():
+                break
+            reg = nxt
+        out[x0:x1, y0:y1] |= cv2.dilate(reg, k3) > 0
+    return out
+
+
 @dataclass
 class Frontier:
     cell: tuple[int, int]
@@ -62,12 +92,9 @@ class PlanGrid:
         else:
             blocked = closed > 0
         blocked |= ~arena
-        for bx, by, br in getattr(world, "blocked_discs", ()):   # zones mortelles probables (brain._detect_kills)
-            cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
-            rr = int(br / m.res) + 1
-            gx, gy = np.ogrid[max(cx - rr, 0):min(cx + rr + 1, view.shape[0]),
-                              max(cy - rr, 0):min(cy + rr + 1, view.shape[1])]
-            blocked[gx, gy] |= ((gx - cx) ** 2 + (gy - cy) ** 2) * m.res ** 2 <= br * br
+        kill = getattr(world, "kill_mask", None)      # zones mortelles (probables) : brain._detect_kills, kill_mask()
+        if kill is not None and kill.shape == blocked.shape:
+            blocked |= kill
         self.start = tuple(int(v[0]) for v in m.world_to_cell(start_xy))
         sx, sy = self.start
         if free_start:      # la cellule du drone et son voisinage immédiat sont libres par définition

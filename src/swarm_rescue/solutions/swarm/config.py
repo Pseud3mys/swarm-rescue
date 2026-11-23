@@ -34,8 +34,8 @@ class Params:
     trail_gain: float = 0.0            # px : (mode tasks) préférence ajoutée à une zone près des traces récentes des autres
     trail_radius: float = 150.0        # px
     kill_detect: bool = True           # voisin muet dont l'épave reste VUE au même endroit -> zone mortelle probable
-    kill_radius: float = 70.0          # px : disque bloqué dans la planification, devant sa dernière position
-    kill_confirm: int = 40             # pas d'observation de l'épave immobile avant de conclure
+    kill_radius: float = 110.0         # px : zone bloquée autour de l'épave (sans traverser les murs, pathing.kill_mask)
+    kill_confirm: int = 40             # pas d'observation de l'épave immobile avant de conclure (prudence dès 20 pas)
     # ---- zone sans communication (cf. ZONES.md) -------------------------------------------------------------------
     nocom_probe: bool = True           # radio perdue loin de toute entrée connue : demi-tour jusqu'à la retrouver, puis
                                        # annonce du point d'entrée orienté (champ gates de l'état publié)

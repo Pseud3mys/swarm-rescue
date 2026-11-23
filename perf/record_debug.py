@@ -163,6 +163,15 @@ def main():
                                                  bool(d.grasped_wounded_persons()), d._brain.mission.kind.name,
                                                  bool(d.communicator_is_disabled())))
             S["hp"][d._brain.me] = hp
+        if t % 5 == 0:                                 # erreur de position (perf/pose_errors.py) : (t, drone, err px,
+            for d in ds:                               # sigma annoncé, GPS dispo, portant)
+                b = d._brain
+                if d.is_dead or b is None or not b.ekf.initialized:
+                    continue
+                e = math.dist(b.ekf.pose().pos, d.true_position())
+                S.setdefault("pose", []).append((t, b.me, round(e, 1), round(float(b.ekf.pose().sigma), 1),
+                                                 d.measured_gps_position() is not None,
+                                                 bool(d.grasped_wounded_persons())))
         if t % 10 == 0:                                # trace pour perf/analyze_run.py : drones et blessés
             for d in ds:
                 b = d._brain
@@ -241,7 +250,7 @@ def main():
                    dead=len(S.get("dead", {})), dead_list=sorted(S.get("dead", {}).values()),
                    health_alive=round(float(np.mean([d.drone_health for d in the_map.drones if not d.is_dead]
                                                     or [0.0])), 1))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []),
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), pose=S.get("pose", []),
                    wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
     print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),

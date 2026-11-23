@@ -208,12 +208,13 @@ class WorldModel:
     def publish_self(self, t: int, pos: Vec, vel: Vec, health: float,
                      mission: Mission, route: tuple[Waypoint, ...] = (), heard=(), pos_sigma: float = 0.0,
                      bid: float = float("inf"), task: tuple = (), trail: tuple = (), kills: tuple = (),
-                     gates: tuple = (), suspects: tuple = ()) -> AgentState:
+                     gates: tuple = (), suspects: tuple = (), wrecks: tuple = ()) -> AgentState:
         self._agent_seq += 1
         a = AgentState(self.me, self._agent_seq, t, (float(pos[0]), float(pos[1])),
                        (float(vel[0]), float(vel[1])), float(health), mission, tuple(route),
                        tuple(sorted(int(h) for h in heard)), float(pos_sigma), float(bid), trail=tuple(trail), task=tuple(task),
-                       kills=tuple(kills), gates=tuple(gates), suspects=tuple(suspects))
+                       kills=tuple(kills), gates=tuple(gates), suspects=tuple(suspects),
+                       wrecks=tuple(wrecks))
         self.agents[self.me] = a
         return a
 

@@ -42,6 +42,18 @@ class DroneTracker:
                     r = 0.5 * (r + float(lidar[i]))           # recalage lidar (même surface vue)
             a = pose.theta + det.angle
             dets.append(pose.pos + (r + self.radius) * np.array((math.cos(a), math.sin(a))))
+        # un drone renvoie souvent plusieurs rayons sémantiques (directions voisines) : une détection par drone, sinon
+        # des pistes fantômes décalées de 20-50 px (prises pour des drones muets : fausses épaves, faux évitements)
+        merged = []
+        for z in dets:
+            for grp in merged:
+                if float(np.linalg.norm(z - grp[0] / grp[1])) < 2.5 * self.radius:
+                    grp[0] += z
+                    grp[1] += 1
+                    break
+            else:
+                merged.append([np.array(z, float), 1])
+        dets = [g[0] / g[1] for g in merged]
         used = set()
         for tr in self.tracks:                                 # association : plus proche de la position prédite
             pred = tr.pos + tr.vel * dt
