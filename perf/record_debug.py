@@ -179,7 +179,8 @@ def main():
     if S["vw"] is not None:
         S["vw"].release()
     summary = dict(steps=S["t"], rescued=int(gui._rescued_number), total=int(the_map.number_wounded_persons),
-                   rescues=S.get("rescues", []), explo=round(em.score() * 100, 1))
+                   rescues=S.get("rescues", []), explo=round(em.score() * 100, 1),
+                   health=round(float(gui.mean_drones_health), 1), destroyed_pct=round(float(gui.percent_drones_destroyed), 1))
     json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []),
                    wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))

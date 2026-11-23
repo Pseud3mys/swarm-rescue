@@ -118,7 +118,7 @@ class Params:
 
     # ================================================================================== CONTRÔLE (controller.py, brain)
     v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
-    v_carry: float = 2.5
+    v_carry: float = 3.2              # px/pas en portant (max physique ~3,6) ; 2,5 -> 3,2 : fin de partie -8 à -10 %, même santé
     brake_frac: float = 0.7            # part de l'accélération max réservée au freinage
     lookahead: float = 45.0
     wall_margin: float = 14.0
