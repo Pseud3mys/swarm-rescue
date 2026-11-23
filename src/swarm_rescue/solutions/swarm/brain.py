@@ -67,6 +67,8 @@ class Brain:
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
+        self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
+        self._t_now = 0
         self._slot_bid = None                    # (coût du créneau au choix, longueur de route au choix) : enchères
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
@@ -110,6 +112,7 @@ class Brain:
 
     def step(self, f: SensorFrame) -> Command:
         p, w, t = self.p, self.world, f.t
+        self._t_now = t
         T = time.perf_counter
         t0 = T()
         self.gossip.ingest(extract_packets(f.inbox), t)
@@ -405,6 +408,7 @@ class Brain:
         p = self.p
         claims = [a for a in self.world.others() if t - a.t <= p.lease and a.health > 0 and math.isfinite(a.bid)]
         cut = self.me in plan.cut
+        links = max(len(self.gossip.heard), 1)                # liens radio réels à ce pas
         opts = []
         for k, s in enumerate(plan.slots):
             c = plan.my_costs[k] if k < len(plan.my_costs) else float("inf")
@@ -417,7 +421,7 @@ class Brain:
             dest = (float(s.dest[0]), float(s.dest[1])) if s.dest is not None else None
             m = Mission(kind, (float(s.xy[0]), float(s.xy[1])), t, peer, dest)
             if cut and kind not in (MissionKind.RELAY,) and math.dist(m.target, pose.pos) > p.comp_link:
-                c += p.cut_penalty
+                c += p.cut_penalty / links
             if self._same_task(m, self.mission):
                 m = replace(m, started=self.mission.started)
             opts.append((c, k, m))
@@ -427,13 +431,21 @@ class Brain:
             for a in claims:
                 if not self._same_task(m, a.mission):
                     continue
-                if (holding and (a.bid, a.origin) < (c, self.me)) or (not holding and not c < a.bid - p.claim_margin):
+                ca = self._cost_to(plan, a.mission.target)     # mon coût jusqu'à SA cible : même point que son enchère
+                if (holding and (a.bid, a.origin) < (ca, self.me)) or (not holding and not ca < a.bid - p.claim_margin):
                     ok = False
                     break
             if ok:
                 self._slot_bid = (c, None)           # longueur de route fixée au premier _bid (route pas encore faite)
                 return m
         return None
+
+    def _cost_to(self, plan, xy) -> float:
+        """Mon coût de chemin (px, unités du plan) jusqu'à un point quelconque : grille de distances du plan d'équipe."""
+        G = self.team.grid
+        if G is None or plan.my_dist is None:
+            return float("inf")
+        return float(PlanGrid.lookup(plan.my_dist, G.cell(np.array(xy)), radius=2)) * G.m.res
 
     def _bid(self, pose) -> float:
         """Enchère annoncée sur mon créneau : longueur restante de mon chemin (px) ; inf hors allocation par enchères."""
@@ -446,13 +458,18 @@ class Brain:
             rest += float(np.linalg.norm(np.diff(P[seg + 1:], axis=0), axis=1).sum())
         # MÊME grandeur que celle comparée dans _choose_slot (coût de chemin du plan, pondéré) : coût au choix moins le
         # chemin déjà fait. Annoncer la longueur brute (plus petite) faisait perdre les nouveaux venus à tort -> boucles
+        # progression : un drone qui n'avance plus (bloqué, coincé derrière un autre) voit son enchère monter et perd
+        # son créneau au profit d'un drone libre, au lieu de le faire hésiter indéfiniment
+        if self._prog is None or rest < self._prog[1] - 5.0 or self._prog[2] is not self.mission:
+            self._prog = (self._t_now, rest, self.mission)
+        stall = max(self._t_now - self._prog[0] - 10, 0) * self.p.stall_bid_rate
         if self._slot_bid is None:
-            return rest
+            return rest + stall
         c0, len0 = self._slot_bid
         if len0 is None:
             self._slot_bid = (c0, rest)
             len0 = rest
-        return max(c0 - (len0 - rest), 0.0)
+        return max(c0 - (len0 - rest), 0.0) + stall
 
     def _replan_reason(self, t, pose, f, seen) -> Optional[str]:
         p = self.p
@@ -844,6 +861,8 @@ class Brain:
         my_reg = topo.region_at(pose.pos, search=3) if topo is not None else -1
         others = [np.array(a.mission.target) for a in w.others() if t - a.t < 60
                   and a.mission.kind == MissionKind.EXPLORE and a.mission.target is not None]
+        lane_claims = [a for a in w.others() if t - a.t <= p.lease and a.health > 0 and math.isfinite(a.bid)
+                       and a.mission.kind == MissionKind.EXPLORE and a.mission.target is not None]
         lane = np.array(self.mission.target) if self.mission.target is not None else None
         best, bc = None, float("inf")
         cur, cc = None, float("inf")                          # meilleure frontière de ma voie actuelle
@@ -858,7 +877,17 @@ class Brain:
                 c -= p.lane_region_bonus
             if lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius:
                 c -= p.lane_sticky_bonus
-            claimed = any(np.linalg.norm(cxy - q) < p.frontier_spacing for q in others)
+            if p.alloc_mode == "bids":                   # voies des autres meneurs : à moi seulement si je bats leur enchère
+                mine_lane = lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius
+                # comparaison au MÊME point : mon coût jusqu'à SA cible contre son enchère (pas ma cible contre la sienne)
+                def mine_to(a):
+                    return grid.cost_to(np.array(a.mission.target)) * grid.m.res
+                claimed = any(np.linalg.norm(cxy - np.array(a.mission.target)) < p.frontier_spacing
+                              and ((a.bid, a.origin) < (mine_to(a), self.me) if mine_lane
+                                   else not mine_to(a) < a.bid - p.claim_margin)
+                              for a in lane_claims)
+            else:
+                claimed = any(np.linalg.norm(cxy - q) < p.frontier_spacing for q in others)
             if claimed:
                 c += p.claim_penalty
             if lane is not None and np.linalg.norm(cxy - lane) < p.lane_sticky_radius:

@@ -79,3 +79,9 @@ correction `rot_drift_*` dans `estimator.predict` (à remplacer à terme par un 
 
 Essais sans effet : mémoire des créneaux cédés (pire), enchère annoncée dans la même unité que le coût comparé
 (sans effet). Cause restante : `_refresh_explore` recible les meneurs hors enchères. Reste en option.
+
+Suite (même jour, 700 pas, `trace_replans.py`, meneurs en double après t=100 / changements / sauvetages) :
+plan 129 / 167 / 221,417 (graine 7) et 317 / 212 / 165,408 (graine 11). Enchères + progression (enchère qui monte
+si le drone n'avance plus) + rafraîchissement des meneurs par l'enchère + **comparaison au même point** (mon coût
+jusqu'à SA cible contre son enchère) : 121 / 272 / 201,582 et 88 / 330 / 155,450. Meilleure version des enchères,
+pas encore meilleure que le plan (trop de changements de tâche). Surcoût d'articulation 0 / 100 / 250 : pas d'effet net.

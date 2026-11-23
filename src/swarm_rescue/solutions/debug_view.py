@@ -44,7 +44,7 @@ _W_COLOR = {ObjState.SEEN: (230, 30, 30), ObjState.CARRIED: (245, 140, 0)}
 # blessé libre selon sa classe de mouvement (world.motion_class) : fixe (amer sans GPS) / mobile / pas encore classé
 # (symboles pyqtgraph : "s" carré, "t" triangle pointe en bas, "o" disque)
 _W_CLASS = {"fixed": ((120, 0, 0), "s"), "moving": ((230, 0, 230), "t"), "unknown": ((230, 30, 30), "o")}
-_CORRIDOR_RGB = (255, 120, 0)
+_CORRIDOR_RGB = (255, 140, 0)
 _RESCUE_RGB = (40, 90, 230)
 
 
@@ -69,9 +69,10 @@ def _topo_lut() -> np.ndarray:
     """0 transparent, 1..20 pièces (pastels), 22 couloir (orange). Les portes sont des points (big.doors)."""
     lut = np.zeros((256, 4), np.uint8)
     rng = np.random.RandomState(7)
-    lut[1:21, :3] = rng.randint(90, 230, (20, 3))
-    lut[1:21, 3] = 70
-    lut[22] = (*_CORRIDOR_RGB, 120)
+    base = rng.randint(170, 235, (20, 1))                   # pièces : teintes neutres peu saturées (distinctes des rôles)
+    lut[1:21, :3] = np.clip(base + rng.randint(-18, 18, (20, 3)), 0, 255)
+    lut[1:21, 3] = 60
+    lut[22] = (*_CORRIDOR_RGB, 170)                         # couloirs : bien visibles
     return lut
 
 
@@ -92,14 +93,15 @@ def _legend(params) -> str:
     wounded = (f"<b>&#9675;</b> vrai blessé ; blessé cru : {dot(_W_CLASS['unknown'][0])} vu, "
                f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
-    topo = (f"pièces en pastel, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
-            f"{dot((230, 50, 50))} passage/porte, arbre des pièces en bleu")
+    topo = (f"pièces en teintes neutres, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
+            f"&#9633; porte, pointillé gris = arbre des pièces")
     return f"{roles}<br>{drones} &nbsp;|&nbsp; {wounded} &nbsp;|&nbsp; {topo}"
 
 
 class _Panel:
     def __init__(self, plot, rect, shape, lut, big: bool = False):
         import pyqtgraph as pg
+        from pyqtgraph.Qt import QtCore
         self.plot = plot
         plot.setAspectLocked(True)
         plot.hideAxis("left")
@@ -118,8 +120,10 @@ class _Panel:
             self.topo.setLevels((0, 255))
             self.topo.setRect(rect)
             plot.addItem(self.topo)
-            self.tree = plot.plot([], [], pen=pg.mkPen((0, 60, 220, 170), width=2), connect="pairs")
-            self.doors = pg.ScatterPlotItem(size=9, pen=None, brush=pg.mkBrush(230, 50, 50))
+            self.tree = plot.plot([], [], pen=pg.mkPen((70, 70, 70, 200), width=1.5, style=QtCore.Qt.PenStyle.DashLine),
+                                  connect="pairs")
+            self.doors = pg.ScatterPlotItem(size=9, symbol="s", pen=pg.mkPen((0, 0, 0), width=1.5),
+                                            brush=pg.mkBrush(255, 255, 255))
             plot.addItem(self.doors)
         plot.setRange(rect, padding=0.0)          # cadrage fixe : le recadrage auto à chaque mise à jour coûte cher
         plot.disableAutoRange()

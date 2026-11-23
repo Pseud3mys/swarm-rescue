@@ -164,6 +164,7 @@ class Params:
     alloc_mode: str = "plan"
     lease: int = 10
     claim_margin: float = 40.0         # px
+    stall_bid_rate: float = 5.0        # px par pas : l'enchère monte quand le chemin restant ne baisse plus (> 10 pas)
     cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
     comp_fresh: int = 30               # pas : état d'un drone assez récent pour le compter dans MON réseau connexe
     comp_link: float = 240.0           # px : lien prévu entre deux drones (positions annoncées extrapolées)

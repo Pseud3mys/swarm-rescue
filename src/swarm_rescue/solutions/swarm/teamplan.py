@@ -65,6 +65,7 @@ class TeamPlan:
     cut: frozenset = frozenset()                      # points d'articulation de mon réseau radio (network.py)
     my_costs: list = field(default_factory=list)      # mon coût de chemin (px) vers chaque créneau de `slots`
     leader_of: dict = field(default_factory=dict)     # index de créneau suiveur -> drone meneur de ce plan
+    my_dist: Optional[np.ndarray] = None              # mes distances (grille du plan) : coût vers n'importe quel point
     stats: dict = field(default_factory=dict)         # debug / mesures
 
     def taken_by_others(self, me: int) -> list:
@@ -375,6 +376,7 @@ class TeamPlanner:
         plan.leader_of = {k: agents[[a for a, b in assign.items() if b == s.pair][0]][0]
                           for k, s in enumerate(slots) if s.kind == "follower" and s.pair in assign.values()}
         plan.cut = frozenset(self._cut)
+        plan.my_dist = dm[i_me]
         plan.stats.update({"n": n, "lanes": len(leaders), "relays": len(relays), "outside": len(outside)})
         self.last = plan
         return plan
