@@ -97,7 +97,8 @@ class AgentState:
     route: tuple[Waypoint, ...] = ()
     heard: tuple[int, ...] = ()     # voisins dont j'ai reçu un paquet à ce pas (liens radio réels)
     pos_sigma: float = 0.0          # incertitude de position (px, écart-type) de l'estimateur du drone
-    bid: float = float("inf")       # enchère sur mon créneau (coût restant, px) : allocation par enchères (brain)
+    bid: float = float("inf")       # enchère sur ma tâche exclusive : coût restant de mon chemin (px), tasks.py
+    task: tuple = ()                # identité stable de cette tâche (tasks.py) : ("w", ...) blessé, ("z", i, j) zone, ("f", meneur)
 
 
 @dataclass(frozen=True)

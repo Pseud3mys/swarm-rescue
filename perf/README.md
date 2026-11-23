@@ -86,3 +86,10 @@ plan 129 / 167 / 221,417 (graine 7) et 317 / 212 / 165,408 (graine 11). Enchère
 si le drone n'avance plus) + rafraîchissement des meneurs par l'enchère + **comparaison au même point** (mon coût
 jusqu'à SA cible contre son enchère) : 121 / 272 / 201,582 et 88 / 330 / 155,450. Meilleure version des enchères,
 pas encore meilleure que le plan (trop de changements de tâche). Surcoût d'articulation 0 / 100 / 250 : pas d'effet net.
+
+## Mode `tasks` (remplace `bids`), 2026-11-23
+
+Tâches à un seul élu générées au fil de l'eau (`tasks.py`), règle d'arbitrage unique, consensus sans replanification.
+Bug trouvé en chemin : l'enchère incluait des bonus (coûts négatifs -> enchères toutes à 0 -> 9 drones sur la même
+zone) ; l'enchère est maintenant le coût de chemin pur. 300 pas, graine 7 : plan 114 changements / sauvetage t=220 /
+28 meneurs voisins après t=100 ; tasks 80 / t=214 / 63. Vidéo : `debug_export/videos_tasks/`.

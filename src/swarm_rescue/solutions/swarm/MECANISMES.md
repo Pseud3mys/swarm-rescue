@@ -18,7 +18,6 @@ cohérence des plans entre drones, voies en double, sauvetages).
 
 | Mécanisme | Où | Ce qu'il fait | Piste |
 |---|---|---|---|
-| Doublons sur un blessé / un meneur suivi | `brain._resolve_conflicts` | le plus proche à vol d'oiseau (puis plus petit id) garde la tâche, SAUF si mon plan d'équipe me la donne face à un drone de mon réseau (exception : un mur faussait la distance) | enchères sur le chemin restant (essai CBAA du 2026-11-23 : pas de gain mesuré, retiré ; les plans divergents sont la vraie cause) |
 | Voies d'exploration « réservées » | `brain._refresh_explore` (`claim_penalty` si une frontière est à < `frontier_spacing` de la cible d'un autre meneur) | pénalité **symétrique** : deux meneurs sur la même voie la quittent ensemble puis reviennent | enchères au niveau du plan (essai direct : conflits x4, sauvetages retardés) |
 | Frontières d'autres réseaux | `teamplan._frontier_points` (`claim_penalty`, `claim_radius`) | surcoût des frontières visées par des drones hors de mon réseau | annuaire des tâches (réservations à bail) |
 | Hystérésis de voie / binôme / tâche | `teamplan.plan` (`lane_sticky_*`, `sticky_gain/bonus`, `keep` des voies), `brain._refresh_explore` (`switch_gain`) | garder sa tâche si l'autre n'est pas nettement meilleure | normal dans une enchère (marge du tenant) |
@@ -31,8 +30,9 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Meneur attend son suiveur | `brain._control` | ralentit si le suiveur décroche (radio) | |
 | Priorité de passage | `brain._yield_dir`, `_prio` | porteur > receveur > va-chercher > explorateur/suiveur > relais, puis id ; on s'écarte de la route annoncée d'un plus prioritaire ; attente bornée | |
 
-| Allocation par enchères (option `alloc_mode = "bids"`, défaut `"plan"`) | `brain._choose_slot`, `_bid`, `_resolve_conflicts` (étape de consensus), `teamplan.plan` (`my_costs`, `leader_of`, `cut`) | le plan PROPOSE les créneaux ; chacun enchérit avec son coût de chemin ; tenu par un autre (bail `lease`) = à battre de `claim_margin` ; battu = replan immédiat | état 2026-11-23 : exploration grande carte 87 → 97 %, mais conflits / allers-retours x3 : `_refresh_explore` déplace les cibles hors enchères (à faire passer par l'enchère) |
-| Point d'articulation du réseau radio | `network.articulation_points`, `teamplan.component` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode enchères) un drone dont le départ coupe le réseau paie un surcoût pour partir au-delà de `comp_link` : relais émergent | |
+| Tâches à un seul élu (option `alloc_mode = "tasks"`, défaut `"plan"`) | `tasks.py`, `brain._tasks_assign`, `_resolve_conflicts`, `_bid` | blessés libres et zones à explorer (frontières regroupées à < `frontier_spacing`) générés au fil de l'eau ; identité stable ; enchère = coût de chemin PUR (les bonus ne servent qu'à l'ordre de mes choix) ; tâche perdue = suivante de ma liste sans recalcul ; rien à prendre = relais si point d'articulation, sinon base | état 2026-11-23 (300 pas) : 80 changements contre 114 au plan, sauvetage aussi rapide, mais meneurs voisins x2 ; relais numérotés et suiveurs pas encore en tâches |
+| Règle d'arbitrage unique | `tasks.mine` / `tasks.claims` | coût de chemin jusqu'à CETTE tâche, puis id ; tenant gardé sauf battu, `claim_margin` pour prendre ; bail `lease` ; enchère qui monte si le drone n'avance plus | utilisée aussi par `_resolve_conflicts` en mode plan (blessé, dépose, suiveur) ; voies du mode plan : encore `_refresh_explore` |
+| Point d'articulation du réseau radio | `network.articulation_points`, `brain._real_cut` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode tasks) partir loin coûte à un drone qui relie deux parties ; sans tâche, il reste en place : relais émergent | |
 
 ## Blessés
 
