@@ -49,6 +49,9 @@ def find_map(name):
             mod = importlib.import_module(f"swarm_rescue.maps.{m.name}")
             if hasattr(mod, name):
                 return getattr(mod, name)
+    import test_maps                                   # cartes de test de perf/ (ex. MapMedium02NoCom)
+    if hasattr(test_maps, name):
+        return getattr(test_maps, name)
     raise SystemExit(f"carte inconnue : {name}")
 
 

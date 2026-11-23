@@ -62,6 +62,12 @@ class PlanGrid:
         else:
             blocked = closed > 0
         blocked |= ~arena
+        for bx, by, br in getattr(world, "blocked_discs", ()):   # zones mortelles probables (brain._detect_kills)
+            cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
+            rr = int(br / m.res) + 1
+            gx, gy = np.ogrid[max(cx - rr, 0):min(cx + rr + 1, view.shape[0]),
+                              max(cy - rr, 0):min(cy + rr + 1, view.shape[1])]
+            blocked[gx, gy] |= ((gx - cx) ** 2 + (gy - cy) ** 2) * m.res ** 2 <= br * br
         self.start = tuple(int(v[0]) for v in m.world_to_cell(start_xy))
         sx, sy = self.start
         if free_start:      # la cellule du drone et son voisinage immédiat sont libres par définition
@@ -251,6 +257,11 @@ class PlanGrid:
     def frontiers(self, min_cells: int) -> list[Frontier]:
         free = self.free
         unk_core = self.unknown & ~(cv2.dilate(self.closed, np.ones((3, 3), np.uint8)) > 0)
+        if self.p.unk_min_cells > 0:            # poche d'inconnu trop petite pour cacher quoi que ce soit : pas une zone
+            n, lab, st, _ = cv2.connectedComponentsWithStats(self.unknown.astype(np.uint8), connectivity=8)
+            small = np.zeros(n, bool)
+            small[1:] = st[1:, cv2.CC_STAT_AREA] < self.p.unk_min_cells
+            unk_core &= ~small[lab]
         near_unk = cv2.dilate(unk_core.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         reach = np.isfinite(self._dist)
         front = free & near_unk & self.trav & reach

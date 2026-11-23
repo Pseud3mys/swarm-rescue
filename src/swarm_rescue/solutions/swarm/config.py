@@ -28,7 +28,16 @@ class Params:
     stall_bid_rate: float = 5.0        # px par pas : l'enchère monte quand le chemin restant ne baisse plus (> 10 pas)
     frontier_size_cap: int = 30        # cellules : (mode tasks) le bonus de taille d'une zone est plafonné (un blessé proche
                                        # passe devant toute frontière)
-    zone_size: float = 160.0           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
+    zone_size: float = 160.0
+    # ---- essais (désactivés par défaut, cf. perf/batch.py) ---------------------------------------------------------
+    unk_min_cells: int = 0             # poche d'inconnu plus petite que ça : pas de frontière (0 = toutes)
+    trail_gain: float = 0.0            # px : (mode tasks) préférence ajoutée à une zone près des traces récentes des autres
+    trail_radius: float = 150.0        # px
+    kill_detect: bool = False          # voisin silencieux ET invisible là où je devrais l'entendre -> zone mortelle probable
+    kill_radius: float = 70.0          # px : disque bloqué dans la planification, devant sa dernière position
+    kill_confirm: int = 20             # pas de silence avant de conclure
+    anon_yield_radius: float = 0.0     # px : évitement des drones vus sans message (0 = yield_radius)
+    anon_closing: float = 0.3          # px/pas : vitesse de rapprochement minimale pour céder           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
     conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes

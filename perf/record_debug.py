@@ -107,6 +107,21 @@ def main():
             if b.ekf.initialized:
                 therr[b.me] = abs(math.degrees((b.ekf.pose().theta - d.true_angle() + math.pi) % (2 * math.pi)
                                                - math.pi))
+        for d in ds:                                   # pertes de santé : contexte au pas près (chocs)
+            if d._brain is None:
+                continue
+            hp = float(d.drone_health)
+            hp_last = S.setdefault("hp", {}).get(d._brain.me)
+            if hp_last is not None and hp < hp_last and not d.removed:
+                tp = d.true_position()
+                others = [o.true_position() for o in ds if o is not d and not o.removed]
+                dmin = min((math.dist(tp, q) for q in others), default=1e9)
+                lid = d.lidar_values()
+                wall = float(np.nanmin(lid)) if lid is not None else -1.0
+                S.setdefault("hits", []).append((t, d._brain.me, round(hp_last - hp, 2), round(dmin), round(wall),
+                                                 bool(d.grasped_wounded_persons()), d._brain.mission.kind.name,
+                                                 bool(d.communicator_is_disabled())))
+            S["hp"][d._brain.me] = hp
         if t % 10 == 0:                                # trace pour perf/analyze_run.py : drones et blessés
             for d in ds:
                 b = d._brain
@@ -181,7 +196,7 @@ def main():
     summary = dict(steps=S["t"], rescued=int(gui._rescued_number), total=int(the_map.number_wounded_persons),
                    rescues=S.get("rescues", []), explo=round(em.score() * 100, 1),
                    health=round(float(gui.mean_drones_health), 1), destroyed_pct=round(float(gui.percent_drones_destroyed), 1))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []),
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []),
                    wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
     print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),

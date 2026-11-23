@@ -157,6 +157,11 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
     for tid, z in list(zones.items()):
         # information complémentaire (Burgard et al. 2005) : une zone proche de celle d'un autre explorateur rapporte
         # moins de nouveau (son lidar en couvrira une partie) -> préférence plus haute, en proportion du recouvrement
+        if p.trail_gain > 0.0:                 # déjà vue par un autre (trace récente à portée) : moins à gagner
+            if any(math.dist(z[3].target, (x, y)) < p.trail_radius
+                   for a in world.others() for _, x, y in a.trail):
+                zones[tid] = (zones[tid][0] + p.trail_gain,) + zones[tid][1:]
+                z = zones[tid]
         if p.burgard_gain > 0.0:
             gain = sum(max(0.0, 1.0 - math.dist(z[3].target, q) / p.burgard_range) for q, _ in held)
             zones[tid] = (z[0] + p.burgard_gain * gain,) + z[1:]

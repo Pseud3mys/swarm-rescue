@@ -75,6 +75,7 @@ class SwarmDrone(DroneAbstract):
             health=float(self.drone_health),
             in_return_area=bool(self.is_inside_return_area),
             inbox=[msg for (_, msg) in self.communicator.received_messages if msg is not None],
+            comm_ok=not self.communicator_is_disabled(),
         )
         self._t += 1
         cmd = self._brain.step(frame).as_dict()

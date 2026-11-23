@@ -34,6 +34,7 @@ from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Ro
 from .teamplan import TeamPlanner
 from .world import WorldModel
 from .monitoring import MissionMonitor
+from .tracker import DroneTracker
 
 
 class Brain:
@@ -69,8 +70,11 @@ class Brain:
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
+        self.tracker = DroneTracker(radius=self.p.robot_radius)   # drones voisins vus (sémantique + lidar), sans radio
         self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
         self._t_now = 0
+        self._kills: dict = {}                   # origine du drone disparu -> (x, y) zone mortelle probable
+        self._silent: dict = {}                  # origine -> pas depuis lequel il se tait alors que je devrais l'entendre
         self._trail = deque(maxlen=30)           # ma trace récente (t, x, y), publiée (amas suspects réglés pour tous)
         self._near_t: dict = {}                  # origine -> pas du dernier état d'un autre drone marqué dans world.near
         self._task: tuple = ()                   # tâche exclusive tenue (tasks.py), publiée avec son enchère
@@ -139,6 +143,9 @@ class Brain:
         if f.lidar is not None and t % (2 if f.gps is None else 4) == 0:
             self.landmarks.process(t, f.lidar, f.angles)
         pose = self.ekf.pose()
+        self.tracker.update(t, pose, f.semantic, f.lidar, f.angles)
+        if p.kill_detect and t % 5 == 0:
+            self._detect_kills(t, pose, f)
         if self.theta_ref is None:
             self.theta_ref = pose.theta
         t1 = T()
@@ -259,7 +266,7 @@ class Brain:
         w.publish_self(t, pose.pos, pose.vel, f.health, self.mission,
                        self.route.waypoints() if self.route is not None else (), self.gossip.heard, pose.sigma,
                        self._bid(pose), self._task if self.p.alloc_mode == "tasks" else self._my_task(),
-                       tuple(self._trail))
+                       tuple(self._trail), tuple(self._kills.values()))
         self._packet = self.gossip.build_packet(t)
         self.monitor.observe(self, t)
         for k, a, b in (("est", t0, t1), ("map", t1, t2), ("plan", t2, t3), ("ctl", t3, t4)):
@@ -820,6 +827,58 @@ class Brain:
             return -mine_dir if hit[0] else np.zeros(2)   # dedans : je recule ; devant : j'attends à l'entrée
         return None
 
+    def _detect_kills(self, t, pose, f) -> None:
+        """Zone mortelle probable : un voisin dont la dernière position annoncée est à portée sémantique de moi (je
+        devrais l'entendre ET le voir), qui se tait depuis kill_confirm pas et qu'aucune piste du tracker ne voit près
+        de là. Vivant dans une zone sans communication, il resterait visible. Point probable : devant sa dernière
+        position, dans son sens de marche. Diffusé dans mon état ; la planification bloque un disque kill_radius."""
+        p = self.p
+        if f.comm_ok:
+            for a in self.world.others():
+                age = t - a.t
+                near = math.dist(a.pos, pose.pos) < 180.0
+                if a.origin in self._kills or age < p.lease or not near:
+                    self._silent.pop(a.origin, None)
+                    continue
+                seen = any(math.dist(tr.pos, a.pos) < 120.0 for tr in self.tracker.visible(t))
+                if seen:
+                    self._silent.pop(a.origin, None)
+                    continue
+                t0 = self._silent.setdefault(a.origin, t)
+                if t - t0 >= p.kill_confirm:
+                    v = np.asarray(a.vel, float)
+                    u = v / np.linalg.norm(v) if np.linalg.norm(v) > 0.2 else np.zeros(2)
+                    c = np.asarray(a.pos, float) + u * 0.5 * p.kill_radius
+                    self._kills[a.origin] = (round(float(c[0]), 1), round(float(c[1]), 1))
+        known = dict(self._kills)
+        for a in self.world.others():                          # zones annoncées par les autres
+            for k, xy in enumerate(a.kills):
+                known[(a.origin, k)] = tuple(xy)
+        self.world.blocked_discs = [(x, y, p.kill_radius) for x, y in set(known.values())]
+
+    def _anonymous_yield(self, t, pose):
+        """Drone suivi par les capteurs (tracker) SANS état annoncé à moins de 60 px : la radio manque (lui ou moi).
+        Règle symétrique sans identité : s'il est devant moi et se rapproche, chacun serre à droite. Avec la radio,
+        tous les voisins annoncent leur état : rien ne change par rapport à l'évitement par messages."""
+        mine_dir = self._my_dir(pose)
+        if mine_dir is None:
+            return None
+        me, vme = pose.pos, np.asarray(pose.vel, float)
+        fresh = [np.array(a.pos) for a in self.world.others() if t - a.t <= 3]
+        best, bd = None, (self.p.anon_yield_radius or self.p.yield_radius)
+        for tr in self.tracker.visible(t):
+            if any(float(np.linalg.norm(tr.pos - q)) < 60.0 for q in fresh):
+                continue                                       # connu par message : règle de priorité
+            rel = tr.pos - me
+            d = float(np.linalg.norm(rel))
+            if d >= bd or d < 1e-6:
+                continue
+            closing = -float((rel / d) @ (tr.vel - vme))       # > 0 : la distance diminue
+            if float(rel @ mine_dir) < 0.5 * d or closing < self.p.anon_closing:
+                continue
+            best, bd = ("right", mine_dir), d
+        return best
+
     def _my_dir(self, pose) -> Optional[np.ndarray]:
         if self.route is None or len(self.route.pts) < 2:
             return None
@@ -865,9 +924,15 @@ class Brain:
                 continue
             best, bd = (q, ap), d
         if best is None:
+            best = self._anonymous_yield(t, pose)              # drones VUS sans message (zone sans communication)
+        if best is None:
             return None
         q, ap = best
         if isinstance(q, str):
+            if q == "right":                                   # serrer à droite (repère monde, y vers le haut)
+                u = ap
+                v = np.array((u[1], -u[0])) + 0.3 * u
+                return v / max(float(np.linalg.norm(v)), 1e-6)
             return np.zeros(2)                                 # attendre : vitesse nulle
         perp, away = me - q, me - ap
         v = away / max(np.linalg.norm(away), 1e-6) * 0.6
