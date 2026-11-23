@@ -98,6 +98,8 @@ class AgentState:
     heard: tuple[int, ...] = ()     # voisins dont j'ai reçu un paquet à ce pas (liens radio réels)
     pos_sigma: float = 0.0          # incertitude de position (px, écart-type) de l'estimateur du drone
     bid: float = float("inf")       # enchère sur ma tâche exclusive : coût restant de mon chemin (px), tasks.py
+    trail: tuple = ()               # trace récente ((t, x, y) tous les 10 pas, 30 au plus) : ce que j'ai approché, même
+                                    # hors réseau (amas suspects réglés pour tout l'essaim, cf. brain._mark_near)
     task: tuple = ()                # identité stable de cette tâche (tasks.py) : ("w", ...) blessé, ("z", i, j) zone, ("f", meneur)
 
 

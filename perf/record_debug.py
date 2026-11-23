@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--zones", nargs="*", default=[])
     ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
     ap.add_argument("--every", type=int, default=2, help="une image tous les N pas")
+    ap.add_argument("--no-video", action="store_true", help="journal et résumé seulement (beaucoup plus rapide)")
     ap.add_argument("--idle", type=int, default=0, help="arrêt si ni exploration ni sauvetage ne progresse pendant N pas")
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out", default="debug_export/videos")
@@ -127,6 +128,8 @@ def main():
                 if n > reported.get(b.me, 0) + 2:
                     reported[b.me] = n
                     events.append(dict(t=t, drone=b.me, n_bad=n, cap_err=round(therr.get(b.me, 0.0), 1)))
+        if a.no_video:
+            return
         if S["view"] is None:
             S["view"] = SwarmDebugView(1)
             S["view"].update(ds, t)

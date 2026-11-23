@@ -70,6 +70,8 @@ class Brain:
         self._home_set = False
         self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
         self._t_now = 0
+        self._trail = deque(maxlen=30)           # ma trace récente (t, x, y), publiée (amas suspects réglés pour tous)
+        self._near_t: dict = {}                  # origine -> pas du dernier état d'un autre drone marqué dans world.near
         self._task: tuple = ()                   # tâche exclusive tenue (tasks.py), publiée avec son enchère
         self._task_bid = None                    # (coût au choix, chemin restant au choix)
         self._task_list = self._task_grid = None
@@ -163,9 +165,20 @@ class Brain:
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
             if pose.sigma < p.max_pose_sigma_for_mapping:
                 self._mark_near(pose.pos)
+                if t % 10 == 0:
+                    self._trail.append((t, float(pose.x), float(pose.y)))
+            # positions des AUTRES, de tout l'essaim et quel que soit l'âge de l'état : sa position et sa trace récente
+            # (ce qu'il a approché hors de mon réseau). Avant : seulement les états de moins de 2 pas -> les amas déjà
+            # vérifiés par un drone éloigné restaient des frontières (27 % des zones choisies en mode tasks)
             for a in w.others():
-                if t - a.t <= 2 and a.pos_sigma < p.max_pose_sigma_for_mapping:
-                    self._mark_near(a.pos)
+                last = self._near_t.get(a.origin, -1)
+                if a.t <= last or a.pos_sigma >= p.max_pose_sigma_for_mapping:
+                    continue
+                for tt, x, y in a.trail:
+                    if tt > last:
+                        self._mark_near((x, y))
+                self._mark_near(a.pos)
+                self._near_t[a.origin] = a.t
         seen = observe_semantic(w, pose, f.semantic, t, p)
         self._wounded_landmarks(t, f, seen)
         if t % 2 == 1:
@@ -242,7 +255,8 @@ class Brain:
         # ---- publication
         w.publish_self(t, pose.pos, pose.vel, f.health, self.mission,
                        self.route.waypoints() if self.route is not None else (), self.gossip.heard, pose.sigma,
-                       self._bid(pose), self._task if self.p.alloc_mode == "tasks" else self._my_task())
+                       self._bid(pose), self._task if self.p.alloc_mode == "tasks" else self._my_task(),
+                       tuple(self._trail))
         self._packet = self.gossip.build_packet(t)
         self.monitor.observe(self, t)
         for k, a, b in (("est", t0, t1), ("map", t1, t2), ("plan", t2, t3), ("ctl", t3, t4)):
@@ -429,7 +443,10 @@ class Brain:
             self._task_list, self._task_grid, self._task_cut = out, grid, cut
         book = tasks_mod.claims(w.others(), self.me, t, p.lease)
         grid = self._task_grid
-        for _, c, tid, m in self._task_list:
+        # engagement (CBBA) : je garde ma tâche tant qu'elle existe et qu'on ne me surenchérit pas, au lieu de passer à
+        # une autre qui paraît un peu meilleure (blessé abandonné pour une zone, changements de tâche incessants)
+        order = sorted(self._task_list, key=lambda x: (x[2] != self._task,))
+        for _, c, tid, m in order:
             if not tasks_mod.mine(tid, c, self.me, book.get(tid), tid == self._task, p.claim_margin):
                 continue
             r = self._route_for(grid, m, t, pose, False)
@@ -441,7 +458,9 @@ class Brain:
             self._set_route(t, m, r, "tasks")
             return
         self._task, self._task_bid = (), None
-        home = self.planner.home()
+        # place de parking : MA place de départ (dans la zone de retour, une par drone) plutôt que le centre de la zone,
+        # où tous les drones sans tâche s'agglutinaient
+        home = self._home_xy if self._home_xy is not None else self.planner.home()
         goal = pose.pos if (self._task_cut or home is None) else home
         r = grid.route_to(goal, t, self._speed(False))
         self._set_route(t, Mission(MissionKind.RELAY, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")
@@ -507,6 +526,9 @@ class Brain:
                     and np.linalg.norm(goal - pose.pos) < 22.0:
                 if self.mission.kind == MissionKind.EXPLORE:
                     self._last_explore = -10 ** 9          # meneur arrivé : il recible le bord ouvert suivant
+                    if p.alloc_mode == "tasks":
+                        # zone atteinte : si elle reste une frontière (cases inconnues inobservables), ne pas y revenir
+                        self.planner.ban(goal, t + 300)
                     return None
                 return "arrived"
         return None
