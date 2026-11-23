@@ -48,7 +48,8 @@ def main():
     ov = {}
     for kv in a.set:
         k, v = kv.split("=", 1)
-        ov[k] = type(getattr(Params(), k))(float(v))
+        cur = getattr(Params(), k)
+        ov[k] = v if isinstance(cur, str) else type(cur)(float(v))
     drone_mod.Params = functools.partial(Params, **ov)
     from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
@@ -145,7 +146,7 @@ def main():
         S["vw"].release()
     json.dump(dict(missions=miss, wall_events=events),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
-    print("DONE", a.tag, "wall_events", events, "mission_changes", len(miss),
+    print("DONE", a.tag, "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
           "explo", round(em.score() * 100, 1))
 
 

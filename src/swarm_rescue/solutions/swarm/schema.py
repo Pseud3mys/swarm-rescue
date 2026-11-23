@@ -97,6 +97,7 @@ class AgentState:
     route: tuple[Waypoint, ...] = ()
     heard: tuple[int, ...] = ()     # voisins dont j'ai reçu un paquet à ce pas (liens radio réels)
     pos_sigma: float = 0.0          # incertitude de position (px, écart-type) de l'estimateur du drone
+    bid: float = float("inf")       # enchère sur mon créneau (coût restant, px) : allocation par enchères (brain)
 
 
 @dataclass(frozen=True)

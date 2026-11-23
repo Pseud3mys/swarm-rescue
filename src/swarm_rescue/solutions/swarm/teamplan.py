@@ -30,7 +30,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from .config import Params
-from .network import build_network
+from .network import articulation_points, build_network
 from .pathing import PlanGrid
 from .schema import Mission, MissionKind, ObjKind, ObjState, Pose
 from .topo import CORRIDOR, TopoMap
@@ -62,6 +62,9 @@ class TeamPlan:
     roles: dict = field(default_factory=dict)         # origin -> kind de créneau
     topo: Optional[TopoMap] = None                    # carte topologique utilisée (pour le debug)
     component: tuple = ()                             # drones de mon réseau connexe
+    cut: frozenset = frozenset()                      # points d'articulation de mon réseau radio (network.py)
+    my_costs: list = field(default_factory=list)      # mon coût de chemin (px) vers chaque créneau de `slots`
+    leader_of: dict = field(default_factory=dict)     # index de créneau suiveur -> drone meneur de ce plan
     stats: dict = field(default_factory=dict)         # debug / mesures
 
     def taken_by_others(self, me: int) -> list:
@@ -77,6 +80,7 @@ class TeamPlanner:
         self.last: Optional[TeamPlan] = None
         self._topo: Optional[TopoMap] = None
         self._topo_epoch = None
+        self._cut: set = set()
         self._axis = None
         self._D = None
         self.grid: Optional[PlanGrid] = None
@@ -96,6 +100,11 @@ class TeamPlanner:
             if o != w.me and math.hypot(net.nodes[o][0] - pose.x, net.nodes[o][1] - pose.y) < p.comp_link:
                 net.predicted.add((min(o, w.me), max(o, w.me)))
         comp = next((c for c in net.components() if w.me in c), {w.me})
+        # points d'articulation sur les seuls liens RÉELLEMENT entendus (heard, publiés par les drones) dans des états de
+        # moins de `lease` pas : le réseau deviné (liens prévus, états de 30 pas) est faux dans 2 plans sur 3
+        real = build_network(w, t, fresh=p.lease, link_range=0.0)
+        rc = next((c for c in real.components() if w.me in c), {w.me})
+        self._cut = articulation_points(real, rc)
         inside, outside = [], []
         for o in sorted(comp):
             if o == w.me:
@@ -359,6 +368,13 @@ class TeamPlanner:
             plan.missions[agents[i][0]] = Mission(kind, (float(s.xy[0]), float(s.xy[1])), t, peer, dest)
             plan.roles[agents[i][0]] = s.kind
         plan.slots = slots
+        # pour l'allocation par enchères (brain._choose_slot) : mon coût de chemin vers chaque créneau, meneur des
+        # créneaux suiveurs, points d'articulation du réseau radio
+        i_me = next(i for i, a in enumerate(agents) if a[0] == w.me)
+        plan.my_costs = [float(PlanGrid.lookup(dm[i_me], s.cell, radius=2)) * m.res for s in slots]
+        plan.leader_of = {k: agents[[a for a, b in assign.items() if b == s.pair][0]][0]
+                          for k, s in enumerate(slots) if s.kind == "follower" and s.pair in assign.values()}
+        plan.cut = frozenset(self._cut)
         plan.stats.update({"n": n, "lanes": len(leaders), "relays": len(relays), "outside": len(outside)})
         self.last = plan
         return plan

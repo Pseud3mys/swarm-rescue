@@ -47,6 +47,34 @@ class NetworkView:
         return comps
 
 
+def articulation_points(net: "NetworkView", comp: set) -> set:
+    """Points d'articulation (Hopcroft-Tarjan) du sous-graphe `comp` : drones dont le départ couperait le réseau en
+    deux. Ce sont les liens vitaux de la radio : rôle de relais émergent (cf. brain._choose_slot)."""
+    adj = {n: (net.neighbors(n) & comp) for n in comp}
+    disc, low, out, timer = {}, {}, set(), [0]
+
+    def dfs(u, parent):
+        disc[u] = low[u] = timer[0]
+        timer[0] += 1
+        children = 0
+        for v in sorted(adj[u]):
+            if v not in disc:
+                children += 1
+                dfs(v, u)
+                low[u] = min(low[u], low[v])
+                if parent is not None and low[v] >= disc[u]:
+                    out.add(u)
+            elif v != parent:
+                low[u] = min(low[u], disc[v])
+        if parent is None and children > 1:
+            out.add(u)
+
+    for n in sorted(comp):
+        if n not in disc:
+            dfs(n, None)
+    return out
+
+
 def build_network(world: WorldModel, t: int, fresh: int = 60, link_range: float = 220.0) -> NetworkView:
     net = NetworkView()
     agents = {o: a for o, a in world.agents.items() if t - a.t <= fresh}

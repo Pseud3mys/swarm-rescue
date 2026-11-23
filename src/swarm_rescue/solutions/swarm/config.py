@@ -159,6 +159,12 @@ class Params:
                                        # la radio traverse les murs, il n'a pas besoin d'être sur le chemin
     relay_spacing: float = 200.0       # px : écart entre maillons de la chaîne (avant décalage) ...
     relay_link_max: float = 235.0      # ... et écart max après décalage (radio 250 px)
+    # allocation : "plan" = chacun applique sa ligne du plan d'équipe ; "bids" = le plan PROPOSE des créneaux, chaque
+    # drone enchérit (coût de chemin réel), un créneau tenu (enchère de moins de `lease` pas) se prend avec `claim_margin`
+    alloc_mode: str = "plan"
+    lease: int = 10
+    claim_margin: float = 40.0         # px
+    cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
     comp_fresh: int = 30               # pas : état d'un drone assez récent pour le compter dans MON réseau connexe
     comp_link: float = 240.0           # px : lien prévu entre deux drones (positions annoncées extrapolées)
     claim_radius: float = 200.0        # px : frontière déjà prise par un drone d'un AUTRE réseau (sa cible / position)

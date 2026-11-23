@@ -27,7 +27,8 @@ def record(a):
     import swarm_rescue.solutions.drone as drone_mod
     from swarm_rescue.solutions.swarm.config import Params
     from bench import find_map
-    ov = {kv.split("=")[0]: type(getattr(Params(), kv.split("=")[0]))(float(kv.split("=")[1])) for kv in a.set}
+    ov = {k: (v if isinstance(getattr(Params(), k), str) else type(getattr(Params(), k))(float(v)))
+          for k, v in (kv.split("=", 1) for kv in a.set)}
     drone_mod.Params = functools.partial(Params, **ov)
     from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR

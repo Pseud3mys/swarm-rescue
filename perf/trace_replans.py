@@ -40,7 +40,8 @@ def main():
     from swarm_rescue.solutions.swarm.config import Params
     from swarm_rescue.solutions.swarm import brain as brain_mod
     from bench import find_map
-    ov = {kv.split("=")[0]: type(getattr(Params(), kv.split("=")[0]))(float(kv.split("=")[1])) for kv in a.set}
+    ov = {k: (v if isinstance(getattr(Params(), k), str) else type(getattr(Params(), k))(float(v)))
+          for k, v in (kv.split("=", 1) for kv in a.set)}
     drone_mod.Params = functools.partial(Params, **ov)
     if a.comms:
         from swarm_rescue.solutions.swarm import comms as comms_mod
@@ -255,7 +256,9 @@ def main():
         print(f"  manquants : distance réelle au plus proche membre du plan : médiane {np.median(D):.0f} px, "
               f"p90 {np.percentile(D, 90):.0f}")
     same = sum(1 for x in dup_log if x[3])
-    print(f"  paires de meneurs à < 150 px : {C['voies_en_double']} (même réseau : {same}) ; ex. {dup_log[:6]}")
+    late = sum(1 for x in dup_log if x[0] >= 100)
+    print(f"  paires de meneurs à < 150 px : {C['voies_en_double']} (même réseau : {same} ; après t=100 : {late}) ; "
+          f"ex. {[x for x in dup_log if x[0] >= 100][:6]}")
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ from typing import Optional
 import numpy as np
 
 from .comms import Gossip, GossipConfig, extract_packets
+from .teamplan import _SLOT_MISSION
 from .config import Params
 from .controller import PathFollower
 from . import fusion
@@ -66,6 +67,7 @@ class Brain:
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
+        self._slot_bid = None                    # (coût du créneau au choix, longueur de route au choix) : enchères
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
         self._pending_drop = None      # (clé de piste, échéance, instant de dépose)
@@ -229,7 +231,8 @@ class Brain:
 
         # ---- publication
         w.publish_self(t, pose.pos, pose.vel, f.health, self.mission,
-                       self.route.waypoints() if self.route is not None else (), self.gossip.heard, pose.sigma)
+                       self.route.waypoints() if self.route is not None else (), self.gossip.heard, pose.sigma,
+                       self._bid(pose))
         self._packet = self.gossip.build_packet(t)
         self.monitor.observe(self, t)
         for k, a, b in (("est", t0, t1), ("map", t1, t2), ("plan", t2, t3), ("ctl", t3, t4)):
@@ -380,6 +383,77 @@ class Brain:
         self._vanish = keep
 
     # ------------------------------------------------------------------ événements de replanification
+    # ------------------------------------------------------------------ allocation par enchères (alloc_mode "bids")
+    _SAME_R = {MissionKind.GOTO_WOUNDED: 40.0, MissionKind.DROP: 40.0, MissionKind.RELAY: 60.0}
+
+    def _same_task(self, a: Mission, b: Mission) -> bool:
+        if a.kind != b.kind or a.target is None or b.target is None:
+            return False
+        if a.kind == MissionKind.FOLLOW:
+            return a.peer == b.peer
+        r = self.p.frontier_spacing if a.kind == MissionKind.EXPLORE else self._SAME_R.get(a.kind, 60.0)
+        return math.dist(a.target, b.target) < r
+
+    def _choose_slot(self, t, pose, plan) -> Optional[Mission]:
+        """Le plan d'équipe PROPOSE des créneaux (voies, relais, suiveurs, blessés, base, dépose) ; je prends le moins
+        cher pour moi qu'aucun autre ne tient mieux. Enchère = mon coût de chemin réel (px) ; un créneau tenu par un
+        autre (enchère annoncée il y a moins de `lease` pas) se prend en le battant de `claim_margin`, mon créneau
+        actuel se garde tant qu'on ne me bat pas (plus petite enchère, puis plus petit identifiant). Même règle pour
+        tous, sans chef : fusions et coupures de réseaux, nouveaux arrivants sont des cas ordinaires (CBAA).
+        Réseau radio : si je suis un point d'articulation (mon départ coupe le réseau), partir au-delà de comp_link
+        coûte `cut_penalty` : je reste lien tant que je relie deux parties (relais émergent, rien de réservé)."""
+        p = self.p
+        claims = [a for a in self.world.others() if t - a.t <= p.lease and a.health > 0 and math.isfinite(a.bid)]
+        cut = self.me in plan.cut
+        opts = []
+        for k, s in enumerate(plan.slots):
+            c = plan.my_costs[k] if k < len(plan.my_costs) else float("inf")
+            if not math.isfinite(c):
+                continue
+            kind = _SLOT_MISSION[s.kind]
+            peer = plan.leader_of.get(k, -1) if s.kind == "follower" else -1
+            if peer == self.me:
+                continue
+            dest = (float(s.dest[0]), float(s.dest[1])) if s.dest is not None else None
+            m = Mission(kind, (float(s.xy[0]), float(s.xy[1])), t, peer, dest)
+            if cut and kind not in (MissionKind.RELAY,) and math.dist(m.target, pose.pos) > p.comp_link:
+                c += p.cut_penalty
+            if self._same_task(m, self.mission):
+                m = replace(m, started=self.mission.started)
+            opts.append((c, k, m))
+        for c, _, m in sorted(opts, key=lambda x: (x[0], x[1])):
+            holding = self._same_task(m, self.mission)
+            ok = True
+            for a in claims:
+                if not self._same_task(m, a.mission):
+                    continue
+                if (holding and (a.bid, a.origin) < (c, self.me)) or (not holding and not c < a.bid - p.claim_margin):
+                    ok = False
+                    break
+            if ok:
+                self._slot_bid = (c, None)           # longueur de route fixée au premier _bid (route pas encore faite)
+                return m
+        return None
+
+    def _bid(self, pose) -> float:
+        """Enchère annoncée sur mon créneau : longueur restante de mon chemin (px) ; inf hors allocation par enchères."""
+        if self.p.alloc_mode != "bids" or self.route is None or len(self.route.pts) < 2                 or self.mission.kind in (MissionKind.IDLE, MissionKind.CARRY, MissionKind.RETURN):
+            return float("inf")
+        P = self.route.pts
+        proj, seg, _ = self.follower._project(pose.pos)
+        rest = float(np.linalg.norm(P[min(seg + 1, len(P) - 1)] - proj))
+        if seg + 1 < len(P) - 1:
+            rest += float(np.linalg.norm(np.diff(P[seg + 1:], axis=0), axis=1).sum())
+        # MÊME grandeur que celle comparée dans _choose_slot (coût de chemin du plan, pondéré) : coût au choix moins le
+        # chemin déjà fait. Annoncer la longueur brute (plus petite) faisait perdre les nouveaux venus à tort -> boucles
+        if self._slot_bid is None:
+            return rest
+        c0, len0 = self._slot_bid
+        if len0 is None:
+            self._slot_bid = (c0, rest)
+            len0 = rest
+        return max(c0 - (len0 - rest), 0.0)
+
     def _replan_reason(self, t, pose, f, seen) -> Optional[str]:
         p = self.p
         if self._plan_reason in ("carry-change", "stuck", "conflict"):
@@ -503,6 +577,8 @@ class Brain:
         if not f.carrying:                                     # allocation d'équipe (grille commune, calculée à part)
             plan = self.team.plan(t, pose, self.mission)
             team_mission = plan.missions.get(self.me) if plan is not None else None
+            if p.alloc_mode == "bids" and plan is not None and plan.slots:
+                team_mission = self._choose_slot(t, pose, plan)
             taken = plan.taken_by_others(self.me) if plan is not None else []
             if team_mission is not None and team_mission.kind == MissionKind.FOLLOW \
                     and self._no_follow.get(team_mission.peer, -1) > t:
@@ -699,6 +775,14 @@ class Brain:
         différentes, plans calculés à des instants différents)."""
         m = self.mission
         me = pose.pos
+        if self.p.alloc_mode == "bids":
+            # étape de consensus des enchères : un autre tient mieux mon créneau (enchère annoncée plus basse, puis plus
+            # petit identifiant) -> je replanifie tout de suite (créneau suivant), sans m'arrêter ni bannir
+            mine = self._bid(pose)
+            if math.isfinite(mine) and any(t - a.t <= self.p.lease and a.health > 0 and self._same_task(m, a.mission)
+                                           and (a.bid, a.origin) < (mine, self.me) for a in self.world.others()):
+                self._plan_reason = "conflict"
+            return
         if m.kind in (MissionKind.GOTO_WOUNDED, MissionKind.DROP) and m.target is not None:
             tgt = np.array(m.target)
             mine = float(np.linalg.norm(tgt - me))

@@ -66,3 +66,16 @@ Qualité (2 graines, 1000 pas, avec / sans zone GPS) : rejet des 20 % pires corr
 (`sm_trim`) + intégration au mouvement → murs à > 8 px du vrai mur 6-8 % → 1-6 %, pose inchangée (dans le bruit).
 Cellules libres en plein mur : épisodes ponctuels (drone tourné par un choc, cap faux 12° pendant 70 pas) →
 correction `rot_drift_*` dans `estimator.predict` (à remplacer à terme par un état de perturbation ω_ext).
+
+## Allocation par enchères (`--set alloc_mode=bids`), 2026-11-23
+
+`perf/trace_replans.py` (700 pas, graines 7 / 11) et `perf/record_debug.py` (1000 pas, graine 7, vidéos dans
+`debug_export/videos_alloc/`) :
+
+| | exploration MapMedium02 / Final 2023-24-01 | sauvés | changements de tâche | allers-retours A→B→A |
+|---|---|---|---|---|
+| plan (défaut) | 100 / 87,1 % | 4 / 3 | 192 / 302 | 5 / 17 |
+| enchères | 99,6 / **97,0 %** | 3 / 2 | 416 / 383 | 46 / 49 |
+
+Essais sans effet : mémoire des créneaux cédés (pire), enchère annoncée dans la même unité que le coût comparé
+(sans effet). Cause restante : `_refresh_explore` recible les meneurs hors enchères. Reste en option.

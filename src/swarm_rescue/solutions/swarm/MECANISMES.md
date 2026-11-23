@@ -31,6 +31,9 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Meneur attend son suiveur | `brain._control` | ralentit si le suiveur décroche (radio) | |
 | Priorité de passage | `brain._yield_dir`, `_prio` | porteur > receveur > va-chercher > explorateur/suiveur > relais, puis id ; on s'écarte de la route annoncée d'un plus prioritaire ; attente bornée | |
 
+| Allocation par enchères (option `alloc_mode = "bids"`, défaut `"plan"`) | `brain._choose_slot`, `_bid`, `_resolve_conflicts` (étape de consensus), `teamplan.plan` (`my_costs`, `leader_of`, `cut`) | le plan PROPOSE les créneaux ; chacun enchérit avec son coût de chemin ; tenu par un autre (bail `lease`) = à battre de `claim_margin` ; battu = replan immédiat | état 2026-11-23 : exploration grande carte 87 → 97 %, mais conflits / allers-retours x3 : `_refresh_explore` déplace les cibles hors enchères (à faire passer par l'enchère) |
+| Point d'articulation du réseau radio | `network.articulation_points`, `teamplan.component` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode enchères) un drone dont le départ coupe le réseau paie un surcoût pour partir au-delà de `comp_link` : relais émergent | |
+
 ## Blessés
 
 | Mécanisme | Où | Ce qu'il fait |
