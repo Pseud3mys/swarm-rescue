@@ -13,6 +13,7 @@ les réglages se changent en ligne de commande (`--set champ=valeur`, champs de 
 | `bench.py --debug` | + coût de la fenêtre de debug (chemin `update()` réel, comme en direct) | +10 % |
 | `record_debug.py` | vidéo de l'écran de debug + journal des missions (hésitations) + événements « libre écrit dans un mur » | ~6 min / 1000 pas |
 | `hesitations.py log.json` | changements de mission / cible, allers-retours A→B→A | instantané |
+| `map_screenshots.py [Carte ...]` | capture de chaque carte au pas 0 avec toutes les zones -> `map_data/screenshots/` | ~1 min / toutes |
 | `trace_replans.py` | **pourquoi** les drones changent de tâche : raison de chaque replan, conflits, cohérence des plans entre drones (taille d'équipe vs vrai réseau radio, rôles divergents), meneurs en double, sauvetages ; `--set` / `--comms` pour tester un réglage | ~2 min / 700 pas |
 
 ```powershell
