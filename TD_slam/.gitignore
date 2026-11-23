@@ -1,0 +1,4 @@
+# Datasets are large (~84 MB), get them from the course Moodle
+Code_ICP_GraphSLAM/dataset/
+__pycache__/
+*_Map.png
