@@ -68,7 +68,7 @@ Qualité (2 graines, 1000 pas, avec / sans zone GPS) : rejet des 20 % pires corr
 Cellules libres en plein mur : épisodes ponctuels (drone tourné par un choc, cap faux 12° pendant 70 pas) →
 correction `rot_drift_*` dans `estimator.predict` (à remplacer à terme par un état de perturbation ω_ext).
 
-## Allocation par enchères (`--set alloc_mode=bids`), 2026-11-23
+## Allocation par enchères (ancien mode `bids`, retiré : historique), 2026-11-23
 
 `perf/trace_replans.py` (700 pas, graines 7 / 11) et `perf/record_debug.py` (1000 pas, graine 7, vidéos dans
 `debug_export/videos_alloc/`) :

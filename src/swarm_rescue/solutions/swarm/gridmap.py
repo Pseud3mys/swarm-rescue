@@ -179,8 +179,6 @@ class ChunkedMap:
         self._dirty.clear()
         return self._view
 
-    def occupied(self) -> np.ndarray:
-        return self.view() >= OCC_THR
 
     def free(self) -> np.ndarray:
         return self.view() <= FREE_THR

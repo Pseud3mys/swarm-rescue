@@ -310,11 +310,6 @@ class PlanGrid:
             out.append(Frontier(cell, float(d[j]), int(e - s), pos, (ix[s:e].copy(), iy[s:e].copy())))
         return out
 
-    def explored_fraction(self) -> float:
-        """Part de la zone (hors murs) connue : utile pour décider la fin de l'exploration."""
-        a = self.arena
-        return float((self.free & a).sum() / max(a.sum(), 1))
-
 
 def extra_cost_from_agents(world: WorldModel, t: int, m, shape, me: int, horizon: int = 400,
                            radius_px: float = 35.0, weight: float = 2.5) -> Optional[np.ndarray]:

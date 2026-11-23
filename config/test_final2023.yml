@@ -1,0 +1,9 @@
+# Grande carte de test (finale 2023-24, 1700 x 1100, 10 drones, 7200 pas max).
+#   .\.venv312\Scripts\python.exe src\swarm_rescue\launcher.py -c config\test_final2023.yml --seed 7
+stat_saving_enabled: false
+video_capture_enabled: false
+evaluation_plan:
+  - map_name: MapFinal_2023_24_01
+    nb_rounds: 1
+    config_weight: 1
+    zones_config: []          # ajouter NO_COM_ZONE, NO_GPS_ZONE, KILL_ZONE pour les zones spéciales

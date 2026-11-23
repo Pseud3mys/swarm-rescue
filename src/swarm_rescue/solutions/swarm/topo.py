@@ -221,12 +221,6 @@ class TopoMap:
         k = 2 * margin_cells + 1
         return cv2.dilate(ax, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
 
-    def ancestors(self, rid: int) -> list[int]:
-        out = []
-        while rid >= 0 and rid in self.regions and len(out) < 64:
-            out.append(rid)
-            rid = self.regions[rid].parent
-        return out
 
     def attach_frontiers(self, frontiers) -> None:
         for r in self.regions.values():

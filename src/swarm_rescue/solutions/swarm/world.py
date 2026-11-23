@@ -408,8 +408,6 @@ class WorldModel:
             self._views[kind] = c
         return c[1]
 
-    def _objects_view(self, kind: Optional[ObjKind]) -> list[FusedObject]:
-        return fuse_tracks([o for o in self.objects.values() if kind is None or o.kind == kind], self.me)
 
     def others(self) -> list[AgentState]:
         return [a for o, a in self.agents.items() if o != self.me]

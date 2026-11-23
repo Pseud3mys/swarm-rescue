@@ -415,7 +415,9 @@ class Brain:
             extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
             grid = PlanGrid(w, p, pose.pos, extra_cost=extra)
             grid.solve()
-            lst = tasks_mod.build(w, grid, p, self.planner._banned, t)
+            net = build_network(w, t, fresh=p.lease, link_range=0.0)      # graphe radio réellement entendu
+            lst = tasks_mod.build(w, grid, p, self.planner._banned, t,
+                                  tasks_mod.claims(w.others(), self.me, t, p.lease), net, self.me)
             cut = self.me in self._real_cut(t)
             links = max(len(self.gossip.heard), 1)
             out = []
@@ -430,7 +432,7 @@ class Brain:
         for _, c, tid, m in self._task_list:
             if not tasks_mod.mine(tid, c, self.me, book.get(tid), tid == self._task, p.claim_margin):
                 continue
-            r = grid.route_to(m.target, t, self._speed(False))
+            r = self._route_for(grid, m, t, pose, False)
             if r is None:
                 continue
             if tid == self._task:
@@ -457,7 +459,8 @@ class Brain:
         """Enchère annoncée sur ma tâche (tasks.py) : coût restant de mon chemin (px), qui monte quand je n'avance plus
         (> 10 pas sans progrès : un drone bloqué cède). Mode "tasks" : même grandeur que le coût comparé au choix (coût
         de chemin pondéré) diminué du chemin fait. inf sans tâche exclusive."""
-        if not self._my_task() or self.route is None or len(self.route.pts) < 2:
+        tid = self._task if self.p.alloc_mode == "tasks" else self._my_task()
+        if not tid or self.route is None or len(self.route.pts) < 2:
             return float("inf")
         P = self.route.pts
         proj, seg, _ = self.follower._project(pose.pos)

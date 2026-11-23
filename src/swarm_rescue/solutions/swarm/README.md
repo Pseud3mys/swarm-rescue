@@ -273,7 +273,7 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
 
 ## À vérifier sur le vrai simulateur
 1. `drone.py::_kind` : noms des types d'entité du capteur sémantique.
-2. Géométrie du centre de secours et condition de sauvetage : `release_dist`, `grasp_dist` dans `config.py`.
+2. Géométrie du centre de secours et condition de sauvetage : `grasp_close_dist`, `rescue_approach_dist`, `rescue_spin_*` dans `config.py`.
 3. Identifiant du drone : supposé dans 0..15 (`MAX_ORIGINS`).
 4. Recalage sur blessés fixes sans GPS : pas encore observé en partie réelle.
 

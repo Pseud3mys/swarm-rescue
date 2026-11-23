@@ -186,11 +186,6 @@ def dynamic_ray_mask(ranges, angles, semantic: Iterable, pose: Optional[Pose] = 
     return mask
 
 
-def drone_ray_mask(ranges, angles, semantic: Iterable) -> Optional[np.ndarray]:
-    """Compatibilité : masque des seuls corps vus par le capteur sémantique."""
-    return dynamic_ray_mask(ranges, angles, semantic)
-
-
 def observe_semantic(world: WorldModel, pose: Pose, semantic: Sequence, t: int,
                      params: Optional[Params] = None) -> dict:
     """Détections sémantiques -> pistes d'objets avec covariance. Renvoie ce qui est visible maintenant

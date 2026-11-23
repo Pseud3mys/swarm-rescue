@@ -1,0 +1,9 @@
+# Carte moyenne de test (10 drones). Lancer depuis la racine du dépôt :
+#   .\.venv312\Scripts\python.exe src\swarm_rescue\launcher.py -c config\test_medium.yml --seed 7
+stat_saving_enabled: false
+video_capture_enabled: false
+evaluation_plan:
+  - map_name: MapMedium02
+    nb_rounds: 1
+    config_weight: 1
+    zones_config: []          # ajouter NO_COM_ZONE, NO_GPS_ZONE, KILL_ZONE pour les zones spéciales

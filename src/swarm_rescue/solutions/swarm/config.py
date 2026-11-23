@@ -1,6 +1,11 @@
-"""Tous les paramètres réglables au même endroit. Les valeurs "simulateur" viennent des fichiers
-du simulateur (drone_base.py, definitions.py, constants.py, drone_sensors.py) : à revérifier
-si la version du simulateur change."""
+"""Tous les paramètres de l'agent au même endroit, du plus général (qui fait quoi dans l'équipe) au plus particulier
+(filtres, capteurs). Tout en bas : les valeurs mesurées sur le SIMULATEUR (dynamique, bruit des capteurs), à ne pas
+régler mais à revérifier si la version du simulateur change (drone_base.py, definitions.py, constants.py,
+drone_sensors.py).
+
+Unités : px, pas de simulation ; « coût » = longueur de chemin en cellules (8 px) pondérée par le coût du terrain
+(sauf mention px).
+"""
 from __future__ import annotations
 
 import math
@@ -9,31 +14,169 @@ from dataclasses import dataclass
 
 @dataclass
 class Params:
-    # ---- dynamique du drone (unités : px, pas de simulation) ------------------------------
-    # Un pas de simulation = 10 micro-pas pymunk de 0,1 s (playground.step), soit 1 s de physique ;
-    # la force n'est appliquée que pendant le 1er micro-pas (pymunk la remet à zéro). Valeurs mesurées
-    # en boucle ouverte sur le vrai simulateur (forward = 1, rotation = 1).
-    dt: float = 1.0                    # s de physique par pas
-    accel_per_cmd: float = 0.55        # px/pas^2 pour forward = 1 (300 N / 50 kg * 0.1 s ~ 0.6, moins le frottement)
-    accel_per_cmd_carry: float = 0.18  # en portant : blessé de 100 kg accroché au drone de 50 kg -> masse x3
-    drag: float = 0.95                 # SPACE_DAMPING par seconde de physique = par pas
-    ang_per_cmd: float = 0.176         # rad/pas pour rotation = 1 (ANGULAR_VELOCITY * ANGULAR_SPEED_RATIO * 1 s)
-    robot_radius: float = 10.0
+    # ================================================================================== ÉQUIPE : QUI FAIT QUOI
+    # ---- mode d'allocation ---------------------------------------------------------------------------------------
+    # "plan" = chacun applique sa ligne du plan d'équipe ; "tasks" = tâches à un seul élu (blessés, zones à explorer)
+    # générées au fil de l'eau, une règle d'arbitrage unique (tasks.py), sans plan global
+    alloc_mode: str = "plan"
+    replan_period: int = 30          # l'allocation doit suivre les cartes et objets gossipés, pas seulement les blocages
+    switch_gain: float = 0.75          # une nouvelle cible doit coûter < 75 % de l'actuelle pour la remplacer
 
-    # ---- capteurs (drone_sensors.py) ---------------------------------------------------------
-    gps_phi: float = 0.98
-    gps_sigma: float = 5.0
-    compass_phi: float = 0.98
-    compass_sigma: float = math.radians(4.0)
-    odom_sigma_dist: float = 0.2
-    odom_sigma_alpha: float = math.radians(8.0)
-    odom_sigma_theta: float = math.radians(1.0)
-    lidar_sigma: float = 2.5           # drone_lidar.py : N(0, 2.5) sur TOUS les rayons (y compris sans impact : 300 + bruit)
-    lidar_max_range: float = 300.0
-    semantic_max_range: float = 200.0
-    comm_range: float = 250.0
+    # ---- réservations / enchères (tasks.py ; aussi _resolve_conflicts en mode plan) ------------------------------
+    lease: int = 10
+    claim_margin: float = 40.0         # px
+    stall_bid_rate: float = 5.0        # px par pas : l'enchère monte quand le chemin restant ne baisse plus (> 10 pas)
+    zone_size: float = 160.0           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
+    burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
+    burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
+    conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes
+    conn_pref: float = 1000.0          # px : elles passent après les zones libres et les blessés
+    cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
 
-    # ---- estimateur -----------------------------------------------------------------------------
+    # ---- plan d'équipe (teamplan.py) : réseau, voies d'exploration, relais, base ---------------------------------
+    comp_fresh: int = 30               # pas : état d'un drone assez récent pour le compter dans MON réseau connexe
+    comp_link: float = 240.0           # px : lien prévu entre deux drones (positions annoncées extrapolées)
+    max_lanes: int = 6                 # voies d'exploration (meneurs) au plus
+    lane_share: float = 0.5            # part des drones libres d'un réseau qui mènent une voie d'exploration (le reste :
+                                       # relais nécessaires, suiveurs, blessés, base ; les drones en trop explorent aussi)
+    frontier_spacing: float = 150.0    # px : deux binômes ne visent pas des frontières plus proches que ça
+    frontier_size_gain: float = 2.0    # une grande frontière passe devant une petite un peu plus proche
+    wounded_bonus: float = 80.0        # un blessé passe devant une frontière (en coût de chemin)
+    explore_switch_penalty: float = 60.0  # teamplan (étape 5) : surcoût d'un blessé pour un drone qui explore :
+                                          # il ne quitte sa voie que si c'est nettement rentable
+    claim_radius: float = 200.0        # px : frontière déjà prise par un drone d'un AUTRE réseau (sa cible / position)
+    claim_penalty: float = 120.0       # surcoût de ces frontières (en coût de chemin)
+    lane_region_bonus: float = 60.0    # exploration en profondeur : on finit la pièce où l'on est avant d'en changer
+    lane_sticky_radius: float = 150.0  # px : on garde sa voie d'exploration si la frontière visée est encore là
+    lane_sticky_bonus: float = 80.0    # (40 : meneur et suiveur d'un binôme s'échangeaient les rôles)
+    sticky_radius: float = 60.0        # px : même tâche si la cible a bougé de moins que ça
+    sticky_gain: float = 0.6           # hystérésis : coût de la tâche déjà annoncée x 0.6 ...
+    sticky_bonus: float = 20.0         # ... moins ce bonus (5 : les relais et la base tournaient à chaque plan)
+    explore_refresh: int = 10          # pas : un meneur recible la frontière ouverte la plus proche de lui
+    relay_snap_cells: int = 8          # un relais peut être décalé de 8 cellules (64 px) pour sortir des passages :
+                                       # la radio traverse les murs, il n'a pas besoin d'être sur le chemin
+    relay_spacing: float = 200.0       # px : écart entre maillons de la chaîne (avant décalage) ...
+    relay_link_max: float = 235.0      # ... et écart max après décalage (radio 250 px)
+    standby_ring: float = 110.0        # px : base et réserve en anneau autour du centre, pas sur son point d'accès
+    follow_dist: float = 70.0          # px : le suiveur se tient à cette distance derrière le meneur
+    pair_max: float = 160.0            # px : au-delà, le meneur attend son suiveur
+    follow_replan: int = 12            # pas : rafraîchissement de la route du suiveur
+    drop_offset: float = 40.0          # px : dépose du blessé derrière la porte, côté pièce parente
+    small_net: int = 3                 # réseau de moins de N drones libres (isolé, binôme) ...
+    small_net_wounded_cost: float = 50.0   # ... : il ne quitte sa voie que pour un blessé à moins de ce coût (~400 px)
+    topo_period: int = 40              # pas : la carte topologique est reconstruite à cette cadence (~8 ms)
+    topo_room_core: float = 48.0       # px : noyau de pièce = libre à plus de ça d'un mur connu (topo.py).
+                                       # Les cartes du dépôt ont des ouvertures de 70-170 px : 36 (prototype) fusionnait
+                                       # tout sur MapMedium02 ; 48 validé sur la vérité terrain (56 fusionne le hall)
+
+    # ================================================================================== MISSIONS
+    # ---- blessés : approche, saisie, dépose, retour --------------------------------------------------------------
+    explore_take_dist: float = 90.0    # px : un meneur aussi près d'un blessé libre le prend lui-même
+    grasp_close_dist: float = 60.0     # px : pince fermée dès cette distance (la saisie se fait au contact)
+    approach_min_speed: float = 1.0    # px/pas : vitesse mini de l'approche finale (heurter un blessé ne coûte rien)
+    approach_mask_deg: float = 30.0    # rayons lidar ignorés autour de la cible (sinon la répulsion nous en écarte)
+    grasp_clear_radius: float = 80.0   # px : à la saisie, les blessés connus non vus autour du saisi sont des doublons
+    carry_track_period: int = 15       # pas : la piste du blessé porté suit le porteur
+    carry_heading_tol: float = 20.0    # deg : le cap du porteur ne suit la route qu'au-delà de cet écart
+    rescue_approach_dist: float = 120.0  # centre de secours vu plus près : on fonce dessus à vue (le blessé est sauvé au contact)
+    rescue_approach_speed: float = 1.2
+    rescue_spin_dist: float = 30.0     # centre plus près que ça ...
+    rescue_spin_after: int = 60        # ... depuis N pas sans sauvetage : on tourne sur place (secours si le cap ne suffit pas)
+    drop_check_steps: int = 20         # après une dépose, un blessé encore visible n'est PAS sauvé
+    drop_self_ban: int = 300           # pas : après une dépose devant une porte, le déposeur ne reprend pas ce blessé
+    wounded_claim_time: int = 300      # pas : blessé réservé par le dernier état connu d'un drone hors de mon réseau
+    home_window: int = 2500            # pas avant la fin à partir desquels on évalue le retour au départ
+    home_speed_frac: float = 0.6       # vitesse moyenne de retour (freinages, virages, croisements) / v_cruise
+    home_margin: int = 120             # pas de marge
+    # ---- passage de relais du blessé (désactivé) -----------------------------------------------------------------
+    handoff_enabled: bool = False      # désactivé : le donneur reste collé au receveur et ils se bloquent (à reprendre)
+    handoff_gain: float = 150.0        # px : un receveur doit être au moins ça plus près du centre que le porteur
+    handoff_range: float = 220.0       # px : et à portée radio du porteur
+    handoff_timeout: int = 200         # pas : passage de relais abandonné au-delà
+    # ---- blessés imaginaires (pistes périmées, blessés mobiles) --------------------------------------------------
+    vanish_check_dist: float = 110.0   # px : un blessé connu plus près que ça, en vue directe (lidar) et absent ...
+    vanish_checks: int = 4             # ... à N contrôles consécutifs (un pas sur deux) est retiré de la carte
+    wounded_lm_gap: int = 10           # pas : sans GPS, recalage sur un même blessé fixe au plus tous les N pas
+
+    # ================================================================================== CHEMINS (pathing.py)
+    inflate_cells: int = 2             # gonflage des obstacles (cellules) : contrainte dure (16 px + rayon du drone)
+    inflate_cells_tight: int = 1       # repli si le but est injoignable
+    inflate_cells_carry: int = 3       # porteur : le blessé dépasse, on garde plus de marge (repli 2 puis 1)
+    wall_cost_cells: float = 6.0       # coût de proximité des murs jusqu'à 6 cellules (48 px) : reste au milieu des couloirs
+    wall_cost: float = 6.0             # surcoût max (collé au mur)
+    los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
+    unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
+    frontier_min_cells: int = 3
+    frontier_wounded_clear: float = 52.0   # px : pas de frontière collée à un blessé connu (son ombre lidar)
+    # amas suspects (pathing.frontiers) : petit tas « mur » isolé de la taille d'un blessé (diamètre 24 px = 3 cellules)
+    blob_max_cells: int = 16           # cellules occupées au plus
+    blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
+    check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
+                                       # 200 px, 35 rayons : un blessé y est vu à coup sûr)
+
+    # ================================================================================== CONTRÔLE (controller.py, brain)
+    v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
+    v_carry: float = 2.5
+    brake_frac: float = 0.7            # part de l'accélération max réservée au freinage
+    lookahead: float = 45.0
+    wall_margin: float = 14.0
+    repulse_dist: float = 28.0
+    vel_time_const: float = 6.0        # pas : constante de temps de l'asservissement de vitesse
+    rot_gain: float = 3.0              # rotation = gain x erreur de cap (0,176 rad/pas pour 1 : gain 3 -> ~50 % par pas)
+    yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
+    yield_path_dist: float = 40.0      # px : ... si la route annoncée de l'autre passe à moins de ça de lui
+    yield_speed: float = 1.5
+    queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
+    recover_steps: int = 30            # durée de la manœuvre de dégagement après un blocage
+    recover_carry_turn: float = 60.0   # deg : en portant, rotation bornée pendant le dégagement (sens alterné)
+
+    # ================================================================================== CARTE (perception.py, gridmap.py)
+    resolution: float = 8.0
+    chunk: int = 16
+    ev_free: int = -1
+    ev_hit: int = 3
+    max_pose_sigma_for_mapping: float = 14.0
+    map_margin_cell: float = 1.0       # rayons libres arrêtés à map_margin_cell cellules du mur (/ sin incidence)
+    map_margin_k: float = 0.0          # rayons libres arrêtés avant l'impact de k x (décalage dû à la pose) / sin(incidence)
+    map_margin_max: float = 60.0       # px
+    map_lock: int = 12                 # |log-odds| de MA couche à partir duquel une cellule est certaine (mur / vide) :
+                                       # seuls des rayons fiables la contredisent
+    map_rel_range: float = 200.0       # px : rayon fiable = impact continu, à moins de ça ...
+    map_rel_sin: float = 0.5           # ... et incidence franche (sin de l'angle rayon / mur)
+    map_far_buffer: float = 16.0       # px : un rayon sans impact n'écrit pas de libre dans les 2 cellules avant sa portée
+    map_far_hit: float = 250.0         # px : impact plus loin que ça : poids 1 (décalage latéral dû au cap)
+    # intégration d'un scan seulement si le drone a bougé depuis le dernier scan intégré (relais, base, drone bloqué :
+    # rien de neuf à voir, et des scans répétés du même point partagent la même erreur de pose -> surconfiance)
+    int_move_px: float = 6.0           # px parcourus ...
+    int_turn_deg: float = 4.0          # ... ou degrés tournés ...
+    int_max_period: int = 10           # ... sinon au plus tard tous les N pas (la scène bouge : drones, blessés)
+    # capteur sémantique (drone_semantic_sensor.py) -> pistes d'objets : distance + N(2.5, 1) (biais +2,5 px,
+    # écart-type 1 : np.random.normal(2.5) prend 2.5 comme MOYENNE), angle exact mais discrétisé (35 rayons, 10,3°) ;
+    # la distance va jusqu'à la SURFACE du blessé (rayon 12)
+    sem_dist_bias: float = 2.5
+    sem_sigma_r: float = 2.0
+    sem_sigma_b: float = 0.05          # rad (~3° : écart-type d'une erreur uniforme de ±5°)
+    wounded_radius: float = 12.0
+
+    # ================================================================================== RECALAGE SCAN -> CARTE (scanmatch.py)
+    sm_enabled: bool = True
+    sm_field_period: int = 10          # pas : champs lissés de la carte recalculés à cette cadence
+    sm_pose_period: int = 6            # pas : recalage en position (les autres pas : cap seul)
+    sm_occ_sat: float = 10.0           # log-odds : mur « sûr » (saturation du champ d'occupation)
+    sm_min_points: int = 30
+    sm_min_score: float = 0.5          # occupation moyenne aux impacts après recalage
+    sm_max_dth: float = 8.0            # deg : correction max acceptée
+    sm_max_dxy: float = 15.0           # px
+    sm_res_floor: float = 0.15         # plancher de l'écart-type des résidus (occupation, sans unité)
+    sm_trim: float = 0.2               # part des impacts au plus grand résidu ignorés à chaque itération (zones neuves,
+                                       # objets mobiles non masqués) ; 0 = tous
+    sm_n_eff: int = 10                # points réellement indépendants (erreurs de carte corrélées)
+    sm_floor_xy: float = 2.5           # px : plancher de la mesure (la carte des autres a sa propre erreur)
+    sm_floor_th: float = 0.7           # deg
+    sm_own_floor_th: float = 1.5       # deg : cap recalé sur MA carte alors que la boussole marche
+    sm_own_min_sth: float = 1.5        # deg : sans GPS, cap recalé sur MA carte seulement au-delà de cette incertitude
+
+    # ================================================================================== ESTIMATEUR DE POSE (estimator.py)
     gps_meas_sigma: float = 0.7        # bruit blanc résiduel sur le GPS (tout le gros du bruit est dans le biais)
     compass_meas_sigma: float = math.radians(0.7)
     landmark_sigma_r: float = 2.5
@@ -60,161 +203,24 @@ class Params:
     odo_th_coupling: bool = True       # la mesure odométrique (direction du déplacement, bruit 8°) corrige aussi le cap
     shock_vel_var: float = 1.0         # px² : incertitude ajoutée à la vitesse quand l'odomètre contredit le modèle
 
-    # ---- carte ------------------------------------------------------------------------------------
-    resolution: float = 8.0
-    chunk: int = 16
-    ev_free: int = -1
-    ev_hit: int = 3
-    max_pose_sigma_for_mapping: float = 14.0
-    map_margin_cell: float = 1.0       # rayons libres arrêtés à map_margin_cell cellules du mur (/ sin incidence)
-    map_margin_k: float = 0.0          # rayons libres arrêtés avant l'impact de k x (décalage dû à la pose) / sin(incidence)
-    map_margin_max: float = 60.0       # px
-    map_lock: int = 12                 # |log-odds| de MA couche à partir duquel une cellule est certaine (mur / vide) :
-                                       # seuls des rayons fiables la contredisent
-    map_rel_range: float = 200.0       # px : rayon fiable = impact continu, à moins de ça ...
-    map_rel_sin: float = 0.5           # ... et incidence franche (sin de l'angle rayon / mur)
-    map_far_buffer: float = 16.0       # px : un rayon sans impact n'écrit pas de libre dans les 2 cellules avant sa portée
-    map_far_hit: float = 250.0         # px : impact plus loin que ça : poids 1 (décalage latéral dû au cap)
-    # intégration d'un scan seulement si le drone a bougé depuis le dernier scan intégré (relais, base, drone bloqué :
-    # rien de neuf à voir, et des scans répétés du même point partagent la même erreur de pose -> surconfiance)
-    int_move_px: float = 6.0           # px parcourus ...
-    int_turn_deg: float = 4.0          # ... ou degrés tournés ...
-    int_max_period: int = 10           # ... sinon au plus tard tous les N pas (la scène bouge : drones, blessés)
-    # recalage scan -> carte (scanmatch.py)
-    sm_enabled: bool = True
-    sm_field_period: int = 10          # pas : champs lissés de la carte recalculés à cette cadence
-    sm_pose_period: int = 6            # pas : recalage en position (les autres pas : cap seul)
-    sm_occ_sat: float = 10.0           # log-odds : mur « sûr » (saturation du champ d'occupation)
-    sm_min_points: int = 30
-    sm_min_score: float = 0.5          # occupation moyenne aux impacts après recalage
-    sm_max_dth: float = 8.0            # deg : correction max acceptée
-    sm_max_dxy: float = 15.0           # px
-    sm_res_floor: float = 0.15         # plancher de l'écart-type des résidus (occupation, sans unité)
-    sm_trim: float = 0.2               # part des impacts au plus grand résidu ignorés à chaque itération (zones neuves,
-                                       # objets mobiles non masqués) ; 0 = tous
-    sm_n_eff: int = 10                # points réellement indépendants (erreurs de carte corrélées)
-    sm_floor_xy: float = 2.5           # px : plancher de la mesure (la carte des autres a sa propre erreur)
-    sm_floor_th: float = 0.7           # deg
-    sm_own_floor_th: float = 1.5       # deg : cap recalé sur MA carte alors que la boussole marche
-    sm_own_min_sth: float = 1.5        # deg : sans GPS, cap recalé sur MA carte seulement au-delà de cette incertitude
-    # capteur sémantique (drone_semantic_sensor.py) : distance + N(2.5, 1) (biais +2,5 px, écart-type 1 :
-    # np.random.normal(2.5) prend 2.5 comme MOYENNE), angle exact mais discrétisé (35 rayons, 10,3°) ;
-    # la distance va jusqu'à la SURFACE du blessé (rayon 12)
-    sem_dist_bias: float = 2.5
-    sem_sigma_r: float = 2.0
-    sem_sigma_b: float = 0.05          # rad (~3° : écart-type d'une erreur uniforme de ±5°)
-    wounded_radius: float = 12.0
-    # amas suspects (pathing.frontiers) : petit tas « mur » isolé de la taille d'un blessé (diamètre 24 px = 3 cellules)
-    blob_max_cells: int = 16           # cellules occupées au plus
-    blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
-    check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
-                                       # 200 px, 35 rayons : un blessé y est vu à coup sûr)
-
-    # ---- planification --------------------------------------------------------------------------
-    inflate_cells: int = 2             # gonflage des obstacles (cellules) : contrainte dure (16 px + rayon du drone)
-    wall_cost_cells: float = 6.0       # coût de proximité des murs jusqu'à 6 cellules (48 px) : reste au milieu des couloirs
-    wall_cost: float = 6.0             # surcoût max (collé au mur)
-    los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
-    inflate_cells_tight: int = 1       # repli si le but est injoignable
-    unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
-    frontier_min_cells: int = 3
-    frontier_wounded_clear: float = 52.0   # px : pas de frontière collée à un blessé connu (son ombre lidar)
-    replan_period: int = 30          # l'allocation doit suivre les cartes et objets gossipés, pas seulement les blocages
-    switch_gain: float = 0.75          # une nouvelle cible doit coûter < 75 % de l'actuelle pour la remplacer
-
-    # ---- contrôle ---------------------------------------------------------------------------------
-    v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
-    v_carry: float = 2.5
-    brake_frac: float = 0.7            # part de l'accélération max réservée au freinage
-    lookahead: float = 45.0
-    wall_margin: float = 14.0
-    repulse_dist: float = 28.0
-    vel_time_const: float = 6.0        # pas : constante de temps de l'asservissement de vitesse
-
-    # ---- équipe / réseau (teamplan.py) ----------------------------------------------------------
-    # unités de coût : longueur de chemin en cellules (8 px) pondérée par le coût du terrain
-    link_range: float = 220.0          # px : écart max entre deux maillons du réseau (radio 250 px, marge)
-    team_fresh: int = 100              # pas : un drone non entendu depuis plus longtemps est hors de mon réseau
-    team_min_for_base: int = 4         # à partir de N drones libres, l'un reste posté à la base
-    team_max_frontiers: int = 4        # binômes d'exploration reliés au réseau, au plus
-    team_max_excursions: int = 2       # binômes (ou solos) hors réseau, au plus : le réseau se scinde en 3 morceaux max
-    frontier_spacing: float = 150.0    # px : deux binômes ne visent pas des frontières plus proches que ça
-    frontier_size_gain: float = 2.0    # une grande frontière passe devant une petite un peu plus proche
-    standby_ring: float = 110.0        # px : base et réserve en anneau autour du centre, pas sur son point d'accès
-    wounded_bonus: float = 80.0        # un blessé passe devant une frontière (en coût de chemin)
-    sticky_radius: float = 60.0        # px : même tâche si la cible a bougé de moins que ça
-    sticky_gain: float = 0.6           # hystérésis : coût de la tâche déjà annoncée x 0.6 ...
-    sticky_bonus: float = 20.0         # ... moins ce bonus (5 : les relais et la base tournaient à chaque plan)
-    follow_dist: float = 70.0          # px : le suiveur se tient à cette distance derrière le meneur
-    pair_max: float = 160.0            # px : au-delà, le meneur attend son suiveur
-    follow_replan: int = 12            # pas : rafraîchissement de la route du suiveur
-    topo_period: int = 40              # pas : la carte topologique est reconstruite à cette cadence (~8 ms)
-    topo_room_core: float = 48.0       # px : noyau de pièce = libre à plus de ça d'un mur connu (topo.py).
-                                       # Les cartes du dépôt ont des ouvertures de 70-170 px : 36 (prototype) fusionnait
-                                       # tout sur MapMedium02 ; 48 validé sur la vérité terrain (56 fusionne le hall)
-    explore_switch_penalty: float = 60.0  # teamplan (étape 5) : surcoût d'un blessé pour un drone qui explore :
-                                          # il ne quitte sa voie que si c'est nettement rentable
-    region_sticky_gain: float = 0.5    # un meneur garde la région qu'il explore tant qu'elle est ouverte
-    relay_snap_cells: int = 8          # un relais peut être décalé de 8 cellules (64 px) pour sortir des passages :
-                                       # la radio traverse les murs, il n'a pas besoin d'être sur le chemin
-    relay_spacing: float = 200.0       # px : écart entre maillons de la chaîne (avant décalage) ...
-    relay_link_max: float = 235.0      # ... et écart max après décalage (radio 250 px)
-    # allocation : "plan" = chacun applique sa ligne du plan d'équipe ; "tasks" = tâches à un seul élu (blessés, zones
-    # à explorer) générées au fil de l'eau, une règle d'arbitrage unique (tasks.py), sans plan global
-    alloc_mode: str = "plan"
-    zone_size: float = 160.0           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
-    lease: int = 10
-    claim_margin: float = 40.0         # px
-    stall_bid_rate: float = 5.0        # px par pas : l'enchère monte quand le chemin restant ne baisse plus (> 10 pas)
-    cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
-    comp_fresh: int = 30               # pas : état d'un drone assez récent pour le compter dans MON réseau connexe
-    comp_link: float = 240.0           # px : lien prévu entre deux drones (positions annoncées extrapolées)
-    claim_radius: float = 200.0        # px : frontière déjà prise par un drone d'un AUTRE réseau (sa cible / position)
-    claim_penalty: float = 120.0       # surcoût de ces frontières (en coût de chemin)
-    lane_region_bonus: float = 60.0    # exploration en profondeur : on finit la pièce où l'on est avant d'en changer
-    lane_sticky_radius: float = 150.0  # px : on garde sa voie d'exploration si la frontière visée est encore là
-    lane_sticky_bonus: float = 80.0    # (40 : meneur et suiveur d'un binôme s'échangeaient les rôles)
-    explore_refresh: int = 10          # pas : un meneur recible la frontière ouverte la plus proche de lui
-    max_lanes: int = 6                 # voies d'exploration (meneurs) au plus
-    lane_share: float = 0.5            # part des drones libres d'un réseau qui mènent une voie d'exploration (le reste :
-                                       # relais nécessaires, suiveurs, blessés, base ; les drones en trop explorent aussi)
-    drop_offset: float = 40.0          # px : dépose du blessé derrière la porte, côté pièce parente
-    small_net: int = 3                 # réseau de moins de N drones libres (isolé, binôme) ...
-    small_net_wounded_cost: float = 50.0   # ... : il ne quitte sa voie que pour un blessé à moins de ce coût (~400 px)
-
-    # ---- missions ----------------------------------------------------------------------------------
-    grasp_dist: float = 32.0
-    rescue_approach_dist: float = 120.0  # centre de secours vu plus près : on fonce dessus à vue (le blessé est sauvé au contact)
-    rescue_approach_speed: float = 1.2
-    rescue_spin_dist: float = 30.0     # centre plus près que ça ...
-    rescue_spin_after: int = 60        # ... depuis N pas sans sauvetage : on tourne sur place (secours si le cap ne suffit pas)
-    rot_gain: float = 3.0              # rotation = gain x erreur de cap (0,176 rad/pas pour 1 : gain 3 -> ~50 % par pas)
-    carry_track_period: int = 15       # pas : la piste du blessé porté suit le porteur
-    # ---- saisie, priorités de passage, passage de relais du blessé ------------------------------
-    grasp_close_dist: float = 60.0     # px : pince fermée dès cette distance (la saisie se fait au contact)
-    approach_min_speed: float = 1.0    # px/pas : vitesse mini de l'approche finale (heurter un blessé ne coûte rien)
-    approach_mask_deg: float = 30.0    # rayons lidar ignorés autour de la cible (sinon la répulsion nous en écarte)
-    inflate_cells_carry: int = 3       # porteur : le blessé dépasse, on garde plus de marge (repli 2 puis 1)
-    yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
-    yield_path_dist: float = 40.0      # px : ... si la route annoncée de l'autre passe à moins de ça de lui
-    yield_speed: float = 1.5
-    handoff_enabled: bool = False      # désactivé : le donneur reste collé au receveur et ils se bloquent (à reprendre)
-    queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
-    handoff_gain: float = 150.0        # px : un receveur doit être au moins ça plus près du centre que le porteur
-    handoff_range: float = 220.0       # px : et à portée radio du porteur
-    handoff_timeout: int = 200         # pas : passage de relais abandonné au-delà
-    recover_steps: int = 30            # durée de la manœuvre de dégagement après un blocage
-    recover_carry_turn: float = 60.0   # deg : en portant, rotation bornée pendant le dégagement (sens alterné)
-    carry_heading_tol: float = 20.0    # deg : le cap du porteur ne suit la route qu'au-delà de cet écart
-    explore_take_dist: float = 90.0    # px : un meneur aussi près d'un blessé libre le prend lui-même
-    drop_check_steps: int = 20         # après une dépose, un blessé encore visible n'est PAS sauvé
-    drop_self_ban: int = 300           # pas : après une dépose devant une porte, le déposeur ne reprend pas ce blessé
-    wounded_claim_time: int = 300      # pas : blessé réservé par le dernier état connu d'un drone hors de mon réseau
-    home_window: int = 2500            # pas avant la fin à partir desquels on évalue le retour au départ
-    home_speed_frac: float = 0.6       # vitesse moyenne de retour (freinages, virages, croisements) / v_cruise
-    home_margin: int = 120             # pas de marge
-    # ---- blessés imaginaires (pistes périmées, blessés mobiles) ---------------------------------------
-    vanish_check_dist: float = 110.0   # px : un blessé connu plus près que ça, en vue directe (lidar) et absent ...
-    vanish_checks: int = 4             # ... à N contrôles consécutifs (un pas sur deux) est retiré de la carte
-    wounded_lm_gap: int = 10           # pas : sans GPS, recalage sur un même blessé fixe au plus tous les N pas
-    grasp_clear_radius: float = 80.0   # px : à la saisie, les blessés connus non vus autour du saisi sont des doublons
+    # ================================================================================== SIMULATEUR (ne pas régler)
+    # Valeurs MESURÉES ou lues dans le simulateur : à revérifier seulement si sa version change.
+    # ---- dynamique du drone (unités : px, pas de simulation) -----------------------------------------------------
+    # Un pas de simulation = 10 micro-pas pymunk de 0,1 s (playground.step), soit 1 s de physique ;
+    # la force n'est appliquée que pendant le 1er micro-pas (pymunk la remet à zéro). Valeurs mesurées
+    # en boucle ouverte sur le vrai simulateur (forward = 1, rotation = 1).
+    accel_per_cmd: float = 0.55        # px/pas^2 pour forward = 1 (300 N / 50 kg * 0.1 s ~ 0.6, moins le frottement)
+    accel_per_cmd_carry: float = 0.18  # en portant : blessé de 100 kg accroché au drone de 50 kg -> masse x3
+    drag: float = 0.95                 # SPACE_DAMPING par seconde de physique = par pas
+    ang_per_cmd: float = 0.176         # rad/pas pour rotation = 1 (ANGULAR_VELOCITY * ANGULAR_SPEED_RATIO * 1 s)
+    robot_radius: float = 10.0
+    # ---- bruit des capteurs (drone_sensors.py) -------------------------------------------------------------------
+    gps_phi: float = 0.98
+    gps_sigma: float = 5.0
+    compass_phi: float = 0.98
+    compass_sigma: float = math.radians(4.0)
+    odom_sigma_dist: float = 0.2
+    odom_sigma_alpha: float = math.radians(8.0)
+    odom_sigma_theta: float = math.radians(1.0)
+    lidar_sigma: float = 2.5           # drone_lidar.py : N(0, 2.5) sur TOUS les rayons (y compris sans impact : 300 + bruit)
+    lidar_max_range: float = 300.0

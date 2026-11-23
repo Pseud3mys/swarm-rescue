@@ -23,7 +23,7 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Hystérésis de voie / binôme / tâche | `teamplan.plan` (`lane_sticky_*`, `sticky_gain/bonus`, `keep` des voies), `brain._refresh_explore` (`switch_gain`) | garder sa tâche si l'autre n'est pas nettement meilleure | normal dans une enchère (marge du tenant) |
 | Réseau connexe deviné | `network.py`, `teamplan.component` (`comp_fresh` 30 pas, `comp_link` 240 px) | équipe du plan = états reçus récents + liens entendus / prévus par la distance | mesuré faux dans 2/3 des plans ; appartenance par accusés de réception |
 | Plan d'équipe recalculé par chaque drone | `brain._replan` → `teamplan.plan` | même algorithme sur des vues différentes → 13-17 % de rôles divergents | plan = proposition de postes + enchères |
-| Réserve pour blessés, drone posté à la base | `teamplan.plan` (`reserve_w`, `n_base`, `team_min_for_base`) | un nouveau blessé change le budget de rôles → redistribution (`wounded-change`) | allocation incrémentale |
+| Réserve pour blessés, drone posté à la base | `teamplan.plan` (`reserve_w` ; `n_base` = 1 si au moins 6 drones libres, en dur) | un nouveau blessé change le budget de rôles → redistribution (`wounded-change`) | allocation incrémentale |
 | Petit réseau | `teamplan.plan` (`small_net`, `small_net_wounded_cost`) | isolé / binôme : pas de dépose, réserve seulement pour un blessé proche | |
 | Explorateur prioritaire sur relais | `teamplan.plan` (`relay_budget`) | les relais ne sont pris que parmi les non-explorateurs | |
 | Suiveur | `teamplan.plan` étape 4, `brain._refresh_follow`, `_no_follow` | drone libre le plus proche du meneur ; un autre suiveur plus proche → je laisse 60 pas | |

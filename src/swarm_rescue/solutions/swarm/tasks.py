@@ -11,7 +11,8 @@ Identité (pas de rayon) :
     déterministe : mêmes pistes -> même identifiant chez tous) ;
   - zone à explorer : une frontière CONNEXE (PlanGrid.frontiers) ; ("z", i, j) = case de `zone_size` px de sa plus
     petite cellule (même identité chez tous les drones qui ont la même carte ; deux frontières = deux explorateurs) ;
-  - meneur suivi (mode plan) : ("f", meneur).
+  - meneur suivi (mode plan) : ("f", meneur) ; tâches de connectivité (mode tasks, `conn_tasks`) : ("k", meneur)
+    garder connecté un meneur isolé, ("b", groupe, groupe) pont entre deux groupes radio.
 
 Règle (la même pour tous, sur la même grandeur) : enchère = coût de MON chemin jusqu'à CETTE tâche (px, carte et
 murs compris). Une tâche revient à la plus petite enchère, puis au plus petit identifiant. Le tenant la garde tant
@@ -74,7 +75,41 @@ def mine(tid: tuple, my_cost: float, me: int, holder: Optional[AgentState], hold
     return my_cost < holder.bid - margin
 
 
-def build(world, grid, p, banned, t: int) -> list:
+def _connectivity(world, grid, p, t, book, net, me) -> list:
+    """Tâches de connectivité, déduites du graphe radio RÉELLEMENT entendu (`net` : liens heard des états < lease) :
+      - ("k", meneur) : garder connecté un meneur qui tient une zone et n'a pas plus d'un lien réel (binôme de sécurité :
+        il voit s'il entre dans une zone mortelle ou sans radio) ; inutile en région dense ;
+      - ("b", a, b) : pont entre mon groupe et un autre groupe connu, à tâches actives, quand un seul drone suffit
+        (les deux drones les plus proches de chaque groupe à moins de 2 portées) : point milieu.
+    Elles disparaissent d'elles-mêmes quand le graphe se reconnecte (mule de données, autre drone)."""
+    res = grid.m.res
+    out = []
+    deg = {n: len(net.neighbors(n)) for n in net.nodes}
+    for tid, a in book.items():
+        if tid[0] == "z" and deg.get(a.origin, 0) <= 1:
+            c = grid.cost_to(np.array(a.pos))
+            if math.isfinite(c):
+                out.append((c * res + p.conn_pref, c * res, ("k", a.origin),
+                            Mission(MissionKind.FOLLOW, (float(a.pos[0]), float(a.pos[1])), t, a.origin)))
+    comps = net.components()
+    mine = next((c for c in comps if me in c), {me})
+    busy = {a.origin for a in book.values()}
+    for other in comps:
+        if other is mine or not (other & busy):
+            continue
+        pa = min(((x, y) for x in mine for y in other if x in net.nodes and y in net.nodes),
+                 key=lambda q: math.dist(net.nodes[q[0]], net.nodes[q[1]]), default=None)
+        if pa is None or math.dist(net.nodes[pa[0]], net.nodes[pa[1]]) > 2 * p.comp_link:
+            continue
+        mid = (np.array(net.nodes[pa[0]]) + np.array(net.nodes[pa[1]])) / 2.0
+        c = grid.cost_to(mid)
+        if math.isfinite(c):
+            out.append((c * res + p.conn_pref, c * res, ("b", min(mine), min(other)),
+                        Mission(MissionKind.RELAY, (float(mid[0]), float(mid[1])), t)))
+    return out
+
+
+def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int = -1) -> list:
     """Tâches visibles d'ici : [(préférence, coût, tid, mission)]. `coût` = longueur pondérée de MON chemin (px) : la
     grandeur ARBITRÉE entre drones (enchère). `préférence` = coût moins les bonus (blessé prioritaire, grande frontière) :
     seulement l'ordre de MES choix, jamais comparée à l'enchère d'un autre (un bonus rendait les coûts négatifs :
@@ -115,6 +150,16 @@ def build(world, grid, p, banned, t: int) -> list:
         score = (fx.cost - p.frontier_size_gain * sum(m.size for m in members)) * res
         if tid not in zones or fx.cost * res < zones[tid][1]:
             zones[tid] = (score, fx.cost * res, tid, Mission(MissionKind.EXPLORE, (float(xy[0]), float(xy[1])), t))
+    book = book or {}
+    held = [(a.mission.target, a.origin) for tid, a in book.items() if tid[0] == "z" and a.mission.target is not None]
+    for tid, z in list(zones.items()):
+        # information complémentaire (Burgard et al. 2005) : une zone proche de celle d'un autre explorateur rapporte
+        # moins de nouveau (son lidar en couvrira une partie) -> préférence plus haute, en proportion du recouvrement
+        if p.burgard_gain > 0.0:
+            gain = sum(max(0.0, 1.0 - math.dist(z[3].target, q) / p.burgard_range) for q, _ in held)
+            zones[tid] = (z[0] + p.burgard_gain * gain,) + z[1:]
     out += list(zones.values())
+    if p.conn_tasks and net is not None:
+        out += _connectivity(world, grid, p, t, book, net, me)
     out.sort(key=lambda x: (x[0], x[2]))
     return out

@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--zones", nargs="*", default=[])
     ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
     ap.add_argument("--every", type=int, default=2, help="une image tous les N pas")
+    ap.add_argument("--idle", type=int, default=0, help="arrêt si ni exploration ni sauvetage ne progresse pendant N pas")
     ap.add_argument("--tag", default="run")
     ap.add_argument("--out", default="debug_export/videos")
     a = ap.parse_args()
@@ -59,7 +60,9 @@ def main():
     pyglet.options.dpi_scaling = "real"
 
     the_map = find_map(a.map)(drone_type=SwarmDrone, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
-    the_map._max_timestep_limit = a.steps
+    if a.steps > 0:                                    # 0 : limite de la carte (fin de partie)
+        the_map._max_timestep_limit = a.steps
+    the_map._max_walltime_limit = 10 ** 9              # pas de limite de temps réel : la vidéo ralentit le calcul
     em = the_map.explored_map
     upd0 = em.update_drones
     S = {"t": 0, "view": None, "vw": None, "wall": None}
@@ -76,6 +79,16 @@ def main():
         upd0(drones)
         S["t"] += 1
         t = S["t"]
+        g = S.get("gui")
+        if g is not None and g._rescued_number != S.get("n_resc", 0):
+            S["n_resc"] = g._rescued_number
+            S.setdefault("rescues", []).append(t)
+        if a.idle and g is not None and t % 100 == 0:   # partie finie de fait : plus rien ne progresse
+            sc, rr = em.score(), g._rescued_number
+            if sc > S.get("sc", -1) + 0.005 or rr != S.get("rr"):
+                S["sc"], S["rr"], S["t_prog"] = sc, rr, t
+            elif t - S.get("t_prog", t) >= a.idle:
+                g._max_timestep_limit = g._elapsed_timestep
         ds = [d for d in drones if getattr(d, "_brain", None) is not None]
         if not ds:
             return
@@ -140,13 +153,16 @@ def main():
 
     em.update_drones = upd
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
+    S["gui"] = gui
     em.reset()
     gui.run()
     if S["vw"] is not None:
         S["vw"].release()
-    json.dump(dict(missions=miss, wall_events=events),
+    summary = dict(steps=S["t"], rescued=int(gui._rescued_number), total=int(the_map.number_wounded_persons),
+                   rescues=S.get("rescues", []), explo=round(em.score() * 100, 1))
+    json.dump(dict(summary=summary, missions=miss, wall_events=events),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
-    print("DONE", a.tag, "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
+    print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
           "explo", round(em.score() * 100, 1))
 
 

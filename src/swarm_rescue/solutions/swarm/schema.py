@@ -153,13 +153,6 @@ class Packet:
     obj_ranges: tuple = ()              # ((origin, lo, hi), ...) : TOUS les objets de origin de tampon dans (lo, hi]
     map_ranges: tuple = ()              # idem pour les tuiles
 
-    def approx_bytes(self) -> int:
-        n = 8 * 2 * MAX_ORIGINS + 8 * len(self.digest.agent_seq) + 12 * (len(self.obj_ranges) + len(self.map_ranges))
-        n += sum(72 + 24 * len(a.route) for a in self.agents)
-        n += 64 * len(self.objects)
-        n += sum(16 + (p.data.nbytes if p.data is not None else 1) for p in self.patches)
-        return n
-
 
 # ---------------------------------------------------------------------------
 # Types d'interface entre algorithmes (non transmis par radio)

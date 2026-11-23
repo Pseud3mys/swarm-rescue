@@ -50,41 +50,6 @@ def from_info(Y, y) -> tuple[np.ndarray, np.ndarray]:
     return P @ y, P
 
 
-def fuse_independent(items: Iterable[tuple]) -> Optional[tuple[np.ndarray, np.ndarray]]:
-    """Fusion bayésienne de gaussiennes indépendantes : somme des informations."""
-    Y, y, n = np.zeros((2, 2)), np.zeros(2), 0
-    for mu, P in items:
-        Yi, yi = to_info(mu, P)
-        Y += Yi
-        y += yi
-        n += 1
-    return from_info(Y, y) if n else None
-
-
-def remove_contribution(mu, P, mu_i, P_i) -> Optional[tuple[np.ndarray, np.ndarray]]:
-    """Estimation globale moins une contribution indépendante (ex. la mienne). None si mal conditionné."""
-    Y, y = to_info(mu, P)
-    Yi, yi = to_info(mu_i, P_i)
-    Yr = Y - Yi
-    if np.linalg.eigvalsh(Yr).min() <= 1e-9:
-        return None
-    return from_info(Yr, y - yi)
-
-
-def covariance_intersection(a: tuple, b: tuple, n_grid: int = 11) -> tuple[np.ndarray, np.ndarray]:
-    """Fusion prudente de deux estimations de corrélation inconnue (poids choisi pour minimiser det(P))."""
-    Ya, ya = to_info(*a)
-    Yb, yb = to_info(*b)
-    best = None
-    for w in np.linspace(0.0, 1.0, n_grid):
-        Y = w * Ya + (1 - w) * Yb
-        d = np.linalg.det(Y)
-        if best is None or d > best[0]:
-            best = (d, w)
-    w = best[1]
-    return from_info(w * Ya + (1 - w) * Yb, w * ya + (1 - w) * yb)
-
-
 def kalman_update(mu, P, z, R, floor_var: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """Mise à jour d'un point fixe par une mesure z ~ N(point, R), avec plancher de variance (biais commun)."""
     mu, P, z = np.asarray(mu, float), np.asarray(P, float), np.asarray(z, float)

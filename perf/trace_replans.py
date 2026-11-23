@@ -107,10 +107,12 @@ def main():
     def resolve(self, t, pose):
         before = self.mission
         win, bid = None, float("nan")
-        if hasattr(self, "_claims"):                    # version à réservations : qui gagne, avec quelles enchères
-            from swarm_rescue.solutions.swarm import claims as cl
+        from swarm_rescue.solutions.swarm import tasks as tk   # règle unique : qui tient ma tâche mieux que moi
+        tid = self._task if self.p.alloc_mode == "tasks" else self._my_task()
+        if tid:
             bid = self._bid(pose)
-            win = cl.outbid(before, bid, self.me, self._claims(t), self.p.frontier_spacing, True, self.p.claim_margin)
+            h = tk.claims(self.world.others(), self.me, t, self.p.lease).get(tid)
+            win = None if tk.mine(tid, bid, self.me, h, True, self.p.claim_margin) else h
         resolve0(self, t, pose)
         if win is not None or (self.mission is not before and self.mission.kind.name == "IDLE"):
             CONFL.append((t, self.me, before.kind.name, before.target and tuple(round(v) for v in before.target),
