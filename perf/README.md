@@ -1,0 +1,64 @@
+# perf/ : mesurer vite le temps de calcul et la qualité (pour humains et agents IA)
+
+À lancer depuis la racine du dépôt avec le venv (`.venv312\Scripts\python.exe`). Tout est **sans fenêtre** (le
+simulateur tourne en `headless`, la fenêtre de debug est rendue hors écran). Les scripts ne modifient pas le code :
+les réglages se changent en ligne de commande (`--set champ=valeur`, champs de `src/swarm_rescue/solutions/swarm/config.py`).
+
+## Scripts
+
+| Script | Usage | Durée (10 drones) |
+|---|---|---|
+| `bench.py` | temps par pas (drones / debug / simulateur) + qualité (pose, carte, exploration). Une ligne `RESULT {json}` à comparer avant / après | ~1 min / 300 pas |
+| `bench.py --profile` | + cProfile : top des fonctions **de la solution** (cumul et temps propre) | ~1,5 min / 300 pas |
+| `bench.py --debug` | + coût de la fenêtre de debug (chemin `update()` réel, comme en direct) | +10 % |
+| `record_debug.py` | vidéo de l'écran de debug + journal des missions (hésitations) + événements « libre écrit dans un mur » | ~6 min / 1000 pas |
+| `hesitations.py log.json` | changements de mission / cible, allers-retours A→B→A | instantané |
+
+```powershell
+python perf/bench.py                                         # MapMedium02, 300 pas, graine 7
+python perf/bench.py --map MapFinal_2025_26_02 --steps 300   # grande carte (1700x1100)
+python perf/bench.py --zones NO_GPS_ZONE                     # zone sans GPS du simulateur (GPS + boussole coupés)
+python perf/bench.py --set sm_trim=0 --set int_move_px=0     # même partie, autre réglage
+python perf/bench.py --profile
+python perf/record_debug.py --tag apres --out debug_export/videos
+python perf/hesitations.py debug_export/videos/log_apres_seed7.json
+```
+
+**Avant un gros changement de code** : `python perf/bench.py --steps 300` avant et après (même graine), comparer
+`drones_total_ms`, `pos_err`, `wall_bad_pct`, `explo`. Une seule graine est bruitée (la trajectoire diverge dès
+que le code change) : pour une conclusion sur la qualité, 2 graines minimum (`--seed 7`, `--seed 11`) et 1000 pas.
+Rester court (300 pas) pour le temps de calcul : il est stable d'une graine à l'autre à ±10 %.
+
+Plusieurs runs en parallèle faussent les temps (CPU partagé) mais pas la qualité.
+
+## Conclusions mesurées (2026-11-23, MapMedium02, 10 drones, machine de dev)
+
+Temps par pas de simulation, tous drones confondus (`bench.py --debug`, 150-300 pas) :
+
+| poste | ms/pas | part |
+|---|---|---|
+| **code des drones** (`Brain.timing`) | 125-185 | **~60-70 %** |
+| &nbsp;&nbsp;plan (replanification, plan d'équipe, A*) | 50-70 | |
+| &nbsp;&nbsp;map (perception, recalage scan, amers) | 45-65 | |
+| &nbsp;&nbsp;est (gossip entrant, EKF) | 18-30 | |
+| &nbsp;&nbsp;ctl (contrôle, paquet radio sortant) | 12-25 | |
+| simulateur (physique, capteurs, boucle arcade dont ~15 % de `sleep` interne) | 50-120 | ~20-30 % |
+| fenêtre de debug en direct | 25-45 | ~10-15 % |
+
+- **Grande carte (1700x1100)** : même ordre au début, mais `plan` grandit avec la carte explorée (77 ms vs 50 ms
+  à 150 pas) : grilles de planification et topologie sur toute la carte. Le debug n'y est pour rien (~35 ms).
+- **Le coût des drones est diffus** : pas de point chaud unique. Plus gros postes au profileur : `teamplan.plan`
+  (~68 ms par appel, recalculé par CHACUN des drones du réseau), `comms._lagging` (gossip, beaucoup de petits
+  tableaux numpy), `scanmatch._match`, `perception.integrate`, `pathing.solve`. Un gain important demanderait un
+  changement de structure (ex. plan d'équipe calculé une fois par réseau et diffusé), pas des micro-optimisations.
+- Micro-optimisations faites : `gridmap.world_to_cell` (np.minimum/np.maximum au lieu de np.clip : 2x), `comms._lagging`
+  (ensemble Python au lieu de np.isin). Règle : sur des tableaux de ~10 éléments, numpy coûte surtout son appel.
+- **Fenêtre de debug** : ~2/3 du coût est la repeinte Qt (`processEvents`), le reste `ScatterPlotItem.setData`.
+  Un seul morceau dessiné par pas (grand panneau 1 pas sur 3, petits panneaux à tour de rôle).
+- Intégration des scans conditionnée au mouvement (`int_move_px`, `int_turn_deg`, `int_max_period`) :
+  -40 % d'appels à `perception.integrate`, carte au moins aussi précise.
+
+Qualité (2 graines, 1000 pas, avec / sans zone GPS) : rejet des 20 % pires correspondances du recalage
+(`sm_trim`) + intégration au mouvement → murs à > 8 px du vrai mur 6-8 % → 1-6 %, pose inchangée (dans le bruit).
+Cellules libres en plein mur : épisodes ponctuels (drone tourné par un choc, cap faux 12° pendant 70 pas) →
+correction `rot_drift_*` dans `estimator.predict` (à remplacer à terme par un état de perturbation ω_ext).

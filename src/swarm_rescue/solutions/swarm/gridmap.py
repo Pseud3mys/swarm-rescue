@@ -60,7 +60,9 @@ class ChunkedMap:
     def world_to_cell(self, xy) -> tuple[np.ndarray, np.ndarray]:
         xy = np.asarray(xy, dtype=float).reshape(-1, 2)
         idx = np.floor((xy + self.half) / self.res).astype(int)
-        return (np.clip(idx[:, 0], 0, self.W - 1), np.clip(idx[:, 1], 0, self.H - 1))
+        # ufuncs directes : np.clip passe par une couche Python, ~3x plus lente sur les petits tableaux (appel très
+        # fréquent : rayons, objets, blocages ; cf. perf/README.md)
+        return (np.minimum(np.maximum(idx[:, 0], 0), self.W - 1), np.minimum(np.maximum(idx[:, 1], 0), self.H - 1))
 
     def cell_to_world(self, ix, iy) -> np.ndarray:
         c = np.stack((np.asarray(ix), np.asarray(iy)), axis=-1).astype(float)

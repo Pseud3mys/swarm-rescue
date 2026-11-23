@@ -116,8 +116,8 @@ class Gossip:
             if not behind.any():
                 continue
             a = w.agents.get(P)
-            hp = a.heard if a is not None and t - a.t <= 2 else ()
-            cand = np.isin(ida, hp) & (ida != P)
+            hp = set(a.heard) if a is not None and t - a.t <= 2 else ()
+            cand = np.fromiter((i in hp and i != P for i in ids), bool, len(ids))   # np.isin : lent sur ~10 éléments
             best = np.maximum(key_me, key[cand].max(axis=0)) if cand.any() else key_me
             best_id = np.where(best == key_me, me, -1)
             stalled = t - prog[1] > cfg.stall

@@ -1,0 +1,153 @@
+"""Vidéo de l'ÉCRAN DE DEBUG (SwarmDebugView rendu hors écran, tous les panneaux redessinés à chaque image) +
+journal des missions / cibles (hésitations) + événements « libre écrit dans un vrai mur ».
+
+    python perf/record_debug.py --seed 7 --steps 1000 --out debug_export/videos
+    python perf/record_debug.py --set sm_trim=0 --set int_move_px=0 --set int_max_period=0 --set rot_drift_deg=1e9 \
+        --tag avant                                   # même partie avec les anciens réglages
+
+Sorties dans --out : debug_<tag>_seed<N>.avi (MJPG, 30 im/s, une image tous les --every pas),
+log_<tag>_seed<N>.json (missions : [t, drone, mission, cible, vraie position] à chaque changement ; wall_events).
+En-tête de chaque image : pas, et drones dont le cap estimé est faux de plus de 5°. Analyse : perf/hesitations.py.
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import json
+import math
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--map", default="MapMedium02")
+    ap.add_argument("--steps", type=int, default=1000)
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--zones", nargs="*", default=[])
+    ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
+    ap.add_argument("--every", type=int, default=2, help="une image tous les N pas")
+    ap.add_argument("--tag", default="run")
+    ap.add_argument("--out", default="debug_export/videos")
+    a = ap.parse_args()
+    os.environ["SWARM_DEBUG"] = "0"
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+    os.chdir(ROOT)
+    os.makedirs(a.out, exist_ok=True)
+    import cv2
+    import numpy as np
+    import swarm_rescue.solutions.drone as drone_mod
+    from swarm_rescue.solutions.swarm.config import Params
+    from bench import find_map
+
+    ov = {}
+    for kv in a.set:
+        k, v = kv.split("=", 1)
+        ov[k] = type(getattr(Params(), k))(float(v))
+    drone_mod.Params = functools.partial(Params, **ov)
+    from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
+    from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
+    from swarm_rescue.solutions.drone import SwarmDrone
+    from swarm_rescue.solutions.debug_view import SwarmDebugView
+    import pyglet
+    pyglet.options.dpi_scaling = "real"
+
+    the_map = find_map(a.map)(drone_type=SwarmDrone, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
+    the_map._max_timestep_limit = a.steps
+    em = the_map.explored_map
+    upd0 = em.update_drones
+    S = {"t": 0, "view": None, "vw": None, "wall": None}
+    miss, last, events, reported, therr = [], {}, [], {}, {}
+
+    def grab(win):
+        from PySide6.QtGui import QImage
+        img = win.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
+        w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+        arr = np.frombuffer(img.constBits(), np.uint8, count=h * bpl).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3)
+        return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+
+    def upd(drones):
+        upd0(drones)
+        S["t"] += 1
+        t = S["t"]
+        ds = [d for d in drones if getattr(d, "_brain", None) is not None]
+        if not ds:
+            return
+        for d in ds:
+            b = d._brain
+            if d.removed:
+                continue
+            mk = b.mission.kind.name
+            tg = None if b.mission.target is None else [round(float(v)) for v in b.mission.target]
+            pv = last.get(b.me)
+            if pv is None or pv[0] != mk or (tg is None) != (pv[1] is None) or \
+                    (tg is not None and math.hypot(tg[0] - pv[1][0], tg[1] - pv[1][1]) > 40):
+                miss.append((t, b.me, mk, tg, [round(float(v)) for v in d.true_position()]))
+                last[b.me] = (mk, tg)
+            if b.ekf.initialized:
+                therr[b.me] = abs(math.degrees((b.ekf.pose().theta - d.true_angle() + math.pi) % (2 * math.pi)
+                                               - math.pi))
+        if S["wall"] is None and getattr(em, "_map_playground", None) is not None:
+            mp = em._map_playground
+            mp = mp[..., 0] if mp.ndim == 3 else mp
+            S["wall"] = mp < 128
+            S["deep"] = cv2.distanceTransform(S["wall"].astype(np.uint8), cv2.DIST_L2, 5)
+        if S["wall"] is not None and t % 5 == 0:
+            wall, deep = S["wall"], S["deep"]
+            H, W = wall.shape
+            for d in ds:
+                b = d._brain
+                L = b.world.map.layers.get(b.me)
+                if L is None:
+                    continue
+                c = np.argwhere(L <= -3)
+                xy = b.world.map.cell_to_world(c[:, 0], c[:, 1])
+                col = np.clip((xy[:, 0] + W / 2).astype(int), 0, W - 1)
+                row = np.clip((H / 2 - xy[:, 1]).astype(int), 0, H - 1)
+                n = int((wall[row, col] & (deep[row, col] > 4)).sum())
+                if n > reported.get(b.me, 0) + 2:
+                    reported[b.me] = n
+                    events.append(dict(t=t, drone=b.me, n_bad=n, cap_err=round(therr.get(b.me, 0.0), 1)))
+        if S["view"] is None:
+            S["view"] = SwarmDebugView(1)
+            S["view"].update(ds, t)
+            S["view"]._win.setFixedSize(1600, 1000)
+        if t % a.every:
+            return
+        v = S["view"]
+        v._draw_big(ds, t)
+        for i, d in enumerate(ds):
+            v._draw_drone(v._panels[i], d, t)
+        v._app.processEvents()
+        v._restore_gl()
+        fr = grab(v._win)
+        bad = [f"D{k}:{e:.0f}deg" for k, e in sorted(therr.items()) if e > 5]
+        cv2.putText(fr, f"{a.tag} seed {a.seed}  t={t}" + ("   cap faux: " + " ".join(bad) if bad else ""),
+                    (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 220), 2)
+        if S["vw"] is None:
+            S["size"] = (fr.shape[1], fr.shape[0])
+            S["vw"] = cv2.VideoWriter(os.path.join(a.out, f"debug_{a.tag}_seed{a.seed}.avi"),
+                                      cv2.VideoWriter_fourcc(*"MJPG"), 30, S["size"])
+        if (fr.shape[1], fr.shape[0]) != S["size"]:
+            fr = cv2.resize(fr, S["size"])
+        S["vw"].write(fr)
+
+    em.update_drones = upd
+    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
+    em.reset()
+    gui.run()
+    if S["vw"] is not None:
+        S["vw"].release()
+    json.dump(dict(missions=miss, wall_events=events),
+              open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
+    print("DONE", a.tag, "wall_events", events, "mission_changes", len(miss),
+          "explo", round(em.score() * 100, 1))
+
+
+if __name__ == "__main__":
+    main()
