@@ -187,7 +187,8 @@ class LandmarkTracker:
             if est is not None:
                 s_est = math.sqrt(0.5 * (est[1][0] + est[1][2]))
                 gap = self.use_gap if need_fix else self.use_gap_gps
-                allowed = need_fix or (lm.others_pos is not None and s_est < self.gps_use_sigma)
+                allowed = need_fix or (self.p.lm_use_with_gps and lm.others_pos is not None
+                                       and s_est < self.gps_use_sigma)
                 if allowed and t - self._last_use.get(key, -10 ** 9) >= gap                         and self.ekf.update_landmark(est[0], rng, brg, cov_l=fusion.cov_unpack(est[1])):
                     self._last_use[key] = t
                     used += 1

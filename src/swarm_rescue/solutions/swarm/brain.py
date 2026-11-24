@@ -322,6 +322,12 @@ class Brain:
         for o in self.world.objects_view(ObjKind.WOUNDED):
             if o.state == ObjState.SEEN:
                 out.append((o.pos, 14.0 + 2.0 * o.sigma))
+        if self.p.mask_own_carry and self._was_carrying and self._carry_bearing is not None:
+            # MON blessé porté : invisible au sémantique (saisi) et absent des corps connus -> ses points lidar (20-37 px)
+            # servaient de murs au recalage et à ma carte
+            pose = self.ekf.pose()
+            a = pose.theta + self._carry_bearing
+            out.append(((pose.x + 25.0 * math.cos(a), pose.y + 25.0 * math.sin(a)), 20.0))
         return out
 
     def _clear_phantoms(self) -> None:

@@ -2,7 +2,8 @@
 
     python perf/pose_errors.py debug_export/<dossier>/log_<tag>_seed<s>.json
 
-- erreur médiane / p90 / max, avec et sans GPS, en portant ou non ;
+- erreur médiane / p90 / max, avec et sans GPS, en portant ou non, avec et sans radio, et calibrage (erreur / sigma
+  annoncé) ;
 - par drone : erreur max et quand ;
 - épisodes d'erreur > 15 px : début, durée, pic, GPS ou non, et chocs (pertes de santé) dans les 20 pas avant le
   début -> l'erreur suit-elle les chocs ?
@@ -27,12 +28,30 @@ def main():
         print("pas de série 'pose' (journal antérieur)")
         return
     def stats(rows):
+        # calibrage : erreur / sigma annoncé (sigma par axe) ; bien calibré en 2D : médiane 1,18, > 2 : 13 %, > 3 : 1 %
         e = np.array([r[2] for r in rows]) if rows else np.zeros(1)
-        return f"n={len(rows):5d} médiane {np.median(e):5.1f} p90 {np.percentile(e, 90):5.1f} max {e.max():6.1f}"
+        z = e / np.maximum(np.array([r[3] for r in rows]) if rows else np.ones(1), 0.1)
+        return (f"n={len(rows):5d} médiane {np.median(e):5.1f} p90 {np.percentile(e, 90):5.1f} max {e.max():6.1f} | "
+                f"err/sigma médiane {np.median(z):4.2f} >2 {100 * (z > 2).mean():3.0f} % >3 {100 * (z > 3).mean():3.0f} %")
     print("tout         ", stats(P))
     print("avec GPS     ", stats([r for r in P if r[4]]))
     print("sans GPS     ", stats([r for r in P if not r[4]]))
     print("en portant   ", stats([r for r in P if r[5]]))
+    # radio : reconstituée depuis les changements d'état de zone_events (comm), drone par drone
+    sw = collections.defaultdict(list)
+    for t, me, x, y, ch in d.get("zone_events", []):
+        if "comm" in ch:
+            sw[me].append((t, ch["comm"]))
+    if sw:
+        def comm_at(me, t):
+            c = True
+            for tt, v in sw[me]:
+                if tt > t:
+                    break
+                c = v
+            return c
+        print("avec radio   ", stats([r for r in P if comm_at(r[1], r[0])]))
+        print("sans radio   ", stats([r for r in P if not comm_at(r[1], r[0])]))
     by = collections.defaultdict(list)
     for r in P:
         by[r[1]].append(r)

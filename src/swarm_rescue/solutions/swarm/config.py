@@ -185,7 +185,9 @@ class Params:
     # ================================================================================== RECALAGE SCAN -> CARTE (scanmatch.py)
     sm_enabled: bool = True
     sm_field_period: int = 10          # pas : champs lissés de la carte recalculés à cette cadence
-    sm_pose_period: int = 6            # pas : recalage en position (les autres pas : cap seul)
+    sm_pose_period: int = 30           # pas : recalage en position (les autres pas : cap seul). L'erreur de la carte
+                                       # des autres change peu d'un recalage à l'autre : tous les 6 pas, la même erreur
+                                       # comptait comme des mesures indépendantes (perf/pose_errors.py : err/sigma 1,9)
     sm_occ_sat: float = 10.0           # log-odds : mur « sûr » (saturation du champ d'occupation)
     sm_min_points: int = 30
     sm_min_score: float = 0.5          # occupation moyenne aux impacts après recalage
@@ -195,7 +197,8 @@ class Params:
     sm_trim: float = 0.2               # part des impacts au plus grand résidu ignorés à chaque itération (zones neuves,
                                        # objets mobiles non masqués) ; 0 = tous
     sm_n_eff: int = 10                # points réellement indépendants (erreurs de carte corrélées)
-    sm_floor_xy: float = 2.5           # px : plancher de la mesure (la carte des autres a sa propre erreur)
+    sm_floor_xy: float = 4.0           # px : plancher de la mesure (la carte des autres a l'erreur de pose de ceux qui
+                                       # l'ont tracée : ~4-5 px avec GPS)
     sm_floor_th: float = 0.7           # deg
     sm_own_floor_th: float = 1.5       # deg : cap recalé sur MA carte alors que la boussole marche
     sm_own_min_sth: float = 1.5        # deg : sans GPS, cap recalé sur MA carte seulement au-delà de cette incertitude
@@ -203,6 +206,9 @@ class Params:
     # ================================================================================== ESTIMATEUR DE POSE (estimator.py)
     gps_meas_sigma: float = 0.7        # bruit blanc résiduel sur le GPS (tout le gros du bruit est dans le biais)
     compass_meas_sigma: float = math.radians(0.7)
+    mask_own_carry: bool = True        # retirer du lidar MON blessé porté (invisible au sémantique) : recalage, carte
+    lm_use_with_gps: bool = False      # avec GPS : pas de recalage sur les coins (leur position vient des poses de
+                                       # l'essaim, les miennes comprises : compté deux fois, filtre trop confiant)
     landmark_sigma_r: float = 2.5
     landmark_sigma_b: float = math.radians(1.5)
     gate_chi2: float = 11.0
