@@ -1,6 +1,6 @@
-﻿# GraphSLAM with ICP — Report
+# GraphSLAM with ICP — Report
 
-> Besides the questions below, additional work was done in a side project that
+> Besides the questions below, additional work was done all along the course, in a project that
 > fits this course well: an agent for the **Swarm Rescue** challenge, where a team of drones must
 > explore an unknown map and rescue wounded people. The agent was built step by step during the
 > course. It uses ideas from the course (laser scan matching, mapping, localization), and many
@@ -242,143 +242,155 @@ be to also add a key scan when the heading changes a lot (e.g. |Δθ| > 20°).
 
 ---
 
-## 6. Going further — Swarm Rescue agent
+## 6. Additional work — a Swarm Rescue agent
 
-In the Swarm Rescue challenge, a team of 10 drones explores an unknown 2D map, finds wounded people,
-carries them to a rescue center and comes back to a return area before the time limit. Each drone
-runs its own copy of the agent, with no central computer. All sensors are noisy:
+Alongside the practical work, I built an agent for the **Swarm Rescue** challenge over the whole
+course. A team of 10 drones explores an unknown 2D building, finds wounded people, carries them to a
+rescue center and comes back to a return area before the time limit. Each drone runs its own copy of
+the agent, and there is no central computer. All sensors are noisy:
 - a lidar with only 181 rays over 360° (one every 2°), σ = 2.5 px, range 300 px;
 - an odometer whose heading drifts by about 1° per step;
 - a GPS and a compass with a slowly varying bias (≈ 5 px and ≈ 4°). Both are cut in "no-GPS" zones;
 - a semantic sensor that sees wounded people and drones;
 - a radio with limited range, cut in "no-com" zones.
 
-The agent must also run fast enough: with 10 drones, every millisecond per drone counts. The code is
-in `src/swarm_rescue/solutions/swarm/` (about 5000 lines, one file per role, described in its
-`README.md`).
+The agent must also be fast: with 10 drones, every millisecond per drone counts.
 
-Most of the course is used somewhere in the agent:
+The agent grew with the course. Each chapter gave an idea to try on the drones. Every change was then
+measured in the simulator (real pose error against the announced uncertainty, map quality, people
+rescued) and kept only if it helped. Several parts were rewritten when a measure showed a problem, and
+some of these steps are described below.
 
-| Course / practical work | Where it appears in the agent |
+| Course | What it became in the agent |
 |---|---|
-| TP02 Kalman filter | 8-state EKF for the pose (`estimator.py`), Kalman tracks of wounded people and wall corners (`fusion.py`, `world.py`) |
-| TP01/TP05 ICP | scan matching, but **scan-to-map** instead of scan-to-scan (`scanmatch.py`) |
-| TP04 EKF-SLAM | wall corners used as landmarks, but kept outside the state and shared between drones (`landmarks.py`) |
-| TP05 GraphSLAM | not used: the map is incremental (see the limits in 6.1) |
-| TP03 particle filter | not used: the start pose is known from the GPS, so the problem stays unimodal, and 10 drones × N particles would not fit the time budget |
+| Kalman filter | the pose filter of each drone, and the tracks of wounded people and wall corners |
+| ICP | matching the lidar scan against the map instead of against the previous scan |
+| EKF-SLAM | wall corners used as landmarks, shared between drones |
+| GraphSLAM | not used yet: the map is incremental (see the end of 6.1) |
+| Particle filter | not used: the start pose is known from the GPS, and 10 drones × N particles would not fit the time budget |
 
-### 6.1 Pose estimator and mapping (link with this course)
+### 6.1 Localization and mapping (link with this course)
 
-**EKF.** The state is `[x, y, θ, vx, vy, bx, by, bθ]`: pose, last displacement, and the GPS and
-compass biases. The biases are AR(1) states (φ = 0.98), as in the Kalman TP, and they evolve only
-while their sensor works. The motion model was measured on the simulator: the commanded rotation
-is very accurate (0.07°/step against 1°/step for the odometer), so the heading increment fuses the
-two. For the position, the odometer dominates. GPS and compass updates use a χ² gate.
+**Pose filter.** Each drone runs an EKF with 8 states: position, heading, last displacement, and the
+biases of the GPS and of the compass. At first, the GPS and the compass were used as plain noisy
+measurements. Measuring them in the simulator showed that their error is mostly a slowly varying
+bias (correlated over about 50 steps), not white noise. The biases were then added to the state as
+AR(1) processes (φ = 0.98), as in the Kalman practical work, and they only evolve while their sensor
+works. The motion model was measured too: the commanded rotation is very accurate (0.07° per step),
+much better than the odometer heading (1° per step), so the two are fused for the heading.
 
-**Scan matching against the map.** The ICP of this TP is not used as is. With one ray every 2°,
-two neighbouring points are 7 px apart at 200 px, which is more than the lidar noise. Point-to-point
-nearest neighbours are then wrong matches, and they mostly bias the heading. Matching two noisy
-scans also adds their noise. So the scan is matched against the **map**, smoothed at two scales,
-with damped Gauss-Newton on (x, y, θ), in the style of Hector SLAM. As in Q1 of this TP, the
-reference comes from the map and not from the previous scan, so the pose does not drift while the
-drone stays in a known area. Two ideas come directly from the TP:
-- only 80 % of the matches are kept at each iteration (trimmed least squares, the `MATCH_RATIO`
-  of `icp.py`);
-- the Hessian gives a covariance. The result is therefore an EKF measurement and not just a
-  correction. Along a corridor, the direction where the match is degenerate gets a large variance,
-  and the EKF hardly moves along it.
+**Scan matching against the map.** The ICP of this practical work does not work well on these drones.
+With one ray every 2°, two neighbouring points are 7 px apart at 200 px, which is more than the lidar
+noise. Point-to-point nearest neighbours are then often wrong, and they mostly bias the heading. So the
+scan is matched against the **map**, with Gauss-Newton on (x, y, θ), in the style of Hector SLAM. As in
+Q1, the reference is the map and not the previous scan, so the pose does not drift while the drone
+stays in a known area. A first version matched the hits to the nearest wall cell. But walls drawn by
+several drones are 2-3 cells thick, and the match could slide by 8-12 px inside them. Matching against
+a smoothed map, at two scales, fixed this. Two ideas come straight from this practical work:
+- only the best 80 % of the matches are kept at each iteration (the ratio r of section 0);
+- the curvature of the cost gives a covariance, so the result is a real EKF measurement. Along a
+  corridor, the direction where the match is weak gets a large variance, and the filter hardly moves
+  along it.
 
-**Which reference.** Matching a drone on its *own* recent scans confirms itself: it is the drift
-of incremental SLAM again. The full pose is therefore matched only against the walls mapped by the
-**other** drones, which is independent information. A drone's own map is used for the heading
-only, when the heading is really uncertain. Wall corners (two perpendicular segments in the scan)
-are landmarks, as in EKF-SLAM. Each drone estimates them with a covariance and shares them, and a
-drone re-localizes on "the swarm's estimate minus its own contribution". Without GPS, wounded people
-that do not move are also used as landmarks.
+**Which reference.** Matching a drone on its own recent scans mostly confirms itself. It is the drift
+of the incremental SLAM again, and in tests it made the pose slide. So the full pose is matched only
+against the walls mapped by the **other** drones, which is independent information. The drone's own
+map is used only for the heading, when the heading is very uncertain. Wall corners are used as
+landmarks, as in EKF-SLAM, but they are not added to the filter state. With hundreds of corners the
+cost would be too high, and corners stored in each drone's state could not be merged between drones.
+They are shared objects instead, and a drone corrects itself on "the swarm's estimate minus its own
+part". Without GPS, wounded people that do not move are also used as landmarks.
 
-**Occupancy grid.** It is a log-odds grid with 8 px cells, stored as one layer per drone. The layers
-of two drones are independent evidence, so the fused map is their sum. This is the information form
-of the Kalman filter applied to a map. The weight of a scan decreases with the pose uncertainty, and
-nothing is written above σ = 14 px. Most effort went into not erasing walls with a slightly wrong
-heading: at 250 px, 5° is 22 px. Free space stops one cell before the hit, divided by the sine of
-the incidence angle; walls already sure can only be contradicted by reliable rays; and moving
-bodies (drones, wounded people) are masked. As with the key scans of this TP (`DIST_THRESHOLD_ADD`),
-a scan is integrated only if the drone has moved or turned since the last one (or at most every 10
-steps). This removes 40 % of the integrations with a map that is at least as good.
+**Occupancy grid.** The map is a log-odds grid with 8 px cells, kept as one layer per drone. The
+layers of two drones are independent evidence, so the fused map is their sum: the information form of
+the Kalman filter, applied to a map. A scan's weight decreases with the pose uncertainty, and nothing
+is written above σ = 14 px. The main difficulty was walls erased by a slightly wrong heading (at
+250 px, 5° is 22 px). Rules were added one after the other: free space stops one cell before the hit,
+walls that are already sure can only be contradicted by reliable rays, and moving bodies (drones,
+wounded people) are masked. Later, as with the key scans of this practical work
+(`DIST_THRESHOLD_ADD`), a scan was only added when the drone had moved or turned. This removed 40 %
+of the work with a map at least as good. Together with the 80 % matching ratio, the share of mapped
+walls more than 8 px away from the real wall dropped from 6-8 % to 1-6 %.
 
-**No-GPS zones and loop closure.** This is the same situation as Q2 of this TP. When the GPS comes
-back, or when the drone re-localizes on the map of others, the **pose** is corrected, but the
-walls already written during the drift are not moved. Only their weight (which depends on σ) and the
-saturation of the log-odds limit the damage. A graph of key poses with re-rendering of the map, as
-in GraphSLAM, or a fixed-lag smoother, would fix this. Neither is done yet.
+**No-GPS zones and loop closure.** This is the same situation as Q2. When the GPS comes back, or when
+the drone re-localizes on the map of the others, the **pose** is corrected, but the walls written
+during the drift are not moved. Only their lower weight and the saturation of the log-odds limit the
+damage. A graph of key poses with a re-rendered map, as in GraphSLAM, would fix this. It is the
+natural next step.
 
 ![](figures/swarm/ekf_nogps.png)
 
-*One drone during a 1000-step run on MapMedium02 with the no-GPS zone (gray: no GPS/compass; orange:
-carrying a wounded person). The error mostly stays below the announced 3σ. When the GPS is lost
-(step 350), σ grows with the drift; when it comes back, both drop. The weak case is "no GPS and
-carrying" (steps 490-670): the heading comes only from the odometer and the error goes above 3σ for
-a while.*
+*One drone during a 1000-step run with the no-GPS zone (gray: no GPS/compass; orange: carrying a
+wounded person). The error mostly stays below the announced 3σ. When the GPS is lost (step 350), σ
+grows with the drift; when it comes back, both drop. The weak case is "no GPS and carrying" (steps
+490-670): the heading then comes only from the odometer, and the error goes above 3σ for a while.*
 
-An earlier version of the filter was clearly over-confident: each re-localization (map of the
-others, corners) was treated as new information, while they partly repeat the same thing. Using
-them less often and keeping a floor on their noise fixed most of it. Over all drones in this run,
-the error goes above the announced 3σ 1.6 % of the time with GPS, 6 % without GPS, and 20 % without
-GPS while carrying. Collisions (with walls or other
-drones) are the other main source of error: the drone is pushed or rotated in a way the motion
-model does not predict. They are now detected from the odometer, but a cleaner fix would be an
-extra "external disturbance" state.
+**An honest uncertainty.** The filter must not only be accurate: its σ must also be right, because
+the other drones use it to weigh what the drone shares. The first versions were clearly
+over-confident without GPS: the error reached 14 px while the announced 3σ stayed around 6 px.
+Comparing the error with σ step by step showed the cause. The filter alone was well calibrated, but
+each re-localization (map of the others, corners) was counted as new information, while they partly
+repeat the same thing. Using them less often and putting a floor on their noise fixed most of it. In
+the run above, over all drones, the error goes above 3σ 1.6 % of the time with GPS, 6 % without GPS,
+and 20 % without GPS while carrying. Collisions are the other main source of error: the drone is
+pushed or turned in a way the motion model does not predict. They are now detected from the
+odometer.
 
-### 6.2 Rest of the agent: communication and planning
+### 6.2 Working as a team: communication and planning
 
-There is no leader and no central computer. At each step, every drone reads the radio, updates its
-pose and its map (6.1), decides what to do, and flies there. What the swarm "knows" is only what
-the drones have told each other, and every decision is taken locally from that.
+There is no leader. At each step, every drone reads the radio, updates its pose and its map (6.1),
+decides what to do, and flies there. What the swarm "knows" is only what the drones have told each
+other, and every decision is taken locally from that.
 
 **Sharing information.** Two drones exchange data only when they are in radio range, so information
 has to hop from drone to drone. They use gossip: each drone says what it already has, and the other
 one sends only what is missing. A drone never sends its fused map, only its **own** part: its map
-layer, its own observations of wounded people and corners, with their covariance. This is the same
+layer and its own observations of wounded people and corners, with their covariance. This is the same
 rule as in 6.1. The fusion is a sum of independent information, so if fused results were passed
 around a loop of drones (A→B→C→A), the same information would be counted twice. Each receiver does
 the sum itself.
 
 **Deciding what to do.** From the fused map, a drone computes the cost to reach every place (one
-Dijkstra pass on an inflated grid), the frontiers between known and unknown space, and a simple map
-of rooms, doors and corridors. The work is cut into **tasks**: explore this frontier zone, pick up
-this wounded person, go and check a drone that went silent. A task has the same name on every drone,
-because it is built from the shared map and tracks. Each drone holds at most one task and announces
-it, with its bid, in the message it already sends at each step. The bid is the drone's path cost to
-the task. The rule is the same everywhere: the lowest bid wins, then the lowest drone id. To take a
-task from someone, a drone must beat them by a margin, so two drones do not keep swapping. A task is
-freed when its holder is not heard from for a while, and a stuck drone raises its bid so another one
-can take over. This is close to the CBBA family of auction algorithms. Conflicts settle as the
-messages spread, without anyone computing a global plan. An earlier version did compute a full team
-plan per radio network (explorers, radio relays, followers, Hungarian method). The task version is
-simpler and cheaper, and on a large map it rescued every wounded person sooner.
+Dijkstra pass), the frontiers between known and unknown space, and a simple map of rooms, doors and
+corridors. How the work is shared between drones changed the most during the project:
+- first, each drone chose its own goal (closest frontier, closest wounded person). Drones often went
+  to the same place;
+- then, each radio network computed a full team plan: explorers, radio relays back to the base,
+  followers, and wounded people assigned with the Hungarian method. Every drone ran the same
+  deterministic algorithm on the same data, so they agreed without a leader. It worked, but it was
+  costly, and drones hesitated when radio delays made them see slightly different plans;
+- finally, the work was cut into **tasks**: explore this frontier zone, pick up this wounded person,
+  check a drone that went silent. A task has the same name on every drone, because it is built from
+  the shared data. Each drone holds at most one task and announces it, with a bid, in the message it
+  already sends at each step. The bid is its path cost to the task. The rule is the same everywhere:
+  the lowest bid wins, then the lowest drone id. To take a task from someone, a drone must beat them by
+  a margin, so two drones do not keep swapping. A task is freed when its holder is not heard from for
+  a while, and a stuck drone raises its bid so another one takes over. This is close to the CBBA
+  family of auction algorithms. It is simpler and cheaper than the team plan, and on a large map it
+  rescued every wounded person sooner.
 
-**Special zones.** In a no-com zone, a drone remembers where it lost the radio and where it got it
-back, and shares these entry and exit points, so others know the zone is there and do not all rush
-into it. A kill zone destroys drones without any warning, so the swarm has to guess: a neighbour that
-suddenly stops talking becomes a *suspect*, one drone goes to look from outside, and a wreck that
-nobody claims confirms the zone, which planning then avoids. Drones also slow down when they head
-towards a drone they see but that nobody announces.
+**Special zones.** These were added at the end. In a no-com zone, a drone remembers where it lost
+the radio and where it got it back, and shares these entry and exit points, so the others know the
+zone is there and do not all rush into it. A kill zone destroys drones without warning, so the swarm
+has to guess. A neighbour that suddenly stops talking becomes a *suspect*, one drone goes to look
+from outside, and a wreck that nobody claims confirms the zone, which planning then avoids. Drones
+also slow down when they head towards a drone they see but that nobody announces.
 
-**Flying.** The controller flies in velocity (the drone can move in any direction), limits speed by
-the braking distance, and avoids walls and other drones. Other drones are also seen with the lidar
-and the semantic sensor, so avoidance works without radio.
+**Flying.** The controller flies in velocity (the drone can move in any direction), limits its speed
+by the braking distance, and avoids walls and other drones. Other drones are also seen with the lidar
+and the semantic sensor, so avoidance still works without radio.
 
 ![](figures/swarm/debug_t650.png)
 
-*Debug window, step 652 on MapMedium02. Top: union of all drones' map layers, with the rooms (pastel),
-doors (red), room tree (blue), radio links (green), routes and targets; each ring is an estimated
-pose and its color is the drone's current job. Bottom: the map of each drone.*
+*Debug window, step 652 on one of the challenge maps. Top: union of all drones' map layers, with the
+rooms (pastel), doors (red), room tree (blue), radio links (green), routes and targets; each ring is
+an estimated pose, colored by the drone's current job. Bottom: the map of each drone.*
 
-**Results and limits.** On MapMedium02 with 10 drones and the no-GPS zone, the map is fully explored
-in 1000 steps. The pose error is about 3.5 px with GPS and 6 px without it (median). The drones take
-about 180 ms per step in total (about 18 ms each), and this cost is spread over the whole agent, with
-no single hot spot. The main limits are:
-- the map is not corrected after a re-localization (no graph optimization);
+**Results and limits.** On a medium map with 10 drones and the no-GPS zone, the map is fully explored
+in 1000 steps. The median pose error is about 3.5 px with GPS and 6 px without it. The drones take
+about 180 ms per step in total (about 18 ms each), spread over the whole agent with no single hot
+spot. The main limits are:
+- the map is not corrected after a re-localization (no graph optimization yet);
 - the filter is still a bit over-confident without GPS while carrying a wounded person;
 - the radio network often breaks into small groups during exploration, so some information spreads
   slowly and some wounded people are found late;
@@ -426,7 +438,7 @@ MATCH_RATIO = 0.8        # ratio r of the best matchings kept at each iteration
 ### `run_experiments.py`
 
 Runs the provided scripts with overridden parameters, without editing them: dataset choice,
-`MAXSCAN`, `STEP`, thresholds, raw/filtered ICP. Full file: `Code_ICP_GraphSLAM/run_experiments.py`.
+`MAXSCAN`, `STEP`, thresholds, raw/filtered ICP.
 
 ```
 python run_experiments.py demo        # best parameters, 2 algorithms x 2 datasets in one figure
