@@ -79,8 +79,8 @@ sont des états AR(1) qui n'évoluent que si leur capteur fonctionne. Modèle de
 ### Sources de recalage
 | Source | Avec GPS | Sans GPS | Référence utilisée |
 |---|---|---|---|
-| Coins de mur (`landmarks.py`) | seulement sur des coins vus par d'autres et convergés (σ < 3 px), au plus tous les 40 pas par coin | dès qu'un coin connu est revu (tous les 12 pas par coin) | estimation de l'essaim **moins ma contribution** ; la mienne seule sans GPS |
-| Murs des autres (`scanmatch.py`) | pose (x, y, θ) tous les 6 pas | idem | couches des AUTRES drones |
+| Coins de mur (`landmarks.py`) | jamais (`lm_use_with_gps = False` : leur position vient des poses de l'essaim, les miennes comprises) | dès qu'un coin connu est revu (tous les 12 pas par coin) | estimation de l'essaim **moins ma contribution** ; la mienne seule sans GPS |
+| Murs des autres (`scanmatch.py`) | pose (x, y, θ) tous les 30 pas (`sm_pose_period`), plancher 4 px | idem | couches des AUTRES drones |
 | Ma carte (`scanmatch.py`) | jamais | cap seul, quand σθ > 1,5° (typiquement en portant) | carte complète ; plancher 1,5° si la boussole marche |
 | Blessés fixes (`brain._wounded_landmarks`) | jamais | distance + relèvement, au plus tous les 10 pas par blessé | position des autres drones si dispo, sinon la mienne figée |
 
@@ -278,15 +278,26 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
 4. Recalage sur blessés fixes sans GPS : pas encore observé en partie réelle.
 
 ## Limites connues
-- Non codé : zones de destruction / sans radio (les indices `DANGER_HINT`, `NOCOM_HINT` existent dans le schéma ;
-  `extra_cost` de `PlanGrid` permet de les éviter ; `communicator_is_disabled()` n'est pas lu), mission `RELAY`
-  (drone central messager).
+- Zones sans radio / mortelles : voir `ZONES.md` (fait, limites, à faire). Une zone mortelle DANS une zone sans radio
+  connue n'est pas détectée.
+- Calibrage de la pose (2026-11-24, `perf/pose_errors.py`) : le filtre seul est juste (banc hors simulation : erreur /
+  sigma 1,20) ; dans le jeu, encore un peu trop confiant (1,4-1,5) ; sans GPS en portant, erreur jusqu'à 15-23 px.
 - La porte d'association ENTRE drones (`fuse_tracks`) ne vieillit pas les pistes de blessés (pas d'instant courant à
   la lecture) : le bruit de processus ne s'applique qu'à mes propres pistes.
 - La classe fixe / mobile d'un blessé est locale (non transmise) : chaque drone la construit sur ses observations.
 - Un drone mort ou muet reste compté dans l'équipe 100 pas (allocation), 400 (porteur), 600 (surcoût de route).
 
-## À faire
+## À faire (état au 2026-11-24 ; zones : `ZONES.md`)
+- Attente du début : plus de drones que de zones à explorer, chaque zone n'a qu'un explorateur -> les perdants
+  rentrent à leur place et reviennent (clignotement). Pistes : découper les grandes frontières, attendre près d'elles.
+- Densité du réseau / suiveurs (binômes meneur-suiveur) : réseau éclaté au pic d'exploration, explorateurs qui meurent
+  seuls sans témoin, drones sans tâche.
+- Évitement réactif entre drones (surtout sans radio : 87 % des pertes de santé) : répulsion, priorité au porteur,
+  même code avec ou sans radio (`tracker.py`).
+- Exploration inutile (zones déjà vues par d'autres, faute d'information) : valeur d'information d'une zone.
+- Blessés orphelins longtemps (MapFinal_2025_26_02 : 1770-2060 pas) : à analyser.
+- `perf/report_run.py` : moyennes par tranche à recalculer sur les drones vivants.
+
 1. Localisation coopérative : détection sémantique des autres drones -> mesure de position pour eux
    (intersection de covariances, surtout sans GPS ; `AgentState.pos_sigma` est déjà publié).
 2. Comms : priorité des tuiles selon leur utilité (frontières, routes), résumé d'une pièce explorée.

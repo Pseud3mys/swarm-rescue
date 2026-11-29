@@ -12,6 +12,7 @@ Bilan :
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 
@@ -55,6 +56,20 @@ def main():
     fk = {o: v for o, v in kill_t.items() if o not in dead_ids}
     print(f"\nsuspects de drones vivants (fausses alertes) : {len(fa)} {fa}")
     print(f"zones mortelles sur drones vivants : {len(fk)} {fk}")
+    # zones provisoires (épave possible / suspect) : combien de temps chaque drone en a, et où elles apparaissent
+    steps, last, first = collections.Counter(), {}, {}
+    for t, me, x, y, ch in ev:
+        if "prov" in ch:
+            if last.get(me, (0, 0))[1] > 0:
+                steps[me] += t - last[me][0]
+            last[me] = (t, ch["prov"])
+            if ch["prov"] > 0:
+                first.setdefault(me, (t, x, y))
+    for me, (t0, n) in last.items():
+        if n > 0:
+            steps[me] += s["steps"] - t0
+    print(f"pas avec des zones provisoires, par drone : {dict(steps)}")
+    print(f"premières apparitions (pas, x, y) : {dict(sorted(first.items()))}")
     if a.all:
         print("\nchronologie :")
         for t, me, x, y, ch in ev:

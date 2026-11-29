@@ -1,6 +1,6 @@
 # Mécanismes codés « à la main » (règles spéciales au-dessus des algorithmes de base)
 
-> Vérifié contre le CODE le 2026-11-23 (noms de fonctions, paramètres de `config.py`, seuils en dur). La documentation
+> Vérifié contre le CODE le 2026-11-24 (noms de fonctions, paramètres de `config.py`, seuils en dur). La documentation
 > est dispersée (`README.md` de ce dossier, `perf/README.md`, docstrings) et le `README.md` peut avoir des sections en
 > retard (résultats chiffrés, réglages) : en cas de doute, le code et `config.py` font foi. Mettre à jour ce fichier
 > quand on ajoute / retire une règle spéciale.
@@ -30,7 +30,7 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Meneur attend son suiveur | `brain._control` | ralentit si le suiveur décroche (radio) | |
 | Priorité de passage | `brain._yield_dir`, `_prio` | porteur > receveur > va-chercher > explorateur/suiveur > relais, puis id ; on s'écarte de la route annoncée d'un plus prioritaire ; attente bornée | |
 
-| Tâches à un seul élu (option `alloc_mode = "tasks"`, défaut `"plan"`) | `tasks.py`, `brain._tasks_assign`, `_resolve_conflicts`, `_bid` | blessés libres et zones à explorer (frontières regroupées à < `frontier_spacing`) générés au fil de l'eau ; identité stable ; enchère = coût de chemin PUR (les bonus ne servent qu'à l'ordre de mes choix) ; tâche perdue = suivante de ma liste sans recalcul ; rien à prendre = relais si point d'articulation, sinon base | état 2026-11-23 (300 pas) : 80 changements contre 114 au plan, sauvetage aussi rapide, mais meneurs voisins x2 ; relais numérotés et suiveurs pas encore en tâches |
+| Tâches à un seul élu (`alloc_mode = "tasks"`, défaut depuis le 2026-11-23 ; `"plan"` reste disponible) | `tasks.py`, `brain._tasks_assign`, `_resolve_conflicts`, `_bid` | blessés libres et zones à explorer (frontières regroupées à < `frontier_spacing`) générés au fil de l'eau ; identité stable ; enchère = coût de chemin PUR (les bonus ne servent qu'à l'ordre de mes choix) ; tâche perdue = suivante de ma liste sans recalcul ; rien à prendre = relais si point d'articulation, sinon base | état 2026-11-23 (300 pas) : 80 changements contre 114 au plan, sauvetage aussi rapide, mais meneurs voisins x2 ; relais numérotés et suiveurs pas encore en tâches |
 | Engagement (mode tasks) | `brain._tasks_assign` | je garde un blessé / une dépose / un suivi tant qu'il existe et qu'on ne me surenchérit pas ; une zone à explorer n'engage pas | allers-retours ÷3 |
 | Reprise après consensus (mode tasks) | `brain._resolve_conflicts` (`_lost_t`) | tâche perdue reprise au contrôle suivant (3 pas), le temps de recevoir les annonces | clignotements < 10 pas : 29 -> 4 |
 | Bonus de taille plafonné (mode tasks) | `tasks.build` (`frontier_size_cap`) | une grande frontière ne passe plus devant un blessé proche | 9 sauvés à t=1300 au lieu de 6 |
@@ -39,6 +39,18 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Parking (mode tasks) | `brain._tasks_assign` | sans tâche : SA place de départ (plus d'agglutinement) | |
 | Règle d'arbitrage unique | `tasks.mine` / `tasks.claims` | coût de chemin jusqu'à CETTE tâche, puis id ; tenant gardé sauf battu, `claim_margin` pour prendre ; bail `lease` ; enchère qui monte si le drone n'avance plus | utilisée aussi par `_resolve_conflicts` en mode plan (blessé, dépose, suiveur) ; voies du mode plan : encore `_refresh_explore` |
 | Point d'articulation du réseau radio | `network.articulation_points`, `brain._real_cut` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode tasks) partir loin coûte à un drone qui relie deux parties ; sans tâche, il reste en place : relais émergent | |
+
+## Zones spéciales (détail : `ZONES.md`)
+
+| Mécanisme | Où | Ce qu'il fait |
+|---|---|---|
+| Demi-tour sur une zone sans radio nouvelle | `brain._nocom_watch`, `_probe` | radio perdue loin de toute entrée connue (150 px) : je ressors, publie l'entrée orientée (`gates`), et vais jusqu'à un voisin pour la transmettre |
+| Pénalité devant une entrée sans radio | `tasks.build` (`nocom_cost`, `nocom_range`) | les zones à explorer derrière une entrée connue passent après les autres |
+| Suspect | `brain._watch_silences` (200 px, 0,3 px/pas, `lease`) | voisin entendu qui se tait d'un coup en marchant ; pas près d'une entrée sans radio connue ; expire 600 pas |
+| Vérification | `tasks.build` (`verify_delay` 30, `verify_bonus` 80, `verify_back` 60) | un drone proche va voir depuis l'extérieur |
+| Épave | `brain._detect_kills`, `_still` (10 + 10 positions, 10 px ; `kill_confirm` 40 ; 50 px « annoncé ») | drone vu, non annoncé, immobile, alors qu'il manque quelqu'un -> zone mortelle |
+| Prudence | `brain._control` (`_unclaimed` : 150 / 80 px ; masque à 20-60 px devant ; `_watch_until`) | ralentir vers une épave possible ; ralentir / reculer devant une zone ; le témoin s'arrête pour confirmer |
+| Forme des zones | `pathing.disc_mask` (provisoire, cercle `kill_radius`), `pathing.kill_mask` (confirmée : goutte d'eau, murs, endroits sûrs 15 px) | |
 
 ## Blessés
 
@@ -74,9 +86,11 @@ cohérence des plans entre drones, voies en double, sauvetages).
 
 | Mécanisme | Où | Ce qu'il fait |
 |---|---|---|
-| Choc en rotation, odomètre seul en portant | `estimator.predict` (`rot_shock_deg`, `rot_model_sigma_carry`) | le modèle de commande ne vaut plus |
-| Rotation subie en contact | `estimator.predict` (`rot_drift_*`, `contact_range`) | cumul de la rotation ignorée, réinjectée au-delà de 5° ; piste : état de perturbation ω_ext |
-| Choix des références de recalage | `brain.step`, `scanmatch.py`, `landmarks.py` | pose sur les murs des AUTRES ; cap sur ma carte seulement si très incertain ; coins « essaim moins moi » |
+| Choc en rotation, odomètre seul en portant | `estimator._rot_increment` (`rot_shock_deg`, `rot_model_sigma_carry`) | le modèle de commande ne vaut plus |
+| Rotation subie en contact | `estimator._rot_increment` (`rot_drift_*`, `contact_range`) | cumul de la rotation ignorée, réinjectée au-delà de 5° ; essayé : deux régimes (modèle / odomètre) sans seuil, meilleur sur banc mais pire dans le jeu en portant sans GPS (couple persistant du blessé) -> retiré |
+| Choix des références de recalage | `brain.step`, `scanmatch.py`, `landmarks.py` | pose sur les murs des AUTRES tous les `sm_pose_period` (30) pas, plancher `sm_floor_xy` (4 px) ; cap sur ma carte seulement si très incertain ; coins « essaim moins moi », pas avec GPS (`lm_use_with_gps`) : calibrage err/sigma 1,9 -> 1,5 (`perf/pose_errors.py`) |
+| Mon blessé porté hors du lidar | `brain._bodies` (`mask_own_carry`) | invisible au sémantique une fois saisi : ses points servaient de murs au recalage et à ma carte |
+| Une détection par drone | `tracker.update` | rayons sémantiques d'un même drone fusionnés (2,5 rayons) : plus de pistes fantômes |
 | Règles anti-effacement de murs | `perception.ScanIntegrator` | marge / sin(incidence), cellules certaines, rayons fiables, impacts lointains poids 1, corps mobiles masqués |
 | Intégration conditionnée au mouvement | `brain._moved_since_scan` | 6 px / 4° / au plus tard 10 pas |
 | Impacts fantômes des blessés | `brain._clear_phantoms` | effacer de ma couche les impacts gravés avant reconnaissance |

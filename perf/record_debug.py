@@ -136,7 +136,10 @@ def main():
             st = dict(sus=tuple(sorted(getattr(b, "_suspects", {}))), kills=tuple(sorted(getattr(b, "_kills", {}))),
                       gates=len(getattr(b, "_gates", ())), probe=getattr(b, "_probe", None) is not None,
                       task=tuple(b._task) if getattr(b, "_task", ()) and b._task[0] == "v" else (),
-                      comm=not d.communicator_is_disabled())
+                      comm=not d.communicator_is_disabled(),
+                      prov=len([z for z in getattr(b.world, "blocked_discs", ())       # zones provisoires (non confirmées)
+                                if z not in set(getattr(b, "_kills", {}).values())
+                                | {tuple(k[1:]) for a in b.world.others() for k in a.kills}]))
             pv = S.setdefault("zst", {}).get(b.me)
             if pv != st:
                 tp = d.true_position()

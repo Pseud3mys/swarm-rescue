@@ -1,39 +1,54 @@
-# Zones spéciales : plan de mise en œuvre (no-com, mortelle)
+# Zones spéciales (sans communication, mortelles) : ce qui est fait, ce qui reste
 
-État au 2026-11-23. Code d'essai : `kill_detect` (désactivé par défaut, cf. `perf/batch.py`).
+État au 2026-11-24. Vérifié contre le code (`brain.py`, `tasks.py`, `pathing.py`, `tracker.py`, `config.py`).
+Analyse sans vidéo : `python perf/zone_events.py <log>` (morts, suspects, vérifications, zones provisoires, fausses
+alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KILL_ZONE`).
 
 ## Ce que montrent les cartes du dépôt
-- Zone sans communication : grande (400 x 250 à 765 x 1075 px), traversable et explorable ; sur MapFinal_2023_24_01
-  elle couvre toute la moitié ouest (les derniers blessés). La radio est coupée, PAS les capteurs.
-- Zone mortelle : petite (90 x 80 à 120 x 110 px), souvent un tronçon qui ferme un couloir ; le drone est détruit.
-- Le simulateur dit au drone si SON émetteur est coupé (`communicator_is_disabled()` -> `SensorFrame.comm_ok`).
+- Zone sans communication : grande (400 x 250 à 765 x 1075 px), traversable et explorable. La radio est coupée, PAS
+  les capteurs. Le simulateur dit au drone si SON émetteur est coupé (`SensorFrame.comm_ok`).
+- Zone mortelle : petite (90 x 80 à 120 x 110 px), souvent un tronçon qui ferme un couloir. Le drone tué se tait,
+  GLISSE sur sa lancée (jusqu'à ~100 px) puis reste sur place : l'épave est VISIBLE au sémantique et bloque, mais le
+  simulateur la compte vivante (santé non nulle ; `perf/record_debug.py` compte les vrais morts : `is_dead`).
 
-## Objet de base : point d'entrée orienté (`gate`)
-(position sur la limite, direction vers l'intérieur, sorte no-com / mortelle, statut confirmé / probable, observateur).
-Une zone no-com en accumule plusieurs (entrées / sorties observées) ; une zone mortelle en a un, probable, avec une
-profondeur par défaut (~120 px) dans la direction indiquée. Diffusion : champ `gates` de l'état publié (comme `kills`).
+## Fait
+### Zone sans communication
+| quoi | où | détail |
+|---|---|---|
+| point d'entrée / sortie orienté | `brain._nocom_watch`, `AgentState.gates` | radio perdue : ma dernière position avec radio, orientée dans mon sens de marche ; radio retrouvée : point de sortie (orienté vers l'intérieur) |
+| demi-tour sur une zone nouvelle | `brain._nocom_watch` / `_control` (`_probe` "out") | pas d'entrée connue à < 150 px : je ressors jusqu'à retrouver la radio (`nocom_probe_max` pas au plus) |
+| transmettre l'entrée | `_probe` "tell" | radio retrouvée mais personne à portée : route vers le dernier point connu du voisin le plus proche, jusqu'à en entendre un |
+| ne pas s'y ruer | `tasks.build` (`nocom_cost`, `nocom_range`) | zones à explorer devant une entrée connue : préférence pénalisée (explorable, pas tous) |
+| debug | `debug_view.py` | flèches jaunes (vers l'intérieur) |
 
-## Briques déjà en place
-| besoin | brique |
-|---|---|
-| ma radio est coupée | `SensorFrame.comm_ok` |
-| un voisin silencieux est vivant | `tracker.py` (sémantique + lidar, position et vitesse) |
-| diffuser | `AgentState` (`task`, `bid`, `trail`, `kills`) + gossip |
-| éviter / pénaliser dans les routes | `world.blocked_discs` lu par `PlanGrid` |
-| reprendre sa tâche après un détour | `_task_list` (mode tasks) + engagement |
-| tests | MapMedium02 toutes zones, `MapMedium02NoCom` (perf/test_maps.py), MapFinal_2025_26_02 toutes zones |
+### Coupures et zones mortelles
+| quoi | où | détail |
+|---|---|---|
+| suspect (coupure vue de l'extérieur) | `brain._watch_silences`, `AgentState.suspects` | voisin entendu, < 200 px, en marche, qui se tait (moi avec la radio), pas près d'une entrée sans radio connue ; diffusé ; levé s'il reparle |
+| vérification | `tasks.build` (tâche `("v", o)`), `verify_delay`, `verify_bonus`, `verify_back` | après 30 pas de silence (plus qu'un demi-tour), priorité d'un blessé : UN drone proche va voir depuis l'extérieur |
+| épave | `brain._detect_kills` (à chaque pas), `_still` | drone vu, que personne n'annonce, alors qu'il MANQUE quelqu'un (un muet a pu y aller) ; immobile = moyenne des 10 dernières positions = moyenne des 10 premières à 10 px (le bruit de piste est centré, un porteur lent dérive) ; pas cherchée dans une zone sans radio connue |
+| prudence immédiate | `_control` (`_unclaimed`) | je me dirige vers un tel drone : vitesse selon la distance (pleine à 150 px, ~0,15 à 80 px) |
+| témoin qui regarde | `_watch_until` | épave immobile 20 pas en vue : je m'arrête jusqu'à confirmation (`kill_confirm`) |
+| zone provisoire | `AgentState.wrecks`, `pathing.disc_mask` | épave possible (20 pas) ou suspect : GRAND CERCLE (murs ignorés), diffusé tout de suite |
+| zone confirmée | `pathing.kill_mask`, `AgentState.kills` | « goutte d'eau » depuis l'épave : case à case (4 voisins), arrêtée par les murs (épaissis) et par les endroits où un drone VIVANT est passé (positions, traces), rayon `kill_radius` ; rattachée au drone tu dont la marche y mène, sinon par atteignabilité, sinon sans propriétaire |
+| évitement | `PlanGrid` (`world.kill_mask`), `_route_blocked`, `_control` | routes interdites ; zone à 40-60 px devant : vitesse x0,4 ; à 20 px : recul ; drone dans une zone interdite : alentours (40 px) ouverts pour en sortir |
+| debug | `debug_view.py` | orange = provisoire, rouge = confirmée (masques réellement utilisés), croix = mort détecté, trait orange = suspect |
 
-## À faire, dans l'ordre
-1. Historique court de MA pose (file) : point d'entrée = dernière pose radio OK, direction = sens de marche.
-2. Champ `gates` dans `AgentState` + fusion à la réception (comme `kills`).
-3. Champ d'intention dans `AgentState` : (tâche, pas de retour prévu, point de sortie).
-4. `brain.py` : radio coupée dans une zone INCONNUE -> demi-tour jusqu'à la retrouver -> publier l'entrée et
-   l'intention -> reprendre la tâche ; zone CONNUE -> publier l'intention avant d'entrer ; radio revenue -> point de sortie.
-5. `kill_detect` tient compte des intentions : silencieux avec échéance non dépassée = pas suspect.
-6. Debug : flèches des points d'entrée (couleur par sorte).
-7. Mesures : détruits, morts répétées au même endroit, délai avant que la zone soit connue de tous, santé, sauvetages
-   (MapMedium02 toutes zones pour les essais courts, MapFinal_2025_26_02 pour les longs).
+### Mesures (graine 7)
+- MapFinal_2025_26_02 toutes zones, 900 pas : 3 morts au même endroit -> 1, zone confirmée 92 pas après, 0 fausse
+  alerte, vitesse d'exploration inchangée (3,8 px/pas).
+- MapMedium02NoComWest (radio coupée sauf la bande de la base) : 6/6, 0 fausse zone (une version intermédiaire prenait
+  les drones vivants dans la zone pour des épaves : 3/6).
+
+## À faire
+1. Intention annoncée AVANT d'entrer dans une zone sans radio connue (tâche, retour prévu, point de sortie) : les
+   voisins savent qu'il va se taire et quand le revoir ; `_watch_silences` / la vérification en tiennent compte.
+2. Zone mortelle DANS une zone sans radio connue : non détectée (épave pas cherchée là). Piste : immobilité très
+   longue, ou témoin sans radio.
+3. Binômes / suiveurs : un explorateur seul meurt sans témoin (D5 sur MapFinal_2025_26_02) ; cf. réseau éclaté.
+4. MapMedium02NoComWest reste lente (dernier sauvetage ~2400 pas) : chocs et évitement sans radio.
+5. Partie entière MapFinal_2025_26_02 à confirmer (morts, zone, blessés orphelins).
 
 ## Ce qu'on ne fait pas
 Pas de « communication » détournée par le mouvement (débit ~1 bit / 5-10 pas, fragile, coûte la mission) ; la présence
-VUE (tracker) suffit pour l'évitement et pour savoir qu'un voisin silencieux est vivant.
+VUE (`tracker.py`) suffit pour l'évitement et pour savoir qu'un voisin silencieux est vivant.

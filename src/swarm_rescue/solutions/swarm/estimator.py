@@ -97,34 +97,7 @@ class PoseEKF:
         x = self.x
         odom_ok = odom is not None and np.all(np.isfinite(odom))
         # ---- cap : incrément = fusion modèle (commande) + odomètre
-        d_model = float(last_rot) * p.ang_per_cmd
-        s_model = p.rot_model_sigma_carry if carrying else p.rot_model_sigma
-        if odom_ok:
-            d_odo, s_odo = float(odom[2]), p.odom_sigma_theta
-            if carrying:                             # couple du blessé : écart SYSTÉMATIQUE au modèle -> odomètre seul
-                dth, var_th = d_odo, s_odo ** 2
-            elif abs(wrap(d_odo - d_model)) > math.radians(p.rot_shock_deg):   # choc
-                dth, var_th = d_odo, s_odo ** 2
-                self.stats["rot_shock"] += 1
-                self._rot_ign = 0.0
-            elif contact and self._rot_follow > 0:  # rotation subie en cours : odomètre seul
-                dth, var_th = d_odo, s_odo ** 2
-                self._rot_follow -= 1
-            else:
-                w_m, w_o = 1.0 / s_model ** 2, 1.0 / s_odo ** 2
-                dth, var_th = (w_m * d_model + w_o * d_odo) / (w_m + w_o), 1.0 / (w_m + w_o)
-                if contact:                          # rotation subie lente (cf. rot_drift_deg)
-                    self._rot_ign = p.rot_drift_decay * self._rot_ign + wrap(d_odo - dth)
-                    if abs(self._rot_ign) > math.radians(p.rot_drift_deg):
-                        dth += self._rot_ign
-                        var_th = s_odo ** 2 + self._rot_ign ** 2
-                        self._rot_ign = 0.0
-                        self._rot_follow = p.rot_follow_steps
-                        self.stats["rot_drift"] += 1
-                else:
-                    self._rot_ign, self._rot_follow = 0.0, 0
-        else:
-            dth, var_th = d_model, s_model ** 2 + math.radians(0.5) ** 2
+        dth, var_th = self._rot_increment(odom, odom_ok, last_rot, carrying, contact)
         th_old = x[TH]
         # ---- vitesse : v = drag v + accel R(th_old) commande ; position : p += v
         acc = p.accel_per_cmd if accel is None else accel
@@ -164,6 +137,40 @@ class PoseEKF:
             phi = th_old + float(odom[1])
             vm = float(odom[0]) * np.array((math.cos(phi), math.sin(phi)))
         self._predict_velocity(a, vm)
+
+    def _rot_increment(self, odom, odom_ok: bool, last_rot: float, carrying: bool, contact: bool) -> tuple:
+        """Incrément de cap du pas et sa variance : fusion modèle (commande x ang_per_cmd) + odomètre ; odomètre seul en
+        cas de choc (écart > rot_shock_deg), en portant, et pendant une rotation subie lente en contact."""
+        p = self.p
+        d_model = float(last_rot) * p.ang_per_cmd
+        s_model = p.rot_model_sigma_carry if carrying else p.rot_model_sigma
+        if odom_ok:
+            d_odo, s_odo = float(odom[2]), p.odom_sigma_theta
+            if carrying:                             # couple du blessé : écart SYSTÉMATIQUE au modèle -> odomètre seul
+                dth, var_th = d_odo, s_odo ** 2
+            elif abs(wrap(d_odo - d_model)) > math.radians(p.rot_shock_deg):   # choc
+                dth, var_th = d_odo, s_odo ** 2
+                self.stats["rot_shock"] += 1
+                self._rot_ign = 0.0
+            elif contact and self._rot_follow > 0:  # rotation subie en cours : odomètre seul
+                dth, var_th = d_odo, s_odo ** 2
+                self._rot_follow -= 1
+            else:
+                w_m, w_o = 1.0 / s_model ** 2, 1.0 / s_odo ** 2
+                dth, var_th = (w_m * d_model + w_o * d_odo) / (w_m + w_o), 1.0 / (w_m + w_o)
+                if contact:                          # rotation subie lente (cf. rot_drift_deg)
+                    self._rot_ign = p.rot_drift_decay * self._rot_ign + wrap(d_odo - dth)
+                    if abs(self._rot_ign) > math.radians(p.rot_drift_deg):
+                        dth += self._rot_ign
+                        var_th = s_odo ** 2 + self._rot_ign ** 2
+                        self._rot_ign = 0.0
+                        self._rot_follow = p.rot_follow_steps
+                        self.stats["rot_drift"] += 1
+                else:
+                    self._rot_ign, self._rot_follow = 0.0, 0
+        else:
+            dth, var_th = d_model, s_model ** 2 + math.radians(0.5) ** 2
+        return dth, var_th
 
     def _predict_velocity(self, a, vm) -> None:
         """Vitesse pour le contrôle : filtre scalaire (modèle d'accélération connu + mesure odométrique) ; 3x plus

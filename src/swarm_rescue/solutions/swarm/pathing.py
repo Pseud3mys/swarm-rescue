@@ -28,33 +28,53 @@ from .world import WorldModel
 _NB = ((1, 0, 1.0), (0, 1, 1.0), (1, 1, math.sqrt(2)), (1, -1, math.sqrt(2)))
 
 
-def kill_mask(m, discs) -> Optional[np.ndarray]:
-    """Zones mortelles (probables) en cases : pour chaque (x, y, r), ce qu'on atteint depuis (x, y) sans traverser
-    de mur connu, à moins de r (disque « géodésique » : il couvre le fond de la zone mais pas le couloir voisin
-    derrière un mur), élargi d'une case. None s'il n'y en a pas."""
+def disc_mask(m, discs) -> Optional[np.ndarray]:
+    """Disques simples (x, y, r) en cases : zones mortelles PROVISOIRES, prudentes (murs et passages ignorés)."""
     if not discs:
         return None
     view = m.view()
-    wall = view >= OCC_THR
     out = np.zeros(view.shape, bool)
-    k3 = np.ones((3, 3), np.uint8)
+    for bx, by, br in discs:
+        cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
+        rr = int(br / m.res) + 1
+        x0, y0 = max(cx - rr, 0), max(cy - rr, 0)
+        gx, gy = np.ogrid[x0:min(cx + rr + 1, view.shape[0]), y0:min(cy + rr + 1, view.shape[1])]
+        out[x0:cx + rr + 1, y0:cy + rr + 1] |= (gx - cx) ** 2 + (gy - cy) ** 2 <= rr * rr
+    return out
+
+
+def kill_mask(m, discs, safe=()) -> Optional[np.ndarray]:
+    """Zones mortelles (probables) en cases, tracées comme une goutte d'eau : pour chaque (x, y, r) (épave), on se
+    répand depuis (x, y) de case en case (4 voisins : pas de fuite en diagonale entre deux coins de mur), sans traverser
+    un mur connu (épaissi d'une case), jusqu'à r au plus, et on s'arrête là où un drone VIVANT est passé (`safe` :
+    positions et traces, disque de 15 px : ces endroits ne sont pas mortels). Elle remplit le couloir où elle est.
+    None s'il n'y en a pas."""
+    if not discs:
+        return None
+    view = m.view()
+    wall = cv2.dilate((view >= OCC_THR).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    stop = wall.copy()
+    rs = int(15.0 / m.res) + 1
+    for q in safe:
+        sx, sy = (int(v[0]) for v in m.world_to_cell(q))
+        stop[max(sx - rs, 0):sx + rs + 1, max(sy - rs, 0):sy + rs + 1] = True
+    out = np.zeros(view.shape, bool)
+    k4 = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)
     for bx, by, br in discs:
         cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
         rr = int(br / m.res) + 1
         x0, x1 = max(cx - rr, 0), min(cx + rr + 1, view.shape[0])
         y0, y1 = max(cy - rr, 0), min(cy + rr + 1, view.shape[1])
-        if not (x0 <= cx < x1 and y0 <= cy < y1):
-            continue
         gx, gy = np.ogrid[x0:x1, y0:y1]
-        ok = ((((gx - cx) ** 2 + (gy - cy) ** 2) <= rr * rr) & ~wall[x0:x1, y0:y1]).astype(np.uint8)
+        ok = ((((gx - cx) ** 2 + (gy - cy) ** 2) <= rr * rr) & ~stop[x0:x1, y0:y1]).astype(np.uint8)
         reg = np.zeros(ok.shape, np.uint8)
-        reg[cx - x0, cy - y0] = 1
-        for _ in range(rr):
-            nxt = cv2.dilate(reg, k3) & ok
+        reg[cx - x0, cy - y0] = 1                       # l'épave elle-même (même si un mur épaissi la touche)
+        for _ in range(2 * rr):
+            nxt = (cv2.dilate(reg, k4) & ok) | reg
             if (nxt == reg).all():
                 break
             reg = nxt
-        out[x0:x1, y0:y1] |= cv2.dilate(reg, k3) > 0
+        out[x0:x1, y0:y1] |= reg > 0
     return out
 
 
@@ -95,6 +115,15 @@ class PlanGrid:
         kill = getattr(world, "kill_mask", None)      # zones mortelles (probables) : brain._detect_kills, kill_mask()
         if kill is not None and kill.shape == blocked.shape:
             blocked |= kill
+            if free_start:                            # j'y suis, vivant : ici n'est pas mortel, on doit pouvoir en sortir
+                cx, cy = (int(v[0]) for v in m.world_to_cell(start_xy))
+                if kill[cx, cy]:
+                    rr = int(40.0 / m.res) + 1
+                    x0, y0 = max(cx - rr, 0), max(cy - rr, 0)
+                    gx, gy = np.ogrid[x0:cx + rr + 1, y0:cy + rr + 1]
+                    sub = blocked[x0:cx + rr + 1, y0:cy + rr + 1]
+                    near = ((gx - cx) ** 2 + (gy - cy) ** 2 <= rr * rr) & kill[x0:cx + rr + 1, y0:cy + rr + 1]
+                    sub[near] = (closed[x0:cx + rr + 1, y0:cy + rr + 1] > 0)[near]
         self.start = tuple(int(v[0]) for v in m.world_to_cell(start_xy))
         sx, sy = self.start
         if free_start:      # la cellule du drone et son voisinage immédiat sont libres par définition

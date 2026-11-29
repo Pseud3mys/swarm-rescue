@@ -42,7 +42,9 @@ class Params:
     nocom_probe_max: int = 100         # pas : abandon du demi-tour
     nocom_cost: float = 300.0          # px : (mode tasks) préférence ajoutée à une zone devant une entrée connue
     nocom_range: float = 300.0         # px : portée de cette pénalité devant l'entrée
-    verify_bonus: float = 10000.0      # (mode tasks) vérifier un voisin tu d'un coup passe avant tout (tâche ("v", o))
+    verify_bonus: float = 80.0         # (mode tasks, en coût de chemin comme wounded_bonus) vérifier un voisin tu
+                                       # (tâche ("v", o)) : un drone proche la prend, pas tout l'essaim (avant : 10000)
+    verify_delay: int = 30             # pas de silence avant de créer la tâche (un demi-tour revient en ~15-25 pas)
     verify_back: float = 60.0          # px : poste d'observation en retrait de son dernier point, hors de la zone
     anon_yield_radius: float = 0.0     # px : évitement des drones vus sans message (0 = yield_radius)
     anon_closing: float = 0.3          # px/pas : vitesse de rapprochement minimale pour céder           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)

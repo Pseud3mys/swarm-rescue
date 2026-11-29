@@ -125,7 +125,7 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
                         Mission(MissionKind.GOTO_WOUNDED, tuple(o.pos), t)))
     # vérification : un voisin s'est tu d'un coup (brain._watch_silences) -> UN drone va voir, depuis l'extérieur, si
     # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît
-    for o, (x, y, ux, uy) in getattr(world, "suspects", {}).items():
+    for o, (x, y, ux, uy) in getattr(world, "verify", {}).items():
         for back in (p.verify_back, 0.5 * p.verify_back, 0.0):
             q = np.array((x - back * ux, y - back * uy))
             c = grid.cost_to(q)

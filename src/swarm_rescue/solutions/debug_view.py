@@ -94,7 +94,7 @@ def _legend(params) -> str:
                f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
     topo = (f"pièces en teintes neutres, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
-            f"&#9633; porte, pointillé gris = arbre des pièces ; {dot((220, 0, 0), '&#11096;')} zone mortelle déduite ; "
+            f"&#9633; porte, pointillé gris = arbre des pièces ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
             f"{dot((230, 190, 0))}&#8212; entrée / sortie sans radio (trait vers l'intérieur) ; "
             f"{dot((255, 120, 0), '&#8212;')} voisin tu d'un coup (à vérifier, sa dernière marche) ; "
             f"<b>&#215;</b> drone mort détecté ; "
@@ -135,10 +135,14 @@ class _Panel:
         self.links = plot.plot([], [], pen=pg.mkPen((0, 170, 0, 140), width=1), connect="pairs") if big else None
         self.routes = pg.PlotDataItem([], [], connect="finite", pen=pg.mkPen((60, 60, 60, 160), width=w))
         self.errors = plot.plot([], [], pen=pg.mkPen((220, 0, 0), width=2), connect="pairs") if big else None
-        self.kills = pg.ScatterPlotItem(pxMode=False, pen=pg.mkPen((220, 0, 0), width=2.5),
-                                        brush=pg.mkBrush(220, 0, 0, 50)) if big else None   # zones mortelles déduites
+        # zones mortelles : CONFIRMÉES = forme réelle (pathing.kill_mask, ne traverse pas les murs) en rouge plein ;
+        # PROVISOIRES (épave possible, suspect) = cercles orange pointillés
+        self.kill_img = None
         if big:
-            plot.addItem(self.kills)
+            self.kill_img = pg.ImageItem(np.zeros(shape + (4,), np.uint8), axisOrder="col-major")
+            self.kill_img.setRect(rect)
+            self.kill_img.setZValue(5)
+            plot.addItem(self.kill_img)
         self.gates = plot.plot([], [], pen=pg.mkPen((200, 160, 0), width=3), connect="pairs") if big else None
         self.gate_pts = pg.ScatterPlotItem(size=9, pen=pg.mkPen((0, 0, 0), width=1), brush=pg.mkBrush(230, 190, 0))             if big else None
         if big:
@@ -332,8 +336,22 @@ class SwarmDebugView:
         big.est.setData(pos=est, pen=est_pens) if est else big.est.setData([])
         seg = np.array(err).reshape(-1, 2)
         big.errors.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.errors.setData([], [])
-        kd = {(x, y): r for d in drones for x, y, r in getattr(d._brain.world, "blocked_discs", ())}
-        big.kills.setData([k[0] for k in kd], [k[1] for k in kd], size=[2 * r for r in kd.values()])
+        allm, conf = None, None                         # zones telles que les drones les évitent (union)
+        for d in drones:
+            for k, name in ((0, "kill_mask"), (1, "kill_mask_conf")):
+                km = getattr(d._brain.world, name, None)
+                if km is None:
+                    continue
+                if k == 0:
+                    allm = km.copy() if allm is None else allm | km
+                else:
+                    conf = km.copy() if conf is None else conf | km
+        rgba = np.zeros(big.kill_img.image.shape, np.uint8)
+        if allm is not None and allm.shape == rgba.shape[:2]:
+            rgba[allm] = (255, 140, 0, 110)                 # provisoire (épave possible, suspect)
+        if conf is not None and conf.shape == rgba.shape[:2]:
+            rgba[conf] = (220, 0, 0, 140)                   # confirmée
+        big.kill_img.setImage(rgba, autoLevels=False)
         gs = sorted({g for d in drones for a in d._brain.world.agents.values() for g in a.gates})  # sans radio
         sus = {o: s for d in drones for o, s in getattr(d._brain.world, "suspects", {}).items()}
         sx, sy = [], []
