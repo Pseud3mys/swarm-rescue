@@ -314,50 +314,75 @@ in GraphSLAM, or a fixed-lag smoother, would fix this. Neither is done yet.
 
 ![](figures/swarm/ekf_nogps.png)
 
-*One drone during a 1000-step run with the no-GPS zone (gray: no GPS/compass; orange: carrying a
-wounded person). With GPS, the real error (≈ 2-5 px) stays below the announced 3σ. Without GPS,
-the error grows to ≈ 14 px while the announced 3σ stays ≈ 6 px: map matching keeps σ small without
-fully correcting the drift, so the filter is over-confident.* Collisions (with walls or other
+*One drone during a 1000-step run on MapMedium02 with the no-GPS zone (gray: no GPS/compass; orange:
+carrying a wounded person). The error mostly stays below the announced 3σ. When the GPS is lost
+(step 350), σ grows with the drift; when it comes back, both drop. The weak case is "no GPS and
+carrying" (steps 490-670): the heading comes only from the odometer and the error goes above 3σ for
+a while.*
+
+An earlier version of the filter was clearly over-confident: each re-localization (map of the
+others, corners) was treated as new information, while they partly repeat the same thing. Using
+them less often and keeping a floor on their noise fixed most of it. Over all drones in this run,
+the error goes above the announced 3σ 1.6 % of the time with GPS, 6 % without GPS, and 20 % without
+GPS while carrying. Collisions (with walls or other
 drones) are the other main source of error: the drone is pushed or rotated in a way the motion
 model does not predict. They are now detected from the odometer, but a cleaner fix would be an
 extra "external disturbance" state.
 
 ### 6.2 Rest of the agent: communication and planning
 
-**Communication (`comms.py`).** The drones gossip with version vectors: each drone tells what it
-already has, and its neighbours send only what is missing. What circulates is each drone's **own**
-contribution (its map layer, its tracks with covariance), never the fused result. Since the fusion
-is a sum of independent information, sending a sum around a loop of drones (A→B→C→A) would count
-the same information twice. Each receiver adds the contributions itself.
+There is no leader and no central computer. At each step, every drone reads the radio, updates its
+pose and its map (6.1), decides what to do, and flies there. What the swarm "knows" is only what
+the drones have told each other, and every decision is taken locally from that.
 
-**Planning.** From the fused map, the agent builds an inflated grid, a Dijkstra cost field (all goals
-in one pass), the frontiers between free and unknown space (`pathing.py`), and a topological map of
-rooms, doors and corridors (`topo.py`). Tasks are allocated per connected radio network
-(`teamplan.py`). Every drone of a network runs the same deterministic algorithm on the same data, so
-they all get the same allocation without a leader:
-- **leaders** explore frontiers, depth first, and finish their current room;
-- **relays** keep a radio chain back to the base;
-- **followers** stay in radio range of a leader;
-- wounded people and base posts are assigned with the Hungarian method.
+**Sharing information.** Two drones exchange data only when they are in radio range, so information
+has to hop from drone to drone. They use gossip: each drone says what it already has, and the other
+one sends only what is missing. A drone never sends its fused map, only its **own** part: its map
+layer, its own observations of wounded people and corners, with their covariance. This is the same
+rule as in 6.1. The fusion is a sum of independent information, so if fused results were passed
+around a loop of drones (A→B→C→A), the same information would be counted twice. Each receiver does
+the sum itself.
 
-The controller (`controller.py`) flies holonomically in velocity, with braking distance and obstacle
-avoidance.
+**Deciding what to do.** From the fused map, a drone computes the cost to reach every place (one
+Dijkstra pass on an inflated grid), the frontiers between known and unknown space, and a simple map
+of rooms, doors and corridors. The work is cut into **tasks**: explore this frontier zone, pick up
+this wounded person, go and check a drone that went silent. A task has the same name on every drone,
+because it is built from the shared map and tracks. Each drone holds at most one task and announces
+it, with its bid, in the message it already sends at each step. The bid is the drone's path cost to
+the task. The rule is the same everywhere: the lowest bid wins, then the lowest drone id. To take a
+task from someone, a drone must beat them by a margin, so two drones do not keep swapping. A task is
+freed when its holder is not heard from for a while, and a stuck drone raises its bid so another one
+can take over. This is close to the CBBA family of auction algorithms. Conflicts settle as the
+messages spread, without anyone computing a global plan. An earlier version did compute a full team
+plan per radio network (explorers, radio relays, followers, Hungarian method). The task version is
+simpler and cheaper, and on a large map it rescued every wounded person sooner.
+
+**Special zones.** In a no-com zone, a drone remembers where it lost the radio and where it got it
+back, and shares these entry and exit points, so others know the zone is there and do not all rush
+into it. A kill zone destroys drones without any warning, so the swarm has to guess: a neighbour that
+suddenly stops talking becomes a *suspect*, one drone goes to look from outside, and a wreck that
+nobody claims confirms the zone, which planning then avoids. Drones also slow down when they head
+towards a drone they see but that nobody announces.
+
+**Flying.** The controller flies in velocity (the drone can move in any direction), limits speed by
+the braking distance, and avoids walls and other drones. Other drones are also seen with the lidar
+and the semantic sensor, so avoidance works without radio.
 
 ![](figures/swarm/debug_t650.png)
 
 *Debug window, step 652 on MapMedium02. Top: union of all drones' map layers, with the rooms (pastel),
 doors (red), room tree (blue), radio links (green), routes and targets; each ring is an estimated
-pose and its color is the drone's task. Bottom: the map of each drone.*
+pose and its color is the drone's current job. Bottom: the map of each drone.*
 
-**Results and limits.** On MapMedium02 with 10 drones, exploration reaches 99-100 % in 1000 steps. The
-pose error is ≈ 4 px with GPS (p50) and ≈ 8 px without it. The drones take ≈ 180 ms per step in total
-(≈ 18 ms each), and this cost is spread over the whole code (planning, mapping, gossip), with no
-single hot spot. The main limits are:
+**Results and limits.** On MapMedium02 with 10 drones and the no-GPS zone, the map is fully explored
+in 1000 steps. The pose error is about 3.5 px with GPS and 6 px without it (median). The drones take
+about 180 ms per step in total (about 18 ms each), and this cost is spread over the whole agent, with
+no single hot spot. The main limits are:
 - the map is not corrected after a re-localization (no graph optimization);
-- the filter is over-confident without GPS;
-- the team plan is recomputed by every drone;
-- some drones hesitate: two leaders sometimes alternate between the same two frontiers, because
-  each one reacts to the other's announced target with a few steps of radio delay.
+- the filter is still a bit over-confident without GPS while carrying a wounded person;
+- the radio network often breaks into small groups during exploration, so some information spreads
+  slowly and some wounded people are found late;
+- a kill zone is only known after a first drone has died in it.
 
 ---
 
