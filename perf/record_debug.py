@@ -108,7 +108,12 @@ def main():
             S.setdefault("rescues", []).append(t)
         if a.idle and g is not None and t % 100 == 0:   # partie finie de fait : plus rien ne progresse
             sc, rr = em.score(), g._rescued_number
-            if sc > S.get("sc", -1) + 0.005 or rr != S.get("rr"):
+            # encore du travail en cours (un porteur en route, un blessé connu à aller chercher) : pas fini. Le jeu,
+            # lui, va jusqu'à la limite de la carte (7200 pas sur MapFinal_2025_26_02) ; cet arrêt est le nôtre.
+            busy = any(not d.is_dead and (d.grasped_wounded_persons() or any(
+                o.kind.name == "WOUNDED" and o.state.name == "SEEN" for o in d._brain.world.objects_view()))
+                for d in drones if getattr(d, "_brain", None) is not None)
+            if busy or sc > S.get("sc", -1) + 0.005 or rr != S.get("rr"):
                 S["sc"], S["rr"], S["t_prog"] = sc, rr, t
             elif t - S.get("t_prog", t) >= a.idle:
                 g._max_timestep_limit = g._elapsed_timestep
@@ -252,7 +257,9 @@ def main():
                    health=round(float(gui.mean_drones_health), 1), destroyed_pct=round(float(gui.percent_drones_destroyed), 1),
                    dead=len(S.get("dead", {})), dead_list=sorted(S.get("dead", {}).values()),
                    health_alive=round(float(np.mean([d.drone_health for d in the_map.drones if not d.is_dead]
-                                                    or [0.0])), 1))
+                                                    or [0.0])), 1),
+                   narrow=[dict(getattr(getattr(d, "_brain", None), "n_narrow", {})) for d in the_map.drones],
+                   legs=[int(getattr(getattr(d, "_brain", None), "n_legs", 0)) for d in the_map.drones])
     json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), pose=S.get("pose", []),
                    wounded=S.get("wounded", [])),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))

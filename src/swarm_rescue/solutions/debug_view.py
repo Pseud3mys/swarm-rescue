@@ -94,7 +94,7 @@ def _legend(params) -> str:
                f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
     topo = (f"pièces en teintes neutres, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
-            f"&#9633; porte, pointillé gris = arbre des pièces ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
+            f"&#9633; porte, pointillé gris = arbre des pièces ; passage <span style='background:rgb(210,180,235)'>&nbsp;un drone&nbsp;</span> <span style='background:rgb(170,225,240)'>&nbsp;deux (pas de porteur en face)&nbsp;</span> <span style='background:rgb(200,235,200)'>&nbsp;large&nbsp;</span> {dot((170, 110, 230), '&#9670;')} entrée ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
             f"{dot((230, 190, 0))}&#8212; entrée / sortie sans radio (trait vers l'intérieur) ; "
             f"{dot((255, 120, 0), '&#8212;')} voisin tu d'un coup (à vérifier, sa dernière marche) ; "
             f"<b>&#215;</b> drone mort détecté ; "
@@ -143,6 +143,10 @@ class _Panel:
             self.kill_img.setRect(rect)
             self.kill_img.setZValue(5)
             plot.addItem(self.kill_img)
+        self.choke_pts = pg.ScatterPlotItem(size=11, symbol="d", pen=pg.mkPen((90, 30, 150), width=1.5),
+                                            brush=pg.mkBrush(170, 110, 230)) if big else None   # entrées des goulots
+        if big:
+            plot.addItem(self.choke_pts)
         self.gates = plot.plot([], [], pen=pg.mkPen((200, 160, 0), width=3), connect="pairs") if big else None
         self.gate_pts = pg.ScatterPlotItem(size=9, pen=pg.mkPen((0, 0, 0), width=1), brush=pg.mkBrush(230, 190, 0))             if big else None
         if big:
@@ -347,6 +351,14 @@ class SwarmDebugView:
                 else:
                     conf = km.copy() if conf is None else conf | km
         rgba = np.zeros(big.kill_img.image.shape, np.uint8)
+        b0 = drones[0]._brain                           # goulots (keypoints) : cases étroites + entrées
+        nar = b0._narrow[1] if getattr(b0, "_narrow", None) is not None else None
+        if nar is not None and nar.shape == rgba.shape[:2]:     # classe des passages : un / deux / large
+            rgba[nar == 3] = (60, 170, 60, 45)
+            rgba[nar == 2] = (0, 170, 210, 80)
+            rgba[nar == 1] = (150, 70, 210, 110)
+        ents = [e for c in getattr(b0.world, "chokes", ()) if c.cls != "large" for e in c.entrances]
+        big.choke_pts.setData([e[0] for e in ents], [e[1] for e in ents])
         if allm is not None and allm.shape == rgba.shape[:2]:
             rgba[allm] = (255, 140, 0, 110)                 # provisoire (épave possible, suspect)
         if conf is not None and conf.shape == rgba.shape[:2]:

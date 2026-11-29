@@ -20,6 +20,7 @@ def analyse(path):
     miss = d["missions"]
     summ = d.get("summary", {})
     end = summ.get("steps") or max(x[0] for x in miss)
+    death = _deaths(summ)
     by = collections.defaultdict(list)
     for t, dr, kind, tg, pos in miss:
         by[dr].append((t, kind, tg))
@@ -29,8 +30,8 @@ def analyse(path):
     for dr, L in by.items():
         tk = collections.Counter()
         for i, (t, kind, tg) in enumerate(L):
-            t2 = L[i + 1][0] if i + 1 < len(L) else end
-            tk[kind] += t2 - t
+            t2 = L[i + 1][0] if i + 1 < len(L) else death.get(dr, end)   # un drone mort s'arrête là
+            tk[kind] += max(0, min(t2, death.get(dr, end)) - t)
             if i + 1 < len(L) and t2 - t < 15:
                 short += 1
             if i + 2 < len(L) and L[i + 2][0] - t < 60 and L[i + 2][1] == kind and \
@@ -44,11 +45,17 @@ def analyse(path):
                 time_kind=time_kind, per_drone=per_drone, wall=len(d.get("wall_events", [])))
 
 
+def _deaths(summ) -> dict:
+    """Drone -> pas de sa mort (zone mortelle : l'épave reste, record_debug la compte dans dead_list)."""
+    return {r[1]: r[0] for r in summ.get("dead_list", []) if len(r) >= 5}
+
+
 def windows(path, size=500):
-    """Par tranche de `size` pas : drones moyens par mission, changements de mission."""
+    """Par tranche de `size` pas : drones moyens par mission (vivants seulement), changements de mission."""
     d = json.load(open(path))
     miss = d["missions"]
     end = d.get("summary", {}).get("steps") or max(x[0] for x in miss)
+    death = _deaths(d.get("summary", {}))
     by = collections.defaultdict(list)
     for t, dr, kind, tg, pos in miss:
         by[dr].append((t, kind))
@@ -58,7 +65,7 @@ def windows(path, size=500):
         occ = collections.Counter()
         for dr, L in by.items():
             for i, (t, kind) in enumerate(L):
-                t2 = L[i + 1][0] if i + 1 < len(L) else end
+                t2 = min(L[i + 1][0] if i + 1 < len(L) else end, death.get(dr, end))
                 occ[kind] += max(0, min(t2, w1) - max(t, w0))
         n = max(w1 - w0, 1)
         ch = sum(1 for x in miss if w0 <= x[0] < w1)

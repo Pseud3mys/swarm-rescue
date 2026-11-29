@@ -55,10 +55,18 @@ def task_of(m: Mission, world, size: float) -> tuple:
 
 
 def claims(agents: Iterable[AgentState], me: int, t: int, lease: int) -> dict:
-    """Annuaire : tâche -> meilleure réservation valable d'un AUTRE drone (bail `lease`)."""
+    """Annuaire : tâche -> meilleure réservation valable d'un AUTRE drone (bail `lease`).
+    Blessé : la réservation vaut aussi jusqu'à l'heure d'arrivée annoncée sur sa route (+ bail, 600 pas au plus). Un
+    drone sorti de portée radio en allant le chercher (pièce isolée) n'est pas mort : on sait quand il doit y être ;
+    sans ça, sa réservation tombait 10 pas après la coupure et un drone à 700 px partait chercher le même blessé."""
     out = {}
     for a in agents:
-        if a.origin == me or t - a.t > lease or a.health <= 0 or not a.task or not math.isfinite(a.bid):
+        if a.origin == me or a.health <= 0 or not a.task or not math.isfinite(a.bid):
+            continue
+        valid = lease
+        if a.task[0] == "w" and a.route:
+            valid = max(lease, min(a.route[-1].eta - a.t + lease, 600))
+        if t - a.t > valid:
             continue
         cur = out.get(a.task)
         if cur is None or (a.bid, a.origin) < (cur.bid, cur.origin):

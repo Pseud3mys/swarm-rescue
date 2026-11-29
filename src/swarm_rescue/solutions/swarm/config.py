@@ -105,6 +105,11 @@ class Params:
     rescue_spin_after: int = 60        # ... depuis N pas sans sauvetage : on tourne sur place (secours si le cap ne suffit pas)
     drop_check_steps: int = 20         # après une dépose, un blessé encore visible n'est PAS sauvé
     drop_self_ban: int = 300           # pas : après une dépose devant une porte, le déposeur ne reprend pas ce blessé
+    leg_drop: bool = False             # transport par tronçons (brain._leg_drop) : dépose à l'entrée d'un passage si un
+                                       # drone libre du réseau le reprend et que l'essaim y gagne du temps
+    leg_min_rest: float = 250.0        # px : pas de dépose si la base est à moins de ça (sur ma route)
+    opp_cost: bool = False             # mode tasks : enchère sur un blessé + retour base -> mon travail (zone à explorer)
+    leg_margin: float = 100.0          # pas : gain minimal (portage + retour évités - attente du blessé)
     wounded_claim_time: int = 300      # pas : blessé réservé par le dernier état connu d'un drone hors de mon réseau
     home_window: int = 2500            # pas avant la fin à partir desquels on évalue le retour au départ
     home_speed_frac: float = 0.6       # vitesse moyenne de retour (freinages, virages, croisements) / v_cruise
@@ -122,9 +127,13 @@ class Params:
     # ================================================================================== CHEMINS (pathing.py)
     route_avoid_radius: float = 0.0    # px : surcoût de route autour des autres drones seulement à moins de ça (et état
                                        # récent) ; 0 = tous, même lointains ou périmés (ancien comportement)
-    inflate_cells: int = 2             # gonflage des obstacles (cellules) : contrainte dure (16 px + rayon du drone)
-    inflate_cells_tight: int = 1       # repli si le but est injoignable
-    inflate_cells_carry: int = 3       # porteur : le blessé dépasse, on garde plus de marge (repli 2 puis 1)
+    inflate_cells: int = 1             # gonflage DUR des obstacles (cellules de 8 px) : la taille du drone, pas plus. Le coût
+                                       # de proximité (wall_cost_*) garde les routes au milieu quand il y a la place ; dans un
+                                       # passage étroit, la répulsion locale du contrôle gère les murs. Avant 2 (et 3 en
+                                       # portant) : les goulots de 30-40 px étaient fermés -> porteurs x2,4 de chemin
+                                       # (MapFinal_2025_26_02 : centre -> base 2050 px au lieu de 850 ; perf/time_budget.py)
+    inflate_cells_tight: int = 0       # repli si le but est injoignable
+    inflate_cells_carry: int = 1       # porteur : le blessé suit dans la trace, même largeur utile
     wall_cost_cells: float = 6.0       # coût de proximité des murs jusqu'à 6 cellules (48 px) : reste au milieu des couloirs
     wall_cost: float = 6.0             # surcoût max (collé au mur)
     los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
@@ -149,10 +158,14 @@ class Params:
     yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
     yield_path_dist: float = 40.0      # px : ... si la route annoncée de l'autre passe à moins de ça de lui
     yield_speed: float = 1.5
-    narrow_yield: bool = False         # voie unique (attendre / reculer devant un plus prioritaire en sens inverse) ;
-                                       # désactivé : aucun passage « un drone » sur les cartes du dépôt (jamais déclenché)
+    narrow_yield: bool = True          # règle de passage (keypoints : attendre / reculer devant un plus prioritaire en sens inverse) ;
+                                       # MapTraffic (2 graines) : fin de partie -5 % et -23 %, chocs /4 sur la graine 11
     narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
+    wide_px: float = 35.0              # px : demi-largeur sous laquelle un porteur ne croise pas un autre drone (keypoints)
+    park_make_way: bool = False        # (en essai) drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
+    park_clear: float = 50.0           # px : un drone garé s'écarte si la route annoncée d'un porteur passe plus près
     queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
+    narrow_max_wait: int = 150         # pas : attente max à l'entrée d'un passage (règle de passage, keypoints)
     recover_steps: int = 30            # durée de la manœuvre de dégagement après un blocage
     recover_carry_turn: float = 60.0   # deg : en portant, rotation bornée pendant le dégagement (sens alterné)
 

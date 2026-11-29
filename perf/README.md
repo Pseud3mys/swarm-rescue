@@ -15,6 +15,15 @@ les réglages se changent en ligne de commande (`--set champ=valeur`, champs de 
 | `hesitations.py log.json` | changements de mission / cible, allers-retours A→B→A | instantané |
 | `map_screenshots.py [Carte ...]` | capture de chaque carte au pas 0 avec toutes les zones -> `map_data/screenshots/` | ~1 min / toutes |
 | `trace_replans.py` | **pourquoi** les drones changent de tâche : raison de chaque replan, conflits, cohérence des plans entre drones (taille d'équipe vs vrai réseau radio, rôles divergents), meneurs en double, sauvetages ; `--set` / `--comms` pour tester un réglage | ~2 min / 700 pas |
+| `record_debug.py --no-video --steps 0 --idle 600` | partie complète sans vidéo (journal seul) ; `--idle N` arrête si rien ne progresse pendant N pas, **sauf** si un drone porte ou qu'un blessé connu reste à chercher | 5-10 min / partie |
+| `report_run.py`, `analyze_run.py` | rapport d'une ou plusieurs parties : missions, hésitations, embouteillages, blessés orphelins ; tranches sans les drones morts | instantané |
+| `batch.py` | série d'expériences enchaînées une à la fois, rapport Markdown (sauvés, morts, santé des vivants, chocs) | heures |
+| `time_budget.py log --map M --base x y` | temps, chemin et vitesse **par rôle** ; aller chercher / porter comparés au plus court chemin sur la **vraie** carte (temps perdu) | ~1 min |
+| `network_anim.py log --map M` | réseau radio par tranche de 250 pas (réseaux, isolés, degré) + animation | ~1 min |
+| `zone_events.py log` | zones spéciales sans vidéo : morts, suspects, vérification, confirmation, fausses alertes | instantané |
+| `pose_errors.py log` | erreur de position et calibrage (erreur / sigma), avec / sans GPS, radio, en portant | instantané |
+| `chokes_map.py --map M` | passages (`keypoints`) sur la **vraie** carte, sans simulation : classes « un » / « deux » / « large », image dans `debug_export/chokes/` | ~10 s |
+| `opportunity.py` | trajets à vide, occasions manquées de prise de blessé, dégagement des couloirs | ~1 min |
 
 ```powershell
 python perf/bench.py                                         # MapMedium02, 300 pas, graine 7
