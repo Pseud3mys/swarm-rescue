@@ -371,7 +371,10 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents),
         plus, sans blessé, les voies des porteurs (carrier_lanes, brain_avoid)."""
         w, p = self.world, self.p
-        if p.route_avoid_radius > 0.0:
+        if not p.route_agent_cost:
+            extra = None                       # route = guide stable (carte, sens de circulation) ; les autres drones :
+                                               # évitement local (brain_avoid). Sinon les routes se poursuivaient.
+        elif p.route_avoid_radius > 0.0:
             extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me, center=pose.pos,
                                            max_dist=p.route_avoid_radius, max_age=p.lease)
         else:

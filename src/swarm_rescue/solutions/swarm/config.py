@@ -191,7 +191,10 @@ class Params:
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
     prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé
-    carrier_lanes: bool = True         # routes : surcoût dans les passages étroits que traverseront les porteurs
+    route_agent_cost: bool = False     # routes : surcoût autour des positions / routes annoncées des autres. Non : la route
+                                       # dépendait de celles des autres, qui dépendaient d'elle : elles ne se stabilisaient
+                                       # pas dans un couloir commun. Les autres drones : évitement local seulement.
+    carrier_lanes: bool = False        # routes : surcoût dans les passages étroits que traverseront les porteurs
     lane_cost: float = 3.0             # surcoût par case (coût de base 1, murs jusqu'à +6)
     lane_px: float = 24.0              # px : demi-largeur de la voie d'un porteur
     lane_horizon: int = 300            # pas : routes des porteurs prises en compte
