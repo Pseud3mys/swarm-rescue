@@ -149,19 +149,25 @@ class AvoidMixin:
                        for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
             md = self._my_dir(pose)
             for tr in self.tracker.visible(t):
-                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
-                    # pas un porteur : départage sans identité par les POSITIONS, le même pour les deux. On se croise
-                    # (sens opposés) : axe fixe le plus aligné avec l'écart entre nous (horizontal, vertical, diagonales) ;
-                    # cède celui qui est du côté positif. Les deux voient le même écart (au signe près) : un seul cède,
-                    # dans tous les couloirs. Même sens : aucun.
-                    if md is None or float(md @ np.asarray(tr.vel, float)) >= 0.0 or not _i_yield(pose.pos - tr.pos):
-                        continue
                 if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh) \
                         or tr.moved_speed(t) < p.yield_min_speed:
                     continue                                   # connu par message, ou immobile
                 theirs = np.array([tr.pos + tr.vel * k for k in ks])
                 d = np.linalg.norm(mine - theirs, axis=1)
-                if d[1:].min() < p.yield_sep + p.yield_sep_carry:      # sans identité : il porte peut-être
+                if d[1:].min() >= p.yield_sep + p.yield_sep_carry:
+                    continue                                   # pas de collision prévue
+                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
+                    # pas un porteur : départage sans identité par les POSITIONS, le même pour les deux. On se croise
+                    # (sens opposés) : axe fixe le plus aligné avec l'écart entre nous (horizontal, vertical, diagonales) ;
+                    # cède celui qui est du côté positif ; les deux voient le même écart (au signe près) : un seul cède.
+                    # L'AUTRE ralentit (anon_pass_speed) le temps de se croiser : repéré tard sans radio, celui qui cède
+                    # n'avait pas le temps de se ranger. Même sens : aucun.
+                    if md is None or float(md @ np.asarray(tr.vel, float)) >= 0.0:
+                        continue
+                    if not _i_yield(pose.pos - tr.pos):
+                        self._anon_pass_until = t + 5
+                        continue
+                if True:                                       # je cède : porteur en face, ou désigné par le départage
                     k_hit = ks[int(np.argmax(d < p.yield_sep + p.yield_sep_carry))]
                     key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
                     out.append((k_hit, key, theirs, p.yield_sep + p.yield_sep_carry, np.array(tr.pos, float)))

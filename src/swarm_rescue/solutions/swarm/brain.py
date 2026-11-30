@@ -87,6 +87,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._comm_prev = True                   # radio au pas précédent
         self._ok_hist = deque(maxlen=2)          # (x, y) : mes dernières positions AVEC radio
         self._phist = deque(maxlen=10)           # (x, y) : mes 10 dernières positions (sens de marche)
+        self._links: list = []                   # mes passages sans radio terminés (porte d'entrée, de sortie)
+        self._nocom_in = None                    # porte par où je suis entré dans la zone sans radio où je suis
         self._gates: list = []                   # mes points d'entrée / sortie de zone sans radio (x, y, ux, uy)
         self._fresh: set = set()                 # voisins entendus (état récent) à mon dernier contrôle
         self._suspects: dict = {}                # origine -> (t, x, y, ux, uy) : s'est tu d'un coup en marchant
@@ -117,6 +119,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
+        self._anon_pass_until = -1      # sans radio, je passe sans céder mais au ralenti jusqu'à ce pas (brain_avoid)
         self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
         self._yield_v, self._yield_kind = 1.5, "esquive"   # vitesse et nom de la manœuvre de cession
         self._gp_carry = None           # paramètres de planification du porteur (brain_avoid._grid_params)
@@ -338,7 +341,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
                        tuple(self._trail), tuple((o,) + v for o, v in self._kills.items()), tuple(self._gates[-8:]),
                        tuple((o,) + v for o, v in self._suspects.items()),
                        tuple((round(float(e[2][0]), 1), round(float(e[2][1]), 1), e[1]) for e in self._wreck
-                             if e[1] - e[0] >= 20 and self._still(e)))
+                             if e[1] - e[0] >= 20 and self._still(e)),
+                       tuple(self._links[-8:]))
         self._packet = self.gossip.build_packet(t)
         lap("radio_out")
         self.monitor.observe(self, t)

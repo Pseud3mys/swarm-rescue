@@ -179,6 +179,7 @@ class WorldModel:
         self.seen_t = None   # (W, H) float : pas où la case a été vue pour la dernière fois (recherche, brain)
         self.kill_safe = set()  # endroits sûrs (drone vivant passé) près des zones mortelles, gardés (brain_zones)
         self.lane_mask = None  # (W, H) bool : voies à sens de circulation (brain._narrow_mask, pathing)
+        self.nocom_zones = {}  # zones sans radio partagées et drones comptés dedans (zones.py, brain_zones)
         self.near = None     # (W, H) bool : passé à portée sémantique d'un drone (local, écrit par brain._mark_near)
         self.agents: dict[int, AgentState] = {}
         self.objects: dict[tuple[int, int], ObjectTrack] = {}
@@ -211,13 +212,13 @@ class WorldModel:
     def publish_self(self, t: int, pos: Vec, vel: Vec, health: float,
                      mission: Mission, route: tuple[Waypoint, ...] = (), heard=(), pos_sigma: float = 0.0,
                      bid: float = float("inf"), task: tuple = (), trail: tuple = (), kills: tuple = (),
-                     gates: tuple = (), suspects: tuple = (), wrecks: tuple = ()) -> AgentState:
+                     gates: tuple = (), suspects: tuple = (), wrecks: tuple = (), links: tuple = ()) -> AgentState:
         self._agent_seq += 1
         a = AgentState(self.me, self._agent_seq, t, (float(pos[0]), float(pos[1])),
                        (float(vel[0]), float(vel[1])), float(health), mission, tuple(route),
                        tuple(sorted(int(h) for h in heard)), float(pos_sigma), float(bid), trail=tuple(trail), task=tuple(task),
                        kills=tuple(kills), gates=tuple(gates), suspects=tuple(suspects),
-                       wrecks=tuple(wrecks))
+                       wrecks=tuple(wrecks), links=tuple(links))
         self.agents[self.me] = a
         return a
 

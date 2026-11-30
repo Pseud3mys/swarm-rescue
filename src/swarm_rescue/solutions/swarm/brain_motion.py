@@ -197,6 +197,8 @@ class MotionMixin:
         # prudence réactive (sans le planificateur) : zone mortelle probable devant moi -> je ralentis ; tout près -> je
         # recule. Mon élan suffisait à m'y faire entrer avant que la nouvelle route ne s'applique
         speed = self._speed(f.carrying)
+        if p.yield_v3 and t < self._anon_pass_until:
+            speed = min(speed, p.anon_pass_speed)       # on se croise sans radio, l'autre cède : je ralentis
         if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \
                 and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
             speed = min(speed, p.park_speed)          # se garer / s'écarter au pas : on était dans les voisins

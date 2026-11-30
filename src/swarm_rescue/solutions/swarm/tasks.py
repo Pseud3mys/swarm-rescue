@@ -27,6 +27,7 @@ from typing import Iterable, Optional
 
 import numpy as np
 
+from . import zones as zones_mod
 from .schema import AgentState, Mission, MissionKind, ObjKind, ObjState
 
 
@@ -172,6 +173,7 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             zones[tid] = (score, fx.cost * res, tid, Mission(MissionKind.EXPLORE, (float(xy[0]), float(xy[1])), t))
     book = book or {}
     held = [(a.mission.target, a.origin) for tid, a in book.items() if tid[0] == "z" and a.mission.target is not None]
+    by_gate = {zones_mod.gate_id(g): zc for zc in getattr(world, "nocom_zones", {}).values() for g in zc.gates}
     for tid, z in list(zones.items()):
         # information complémentaire (Burgard et al. 2005) : une zone proche de celle d'un autre explorateur rapporte
         # moins de nouveau (son lidar en couvrira une partie) -> préférence plus haute, en proportion du recouvrement
@@ -185,7 +187,11 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             for gx, gy, ux, uy in world.nocom_gates():
                 along = (x - gx) * ux + (y - gy) * uy
                 if 0.0 < along < p.nocom_range and abs((x - gx) * uy - (y - gy) * ux) < p.nocom_range:
-                    zones[tid] = (zones[tid][0] + p.nocom_cost,) + zones[tid][1:]
+                    k = 1                      # nocom_count : x (1 + drones déjà dedans ou en route, moi exclu)
+                    zc = by_gate.get(zones_mod.gate_id((gx, gy, ux, uy))) if p.nocom_count else None
+                    if zc is not None:
+                        k += len((zc.inside | zc.heading) - {world.me})
+                    zones[tid] = (zones[tid][0] + p.nocom_cost * k,) + zones[tid][1:]
                     z = zones[tid]
                     break
         if p.burgard_gain > 0.0:

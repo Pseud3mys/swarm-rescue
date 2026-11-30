@@ -21,6 +21,7 @@ from .landmarks import LandmarkTracker
 from .missions import MissionPlanner
 from . import keypoints
 from . import traffic
+from . import zones
 from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
 from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
 from .scanmatch import ScanMatcher
@@ -51,12 +52,28 @@ class ZonesMixin:
                 u = u / n if not f.comm_ok else -u / n          # vers l'intérieur de la zone
                 x1, y1 = self._ok_hist[-1]                      # dernière position avec radio
                 known = any(math.hypot(gx - x1, gy - y1) < 150.0 for gx, gy, _, _ in self.world.nocom_gates())
-                if not any(math.hypot(gx - x1, gy - y1) < 60.0 for gx, gy, _, _ in self._gates):
-                    self._gates.append((round(x1, 1), round(y1, 1), round(float(u[0]), 2), round(float(u[1]), 2)))
+                near = [g for g in self._gates if math.hypot(g[0] - x1, g[1] - y1) < 60.0]
+                if not near:
+                    near = [(round(x1, 1), round(y1, 1), round(float(u[0]), 2), round(float(u[1]), 2))]
+                    self._gates.append(near[0])
+                # passage : porte d'entrée -> porte de sortie = la même zone (zones.group_gates)
+                if not f.comm_ok:
+                    self._nocom_in = zones.gate_id(near[0])
+                elif self._nocom_in is not None:
+                    out = zones.gate_id(near[0])
+                    if out != self._nocom_in and (self._nocom_in, out) not in self._links:
+                        self._links.append((self._nocom_in, out))
+                    self._nocom_in = None
                 if not f.comm_ok and not known and p.nocom_probe and not f.carrying:
                     self._probe = ["out", np.array((x1, y1)), u, t]
         if t % 5 == 0:
             self._watch_silences(t, pose, f)
+        if t % 10 == 0:                                  # zones sans radio partagées et drones dedans (zones.py)
+            sg = set(getattr(self.world, "suspect_gates", ()))
+            dead = set(self._kills) | {z[0] for a in self.world.others() for z in a.kills}
+            links = {l for a in self.world.agents.values() for l in a.links}
+            zs = zones.group_gates([g for g in self.world.nocom_gates() if g not in sg], links)
+            self.world.nocom_zones = zones.count_drones(zs, self.world.others(), t, p.lease, p.nocom_range, dead)
         pr = self._probe
         if pr is not None and pr[0] == "out" and f.comm_ok and t > pr[3]:
             # radio retrouvée : l'entrée ne sert que si quelqu'un l'entend. Personne à portée -> je vais vers le
