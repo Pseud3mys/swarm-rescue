@@ -90,6 +90,10 @@ def run_job(job, a):
     cmd = [PY, "perf/record_debug.py", "--map", m, "--seed", str(seed), "--tag", tag, "--out", a.out,
            "--steps", str(a.steps)]
     cmd += ["--every", "4"] if video and not a.no_video else ["--no-video"]
+    if a.bb:
+        cmd += ["--bb"]
+    if a.idle:
+        cmd += ["--idle", str(a.idle)]       # arrêt quand plus rien ne progresse (score inchangé, sauf chocs à la base)
     if zones:
         cmd += ["--zones"] + zones
     for kv in list(a.set) + list(extra):
@@ -166,6 +170,9 @@ def main():
     ap.add_argument("--only", default="", help="seulement les parties dont l'étiquette contient ce texte")
     ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--bb", action="store_true", help="boîte noire (état interne à chaque pas, bb_*.npz)")
+    ap.add_argument("--skip", nargs="*", default=[], help="étiquettes à sauter (configurations en double)")
+    ap.add_argument("--idle", type=int, default=0, help="arrêt d'une partie sans progrès pendant N pas (0 : jamais)")
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
@@ -174,7 +181,7 @@ def main():
     if a.report:
         report(a.out)
         return
-    jobs = [j for j in plan(a.seeds, a.open_seeds) if a.only in j[0]]
+    jobs = [j for j in plan(a.seeds, a.open_seeds) if a.only in j[0] and j[0] not in a.skip]
     jobs.sort(key=lambda j: (not j[4], j[1] == "MapOpen01"))       # vidéos (les plus longues) d'abord
     log(a.out, f"plan : {len(jobs)} parties, {a.jobs} en parallèle, sortie {a.out}")
     keep_awake(True)

@@ -45,6 +45,60 @@ def draw_zones(view, the_map, zones) -> None:
         view._big.plot.addItem(r)
 
 
+def _bb_collect(BB, drones, t, a) -> None:
+    """Une ligne par drone : vérité terrain (position, cap, santé, mort) + instantané interne (brain.bb)."""
+    import numpy as np
+    for i, d in enumerate(drones):
+        b = getattr(d, "_brain", None)
+        row = {"t": t, "drone": i, "dead": bool(d.is_dead or d.removed), "health": float(d.drone_health)}
+        if not row["dead"]:
+            tp = d.true_position()
+            row.update(true_x=float(tp[0]), true_y=float(tp[1]), true_th=float(d.true_angle()),
+                       grasped=len(d.grasped_wounded_persons()))
+        if b is not None and getattr(b, "bb", None) is not None and not row["dead"]:
+            row.update(b.bb)
+        BB["rows"].append(row)
+    if a.bb_lidar and t % a.bb_lidar == 0:
+        L = []
+        for d in drones:
+            v = d.lidar_values() if not (d.is_dead or d.removed) else None
+            L.append(np.asarray(v, np.float16) if v is not None else np.full(181, np.nan, np.float16))
+        BB["lidar"].append(np.stack([x[:181] if x.size >= 181 else np.pad(x, (0, 181 - x.size)) for x in L]))
+        BB["lidar_t"].append(t)
+    if a.bb_map and t % a.bb_map == 0:
+        b0 = next((d._brain for d in drones if getattr(d, "_brain", None) is not None and not d.is_dead), None)
+        if b0 is not None:
+            BB["maps"].append(np.clip(b0.world.map.view(), -127, 127).astype(np.int8))
+            BB["maps_t"].append(t)
+
+
+def _bb_save(BB, path) -> None:
+    """Colonnes : nombres en float32 (NaN si absent), chaînes en codes + vocabulaire (<nom>__vocab)."""
+    import numpy as np
+    rows = BB["rows"]
+    keys = sorted({k for r in rows for k in r})
+    out = {}
+    for k in keys:
+        vals = [r.get(k) for r in rows]
+        if any(isinstance(v, str) for v in vals):
+            vocab = sorted({v for v in vals if isinstance(v, str)})
+            idx = {v: j for j, v in enumerate(vocab)}
+            out[k] = np.array([idx.get(v, -1) if isinstance(v, str) else -1 for v in vals], np.int16)
+            out[k + "__vocab"] = np.array(vocab)
+        else:
+            out[k] = np.array([np.nan if v is None else float(v) for v in vals], np.float32)
+    if BB.get("step_s"):
+        out["step_s"] = np.array(BB["step_s"], np.float32)    # pas 2.. (le 1er n'a pas de durée mesurée)
+    if BB["lidar"]:
+        out["lidar"] = np.stack(BB["lidar"])
+        out["lidar_t"] = np.array(BB["lidar_t"], np.int32)
+    if BB["maps"]:
+        shp = min(m.shape[0] for m in BB["maps"]), min(m.shape[1] for m in BB["maps"])
+        out["map_d0"] = np.stack([m[:shp[0], :shp[1]] for m in BB["maps"]])
+        out["map_t"] = np.array(BB["maps_t"], np.int32)
+    np.savez_compressed(path, **out)
+
+
 def _timing(TM) -> dict:
     """Temps par pas (s) : moyenne, p90, max, part > 0,2 s (5 pas/s : 2700 pas en 540 s), découpage moyen (ms)."""
     import numpy as np
@@ -68,6 +122,9 @@ def main():
     ap.add_argument("--no-video", action="store_true", help="journal et résumé seulement (beaucoup plus rapide)")
     ap.add_argument("--idle", type=int, default=0, help="arrêt si ni exploration ni sauvetage ne progresse pendant N pas")
     ap.add_argument("--tag", default="run")
+    ap.add_argument("--bb", action="store_true", help="boîte noire : état interne de chaque drone à chaque pas (bb_*.npz)")
+    ap.add_argument("--bb-lidar", type=int, default=5, help="lidar complet tous les N pas (0 = jamais)")
+    ap.add_argument("--bb-map", type=int, default=250, help="carte de D0 tous les N pas (0 = jamais)")
     ap.add_argument("--out", default="debug_export/videos")
     a = ap.parse_args()
     os.environ["SWARM_DEBUG"] = "0"
@@ -109,6 +166,7 @@ def main():
         sc, pr, st = SM.compute_score(rescued, explo, health, full_t if full_t else OFF_STEPS)
         return dict(final=round(sc, 2), rescued_pct=round(pr, 1), explo=round(explo, 1), health_ret=round(health, 1),
                     time_score=round(st, 1))
+    BB = {"rows": [], "lidar": [], "lidar_t": [], "maps": [], "maps_t": []}
     TM = {"wall": 0.0, "steps": [], "drones": [], "parts": {}, "prev": None, "t_out": None, "cut": None}
     em = the_map.explored_map
     upd0 = em.update_drones
@@ -154,6 +212,11 @@ def main():
     def _upd(drones):
         upd0(drones)
         S["t"] += 1
+        if a.bb:
+            for d in drones:
+                if getattr(d, "_brain", None) is not None:
+                    d._brain.bb_on = True
+            _bb_collect(BB, drones, S["t"], a)
         t = S["t"]
         g = S.get("gui")
         if g is not None and g._rescued_number != S.get("n_resc", 0):
@@ -222,7 +285,8 @@ def main():
                 wall = float(np.nanmin(lid)) if lid is not None else -1.0
                 S.setdefault("hits", []).append((t, d._brain.me, round(hp_last - hp, 2), round(dmin), round(wall),
                                                  bool(d.grasped_wounded_persons()), d._brain.mission.kind.name,
-                                                 bool(d.communicator_is_disabled())))
+                                                 bool(d.communicator_is_disabled()),
+                                                 getattr(d._brain, "ctl_mode", "?")))
             S["hp"][d._brain.me] = hp
         if t % 5 == 0:                                 # erreur de position (perf/pose_errors.py) : (t, drone, err px,
             for d in ds:                               # sigma annoncé, GPS dispo, portant)
@@ -319,6 +383,9 @@ def main():
                    walltime_cut=TM["cut"],
                    timing=_timing(TM),
                    unshared_max=[int(getattr(getattr(d, "_brain", None), "unshared_max", 0)) for d in the_map.drones])
+    if a.bb:
+        BB["step_s"] = TM["steps"]                    # durée de chaque pas (simulateur + drones), hors journal
+        _bb_save(BB, os.path.join(a.out, f"bb_{a.tag}_seed{a.seed}.npz"))
     json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), pose=S.get("pose", []),
                    wounded=S.get("wounded", []),
                    carry_log=[dict(e, me=i) for i, d in enumerate(the_map.drones)

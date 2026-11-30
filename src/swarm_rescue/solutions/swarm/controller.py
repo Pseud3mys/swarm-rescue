@@ -27,24 +27,44 @@ class PathFollower:
         self.route: Optional[Route] = None
         self.seg = 0
         self.last_cmd_mag = 0.0
+        self._pc = None          # dernière projection : (clé, résultat) ; appelée ~8 fois par pas, même position
+        self._rc = None          # dernier « reste de route » : (clé, valeur)
 
     def set_route(self, route: Optional[Route]) -> None:
         self.route = route
         self.seg = 0
+        self._pc = self._rc = None
 
     # ---------------------------------------------------------------------------
     def remaining(self, pos) -> float:
         """Longueur de route restante à partir de la projection de `pos`."""
         if self.route is None or len(self.route) == 0:
             return 0.0
+        key = (id(self.route), float(pos[0]), float(pos[1]), self.seg)
+        if self._rc is not None and self._rc[0] == key:
+            self._project(pos)                     # même effet de bord sur self.seg que sans cache
+            return self._rc[1]
         P = self.route.pts
         proj, seg, _ = self._project(pos)
         if seg + 1 >= len(P):
             return float(np.linalg.norm(P[-1] - pos))
         rest = np.linalg.norm(np.diff(P[seg + 1:], axis=0), axis=1).sum() if seg + 2 <= len(P) - 1 else 0.0
-        return float(np.linalg.norm(P[seg + 1] - proj) + rest)
+        val = float(np.linalg.norm(P[seg + 1] - proj) + rest)
+        self._rc = (key, val)
+        return val
 
     def _project(self, pos):
+        # cache exact : même route, même position, même segment de départ -> même résultat (et même self.seg)
+        key = (id(self.route), float(pos[0]), float(pos[1]), self.seg)
+        if self._pc is not None and self._pc[0] == key:
+            r = self._pc[1]
+            self.seg = r[1]
+            return r
+        r = self._project_raw(pos)
+        self._pc = (key, r)
+        return r
+
+    def _project_raw(self, pos):
         P = self.route.pts
         if len(P) == 1:
             return P[0], 0, 0.0

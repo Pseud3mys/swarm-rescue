@@ -64,6 +64,7 @@ class Brain:
         self._last_plan = -10 ** 9
         self._plan_reason = ""         # drapeau d'événement en attente (consommé par _replan_reason)
         self.last_reason = "start"
+        self.bb_on = False                       # boîte noire activée par perf/record_debug.py --bb
         self._was_carrying = False
         self._grasp = 0
         self._grasp_since = 0
@@ -276,7 +277,7 @@ class Brain:
             self._leg_drop(t, pose, f)
         if t % 3 == 0 and not f.carrying:
             self._resolve_conflicts(t, pose)
-        reason = self._replan_reason(t, pose, f, seen)
+        reason = self._replan_reason(t, pose, f, seen)   # (aussi dans la boîte noire)
         if reason:
             self.last_reason = reason
             self._replan(t, pose, f)
@@ -319,7 +320,34 @@ class Brain:
         self.monitor.observe(self, t)
         for k, a, b in (("est", t0, t1), ("map", t1, t2), ("plan", t2, t3), ("ctl", t3, t4)):
             self.timing[k] += b - a
+        if self.bb_on:                              # boîte noire : seulement si perf/record_debug.py --bb (coût 7 %)
+            self._bb_row(t, pose, f, cmd, reason, (t1 - t0, t2 - t1, t3 - t2, t4 - t3))
         return cmd
+
+    def _bb_row(self, t, pose, f, cmd, reason, dts) -> None:
+        # boîte noire (perf/record_debug.py --bb) : état interne à ce pas ; nombres et courtes chaînes seulement
+        m, r = self.mission, self.route
+        lid = np.asarray(f.lidar, float) if f.lidar is not None else None
+        sect = [float("nan")] * 8
+        if lid is not None and lid.size:
+            for k, part in enumerate(np.array_split(lid, 8)):      # secteurs de 45 degrés, depuis l'arrière (repère drone)
+                sect[k] = float(np.nanmin(part)) if part.size else float("nan")
+        w = self.world
+        self.bb = dict(
+            est_x=float(pose.x), est_y=float(pose.y), est_th=float(pose.theta), sig=float(pose.sigma),
+            vx=float(pose.vel[0]), vy=float(pose.vel[1]), gps=f.gps is not None, comm=bool(f.comm_ok),
+            carry=bool(f.carrying), kind=m.kind.name, tgt_x=float(m.target[0]) if m.target is not None else float("nan"),
+            tgt_y=float(m.target[1]) if m.target is not None else float("nan"), src=str(self.mission_src),
+            task=str(self._task) if self._task else "", bid=float(self._bid(pose)) if self._task else float("nan"),
+            route_rem=float(self.follower.remaining(pose.pos)) if r is not None else float("nan"),
+            ctl=str(getattr(self, "ctl_mode", "?")), replan=str(reason or ""),
+            fwd=float(cmd.forward), lat=float(cmd.lateral), rot=float(cmd.rotation), grasp=int(cmd.grasper),
+            lid_min=float(np.nanmin(lid)) if lid is not None and lid.size else float("nan"),
+            **{f"lid{k}": v for k, v in enumerate(sect)},
+            heard=len(self.gossip.heard), fresh=sum(1 for a in w.others() if t - a.t <= 10),
+            wounded_seen=sum(1 for o in w.objects_view(ObjKind.WOUNDED) if o.state == ObjState.SEEN),
+            unshared=int(getattr(self, "unshared", 0)),
+            ms_est=1e3 * dts[0], ms_map=1e3 * dts[1], ms_plan=1e3 * dts[2], ms_ctl=1e3 * dts[3])
 
     # ------------------------------------------------------------------ carte : objets mobiles
     def _contact(self, f) -> bool:
@@ -1527,6 +1555,7 @@ class Brain:
     # ------------------------------------------------------------------ contrôle
     def _control(self, t, pose, f, seen) -> Command:
         p = self.p
+        self.ctl_mode = "route"                     # manœuvre en cours (boîte noire, journal des chocs)
         v_est = pose.vel
         override_dir, override_speed = None, 0.0
         hold = False
@@ -1654,16 +1683,19 @@ class Brain:
         else:
             self._wait_since = None
         if ydir is not None and not ydir.any():
+            self.ctl_mode = "attente-passage" if self._narrow_wait else "file"
             hold = True
             override_dir, spin = None, False
             expect_move = False
             self._hist.clear()
             ydir = None
         if ydir is not None:                        # un drone plus prioritaire arrive : on lui laisse le passage
+            self.ctl_mode = "esquive"
             override_dir, override_speed, repulse, lidar = ydir, p.yield_speed, True, f.lidar
             expect_move = False
             self._hist.clear()
         if t < self._recover_until:
+            self.ctl_mode = "dégagement"
             override_dir, override_speed, repulse = self._recover_dir, 1.0, True
         elif self._recover_until >= 0:              # fin de manœuvre : on replanifie depuis la nouvelle position
             self._recover_until = -1
