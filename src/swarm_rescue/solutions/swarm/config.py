@@ -149,6 +149,7 @@ class Params:
     blob_max_cells: int = 16           # cellules occupées au plus
     blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
     check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
+    semantic_cover: bool = False       # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas suspects collés aux obstacles restaient non couverts -> revisites
                                        # 200 px, 35 rayons : un blessé y est vu à coup sûr)
 
     # ================================================================================== CONTRÔLE (controller.py, brain)

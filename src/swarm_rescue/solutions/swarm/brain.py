@@ -227,7 +227,10 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
             lap("carte_lidar")
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
             if pose.sigma < p.max_pose_sigma_for_mapping:   # ma couverture : ce que le sémantique a vu (lidar)
-                self._cover(semantic_coverage(w.map, pose, f.lidar, f.angles, self._cover_mask, p.check_near), t)
+                if p.semantic_cover:
+                    self._cover(semantic_coverage(w.map, pose, f.lidar, f.angles, self._cover_mask, p.check_near), t)
+                else:                                     # disque plein (comportement d avant ca2e965)
+                    self._mark_near(pose.pos, t)
                 if t % 10 == 0:
                     self._trail.append((t, float(pose.x), float(pose.y)))
             # positions des AUTRES, de tout l'essaim et quel que soit l'âge de l'état : sa position et sa trace récente

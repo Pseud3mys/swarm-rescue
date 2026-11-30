@@ -212,7 +212,9 @@ class WorldMixin:
         ix, iy = m.world_to_cell(np.asarray(xy, float))
         cx, cy = int(ix[0]), int(iy[0])
         x0, x1, y0, y1 = max(cx - k, 0), min(cx + k + 1, m.W), max(cy - k, 0), min(cy + k + 1, m.H)
-        dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k] & (m.view()[x0:x1, y0:y1] <= FREE_THR)
+        dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k]
+        if self.p.semantic_cover:
+            dk = dk & (m.view()[x0:x1, y0:y1] <= FREE_THR)
         self.world.near[x0:x1, y0:y1] |= dk
         st = self.world.seen_t[x0:x1, y0:y1]
         st[dk] = np.maximum(st[dk], tt)
