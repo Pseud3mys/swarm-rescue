@@ -199,6 +199,10 @@ class MotionMixin:
         speed = self._speed(f.carrying)
         if p.yield_v3 and t < self._anon_pass_until:
             speed = min(speed, p.anon_pass_speed)       # on se croise sans radio, l'autre cède : je ralentis
+        if p.yield_v3 and t < self._approach_until:
+            speed = min(speed, p.approach_speed)        # un drone arrêté sur ma route, devant : j'arrive doucement
+        if p.yield_v3 and t < self._carry_follow_until:
+            speed = min(speed, p.carry_follow_speed)    # sans radio, un autre porteur devant moi : je le suis
         if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \
                 and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
             speed = min(speed, p.park_speed)          # se garer / s'écarter au pas : on était dans les voisins

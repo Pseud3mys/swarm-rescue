@@ -33,7 +33,9 @@ def draw_zones(view, the_map, zones) -> None:
              KillZone: ("KILL_ZONE", (220, 0, 0))}
     for name, z in vars(the_map).items():
         st = style.get(type(z))
-        pos = getattr(the_map, name + "_pos", None)
+        # _kill_zone -> _kill_zone_pos ; zones numérotées (finales 2025-26) : _no_com_zone_1 -> _no_com_zone_pos_1
+        base, _, num = name.rpartition("_")
+        pos = getattr(the_map, name + "_pos", None) or (getattr(the_map, f"{base}_pos_{num}", None) if num.isdigit() else None)
         if st is None or pos is None or (st[0] not in zones and not name.startswith("_test_")):
             continue
         (x, y), _ = pos
@@ -120,6 +122,8 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
     ap.add_argument("--every", type=int, default=2, help="une image tous les N pas")
     ap.add_argument("--no-video", action="store_true", help="journal et résumé seulement (beaucoup plus rapide)")
+    ap.add_argument("--sim-video", action="store_true", help="vidéo normale du simulateur en plus (drones, carte, comme à "
+                    "l'écran) : <out>/sim_<tag>_seed<s>.mp4")
     ap.add_argument("--idle", type=int, default=200, help="arrêt quand tous les drones vivants sont rentrés dans la zone "
                     "de retour et que rien ne progresse pendant N pas (0 : jamais, la partie va jusqu'à sa limite)")
     ap.add_argument("--tag", default="run")
@@ -375,7 +379,8 @@ def main():
         S["vw"].write(fr)
 
     em.update_drones = upd
-    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
+    sim_video = os.path.join(a.out, f"sim_{a.tag}_seed{a.seed}.mp4") if a.sim_video else None
+    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True, filename_video_capture=sim_video)
     S["gui"] = gui
     em.reset()
     gui.run()

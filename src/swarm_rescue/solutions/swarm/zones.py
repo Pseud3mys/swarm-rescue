@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 from .geom import pos_key
 NEAR_GATE = 80.0               # px : un drone tu à moins de ça d'une porte (ou derrière) est compté dans la zone
+SAME_GATE = 60.0               # px : deux portes plus proches, tournées du même côté, sont la même porte
 
 
 def gate_id(g) -> tuple:
@@ -50,11 +51,21 @@ def group_gates(gates, links) -> dict:
             k = parent[k]
         return k
 
+    def union(a, b):
+        ra, rb = root(a), root(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)            # la plus petite identité représente la zone
+
+    keys = sorted(gid)
+    for i, a in enumerate(keys):                         # même porte franchie à quelques px près
+        ga = gid[a]
+        for b in keys[i + 1:]:
+            gb = gid[b]
+            if math.hypot(ga[0] - gb[0], ga[1] - gb[1]) < SAME_GATE and ga[2] * gb[2] + ga[3] * gb[3] > 0.5:
+                union(a, b)
     for a, b in links:
         if a in parent and b in parent:
-            ra, rb = root(a), root(b)
-            if ra != rb:
-                parent[max(ra, rb)] = min(ra, rb)        # la plus petite identité représente la zone
+            union(a, b)
     zones = {}
     for k, g in gid.items():
         r = root(k)
@@ -69,8 +80,29 @@ def behind(xy, g, depth: float, half_width: float) -> bool:
     return 0.0 < along < depth and abs((xy[0] - x) * uy - (xy[1] - y) * ux) < half_width
 
 
-def count_drones(zones: dict, agents, t: int, lease: int, depth: float, dead=()) -> dict:
-    """Remplit inside / heading de chaque zone à partir de l'état connu des autres drones (et du mien)."""
+def zone_of(topo, zones: dict, xy):
+    """Zone sans radio où se trouve le point xy, d'après la topologie : la région de xy ou une de ses ancêtres (vers la
+    base) contient une porte de la zone (attribut « nocom » de topo.annotate). L'arbre part de la base : tout ce qui est
+    derrière une porte est dans la zone, même loin (pas seulement à portée de la porte). None : hors zone, ou inconnu."""
+    if topo is None or not zones:
+        return None
+    rid = topo.region_at(xy, search=3)
+    seen = set()
+    while rid >= 0 and rid not in seen:
+        seen.add(rid)
+        r = topo.regions.get(rid)
+        if r is None:
+            return None
+        zid = (r.attrs or {}).get("nocom")
+        if zid is not None:
+            return zones.get(zid)
+        rid = r.parent
+    return None
+
+
+def count_drones(zones: dict, agents, t: int, lease: int, depth: float, dead=(), topo=None) -> dict:
+    """Remplit inside / heading de chaque zone à partir de l'état connu des autres drones (et du mien). Avec la
+    topologie : en route = cible annoncée n'importe où dans la zone (pas seulement juste derrière une porte)."""
     for z in zones.values():
         z.inside, z.heading = set(), set()
     for a in agents:
@@ -88,4 +120,8 @@ def count_drones(zones: dict, agents, t: int, lease: int, depth: float, dead=())
                 elif a.mission.target is not None and behind(a.mission.target, g, depth, depth):
                     z.heading.add(a.origin)
                     break
+        if not silent and a.mission.target is not None and topo is not None:
+            z = zone_of(topo, zones, a.mission.target)
+            if z is not None:
+                z.heading.add(a.origin)
     return zones

@@ -73,7 +73,8 @@ class ZonesMixin:
             dead = set(self._kills) | {z[0] for a in self.world.others() for z in a.kills}
             links = {l for a in self.world.agents.values() for l in a.links}
             zs = zones.group_gates([g for g in self.world.nocom_gates() if g not in sg], links)
-            self.world.nocom_zones = zones.count_drones(zs, self.world.others(), t, p.lease, p.nocom_range, dead)
+            self.world.nocom_zones = zones.count_drones(zs, self.world.others(), t, p.lease, p.nocom_range, dead,
+                                                        getattr(self.world, "topo", None) if p.nocom_cap > 0 else None)
         pr = self._probe
         if pr is not None and pr[0] == "out" and f.comm_ok and t > pr[3]:
             # radio retrouvée : l'entrée ne sert que si quelqu'un l'entend. Personne à portée -> je vais vers le

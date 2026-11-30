@@ -174,7 +174,19 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
     book = book or {}
     held = [(a.mission.target, a.origin) for tid, a in book.items() if tid[0] == "z" and a.mission.target is not None]
     by_gate = {zones_mod.gate_id(g): zc for zc in getattr(world, "nocom_zones", {}).values() for g in zc.gates}
+    topo = getattr(world, "topo", None)
+    nz = getattr(world, "nocom_zones", {})
+    my_zone = None                             # zone sans radio où je suis déjà (j'y garde mes tâches)
+    if p.nocom_cap > 0 and nz:
+        mz = zones_mod.zone_of(topo, nz, grid.m.cell_to_world(np.array([grid.start[0]]), np.array([grid.start[1]]))[0])
+        my_zone = mz.zid if mz is not None else None
     for tid, z in list(zones.items()):
+        if p.nocom_cap > 0 and nz:
+            zc = zones_mod.zone_of(topo, nz, z[3].target)
+            if zc is not None and zc.zid != my_zone \
+                    and len((zc.inside | zc.heading) - {world.me}) >= p.nocom_cap:
+                del zones[tid]                         # plafond : assez de drones dans cette zone sans radio
+                continue
         # information complémentaire (Burgard et al. 2005) : une zone proche de celle d'un autre explorateur rapporte
         # moins de nouveau (son lidar en couvrira une partie) -> préférence plus haute, en proportion du recouvrement
         if p.trail_gain > 0.0:                 # déjà vue par un autre (trace récente à portée) : moins à gagner

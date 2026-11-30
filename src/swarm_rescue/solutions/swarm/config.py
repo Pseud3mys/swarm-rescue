@@ -41,6 +41,8 @@ class Params:
                                        # annonce du point d'entrée orienté (champ gates de l'état publié)
     nocom_probe_max: int = 100         # pas : abandon du demi-tour
     nocom_cost: float = 300.0          # px : (mode tasks) préférence ajoutée à une zone devant une entrée connue
+    nocom_cap: int = 3                 # plafond : au plus ça de drones dans une même zone sans radio (dedans ou en route) ;
+                                       # au-delà, ses zones à explorer ne sont plus proposées (sauf à ceux déjà dedans). 0 = aucun
     nocom_count: bool = True          # surcoût x (1 + drones déjà dans la zone sans radio ou en route vers elle) (zones.py)
     nocom_range: float = 300.0         # px : portée de cette pénalité devant l'entrée
     verify_bonus: float = 80.0         # (mode tasks, en coût de chemin comme wounded_bonus) vérifier un voisin tu
@@ -189,6 +191,17 @@ class Params:
     yield_closing: bool = True         # on ne cède qu'à un drone dont on se rapproche (pas s'il s'éloigne, ni s'il est
                                        # derrière moi plus lent dans le même sens, ni s'il est loin sans me rejoindre)
     yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
+    yield_stuck_carrier: bool = True   # on cède à un porteur même presque arrêté (souvent arrêté par moi, face à face)
+    carry_unblock: bool = True         # porteur bloqué (< 15 px en carry_unblock_steps) par un drone devant : il dégage sa
+    carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)
+    anon_carrier_follow: bool = True   # sans radio, deux porteurs : le plus loin du centre de secours ralentit et suit
+    carry_follow_speed: float = 1.0    # px/pas
+    yield_sweep_path: bool = True      # couloir d'un porteur = son chemin sur yield_sweep_len px (pas sa vitesse)
+    yield_sweep_len: float = 150.0     # px
+    yield_retreat: bool = True         # aucune place libre : reculer le long de mon axe, à l'opposé de lui
+    approach_slow: bool = True         # drone arrêté sur ma route devant moi (< approach_dist) : ralentir
+    approach_dist: float = 80.0        # px
+    approach_speed: float = 1.5        # px/pas
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
