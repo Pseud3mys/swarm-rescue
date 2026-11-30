@@ -129,7 +129,7 @@ class MotionMixin:
                 ydir = self._narrow_yield(t, pose, f)  # règle de passage d'abord : dans un passage, pas d'esquive latérale
             if ydir is None and t >= self._recover_until:
                 ydir = self._yield_dir(t, pose, f)
-        if ydir is not None and not ydir.any():      # même sens, il est juste devant : on attend (pas trop longtemps)
+        if ydir is not None and not ydir.any() and not p.yield_v3:   # (ancien évitement) attente bornée
             if self._wait_since is None:
                 self._wait_since = t
             max_wait = p.narrow_max_wait if self._narrow_wait else p.queue_max_wait   # passage : il doit le traverser
@@ -153,6 +153,9 @@ class MotionMixin:
             override_dir, override_speed, repulse, lidar = ydir, (self._yield_v if p.yield_v3 else p.yield_speed), True, f.lidar
             expect_move = False
             self._hist.clear()
+        self._keep_cap = None
+        if p.yield_v3 and ydir is None and override_dir is None and t >= self._recover_until:
+            self._keep_cap = self._keep_distance(t, pose, f)   # quelqu'un devant moi sur ma route : je règle ma vitesse
         if t < self._recover_until:
             self.ctl_mode = "dégagement"
             override_dir, override_speed, repulse = self._recover_dir, 1.0, True
@@ -199,8 +202,10 @@ class MotionMixin:
         speed = self._speed(f.carrying)
         if p.yield_v3 and t < self._anon_pass_until:
             speed = min(speed, p.anon_pass_speed)       # on se croise sans radio, l'autre cède : je ralentis
-        if p.yield_v3 and t < self._approach_until:
-            speed = min(speed, p.approach_speed)        # un drone arrêté sur ma route, devant : j'arrive doucement
+        if p.yield_v3 and self._keep_cap is not None:
+            if self._keep_cap < 0.5 * speed:
+                self.ctl_mode = "file"
+            speed = min(speed, self._keep_cap)          # quelqu'un devant moi sur ma route : je règle ma vitesse sur lui
         if p.yield_v3 and t < self._carry_follow_until:
             speed = min(speed, p.carry_follow_speed)    # sans radio, un autre porteur devant moi : je le suis
         if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \

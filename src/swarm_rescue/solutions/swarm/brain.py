@@ -120,7 +120,9 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
         self._anon_yields = []              # [(pas, position)] mes cessions à des drones vus sans radio (boucles)
-        self._approach_until = -1      # un drone arrêté sur ma route devant moi : je ralentis jusqu'à ce pas
+        self._yv3_pending = None       # cession prévue mais pas encore commencée (place, temps pour l'atteindre)
+        self._prio_hist = {}           # drone prioritaire -> ses positions (tous les 10 pas) : avance-t-il ?
+        self._keep_cap = None          # vitesse maximale du pas : quelqu'un devant moi sur ma route (brain_avoid)
         self._carry_follow_until = -1   # sans radio, un autre porteur devant : je ralentis jusqu'à ce pas (brain_avoid)
         self._anon_pass_until = -1      # sans radio, je passe sans céder mais au ralenti jusqu'à ce pas (brain_avoid)
         self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
@@ -344,7 +346,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
 
         # ---- publication
         w.publish_self(t, pose.pos, pose.vel, f.health, self.mission,
-                       self.route.waypoints() if self.route is not None else (), self.gossip.heard, pose.sigma,
+                       self.route.waypoints(pos=pose.pos, t=t) if self.route is not None else (), self.gossip.heard, pose.sigma,
                        self._bid(pose), self._task if self.p.alloc_mode == "tasks" else self._my_task(),
                        tuple(self._trail), tuple((o,) + v for o, v in self._kills.items()), tuple(self._gates[-8:]),
                        tuple((o,) + v for o, v in self._suspects.items()),

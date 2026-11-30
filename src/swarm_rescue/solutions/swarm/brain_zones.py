@@ -124,7 +124,7 @@ class ZonesMixin:
         self._all_sus = list(self._suspects.items()) + [(z[0], z[1:]) for a in self.world.others() for z in a.suspects]
         for o, s in self._all_sus:
             ag = self.world.agents.get(o)
-            if o in dead or t - s[4] > 600 or (ag is not None and t - ag.t < p.lease) or o == self.me:
+            if o in dead or t - s[4] > 600 or (ag is not None and t - ag.t < p.lease) or o == self.me                     or self._alive_at(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 55.0, s[4]):
                 if o in self._suspects:
                     self._suspects.pop(o)
                 continue
@@ -136,6 +136,35 @@ class ZonesMixin:
             self._plan_reason = "suspect"              # tâche de vérification apparue / résolue : je réévalue
         self.world.verify = verify
         self.world.suspect_gates = sorted(merged.values())
+
+    def _at_nocom_gate(self, xy) -> bool:
+        """Devant une entrée connue de zone sans radio, ou juste derrière : un drone vivant s'y tait aussi (en entrant,
+        ou en faisant demi-tour pour annoncer l'entrée). Une épave possible n'y est pas crédible ; vérifié à chaque pas,
+        aussi pour les épaves déjà vues ou reçues (l'entrée est souvent connue APRÈS : publiée par celui qui ressort)."""
+        p = self.p
+        sg = set(getattr(self.world, "suspect_gates", ()))
+        return any(-80.0 < (xy[0] - g[0]) * g[2] + (xy[1] - g[1]) * g[3] < p.nocom_range
+                   and abs((xy[0] - g[0]) * g[3] - (xy[1] - g[1]) * g[2]) < p.nocom_range
+                   for g in self.world.nocom_gates() if g not in sg)
+
+    def _alive_at(self, x, y, r, since, until=None) -> bool:
+        """Preuve de vie : un drone VIVANT a été à moins de r px de (x, y) entre les pas `since` et `until` (traces
+        publiées et positions annoncées des autres, et ma trace). Une zone orange (hypothèse : « quelque chose est mort
+        ici ») tombe alors chez chacun dès que ces traces lui parviennent (elles restaient ~300 pas, même quand le drone
+        pris pour une épave était ressorti et reparlait). Soupçon de silence : tout passage vivant depuis le soupçon.
+        Épave possible : un drone qui était LÀ pendant qu'on l'observait (c'était lui, garé) ; un simple passage près
+        d'une vraie épave ne prouve rien (elle glisse jusqu'à ~100 px hors de la zone mortelle)."""
+        def inside(tt, qx, qy):
+            return tt >= since and (until is None or tt <= until) and math.hypot(qx - x, qy - y) < r
+
+        if any(inside(tt, qx, qy) for tt, qx, qy in self._trail):
+            return True
+        for a in self.world.others():
+            if a.health <= 0:
+                continue
+            if inside(a.t, a.pos[0], a.pos[1]) or any(inside(tt, qx, qy) for tt, qx, qy in a.trail):
+                return True
+        return False
 
     @staticmethod
     def _still(e) -> bool:
@@ -166,11 +195,7 @@ class ZonesMixin:
             self._wreck = [e for e in self._wreck if all(math.dist(e[2], z[:2]) > z[2] for z in done)]
             # zone sans radio connue (devant une entrée, ou juste derrière) : un drone vivant s'y tait aussi -> pas
             # d'épave cherchée là (une zone mortelle DANS une zone sans radio connue n'est pas détectée)
-            sg = set(getattr(self.world, "suspect_gates", ()))
-            gates = [g for g in self.world.nocom_gates() if g not in sg]
-            vis = [tr for tr in vis if not any(
-                -80.0 < (tr.pos[0] - g[0]) * g[2] + (tr.pos[1] - g[1]) * g[3] < p.nocom_range
-                and abs((tr.pos[0] - g[0]) * g[3] - (tr.pos[1] - g[1]) * g[2]) < p.nocom_range for g in gates)]
+            vis = [tr for tr in vis if not self._at_nocom_gate(tr.pos)]
             for tr in vis:
                 e = next((e for e in self._wreck if math.dist(tr.pos, e[2]) < 30.0), None)
                 if e is None:   # [début, dernière vue, position (moyenne des 10 premières), 10 premières, 10 dernières]
@@ -231,12 +256,16 @@ class ZonesMixin:
         prov = [(round(x + 50.0 * ux, 1), round(y + 50.0 * uy, 1), 55.0)
                 for o, (x, y, ux, uy) in getattr(self.world, "suspects", {}).items() if o not in known]
         # épave possible vue depuis 10 pas (pas encore confirmée) : prudence immédiate, je n'y vais pas (le témoin qui
-        # s'approche mourait avant la confirmation)
+        # s'approche mourait avant la confirmation). Un drone vivant passé là depuis (souvent elle-même : un drone garé
+        # sans radio ressemble à une épave) : ce n'en est pas une, je l'oublie (et ne la diffuse plus)
+        self._wreck = [e for e in self._wreck if not self._alive_at(e[2][0], e[2][1], p.alive_px, e[0], e[1])
+                       and not self._at_nocom_gate(e[2])]
         prov += [(round(float(e[2][0]), 1), round(float(e[2][1]), 1), p.kill_radius) for e in self._wreck
                  if e[1] - e[0] >= 20 and self._still(e)]
         conf = list(known.values())                    # épaves possibles diffusées par les autres : même prudence
         prov += [(x, y, p.kill_radius) for a in self.world.others() for x, y, tl in a.wrecks
-                 if t - tl < 300 and all(math.hypot(x - c[0], y - c[1]) > 60.0 for c in conf)]
+                 if t - tl < 300 and all(math.hypot(x - c[0], y - c[1]) > 60.0 for c in conf)
+                 and not self._alive_at(x, y, p.alive_px, tl - 20, tl) and not self._at_nocom_gate((x, y))]
         discs = sorted(set(known.values()) | set(prov))
         if discs != getattr(self.world, "blocked_discs", None) or (discs and t % 25 == 0):
             # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête

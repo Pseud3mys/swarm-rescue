@@ -4,21 +4,21 @@ Un contact (mur, boîte ou drone) coûte 1 point de vie, quelle que soit la vite
 mesurés venaient presque tous des murs, pendant des esquives : trop de drones esquivaient à la fois, quelques pas à
 peine, dans une direction choisie sans regarder la place. Trois étages :
 
-  1. QUI CÈDE. Conflit seulement si une collision est PRÉVUE : positions futures (routes annoncées, sinon vitesse vue
-     par les capteurs) sur yield_horizon pas, distance minimale < yield_sep (+ le blessé si l'un porte). Par conflit,
-     un seul drone agit : le moins prioritaire (porteur > dépose > explorateur / suiveur > va-chercher > relais) ; à
-     priorité égale, celui qui arrivera le plus tard à son but (si l'écart est net), puis le plus grand identifiant.
-     L'autre ne change rien. Une décision de céder tient au moins yield_hold pas (pas de bascules de 3 pas).
-  2. OÙ SE RANGER (passages étroits compris). Place hors du couloir que balaiera le drone prioritaire, à distance des
-     murs, hors des passages étroits, atteignable sur la carte locale (plus court chemin, en évitant de traverser son
-     couloir et d'aller vers lui) : couloir latéral, porte, bord d'une salle, ou recul jusqu'à l'élargissement. On y
-     va par ce chemin, on attend, puis on reprend sa route. Sans place : recul le long de ma route, sinon arrêt.
+  1. DEUX QUESTIONS, les mêmes partout (base, couloir, sans radio), sans cas particuliers :
+     a. suis-je sur le CHEMIN d'un drone prioritaire (_conflicts) ? Son chemin restant, parcouru à sa vitesse NORMALE
+        (un porteur bloqué par moi reste à laisser passer) ; priorité : porteur > dépose > explorateur / suiveur >
+        va-chercher > relais, puis le plus près de son but, puis l'identifiant. Je lui laisse la place ;
+     b. quelqu'un devant moi sur MA route (_keep_distance) ? Je règle ma vitesse sur lui, quel que soit son rôle
+        (file d'attente, drone arrêté, même sens). S'il me bloque et qu'il est moins prioritaire, c'est lui qui cède (a).
+  2. OÙ SE RANGER. Place hors des chemins de tous ceux à qui je cède, à distance des murs, hors des passages étroits,
+     pas collée à un autre drone, atteignable sur la carte locale ; on y reste tant qu'on est sur leur chemin. Sans
+     place à portée : deux fois plus loin ; sinon j'avance devant lui le long de son chemin, au moins à sa vitesse.
   3. ROUTES SELON LE RÔLE. Coût de proximité des murs plus court sans blessé (routes plus directes) ; voies des
      porteurs : les drones sans blessé paient un surcoût dans les passages étroits que traverseront les porteurs.
 
 Même drone suivi par les capteurs sans message (zone sans radio) : il est traité comme un drone sans identité ; je lui
 cède si je ne porte pas (les deux peuvent se ranger, c'est sans danger). Le garde-fou contre les murs (aucune commande
-vers un obstacle trop proche) est dans le contrôleur (controller.py, wall_guard).
+vers un obstacle trop proche) est dans le contrôleur (controller.py, _brake_guard : freinage selon la distance).
 """
 from __future__ import annotations
 
@@ -56,20 +56,6 @@ def _point_at(P: np.ndarray, s: float) -> np.ndarray:
             return a + (b - a) * (s / L if L > 1e-9 else 0.0)
         s -= L
     return P[-1]
-
-
-def _route_too_fast(a, wps) -> bool:
-    """Sa route annoncée le fait aller plus de deux fois plus vite que sa vitesse réelle ?"""
-    w0 = wps[0]
-    dt = float(w0.eta - a.t)
-    L = math.hypot(w0.x - a.pos[0], w0.y - a.pos[1])
-    if len(wps) > 1 and dt < 1.0:                  # premier point déjà presque atteint : on prend le suivant
-        w1 = wps[1]
-        dt = float(w1.eta - a.t)
-        L += math.hypot(w1.x - w0.x, w1.y - w0.y)
-    if dt < 1.0 or L < 5.0:
-        return False
-    return float(np.linalg.norm(a.vel)) < 0.5 * L / dt
 
 
 def _ahead(P0, P: np.ndarray, length: float) -> np.ndarray:
@@ -125,28 +111,44 @@ class AvoidMixin:
         v = self._speed(f.carrying)
         return np.array([_point_at(P, v * k) for k in ks])
 
-    @staticmethod
-    def _their_future(t, a, ks) -> np.ndarray:
-        """Positions prévues d'un drone qui annonce son état : sa route (heures de passage), sinon sa vitesse."""
-        wps = [w for w in a.route if w.eta >= a.t]
-        if wps and _route_too_fast(a, wps):
-            # il va nettement moins vite que sa route ne l'annonce (ralenti, bloqué) : même chemin, à sa vitesse réelle
-            # (sinon on le croyait déjà loin devant : on lui rentrait dedans par derrière sans former de file)
-            P = np.array([a.pos] + [(w.x, w.y) for w in wps], float)
-            v = float(np.linalg.norm(a.vel))
-            return np.array([_point_at(P, v * (t - a.t + k)) for k in ks])
-        if wps:
-            et = np.array([a.t] + [w.eta for w in wps], float)
-            xs = np.array([a.pos[0]] + [w.x for w in wps])
-            ys = np.array([a.pos[1]] + [w.y for w in wps])
-            tt = np.array([t + k for k in ks], float)
-            return np.stack([np.interp(tt, et, xs), np.interp(tt, et, ys)], axis=1)
-        p0, v0 = np.array(a.pos, float), np.array(a.vel, float)
-        return np.array([p0 + v0 * (t - a.t + k) for k in ks])
+    def _their_path(self, a) -> Optional[np.ndarray]:
+        """Chemin restant d'un drone qui annonce son état : sa position puis les points de sa route encore devant lui,
+        coupé à yield_sweep_len px. None : pas de route, ou presque arrivé (garé, en attente) : un obstacle, pas un
+        drone qui doit passer."""
+        pts = [(w.x, w.y) for w in a.route if w.eta >= a.t]
+        if not pts:
+            return None
+        P = _ahead(a.pos, pts, self.p.yield_sweep_len)
+        return P if float(np.linalg.norm(np.diff(P, axis=0), axis=1).sum()) > 2 * self.p.robot_radius else None
+
+    def _carrier_path(self, tr, rp) -> Optional[np.ndarray]:
+        """Chemin supposé d'un porteur vu sans message : vers le centre de secours (où vont tous les porteurs), coupé à
+        yield_sweep_len px ; sinon son cap."""
+        v = np.asarray(tr.vel, float)
+        if rp is not None and float(np.linalg.norm(np.asarray(rp, float) - tr.pos)) > 2 * self.p.robot_radius:
+            u = np.asarray(rp, float) - tr.pos
+            L = min(self.p.yield_sweep_len, float(np.linalg.norm(u)))
+        elif float(np.linalg.norm(v)) > 0.3:
+            u, L = v, self.p.yield_sweep_len
+        else:
+            return None
+        u = u / float(np.linalg.norm(u))
+        return np.array([tr.pos, tr.pos + u * L])
 
     def _conflicts(self, t, pose, f) -> list:
-        """Conflits où JE dois céder : [(urgence en pas, clé, son couloir (polyligne), écartement à garder, sa pos)].
-        Même sens et devant moi à moins de 60 px : (… , None, …) = je le suis (file d'attente)."""
+        """Drones à qui JE dois laisser la place : [(urgence en pas, clé, son chemin (polyligne), écartement, sa pos,
+        sa vitesse normale)].
+
+        Une seule question : suis-je sur le chemin d'un drone prioritaire ? Son chemin restant (sa route ; sans radio,
+        un porteur va vers le centre de secours) est parcouru à sa vitesse NORMALE (porteur v_carry, sinon v_cruise),
+        pas à sa vitesse du moment : « le gênerais-je s'il roulait normalement ? ». Un porteur bloqué par moi reste
+        donc un drone à qui céder ; près du centre de secours son chemin restant est court, seuls ceux qui sont devant
+        lui cèdent (pas de règle « base »). Un drone sans chemin restant (garé, en attente) n'est pas prioritaire :
+        c'est un obstacle, et c'est lui qui cède à ceux dont il bloque le chemin. Le même sens n'est pas un cas à part :
+        s'il me rattrape (plus rapide, prioritaire), je suis sur son chemin ; si c'est moi qui le rattrape, c'est la
+        deuxième question (_keep_distance : je règle ma vitesse sur lui).
+        Sans radio (drones vus sans message) : un porteur (son blessé vu collé à lui) a priorité ; deux drones sans blessé
+        qui se croisent cèdent tous les deux (le moins de chocs mesuré), départage des boucles par la topologie."""
         p = self.p
         ks = list(range(0, p.yield_horizon + 1, 4))
         mine = self._my_future(t, pose, f, ks)
@@ -154,134 +156,133 @@ class AvoidMixin:
         my_eta = (float(self.route.eta[-1]) - t) if self.route is not None and len(self.route.eta) else 1e9
         my_dir = self._my_dir(pose)
         # je porte et je n'avance plus (bloqué par un drone devant moi) : je lui laisse le passage moi aussi, en quittant
-        # ma propre route (son couloir = ma route : il veut passer par là). Le passage étroit n'est pas un parking.
+        # ma propre route (son couloir = ma route : il veut passer par là)
         blocked = f.carrying and p.carry_unblock and self._carry_blocked(t, pose)
         out, fresh = [], []
+
+        def nominal(P, v):
+            return np.array([_point_at(P, v * k) for k in ks])
+
         for a in self.world.others():
             if t - a.t > 3 or a.health <= 0:
                 continue
-            fresh.append(np.array(a.pos, float))
-            if float(np.linalg.norm(np.array(a.pos) - pose.pos)) > 2 * p.yield_horizon * p.v_cruise:
+            ap = np.array(a.pos, float)
+            fresh.append(ap)
+            if float(np.linalg.norm(ap - pose.pos)) > 2 * p.yield_horizon * p.v_cruise:
                 continue
             if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
                 continue                                       # on ne fuit pas celui qu'on rejoint
-            if self.mission.kind == MissionKind.RETURN and a.mission.kind not in (MissionKind.CARRY, MissionKind.DROP):
-                continue                                       # je rentre (fin de partie) : je ne cède qu'aux porteurs
-            # un porteur presque arrêté est souvent arrêté PAR MOI (face à face dans un passage, le garde-fou des murs
-            # le retient) : il reste un porteur à qui céder (sinon chacun attendait l'autre, F01 g11 pas 2100-2800)
             a_carry = a.mission.kind in (MissionKind.CARRY, MissionKind.DROP)
-            stuck_carrier = p.yield_stuck_carrier and a_carry
-            ap = np.array(a.pos, float)
+            if self.mission.kind == MissionKind.RETURN and not a_carry:
+                continue                                       # je rentre (fin de partie) : je ne cède qu'aux porteurs
+            sep = p.yield_sep + (p.yield_sep_carry if (f.carrying or a_carry) else 0.0)
             if blocked and my_dir is not None and float(np.linalg.norm(ap - pose.pos)) < 50.0 \
                     and float((ap - pose.pos) @ my_dir) > 0.0:
-                out.append((0, a.origin, mine, p.yield_sep + p.yield_sep_carry, ap))
+                out.append((0, a.origin, mine, sep, ap, p.v_carry))
                 continue                                       # il me bloque : je dégage ma route pour qu'il passe
-            if float(np.linalg.norm(a.vel)) < p.yield_min_speed and not stuck_carrier:
-                self._stopped_ahead(t, pose, my_dir, mine, ap)
-                continue                                       # immobile (il attend) : un obstacle, pas un drone qui vient
-                                                               # (sa route annoncée, figée, le ferait croire en marche)
-            theirs = self._their_future(t, a, ks)
-            carry = f.carrying or a_carry
-            sep = p.yield_sep + (p.yield_sep_carry if carry else 0.0)
+            path = self._their_path(a)
+            if path is None:
+                continue                                       # garé / en attente : un obstacle
+            if not self._progressing(a.origin, ap, t, float(np.linalg.norm(ap - pose.pos))):
+                continue                                       # bloqué ailleurs : l'attendre ne sert à rien
+            va = p.v_carry if a_carry else p.v_cruise
+            theirs = nominal(path, va)
             d = np.linalg.norm(mine - theirs, axis=1)
-            if d[1:].min() >= sep:
-                continue
-            step = theirs[min(2, len(theirs) - 1)] - ap
-            if my_dir is not None and float(np.linalg.norm(step)) > 1.0 \
-                    and float(my_dir @ (step / np.linalg.norm(step))) > 0.5:
-                if float((ap - pose.pos) @ my_dir) > 0 and d[0] < 60.0:
-                    out.append((0, a.origin, None, sep, ap))   # même sens, devant moi : je le suis
-                continue
-            if not _closing(d, p) and not stuck_carrier:
-                continue                                       # on s'éloigne déjà (ou il ne fait que croiser ma route
-                                                               # plus tard) : céder ne sert à rien. Après la file d'attente
-                                                               # (même sens, même vitesse : distance constante, je le suis)
+            if d[1:].min() >= sep or not _closing(d, p):
+                continue                                       # il ne passera pas par où je suis
             a_eta = (a.route[-1].eta - t) if a.route else 1e9
             if not self._rank_first(my_prio, my_eta, self._prio(a.mission.kind), a_eta, a.origin):
-                continue                                       # c'est à lui de céder
-            k_hit = ks[int(np.argmax(d < sep))]
-            sweep = theirs
-            if p.yield_sweep_path and a_carry:
-                # porteur : il doit passer avec son blessé. Son couloir = son CHEMIN sur yield_sweep_len px (sa route),
-                # pas la seule distance qu'il parcourt en 40 pas : ralenti, ce couloir était trop court et je me rangeais
-                # juste à côté de lui, dans le couloir étroit (porteur bloqué, tout le monde tassé)
-                pts = [(w.x, w.y) for w in a.route if w.eta >= a.t]
-                if pts:
-                    sweep = _ahead(ap, pts, p.yield_sweep_len)
-            out.append((k_hit, a.origin, sweep, sep, ap))
+                continue                                       # c'est à lui de céder (ou de régler sa vitesse)
+            out.append((ks[int(np.argmax(d < sep))], a.origin, path, sep, ap, va))
         if f.carrying and (p.anon_carrier_follow or blocked):
             self._anon_carriers(t, pose, f, fresh, mine, blocked, out)
-        if not f.carrying and self.mission.kind != MissionKind.RETURN:   # drones vus sans message (zone sans radio)
-            # sans identité, on ne cède qu'à un PORTEUR : le blessé qu'il porte est vu (sémantique, « grasped ») collé à
-            # lui. Deux drones sans blessé ne se cèdent pas (chacun cédait à l'autre : 72 % des manœuvres simultanées
-            # sur la carte 01) : le sens de circulation les sépare, le garde-fou évite le contact.
-            carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
-                       for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
-            md = self._my_dir(pose)
-            rp = self.planner.rescue_point()
-            for tr in self.tracker.visible(t):
-                if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh):
-                    continue                                   # connu par message
-                is_carrier = any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried)
-                if tr.moved_speed(t) < p.yield_min_speed and not (p.yield_stuck_carrier and is_carrier):
-                    self._stopped_ahead(t, pose, md, mine, np.array(tr.pos, float))
-                    continue                                   # immobile ; un porteur presque arrêté reste un porteur
-                theirs = np.array([tr.pos + tr.vel * k for k in ks])
-                sweep = theirs
-                if p.yield_sweep_path and is_carrier:
-                    # porteur vu : son chemin = vers le centre de secours (où vont tous les porteurs), sinon son cap
-                    v = np.asarray(tr.vel, float)
-                    if float(np.linalg.norm(v)) > 0.3:
-                        u = v / float(np.linalg.norm(v))
-                    elif rp is not None and float(np.linalg.norm(np.asarray(rp) - tr.pos)) > 1.0:
-                        u = (np.asarray(rp, float) - tr.pos) / float(np.linalg.norm(np.asarray(rp) - tr.pos))
-                    else:
-                        u = None
-                    if u is not None:
-                        sweep = _ahead(tr.pos, [tr.pos + u * p.yield_sweep_len], p.yield_sweep_len)
-                        theirs = np.array([tr.pos + u * min(max(float(np.linalg.norm(tr.vel)), 1.0) * k,
-                                                             p.yield_sweep_len) for k in ks])
+        if f.carrying or self.mission.kind == MissionKind.RETURN:
+            return out
+        # ---- drones vus sans message (zone sans radio)
+        carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
+                   for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
+        rp = self.planner.rescue_point()
+        sep = p.yield_sep + p.yield_sep_carry
+        for tr in self.tracker.visible(t):
+            if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh):
+                continue                                       # connu par message : traité plus haut
+            key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
+            if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
+                path = self._carrier_path(tr, rp)              # porteur : prioritaire, même lent (bloqué par moi ?)
+                if path is None:
+                    continue
+                seen_long = any(t - q[0] >= p.prio_stuck_steps for q in (tr.trail or ()))
+                if seen_long and float(np.linalg.norm(tr.pos - pose.pos)) > p.prio_near \
+                        and tr.moved_speed(t, p.prio_stuck_steps) * p.prio_stuck_steps < p.prio_stuck_px:
+                    continue                                   # bloqué ailleurs (suivi assez longtemps pour le dire)
+                theirs = nominal(path, p.v_carry)
                 d = np.linalg.norm(mine - theirs, axis=1)
-                if d[1:].min() >= p.yield_sep + p.yield_sep_carry or (not _closing(d, p) and not is_carrier):
-                    continue                                   # pas de collision prévue, ou on s'éloigne déjà
-                # par défaut (anon_one_yields = False) : je cède à tout drone vu qui bouge (le porteur, lui, ne cède
-                # jamais : f.carrying plus haut). Les deux qui se croisent cèdent : le moins de chocs mesuré (F01 sans
-                # radio : 58 pv contre 110 à 207 avec un seul qui cède, repéré trop tard sans radio).
-                if p.anon_one_yields and not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
-                    # pas un porteur : départage sans identité par les POSITIONS, le même pour les deux. On se croise
-                    # (sens opposés) : axe fixe le plus aligné avec l'écart entre nous (horizontal, vertical, diagonales) ;
-                    # cède celui qui est du côté positif ; les deux voient le même écart (au signe près) : un seul cède.
-                    # L'AUTRE ralentit (anon_pass_speed) le temps de se croiser : repéré tard sans radio, celui qui cède
-                    # n'avait pas le temps de se ranger. Même sens : aucun.
-                    if md is None or float(md @ np.asarray(tr.vel, float)) >= 0.0:
-                        continue
-                    if not _i_yield(pose.pos - tr.pos):
-                        self._anon_pass_until = t + 5
-                        continue
-                elif not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried) and self._anon_loop(t, tr):
-                    # BOUCLE : je lui ai déjà cédé au moins 2 fois ici (300 pas), lui aussi sans doute (les deux cèdent,
-                    # reprennent, se retrouvent face à face). Départage par la topologie : celui qui s'éloigne de la base
-                    # cède, celui qui y revient passe au ralenti ; même sens par rapport à la base : tirage au sort.
-                    if not self._loop_i_yield(t, pose, md, tr):
-                        self._anon_pass_until = t + 5
-                        continue
-                if True:                                       # je cède : porteur en face, ou désigné par le départage
-                    k_hit = ks[int(np.argmax(d < p.yield_sep + p.yield_sep_carry))]
-                    key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
-                    out.append((k_hit, key, sweep, p.yield_sep + p.yield_sep_carry, np.array(tr.pos, float)))
+                if d[1:].min() < sep and _closing(d, p):
+                    out.append((ks[int(np.argmax(d < sep))], key, path, sep, np.array(tr.pos, float), p.v_carry))
+                continue
+            # sans blessé : seulement s'il bouge vraiment, et s'il vient vers moi (même sens : je règle ma vitesse)
+            if tr.moved_speed(t) < p.yield_min_speed or my_dir is None \
+                    or float(my_dir @ np.asarray(tr.vel, float)) >= 0.0:
+                continue
+            theirs = np.array([tr.pos + tr.vel * k for k in ks])
+            d = np.linalg.norm(mine - theirs, axis=1)
+            if d[1:].min() >= sep or not _closing(d, p):
+                continue
+            if p.anon_one_yields:
+                # départage sans identité par les POSITIONS (axe fixe) : un seul cède, l'autre ralentit
+                if not _i_yield(pose.pos - tr.pos):
+                    self._anon_pass_until = t + 5
+                    continue
+            elif self._anon_loop(t, tr):
+                # BOUCLE : je lui ai déjà cédé au moins 2 fois ici (300 pas), lui aussi sans doute. Départage par la
+                # topologie : celui qui s'éloigne de la base cède, l'autre passe au ralenti ; sinon tirage au sort
+                if not self._loop_i_yield(t, pose, my_dir, tr):
+                    self._anon_pass_until = t + 5
+                    continue
+            out.append((ks[int(np.argmax(d < sep))], key, theirs, sep, np.array(tr.pos, float),
+                        float(np.linalg.norm(tr.vel))))
         return out
 
-    def _stopped_ahead(self, t, pose, md, mine, ap) -> None:
-        """Un drone arrêté est sur ma route, devant moi, à moins de approach_dist px : je ralentis (approach_speed) au
-        lieu d'arriver dessus à pleine vitesse jusqu'au garde-fou des murs (chocs « autre lent »)."""
+    def _progressing(self, key, pos, t, dist) -> bool:
+        """Ce drone prioritaire avance-t-il (au moins prio_stuck_px px en prio_stuck_steps pas) ? Tout près de moi
+        (prio_near), on le considère toujours en route : c'est peut-être moi qui le bloque."""
         p = self.p
-        if not p.approach_slow or md is None:
-            return
-        rel = ap - pose.pos
-        if float(np.linalg.norm(rel)) > p.approach_dist or float(rel @ md) <= 0.0:
-            return
-        if float(_dist_to_polyline(ap[None, :], mine)[0]) < 2 * p.robot_radius + 6.0:
-            self._approach_until = t + 5
+        h = self._prio_hist.setdefault(key, [])
+        if not h or t - h[-1][0] >= 10:
+            h.append((t, np.array(pos, float)))
+            del h[:-8]
+        if dist < p.prio_near:
+            return True
+        old = [q for tt, q in h if t - tt >= p.prio_stuck_steps]
+        return not old or float(np.linalg.norm(pos - old[-1])) >= p.prio_stuck_px
+
+    def _keep_distance(self, t, pose, f) -> Optional[float]:
+        """Deuxième question : quelqu'un devant moi sur ma route ? Je règle ma vitesse sur lui (comme un régulateur de
+        distance), quel que soit son rôle : sa vitesse dans mon sens, plus de quoi refermer l'écart jusqu'à keep_gap.
+        Remplace la file d'attente et l'arrivée à pleine vitesse sur un drone arrêté. S'il est moins prioritaire et me
+        bloque, c'est lui qui cède (première question, de son côté). Retour : vitesse maximale, None = personne."""
+        p = self.p
+        md = self._my_dir(pose)
+        if md is None:
+            return None
+        ks = list(range(0, 21, 4))
+        mine = self._my_future(t, pose, f, ks)
+        lane = 2 * p.robot_radius + 6.0 + (p.yield_sep_carry / 2 if f.carrying else 0.0)
+        others = [(np.array(a.pos, float), np.array(a.vel, float)) for a in self.world.others()
+                  if t - a.t <= 3 and a.health > 0]
+        others += [(np.array(tr.pos, float), np.array(tr.vel, float)) for tr in self.tracker.visible(t)
+                   if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q, _ in others)]
+        cap = None
+        for q, v in others:
+            rel = q - pose.pos
+            gap = float(rel @ md)
+            if gap <= 0.0 or gap > p.keep_dist:
+                continue                                       # derrière moi, ou loin
+            if float(_dist_to_polyline(q[None, :], mine)[0]) > lane:
+                continue                                       # pas sur ma route
+            s = max(0.0, float(v @ md)) + max(0.0, gap - p.keep_gap) / p.keep_time
+            cap = s if cap is None else min(cap, s)
+        return cap
 
     def _carry_blocked(self, t, pose) -> bool:
         """Je n'ai presque pas bougé (< 15 px) depuis carry_unblock_steps pas (positions gardées tous les 10 pas)."""
@@ -336,11 +337,13 @@ class AvoidMixin:
         return bool(np.random.default_rng(self.me * 7919 + t // 100).random() < 0.5)
 
     # ------------------------------------------------------------------ étage 2 : où se ranger
-    def _yield_place(self, t, pose, sweep, clear, other_pos) -> Optional[np.ndarray]:
-        """Chemin (points monde) vers la meilleure place hors du couloir `sweep` (à `clear` px de sa polyligne), sur la
-        carte locale (rayon yield_search). Coût = longueur + traversée de son couloir (x3) + rapprochement de lui."""
+    def _yield_place(self, t, pose, sweeps, clear, other_pos, radius) -> Optional[np.ndarray]:
+        """Chemin (points monde) vers la meilleure place hors des chemins `sweeps` de tous ceux à qui je cède (à `clear`
+        px de leurs polylignes), sur la carte locale (rayon `radius`). Pas de place dans un passage étroit, ni collée à un
+        autre drone (sinon tous ceux qui cèdent prenaient la même place libre et se tassaient). Coût = longueur +
+        traversée de leurs chemins (x3) + rapprochement de celui qui arrive."""
         p, m = self.p, self.world.map
-        kr = int(p.yield_search // m.res)
+        kr = int(radius // m.res)
         ix, iy = m.world_to_cell(pose.pos)
         cx, cy = int(ix[0]), int(iy[0])
         x0, x1, y0, y1 = max(cx - kr, 0), min(cx + kr + 1, m.W), max(cy - kr, 0), min(cy + kr + 1, m.H)
@@ -349,14 +352,20 @@ class AvoidMixin:
         wall = np.minimum(cv2.distanceTransform((~occ).astype(np.uint8), cv2.DIST_L2, 3), 1e3) * m.res   # px au mur
         gx, gy = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1), indexing="ij")
         xy = m.cell_to_world(gx.ravel(), gy.ravel())
-        in_sweep = (_dist_to_polyline(xy, sweep) < clear).reshape(view.shape)
+        in_sweep = np.zeros(len(xy), bool)
+        for sw in sweeps:
+            in_sweep |= _dist_to_polyline(xy, sw) < clear
+        in_sweep = in_sweep.reshape(view.shape)
         trav = (view <= FREE_THR) & (wall >= p.robot_radius + 2.0)
         km = getattr(self.world, "kill_mask", None)
         if km is not None and km.shape == (m.W, m.H):
             trav &= ~km[x0:x1, y0:y1]                          # jamais se ranger (ni passer) dans une zone rouge
         nar = self._narrow_mask(t)[x0:x1, y0:y1]
         narrow = (nar == keypoints.ONE) | (nar == keypoints.TWO)
-        place = trav & ~in_sweep & ~narrow & (wall >= p.robot_radius + 6.0)
+        crowd = np.zeros(len(xy), bool)                        # places prises : à côté d'un autre drone
+        for q in self._drone_positions(t):
+            crowd |= np.linalg.norm(xy - q, axis=1) < 2 * p.robot_radius + 10.0
+        place = trav & ~in_sweep & ~narrow & ~crowd.reshape(view.shape) & (wall >= p.robot_radius + 6.0)
         d_other = np.linalg.norm(xy - other_pos, axis=1).reshape(view.shape)
         d_now = float(np.linalg.norm(pose.pos - other_pos))
         s = (cx - x0, cy - y0)
@@ -392,50 +401,67 @@ class AvoidMixin:
         cc = np.array(cells)
         return m.cell_to_world(cc[:, 0] + x0, cc[:, 1] + y0)
 
+    def _drone_positions(self, t) -> list:
+        """Positions des autres drones connues maintenant : messages récents et drones vus."""
+        out = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 3 and a.health > 0]
+        out += [np.array(tr.pos, float) for tr in self.tracker.visible(t)
+                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in out)]
+        return out
+
     def _yield_v3(self, t, pose, f) -> Optional[np.ndarray]:
-        """Direction à suivre pour céder (vers ma place), vecteur nul = attendre (file, ou arrivé à ma place), None =
-        rien à céder. Remplit self._yield_kind (manœuvre, boîte noire) et self._yield_v (vitesse)."""
+        """Direction à suivre pour laisser la place (vers ma place), vecteur nul = attendre à ma place, None = personne à
+        qui céder. J'y reste tant que je suis sur le chemin de quelqu'un de prioritaire (pas de limite de temps : face à
+        un porteur lent, je revenais dans son passage avant qu'il soit passé). Pas de place à portée : je cherche deux
+        fois plus loin ; sinon j'avance devant lui le long de son chemin, au moins à sa vitesse (couloir long et étroit).
+        Je m'y rends au moins aussi vite que lui. Remplit self._yield_kind (boîte noire) et self._yield_v (vitesse)."""
         p = self.p
-        self._yield_v, self._yield_kind = p.yield_speed_v3, "esquive"
+        self._yield_kind = "esquive"
         st = self._yv3
         confl = self._conflicts(t, pose, f)
-        follow = [c for c in confl if c[2] is None]
-        confl = [c for c in confl if c[2] is not None]
         if confl:
-            k_hit, key, sweep, clear, ap = min(confl, key=lambda c: c[0])
+            k_hit, key, sweep, clear, ap, va = min(confl, key=lambda c: c[0])
+            sweeps = [c[2] for c in confl]
+            v_go = min(p.v_cruise, max(p.yield_speed_v3, va + 0.5))
             if st is None or st["key"] != key or t - st["t_plan"] >= 10:
-                path = self._yield_place(t, pose, sweep, clear + p.robot_radius, ap)
-                st = self._yv3 = dict(key=key, path=path, t_plan=t, until=t + p.yield_hold, ap=np.array(ap, float))
-                if isinstance(key, tuple) and key[0] == "vu":                             # cession à un drone vu sans radio (détection de boucle)
+                pend = self._yv3_pending
+                if st is not None or pend is None or pend["key"] != key or t - pend["t_plan"] >= 5:
+                    path = self._yield_place(t, pose, sweeps, clear + p.robot_radius, ap, p.yield_search)
+                    if path is None:
+                        path = self._yield_place(t, pose, sweeps, clear + p.robot_radius, ap, 2 * p.yield_search)
+                    L = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum()) if path is not None and len(path) > 1 else 0.0
+                    t_need = (L / v_go if path is not None else float("inf")) + p.yield_react_margin
+                    pend = self._yv3_pending = dict(key=key, path=path, t_plan=t, t_need=t_need)
+                if st is None and k_hit > pend["t_need"]:
+                    # pas encore : il me faut t_need pas pour rejoindre ma place, la collision est prévue dans k_hit pas.
+                    # Je pars au dernier moment utile (sinon on se rangeait pour un drone encore à 180 px)
+                    return None
+                st = self._yv3 = dict(key=key, path=pend["path"], t_plan=pend["t_plan"], until=t + p.yield_hold,
+                                      ap=np.array(ap, float), sweep=sweep, va=va)
+                if isinstance(key, tuple) and key[0] == "vu":  # cession à un drone vu sans radio (détection de boucle)
                     self._anon_yields.append((t, np.array(ap, float)))
             else:
                 st["until"] = max(st["until"], t + p.yield_hold // 2)
         elif st is not None and t >= st["until"]:
-            st = self._yv3 = None                              # il est passé : je reprends ma route
+            st = self._yv3 = None                              # plus sur le chemin de personne : je reprends ma route
         if st is None:
-            if follow:
-                self._yield_kind = "file"
-                return np.zeros(2)                             # même sens, il est devant : je le suis
             return None
+        self._yield_v = min(p.v_cruise, max(p.yield_speed_v3, st["va"] + 0.5))   # au moins aussi vite que lui
         path = st["path"]
-        if path is None:                                       # aucune place : recul le long de ma route, sinon arrêt
-            md = self._my_dir(pose)
-            nar = self._narrow_mask(t)
-            ix, iy = self.world.map.world_to_cell(pose.pos)
-            if md is not None and p.yield_retreat and st.get("ap") is not None:
-                # aucune place libre à portée (couloir étroit et long) : je recule le long de mon axe, à l'opposé de lui,
-                # jusqu'à trouver une place (replanifiée tous les 10 pas)
-                self._yield_kind = "recul"
-                return md if float((pose.pos - st["ap"]) @ md) > 0.0 else -md
-            if md is not None and nar[int(ix[0]), int(iy[0])] in (keypoints.ONE, keypoints.TWO):
-                self._yield_kind = "recul"
-                return -md
+        if path is None:                                       # aucune place : devant lui, le long de son chemin
+            sw = st["sweep"]
+            if len(sw) >= 2:
+                k = int(np.argmin(np.linalg.norm(sw - pose.pos, axis=1)))
+                k = min(k, len(sw) - 2)
+                u = sw[k + 1] - sw[k]
+                n = float(np.linalg.norm(u))
+                if n > 1e-6:
+                    self._yield_kind = "recul"
+                    return u / n
             self._yield_kind = "arrêt"
             return np.zeros(2)
         dd = np.linalg.norm(path - pose.pos, axis=1)
         if float(np.linalg.norm(path[-1] - pose.pos)) < 8.0:
-                                                               # à ma place : j'attends qu'il passe (queue_max_wait au plus)
-            self._yield_kind = "rangé"
+            self._yield_kind = "rangé"                         # à ma place : j'attends qu'il soit passé
             return np.zeros(2)
         i = int(np.argmin(dd))
         j = i

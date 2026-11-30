@@ -152,18 +152,18 @@ class PlanGrid:
         self.unknown = unknown
         self.trav = ~blocked
         d = cv2.distanceTransform((1 - closed).astype(np.uint8), cv2.DIST_L2, 3)
-        # sens de circulation (traffic_rule) : dans les voies (couloirs, passages deux / larges), la pente de la distance
-        # aux murs pointe vers le milieu ; rouler avec le milieu à sa DROITE = être sur la moitié gauche -> surcoût
+        self.wall_d = d                                # cases jusqu'au mur le plus proche
         self._lane, self._directed, self.p_traffic = None, False, params.traffic_cost
-        lane = getattr(world, "lane_mask", None)
-        if params.traffic_rule and lane is not None and lane.shape == d.shape:
-            gx, gy = np.gradient(np.minimum(d, 50.0).astype(np.float32))
-            gn = np.hypot(gx, gy)
-            ok = lane & (gn > 0.3)                  # pente nette : on est d'un côté du couloir (pas au milieu)
-            if ok.any():
-                self._lane = (ok, np.where(ok, gx / np.maximum(gn, 1e-6), 0.0), np.where(ok, gy / np.maximum(gn, 1e-6), 0.0))
+        if params.traffic_rule:
+            self._lane = self._lanes(d, params)
         rw = params.wall_cost_cells
         prox = np.clip((rw - d) / rw, 0.0, 1.0) ** 2 * params.wall_cost
+        if self._lane is not None:
+            # dans une voie, la ligne de voie remplace le coût de proximité des murs (qui ramenait tout le monde au milieu) ;
+            # il ne reste qu'un coût tout près du mur (rayon du drone + lane_wall_gap)
+            rw2 = (params.robot_radius + params.lane_wall_gap) / m.res
+            prox = np.where(self._lane[0], np.clip((rw2 - d) / rw2, 0.0, 1.0) ** 2 * params.wall_cost, prox)
+        world.lane_now = self._lane[0] if self._lane is not None else None
         self.los_max_cost = 1.0 + params.wall_cost * ((rw - params.los_wall_cells) / rw) ** 2
         self._open_cost = 1.0 + params.wall_cost * (1.0 / rw) ** 2   # ~5 cellules d'un mur : déjà le milieu d'un couloir
         cost = 1.0 + prox
@@ -174,6 +174,37 @@ class PlanGrid:
         self._dist: Optional[np.ndarray] = None
         self._pred: Optional[np.ndarray] = None
         self._g = None
+
+    def _lanes(self, d, params):
+        """Voies de circulation, tirées de la géométrie seule (pas des classes de passage) : partout où le passage est
+        assez étroit (demi-largeur locale <= lane_hw_max px : couloirs, portes), chacun roule sur une ligne de voie à
+        DROITE du milieu, décalée de o = demi-largeur - rayon - lane_wall_gap (au plus lane_max) : environ 20 px dans un
+        couloir de 88 px, 0 dans un passage à un seul drone (on y reste au milieu). Deux drones qui se croisent chacun
+        sur sa voie ne se gênent pas. Dans les pièces (plus larges), rien ne change.
+        Retour : (masque, gx, gy (vers le milieu), écart au milieu m (px), décalage de la voie o (px)) ou None."""
+        res = self.m.res
+        free = self.trav & self.free
+        hw = np.where(free, d, 0.0).astype(np.float32)
+        for _ in range(int(math.ceil(params.lane_hw_max / res))):   # demi-largeur locale : maximum de d voisin, sans
+            hw = np.where(free, np.maximum(hw, cv2.dilate(hw, np.ones((3, 3), np.uint8))), 0.0)   # traverser les murs
+        gx, gy = np.gradient(np.minimum(d, 50.0).astype(np.float32))
+        gn = np.hypot(gx, gy)
+        mask = free & (hw * res <= params.lane_hw_max) & (gn > 0.3)
+        if not mask.any():
+            return None
+        o = np.clip(hw * res - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
+        mpx = np.maximum(hw - d, 0.0) * res
+        return (mask, np.where(mask, gx / np.maximum(gn, 1e-6), 0.0), np.where(mask, gy / np.maximum(gn, 1e-6), 0.0),
+                mpx, o)
+
+    def lane_dev(self, ix, iy, ux: float, uy: float) -> np.ndarray:
+        """Écart à la ligne de voie (sans unité, 0 sur la voie, au plus 4) des cases (ix, iy) pour un sens de marche u.
+        0 hors des voies."""
+        lm, gx, gy, mpx, o = self._lane
+        side = gx[ix, iy] * (-uy) + gy[ix, iy] * ux          # le milieu à ma gauche (+1) : je suis à droite
+        s = mpx[ix, iy] * side
+        oo = o[ix, iy]
+        return np.where(lm[ix, iy], np.minimum(((s - oo) / np.maximum(oo, 4.0)) ** 2, 4.0), 0.0)
 
     # ------------------------------------------------------------------ graphe + Dijkstra
     def solve(self) -> None:
@@ -193,14 +224,15 @@ class PlanGrid:
             if self._lane is None:
                 rows.append(idx[sl_s][ok]); cols.append(idx[sl_d][ok]); wts.append(w[ok])
                 continue
-            # arêtes orientées : aller (s -> d, direction u) et retour (d -> s, direction -u) ; droite de u = (uy, -ux)
-            lm, gx, gy = self._lane
+            # arêtes orientées : aller (s -> d, sens u) et retour (d -> s, sens -u) ; surcoût = écart à la ligne de voie
             ux, uy = dx / ln, dy / ln
-            left_fw = np.clip(gx[sl_s] * uy - gy[sl_s] * ux, 0.0, 1.0) * lm[sl_s]   # milieu à droite : je suis à gauche
-            left_bw = np.clip(-gx[sl_d] * uy + gy[sl_d] * ux, 0.0, 1.0) * lm[sl_d]
+            gs = np.meshgrid(np.arange(xs0, xs1), np.arange(ys0, ys1), indexing="ij")
+            gd = np.meshgrid(np.arange(xs0 + dx, xs1 + dx), np.arange(ys0 + dy, ys1 + dy), indexing="ij")
+            dev_fw = self.lane_dev(gs[0], gs[1], ux, uy)
+            dev_bw = self.lane_dev(gd[0], gd[1], -ux, -uy)
             pc = self.p_traffic
             rows += [idx[sl_s][ok], idx[sl_d][ok]]; cols += [idx[sl_d][ok], idx[sl_s][ok]]
-            wts += [(w + ln * pc * left_fw)[ok], (w + ln * pc * left_bw)[ok]]
+            wts += [(w + ln * pc * dev_fw)[ok], (w + ln * pc * dev_bw)[ok]]
         r, c, w = np.concatenate(rows), np.concatenate(cols), np.concatenate(wts)
         g = coo_matrix((w, (r, c)), shape=(W * H, W * H)).tocsr()
         self._directed = self._lane is not None
@@ -314,37 +346,47 @@ class PlanGrid:
         return Route(pts, eta, (float(pts[-1][0]), float(pts[-1][1])), t)
 
     def _simplify(self, cells: list) -> list:
-        """Raccourcis par ligne de vue sur la grille gonflée (supprime le zigzag du 8-connexe)."""
-        # point le plus loin visible : pas exponentiels puis dichotomie (~10 tests au lieu de 60)
-        out = [cells[0]]
-        i = 0
-        n = len(cells)
-        while i < n - 1:
-            lo, step = i + 1, 2                              # lo : toujours visible (voisin direct)
-            hi = None
-            while lo < min(n - 1, i + 60):
-                j = min(i + step, n - 1, i + 60)
-                if self._los(cells[i], cells[j]):
-                    lo = j
-                    step *= 2
-                else:
-                    hi = j
-                    break
-            if hi is not None:
-                while hi - lo > 1:
-                    mid = (lo + hi) // 2
-                    if self._los(cells[i], cells[mid]):
-                        lo = mid
-                    else:
-                        hi = mid
-            out.append(cells[lo])
-            i = lo
-        return out
+        """Simplification légère (Douglas-Peucker) : on ne garde que les cases qui écartent la route de plus de
+        route_simplify_px px du chemin calculé. Enlève le zigzag de la grille et garde une route courte à diffuser, sans
+        couper les virages ni quitter la voie (les raccourcis en ligne de vue le faisaient)."""
+        pts = np.array(cells, float)
+        if len(pts) <= 2:
+            return list(cells)
+        tol = self.p.route_simplify_px / self.m.res
+        keep = np.zeros(len(pts), bool)
+        keep[0] = keep[-1] = True
+        stack = [(0, len(pts) - 1)]
+        while stack:
+            i, j = stack.pop()
+            if j <= i + 1:
+                continue
+            a, b = pts[i], pts[j]
+            ab = b - a
+            L = float(np.hypot(ab[0], ab[1]))
+            seg = pts[i + 1:j]
+            if L < 1e-9:
+                d = np.hypot(seg[:, 0] - a[0], seg[:, 1] - a[1])
+            else:
+                d = np.abs((seg[:, 0] - a[0]) * ab[1] - (seg[:, 1] - a[1]) * ab[0]) / L
+            k = int(np.argmax(d))
+            if d[k] > tol:
+                mid = i + 1 + k
+                keep[mid] = True
+                stack += [(i, mid), (mid, j)]
+        return [cells[k] for k in np.nonzero(keep)[0]]
 
     # ------------------------------------------------------------------ frontières
     def frontiers(self, min_cells: int) -> list[Frontier]:
         free = self.free
         unk_core = self.unknown & ~(cv2.dilate(self.closed, np.ones((3, 3), np.uint8)) > 0)
+        near = getattr(self.world, "near", None)
+        if near is not None and near.shape == unk_core.shape and self.p.frontier_wall_px > 0:
+            # bande d'inconnu le long d'un mur (les rayons rasants ne la vident pas) déjà couverte par le capteur
+            # sémantique d'un drone : un blessé y aurait été vu, ce n'est pas une zone à explorer (les explorateurs
+            # longeaient les murs). Une vraie pièce inconnue garde son inconnu loin des murs.
+            k = int(math.ceil(self.p.frontier_wall_px / self.m.res))
+            sliver = cv2.dilate(self.closed, np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
+            unk_core &= ~(sliver & near)
         if self.p.unk_min_cells > 0:            # poche d'inconnu trop petite pour cacher quoi que ce soit : pas une zone
             n, lab, st, _ = cv2.connectedComponentsWithStats(self.unknown.astype(np.uint8), connectivity=8)
             small = np.zeros(n, bool)
@@ -405,12 +447,13 @@ class PlanGrid:
             if e - s < min_cells:
                 continue
             d = self._dist[ix[s:e], iy[s:e]]
-            j = int(np.argmin(d))
+            # cible : la case la plus proche, mais dégagée (vers le milieu du passage plutôt que contre le mur)
+            clear = np.minimum(self.wall_d[ix[s:e], iy[s:e]], self.p.frontier_center_cells)
+            j = int(np.argmin(d - self.p.frontier_center_gain * clear))
             cell = (int(ix[s + j]), int(iy[s + j]))
             pos = self.m.cell_to_world(np.array([ix[s:e].mean()]), np.array([iy[s:e].mean()]))[0]
             out.append(Frontier(cell, float(d[j]), int(e - s), pos, (ix[s:e].copy(), iy[s:e].copy())))
         return out
-
 
 def extra_cost_from_agents(world: WorldModel, t: int, m, shape, me: int, horizon: int = 400,
                            radius_px: float = 35.0, weight: float = 2.5, center=None, max_dist: float = 0.0,

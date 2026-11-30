@@ -204,12 +204,37 @@ class Route:
     def length(self) -> float:
         return float(np.linalg.norm(np.diff(self.pts, axis=0), axis=1).sum()) if len(self.pts) > 1 else 0.0
 
-    def waypoints(self, n: int = 8) -> tuple:
-        """Version compacte pour la diffusion aux autres drones."""
+    def waypoints(self, n: int = 8, pos=None, t: Optional[int] = None,
+                  near=(25.0, 50.0, 80.0, 110.0, 150.0, 200.0)) -> tuple:
+        """Version compacte pour la diffusion aux autres drones. Avec ma position et le pas : la partie À VENIR de la
+        route, points serrés sur les 200 premiers px (ce qui sert à l'évitement : où je vais passer, sur quelle voie),
+        puis le but ; heures de passage depuis maintenant à la vitesse de la route. (Avant : n points répartis sur toute
+        la route, partie déjà faite comprise : souvent un seul point dans les 150 px utiles.)"""
         if len(self.pts) == 0:
             return ()
-        idx = np.unique(np.linspace(0, len(self.pts) - 1, min(n, len(self.pts))).astype(int))
-        return tuple(Waypoint(float(self.pts[i, 0]), float(self.pts[i, 1]), int(self.eta[i])) for i in idx)
+        if pos is None or t is None or len(self.pts) < 2:
+            idx = np.unique(np.linspace(0, len(self.pts) - 1, min(n, len(self.pts))).astype(int))
+            return tuple(Waypoint(float(self.pts[i, 0]), float(self.pts[i, 1]), int(self.eta[i])) for i in idx)
+        P = self.pts
+        seg = np.diff(P, axis=0)
+        L2 = np.maximum((seg ** 2).sum(1), 1e-9)
+        u = np.clip(((np.asarray(pos, float) - P[:-1]) * seg).sum(1) / L2, 0.0, 1.0)
+        q = P[:-1] + u[:, None] * seg
+        k = int(np.argmin(np.linalg.norm(q - np.asarray(pos, float), axis=1)))
+        cum = np.r_[0.0, np.cumsum(np.sqrt(L2))]
+        s0 = cum[k] + u[k] * float(np.sqrt(L2[k]))
+        total = cum[-1]
+        v = max(total / max(float(self.eta[-1] - self.eta[0]), 1.0), 0.5)    # vitesse de la route (px/pas)
+        out = []
+        for dd in list(near)[: n - 1] + [total - s0]:
+            sv = min(s0 + dd, total)
+            if out and sv - s0 <= 1e-6:
+                continue
+            x, y = np.interp(sv, cum, P[:, 0]), np.interp(sv, cum, P[:, 1])
+            out.append(Waypoint(float(x), float(y), int(t + (sv - s0) / v)))
+            if sv >= total:
+                break
+        return tuple(out)
 
 
 @dataclass(frozen=True)

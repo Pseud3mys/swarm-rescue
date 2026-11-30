@@ -160,7 +160,8 @@ class Params:
     brake_frac: float = 0.7            # part de l'accélération max réservée au freinage
     lookahead: float = 45.0
     wall_margin: float = 14.0
-    repulse_dist: float = 28.0
+    brake_look: float = 60.0           # px : obstacles pris en compte par la contrainte de freinage (controller)
+    guard_push: float = 1.0            # px/pas : recul quand un obstacle est plus près que guard_dist
     vel_time_const: float = 6.0        # pas : constante de temps de l'asservissement de vitesse
     rot_gain: float = 3.0              # rotation = gain x erreur de cap (0,176 rad/pas pour 1 : gain 3 -> ~50 % par pas)
     yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
@@ -191,17 +192,19 @@ class Params:
     yield_closing: bool = True         # on ne cède qu'à un drone dont on se rapproche (pas s'il s'éloigne, ni s'il est
                                        # derrière moi plus lent dans le même sens, ni s'il est loin sans me rejoindre)
     yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
-    yield_stuck_carrier: bool = True   # on cède à un porteur même presque arrêté (souvent arrêté par moi, face à face)
     carry_unblock: bool = True         # porteur bloqué (< 15 px en carry_unblock_steps) par un drone devant : il dégage sa
     carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)
     anon_carrier_follow: bool = True   # sans radio, deux porteurs : le plus loin du centre de secours ralentit et suit
     carry_follow_speed: float = 1.0    # px/pas
-    yield_sweep_path: bool = True      # couloir d'un porteur = son chemin sur yield_sweep_len px (pas sa vitesse)
-    yield_sweep_len: float = 150.0     # px
-    yield_retreat: bool = True         # aucune place libre : reculer le long de mon axe, à l'opposé de lui
-    approach_slow: bool = True         # drone arrêté sur ma route devant moi (< approach_dist) : ralentir
-    approach_dist: float = 80.0        # px
-    approach_speed: float = 1.5        # px/pas
+    yield_sweep_len: float = 150.0     # px : chemin restant d'un drone prioritaire pris en compte
+    yield_react_margin: float = 10.0   # pas : on part se ranger quand la collision prévue arrive avant le temps pour
+                                       # rejoindre sa place + cette marge (au dernier moment utile)
+    prio_stuck_px: float = 15.0        # un prioritaire qui avance de moins de ça en prio_stuck_steps pas, à plus de
+    prio_stuck_steps: int = 60         # prio_near px de moi, est bloqué ailleurs : on ne l'attend pas
+    prio_near: float = 60.0
+    keep_dist: float = 80.0            # px : régulateur de distance, drones devant moi sur ma route jusqu'à cette distance
+    keep_gap: float = 32.0             # px : écart gardé (centre à centre ; contact vers 20)
+    keep_time: float = 10.0            # pas : temps pour refermer l'écart en trop
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
@@ -217,7 +220,15 @@ class Params:
     lane_horizon: int = 300            # pas : routes des porteurs prises en compte
     traffic_rule: bool = True          # sens de circulation : dans les couloirs et passages « deux » / larges, chacun roule
                                        # sur la moitié DROITE de son sens de marche (coût de route orienté, même règle partout)
-    traffic_cost: float = 1.5          # surcoût par case pour rouler sur la moitié gauche (coût de base 1, murs jusqu'à +6)
+    route_simplify_px: float = 6.0     # px : simplification des routes (Douglas-Peucker), écart maximal au chemin calculé
+    lane_hw_max: float = 60.0          # px : voies de circulation là où la demi-largeur locale est au plus ça
+    lane_max: float = 22.0             # px : décalage maximal de la ligne de voie par rapport au milieu
+    lane_wall_gap: float = 6.0         # px : marge au mur (en plus du rayon) de la ligne de voie
+    alive_px: float = 30.0             # px : un drone vivant passé à moins de ça d'une épave possible la lève
+    frontier_wall_px: float = 16.0     # px : inconnu collé à un mur et déjà couvert (sémantique) : pas une frontière
+    frontier_center_cells: float = 4.0 # cible de frontière : dégagement compté jusqu'à 4 cases
+    frontier_center_gain: float = 2.0  # coût de chemin (cases) échangé contre une case de dégagement
+    traffic_cost: float = 1.0          # voies : surcoût par case x écart à la ligne de voie (0 sur la voie, 4 au plus)
     # ---- recherche des blessés mobiles (brain_tasks._search)
     search_idle: bool = False          # (paquet A, à revoir) sans tâche : revoir les blocs vus il y a longtemps (blessés mobiles)
     search_cell: float = 120.0         # px : taille d'un bloc de recherche

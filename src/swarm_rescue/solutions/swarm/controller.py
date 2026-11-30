@@ -141,11 +141,9 @@ class PathFollower:
                 vt = min(vt, self._clearance_cap(pose, ranges, angles, u, a_b))
             v_des = (u * vt) if u is not None else np.zeros(2)
 
-        # répulsion douce des obstacles proches (coupée quand on veut justement toucher la cible)
+        # freinage vers les obstacles proches (coupé quand on veut justement toucher la cible)
         if repulse and ranges is not None and angles is not None:
-            v_des = v_des + self._repulsion(pose, ranges, angles)
-            if p.wall_guard:
-                v_des = self._guard(pose, ranges, angles, v_des)
+            v_des = self._brake_guard(pose, ranges, angles, v_des, a_b)
 
         # rejoindre v_des en vel_time_const pas + compenser le frottement (v_next = drag * v + a)
         a_des = (v_des - v_est) / p.vel_time_const + (1.0 - p.drag) * v_est
@@ -177,26 +175,21 @@ class PathFollower:
         clear = float(along[blocking].min()) - p.wall_margin
         return math.sqrt(2 * a_b * max(clear, 0.0))
 
-    def _guard(self, pose, ranges, angles, v) -> np.ndarray:
-        """Garde-fou : obstacle à moins de guard_dist (mur, ou autre drone vu au lidar) -> on retire la composante de
-        la vitesse qui va vers lui (on glisse le long). Un contact coûte un point de vie, même lentement."""
-        r = np.asarray(ranges, float)
-        near = np.isfinite(r) & (r < self.p.guard_dist)
-        for a in np.asarray(angles)[near] + pose.theta:
-            n = np.array((math.cos(a), math.sin(a)))
-            toward = float(v @ n)
-            if toward > 0.0:
-                v = v - toward * n
-        return v
-
-    def _repulsion(self, pose, ranges, angles) -> np.ndarray:
+    def _brake_guard(self, pose, ranges, angles, v, a_b: float) -> np.ndarray:
+        """Contrainte de freinage vers chaque obstacle vu au lidar (mur, autre drone) à moins de brake_look px : la
+        vitesse qui s'en APPROCHE est limitée à ce qui permet encore de s'arrêter à guard_dist px (sqrt(2 a d)). Un drone
+        qui longe un mur n'est pas poussé (il ne s'en approche pas : il garde sa voie) ; un drone qui fonce vers un
+        obstacle freine à temps, selon la distance. Déjà plus près que guard_dist : léger recul (guard_push).
+        Remplace la répulsion (poussée dans toutes les directions jusqu'à 28 px, qui recentrait tout le monde dans les
+        couloirs) et le garde-fou à seuil fixe. Un contact coûte un point de vie, même lentement."""
         p = self.p
         r = np.asarray(ranges, float)
-        near = np.isfinite(r) & (r < p.repulse_dist)
-        if not near.any():
-            return np.zeros(2)
-        a = np.asarray(angles)[near] + pose.theta
-        w = (1.0 - r[near] / p.repulse_dist) ** 2
-        v = -(w[:, None] * np.stack((np.cos(a), np.sin(a)), axis=1)).sum(0) * (1.2 / max(near.sum() ** 0.5, 1.0))
-        n = float(np.linalg.norm(v))
-        return v if n < 0.8 else v * (0.8 / n)
+        near = np.isfinite(r) & (r < p.brake_look)
+        for a, ri in zip(np.asarray(angles)[near] + pose.theta, r[near]):
+            n = np.array((math.cos(a), math.sin(a)))
+            room = float(ri) - p.guard_dist
+            allowed = math.sqrt(2.0 * a_b * room) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
+            toward = float(v @ n)
+            if toward > allowed:
+                v = v - (toward - allowed) * n
+        return v
