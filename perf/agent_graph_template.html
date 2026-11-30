@@ -1,0 +1,759 @@
+<title>Anatomie de l'agent</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Mise en page : barre d'onglets en haut, scène (graphe SVG ou arbre d'appels) à gauche, fiche de détail à droite. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --card: #ffffff; --ink: #18202c; --muted: #5a6577; --faint: #8a94a6;
+  --line: #d6dbe4; --grid: #e7eaf0; --accent: #2a63d4; --accent-soft: #e3ecfc; --edge: #a9b2c2; --edge-hi: #2a63d4;
+  --ok: #1d8a55; --ok-soft: #dff3e8; --warn: #b45f06; --warn-soft: #fbeedb; --code-bg: #f6f8fb;
+  --k-sensor: #0f8a8a; --k-prep: #3a86b8; --k-estim: #7a4fd0; --k-percep: #2a63d4; --k-store: #b7791f;
+  --k-watch: #c2452d; --k-event: #9a5bb5; --k-decide: #1d8a55; --k-mission: #c23d7a; --k-control: #4b55c9;
+  --k-output: #5a6577; --k-off: #9aa3b2; --mod-l0: 42%; --mod-l1: 32%; --mod-s: 62%;
+  --f-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f131a; --surface: #151a23; --card: #1a202b; --ink: #e3e8f0; --muted: #9aa6b8; --faint: #6c788b;
+  --line: #2a3342; --grid: #1c2330; --accent: #79a6ff; --accent-soft: #1f2d4a; --edge: #46526a; --edge-hi: #79a6ff;
+  --ok: #5ccf94; --ok-soft: #173326; --warn: #f0a04b; --warn-soft: #3a2914; --code-bg: #121720;
+  --k-sensor: #35c2c2; --k-prep: #64addf; --k-estim: #a888f0; --k-percep: #79a6ff; --k-store: #e0a84a;
+  --k-watch: #f07a5f; --k-event: #c58ae0; --k-decide: #5ccf94; --k-mission: #ef78ad; --k-control: #8f98f5;
+  --k-output: #9aa6b8; --k-off: #5d687b; --mod-l0: 66%; --mod-l1: 56%; --mod-s: 60%; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f131a; --surface: #151a23; --card: #1a202b; --ink: #e3e8f0; --muted: #9aa6b8; --faint: #6c788b;
+  --line: #2a3342; --grid: #1c2330; --accent: #79a6ff; --accent-soft: #1f2d4a; --edge: #46526a; --edge-hi: #79a6ff;
+  --ok: #5ccf94; --ok-soft: #173326; --warn: #f0a04b; --warn-soft: #3a2914; --code-bg: #121720;
+  --k-sensor: #35c2c2; --k-prep: #64addf; --k-estim: #a888f0; --k-percep: #79a6ff; --k-store: #e0a84a;
+  --k-watch: #f07a5f; --k-event: #c58ae0; --k-decide: #5ccf94; --k-mission: #ef78ad; --k-control: #8f98f5;
+  --k-output: #9aa6b8; --k-off: #5d687b; --mod-l0: 66%; --mod-l1: 56%; --mod-s: 60%; color-scheme: dark; }
+
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5; }
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0; box-sizing: border-box; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 12px 10px; }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { font-family: var(--f-display); font-weight: 600; font-size: 19px; margin: 0; letter-spacing: -0.01em; }
+.brand .meta { color: var(--faint); font-size: 12px; font-family: var(--f-mono); }
+nav.tabs { display: flex; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+nav.tabs a { text-decoration: none; color: var(--muted); padding: 5px 12px; border-radius: 6px; font-weight: 500; font-size: 13px; }
+nav.tabs a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+nav.tabs a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tools { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+.tools input[type=search] { font: inherit; font-size: 13px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--surface); color: var(--ink); width: 220px; max-width: 60vw; }
+.drift { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); font-weight: 500; }
+.drift.bad { background: var(--warn-soft); color: var(--warn); cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 14px; min-height: 0; padding-bottom: 14px; }
+.stage { position: relative; min-width: 0; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.stage svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; }
+.stage svg.dragging { cursor: grabbing; }
+.stage .scroll { position: absolute; inset: 0; overflow: auto; padding: 18px 20px; }
+.zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: calc(100% - 20px); }
+.btn { font: inherit; font-size: 12.5px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+  padding: 4px 10px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.legend { position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 20px);
+  font-size: 11px; color: var(--muted); background: color-mix(in srgb, var(--surface) 88%, transparent); padding: 5px 8px; border-radius: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; padding: 0 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.legend button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
+.fdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+.fmod { font-family: var(--f-mono); font-size: 10.5px; color: var(--faint); margin-left: 6px; font-weight: 400; }
+.legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+aside.panel { min-width: 0; min-height: 0; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 24px; }
+.panel h2 { font-family: var(--f-display); font-weight: 600; font-size: 20px; margin: 4px 0 2px; text-wrap: balance; letter-spacing: -0.01em; }
+.panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin: 20px 0 8px; font-weight: 600; }
+.panel p { margin: 0 0 8px; max-width: 65ch; }
+.eyebrow { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.kchip { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.kchip i { width: 10px; height: 10px; border-radius: 3px; }
+.sub { color: var(--muted); font-size: 13px; }
+.when { border-left: 3px solid var(--accent); padding: 4px 10px; background: var(--accent-soft); border-radius: 0 6px 6px 0; font-size: 13px; margin: 8px 0; }
+.flag { display: inline-block; font-family: var(--f-mono); font-size: 11.5px; padding: 1px 7px; border-radius: 4px; margin: 2px 4px 2px 0; }
+.flag.on { background: var(--ok-soft); color: var(--ok); }
+.flag.off { background: var(--warn-soft); color: var(--warn); }
+.cond { display: inline; font-family: var(--f-mono); font-size: 11.5px; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 4px; padding: 0 5px; line-height: 1.9; word-break: break-word; }
+.cond.loop { color: var(--muted); border-style: dashed; }
+.and { color: var(--faint); font-size: 11px; margin: 0 3px; }
+.always { color: var(--faint); font-size: 12px; font-style: italic; }
+.fn { font: inherit; font-family: var(--f-mono); font-size: 12.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.fn:hover { text-decoration: underline; }
+.nodechip { font: inherit; font-size: 11.5px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 99px;
+  padding: 0 8px; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; margin: 1px 3px 1px 0; }
+.nodechip i { width: 7px; height: 7px; border-radius: 2px; }
+.loc { font-family: var(--f-mono); font-size: 11.5px; color: var(--faint); }
+.loc a { color: var(--faint); }
+ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+ul.plain li { min-width: 0; }
+.links { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; align-items: baseline; }
+.links .dir { color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.fcard { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--card); display: grid; gap: 6px; min-width: 0; }
+.fcard .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.doc { white-space: pre-wrap; font-size: 12.5px; color: var(--muted); max-width: 70ch; }
+details > summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+pre.src { font-family: var(--f-mono); font-size: 11.5px; line-height: 1.45; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 0; overflow-x: auto; margin: 6px 0 0; max-height: 520px; }
+pre.src span.ln { display: inline-block; width: 4.2em; text-align: right; padding-right: 10px; color: var(--faint); user-select: none; }
+pre.src span.hl { background: var(--accent-soft); display: inline-block; min-width: 100%; }
+table.params { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+table.params td { border-top: 1px solid var(--grid); padding: 4px 6px 4px 0; vertical-align: top; }
+table.params td:first-child { font-family: var(--f-mono); white-space: nowrap; }
+table.params td.v { font-family: var(--f-mono); color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.params td.c { color: var(--muted); }
+.callrow { display: grid; grid-template-columns: 3.2em auto 1fr; gap: 2px 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--grid); }
+.callrow .ln { font-family: var(--f-mono); font-size: 11px; color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; }
+.callrow .conds { min-width: 0; }
+
+/* vue « Un pas » et index du code */
+.outline { max-width: 1100px; }
+.outline h2 { font-family: var(--f-display); font-size: 22px; margin: 0 0 4px; }
+.outline .intro { color: var(--muted); max-width: 75ch; margin: 0 0 14px; }
+.ofn { border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 12px 14px; margin-bottom: 14px; }
+.ofn .ohead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.ofn .ohead strong { font-family: var(--f-mono); font-size: 14px; }
+.assume { font-size: 12.5px; color: var(--muted); margin: 6px 0 4px; }
+.phase { font-family: var(--f-display); font-weight: 600; font-size: 13px; color: var(--accent); margin: 12px 0 2px; text-transform: lowercase; letter-spacing: 0.02em; }
+.orow { display: grid; grid-template-columns: 3.4em 1.4em minmax(170px, 260px) 1fr; gap: 2px 8px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--grid); }
+.orow .ln { font-family: var(--f-mono); font-size: 11px; color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; }
+.orow .tog { font: inherit; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; width: 1.4em; }
+.orow .tog[disabled] { visibility: hidden; }
+.orow .conds { min-width: 0; }
+.nest { margin: 4px 0 6px 2.4em; border-left: 2px solid var(--line); padding-left: 12px; }
+.codegrid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; height: 100%; }
+.codelist { overflow: auto; border-right: 1px solid var(--line); padding-right: 10px; min-height: 0; }
+.codelist .mod { font-family: var(--f-display); font-weight: 600; font-size: 13px; margin: 12px 0 4px; display: flex; justify-content: space-between; }
+.codelist .mod span { color: var(--faint); font-weight: 400; font-family: var(--f-mono); font-size: 11px; }
+.codelist button { display: flex; width: 100%; justify-content: space-between; gap: 6px; font: inherit; font-family: var(--f-mono); font-size: 12px;
+  background: none; border: 0; padding: 2px 6px; border-radius: 4px; color: var(--ink); cursor: pointer; text-align: left; }
+.codelist button:hover { background: var(--accent-soft); }
+.codelist button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+.codelist button .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; align-self: center; }
+.codemain { overflow: auto; min-height: 0; min-width: 0; padding-right: 6px; }
+h3.ph { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin: 20px 0 8px; font-weight: 600; }
+.problems li { font-family: var(--f-mono); font-size: 12px; color: var(--warn); }
+
+/* SVG */
+.lanehead { font-family: var(--f-display); font-weight: 600; font-size: 13px; fill: var(--muted); letter-spacing: 0.02em; }
+.laneband { fill: var(--grid); opacity: 0.55; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.2; }
+.edge.back { stroke-dasharray: 5 4; }
+.edge.hi { stroke: var(--edge-hi); stroke-width: 2; }
+.edge.dim { opacity: 0.12; }
+.elabel { pointer-events: none; }
+.elabel rect { fill: var(--surface); stroke: var(--edge-hi); stroke-width: 0.8; }
+.elabel text { font-size: 10.5px; fill: var(--ink); font-family: var(--f-body); }
+.node { cursor: pointer; }
+.node rect.box { fill: var(--card); stroke: var(--line); stroke-width: 1; }
+.node.off rect.box { stroke-dasharray: 4 3; }
+.node.off { opacity: 0.72; }
+.node text.t { font-size: 12.5px; font-weight: 600; fill: var(--ink); font-family: var(--f-body); }
+.node text.s { font-size: 10.5px; fill: var(--muted); font-family: var(--f-body); }
+.node text.badge { font-size: 9.5px; fill: var(--warn); font-family: var(--f-mono); }
+.node:hover rect.box { stroke: var(--accent); }
+.node.sel rect.box { stroke: var(--accent); stroke-width: 2.2; }
+.node.hi rect.box { stroke: var(--edge-hi); stroke-width: 1.6; }
+.node.dim { opacity: 0.22; }
+.node.match rect.box { stroke: var(--warn); stroke-width: 2; }
+.edgehit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; }
+
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh auto; }
+  .app { height: auto; min-height: 100%; }
+  aside.panel { overflow: visible; }
+  .codegrid { grid-template-columns: minmax(0, 1fr); }
+  .codelist { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .orow { grid-template-columns: 2.6em 1.4em minmax(0, 1fr); }
+  .orow .conds { grid-column: 2 / -1; }
+  .tools input[type=search] { width: 160px; }
+}
+@media (prefers-reduced-motion: no-preference) { .node rect.box, .edge { transition: stroke 120ms, opacity 120ms; } }
+</style>
+
+<div class="app">
+  <header>
+    <div class="brand"><h1>Anatomie de l'agent</h1><span class="meta" id="meta"></span></div>
+    <nav class="tabs" id="tabs" aria-label="Vues"></nav>
+    <div class="tools">
+      <input type="search" id="q" placeholder="Chercher un nœud, une fonction…" aria-label="Chercher">
+      <span id="drift"></span>
+    </div>
+  </header>
+  <main>
+    <section class="stage" id="stage"></section>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </main>
+</div>
+
+<noscript><p style="padding:16px">Cette page a besoin de JavaScript.</p></noscript>
+<script>
+window.addEventListener("error", e => {
+  const d = document.createElement("pre");
+  d.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#fff3f0;color:#8a1f0a;border:1px solid #e0a090;padding:10px;font:12px monospace;white-space:pre-wrap;max-height:40vh;overflow:auto";
+  d.textContent = ["Erreur du script : " + e.message, (e.filename || "") + ":" + e.lineno + ":" + e.colno,
+                   (e.error && e.error.stack) || ""].join(String.fromCharCode(10));
+  document.body.appendChild(d);
+});
+</script>
+<script>
+const DATA = /*__DATA__*/null;
+(function () {
+"use strict";
+const F = DATA.funcs, P = DATA.params, KINDS = DATA.kinds;
+const VIEWS = DATA.views;
+const SVGNS = "http://www.w3.org/2000/svg";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const kcol = k => `var(--k-${KINDS[k] ? k : "output"})`;
+const MODS = Object.keys(DATA.modules).sort();
+function modColor(m) {
+  const i = MODS.indexOf(m);
+  if (i < 0) return "var(--k-off)";
+  const h = Math.round((i * 137.508 + 200) % 360);
+  return `hsl(${h} var(--mod-s) var(--mod-l${i % 2}))`;
+}
+function nodeMods(n) {
+  const c = {};
+  for (const r of (n.refs || [])) { const f = F[r]; if (f) c[f.mod] = (c[f.mod] || 0) + 1; }
+  return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(x => x[0]);
+}
+const fnLabel = id => { const f = F[id]; return f ? (f.cls ? `${f.cls}.${f.name}` : `${f.mod}.${f.name}`) : id; };
+
+// ---------------------------------------------------------------- index
+const nodeByRef = {};          // fonction -> [{view, node}]
+for (const v of VIEWS) for (const n of v.nodes) for (const r of (n.refs || [])) (nodeByRef[r] ||= []).push({view: v.id, node: n});
+const allMarkers = [];
+for (const f of Object.values(F)) for (const m of f.markers) allMarkers.push({...m, fid: f.id});
+function markersFor(spec) {
+  return allMarkers.filter(m => m.kind === spec.kind && (spec.value === undefined || m.value === spec.value))
+    .sort((a, b) => a.fid.localeCompare(b.fid) || a.line - b.line);
+}
+
+// ---------------------------------------------------------------- état + routage
+const state = {view: "flux", sel: null, path: false, q: "", fn: null, hideSmall: true, cam: {}, color: "kind", modHi: null};
+const TABS = [...VIEWS.map(v => ({id: v.id, title: v.title})), {id: "pas", title: "Un pas"}, {id: "code", title: "Code"}];
+function store(k, v) { try { localStorage.setItem("ag." + k, JSON.stringify(v)); } catch (e) {} }
+function load(k, d) { try { const v = localStorage.getItem("ag." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+state.hideSmall = load("hideSmall", true);
+state.path = load("path", false);
+state.color = load("color", "kind");
+
+function route() {
+  const h = (location.hash || "").slice(1);
+  state.view = TABS.some(t => t.id === h) ? h : "flux";
+  render();
+}
+window.addEventListener("hashchange", route);
+function go(view, sel) {
+  if (sel !== undefined) { if (view === "code") state.fn = sel; else state.sel = sel; }
+  if (state.view === view) render(); else location.hash = view;
+}
+
+// ---------------------------------------------------------------- en-tête
+$("#meta").textContent = [DATA.meta.rev, "généré " + DATA.meta.generated].filter(Boolean).join(" · ");
+{
+  const d = $("#drift"), n = DATA.problems.length;
+  if (!n) d.innerHTML = `<span class="drift">spec à jour avec le code</span>`;
+  else { d.innerHTML = `<button class="drift bad" type="button">${n} écart${n > 1 ? "s" : ""} spec / code</button>`;
+         d.firstChild.onclick = () => { state.fn = null; go("code"); }; }
+}
+$("#q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); render(true); });
+$("#q").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const v = VIEWS.find(v => v.id === state.view);
+  if (v) { const n = v.nodes.find(n => nodeMatches(n)); if (n) { state.sel = n.id; render(); } }
+});
+
+function render(soft) {
+  $("#tabs").innerHTML = TABS.map(t => `<a href="#${t.id}" ${t.id === state.view ? 'aria-current="page"' : ""}>${esc(t.title)}</a>`).join("");
+  const v = VIEWS.find(v => v.id === state.view);
+  if (v) renderGraph(v, soft);
+  else if (state.view === "pas") renderStep();
+  else renderCode();
+}
+
+// ---------------------------------------------------------------- mise en page d'un graphe
+const NW = 200, NH = 50, GX = 92, GY = 14, TOP = 46;
+const measure = document.createElement("canvas").getContext("2d");
+function fit(text, px, weight, maxw) {
+  measure.font = `${weight} ${px}px "IBM Plex Sans", system-ui, sans-serif`;
+  if (measure.measureText(text).width <= maxw) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (measure.measureText(text.slice(0, m) + "…").width <= maxw) lo = m; else hi = m - 1; }
+  return text.slice(0, lo) + "…";
+}
+const layouts = {};
+function layout(v) {
+  if (layouts[v.id]) return layouts[v.id];
+  const laneIx = Object.fromEntries(v.lanes.map((l, i) => [l.id, i]));
+  const nodes = v.nodes.map((n, i) => ({...n, li: laneIx[n.lane] ?? 0, ord: i}));
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const edges = v.edges.map(e => ({s: e[0], t: e[1], label: e[2] || "", back: !!(e[3] && e[3].back)}))
+    .filter(e => byId[e.s] && byId[e.t]);
+  for (const e of edges) if (!e.back && byId[e.t].li < byId[e.s].li) e.back = true;
+  const lanes = v.lanes.map(() => []);
+  for (const n of nodes) lanes[n.li].push(n);
+  for (const L of lanes) L.forEach((n, j) => { n.y = j * (NH + GY); });
+  const nb = {};
+  for (const e of edges) if (!e.back && e.s !== e.t) { (nb[e.s] ||= []).push(e.t); (nb[e.t] ||= []).push(e.s); }
+  // relaxation verticale : chaque nœud tend vers la moyenne de ses voisins, l'ordre de la spec est gardé
+  for (let it = 0; it < 60; it++) {
+    for (const n of nodes) {
+      const ns = nb[n.id]; if (!ns) continue;
+      const tgt = ns.reduce((a, id) => a + byId[id].y, 0) / ns.length;
+      n.y += 0.35 * (tgt - n.y);
+    }
+    for (const L of lanes) {
+      for (let j = 1; j < L.length; j++) L[j].y = Math.max(L[j].y, L[j - 1].y + NH + GY);
+      for (let j = L.length - 2; j >= 0; j--) L[j].y = Math.min(L[j].y, L[j + 1].y - NH - GY);
+    }
+  }
+  const minY = Math.min(...nodes.map(n => n.y));
+  for (const n of nodes) { n.y -= minY; n.x = n.li * (NW + GX); }
+  const H = Math.max(...nodes.map(n => n.y)) + NH, W = v.lanes.length * (NW + GX) - GX;
+  // ports : sorties triées par hauteur de la cible, entrées par hauteur de la source
+  const outs = {}, ins = {};
+  for (const e of edges) { (outs[e.s] ||= []).push(e); (ins[e.t] ||= []).push(e); }
+  for (const [id, L] of Object.entries(outs)) {
+    L.sort((a, b) => byId[a.t].y - byId[b.t].y);
+    L.forEach((e, i) => { e.sy = byId[id].y + NH * (i + 1) / (L.length + 1); });
+  }
+  for (const [id, L] of Object.entries(ins)) {
+    L.sort((a, b) => byId[a.s].y - byId[b.s].y);
+    L.forEach((e, i) => { e.ty = byId[id].y + NH * (i + 1) / (L.length + 1); });
+  }
+  let nback = 0;
+  for (const e of edges) {
+    const a = byId[e.s], b = byId[e.t];
+    if (e.back) {
+      const B = H + 34 + 14 * nback++;
+      const sx = a.x + NW, tx = b.x;
+      e.d = `M${sx},${e.sy} C${sx + 50},${e.sy} ${sx + 50},${B} ${sx},${B} L${tx},${B} C${tx - 50},${B} ${tx - 50},${e.ty} ${tx - 3},${e.ty}`;
+      e.mx = (sx + tx) / 2; e.my = B;
+    } else if (a.li === b.li) {
+      const sx = a.x + NW, bend = 34 + 6 * Math.min(Math.abs(b.ord - a.ord), 6);
+      e.d = `M${sx},${e.sy} C${sx + bend},${e.sy} ${sx + bend},${e.ty} ${sx + 3},${e.ty}`;
+      e.mx = sx + bend * 0.75; e.my = (e.sy + e.ty) / 2;
+    } else {
+      const sx = a.x + NW, tx = b.x, dx = Math.max((tx - sx) * 0.45, 30);
+      e.d = `M${sx},${e.sy} C${sx + dx},${e.sy} ${tx - dx},${e.ty} ${tx - 3},${e.ty}`;
+      e.mx = (sx + tx) / 2; e.my = (e.sy + e.ty) / 2;
+    }
+  }
+  const lay = {nodes, byId, edges, W, H: H + 30 + 14 * nback, lanes: v.lanes};
+  layouts[v.id] = lay;
+  return lay;
+}
+
+function nodeActive(n) {
+  if (!n.flags || !n.flags.length) return "on";
+  const k = n.flags.filter(f => f.on).length;
+  return k === n.flags.length ? "on" : k ? "partiel" : "inactif";
+}
+function nodeMatches(n) {
+  const q = state.q; if (!q) return false;
+  return [n.title, n.sub, n.text, n.id, ...(n.refs || [])].join(" ").toLowerCase().includes(q);
+}
+function reach(lay, start, dir) {
+  const out = new Set([start]), st = [start];
+  while (st.length) {
+    const id = st.pop();
+    for (const e of lay.edges) {
+      if (e.back) continue;
+      const [from, to] = dir > 0 ? [e.s, e.t] : [e.t, e.s];
+      if (from === id && !out.has(to)) { out.add(to); st.push(to); }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- rendu SVG
+let svgCtx = null;
+function renderGraph(v, soft) {
+  const lay = layout(v);
+  const stage = $("#stage");
+  if (!svgCtx || svgCtx.view !== v.id || !soft) buildSvg(v, lay, stage);
+  paintSelection(v, lay);
+  renderPanelForGraph(v, lay);
+}
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function buildSvg(v, lay, stage) {
+  stage.innerHTML = "";
+  const svg = el("svg", {role: "img", "aria-label": v.long}, stage);
+  const defs = el("defs", {}, svg);
+  for (const [id, cls] of [["arr", "--edge"], ["arrhi", "--edge-hi"]]) {
+    const m = el("marker", {id, viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto"}, defs);
+    el("path", {d: "M0,0 L8,4 L0,8 z", style: `fill: var(${cls})`}, m);
+  }
+  const vp = el("g", {}, svg);
+  // bandes de colonnes
+  lay.lanes.forEach((L, i) => {
+    const x = i * (NW + GX);
+    el("rect", {class: "laneband", x: x - 10, y: -TOP + 4, width: NW + 20, height: lay.H + TOP, rx: 8}, vp);
+    const t = el("text", {class: "lanehead", x: x + 2, y: -TOP + 26}, vp);
+    t.textContent = fit(L.title, 13, 600, NW);
+  });
+  const gE = el("g", {}, vp), gL = el("g", {}, vp), gN = el("g", {}, vp);
+  const edgeEls = [];
+  for (const e of lay.edges) {
+    const p = el("path", {class: "edge" + (e.back ? " back" : ""), d: e.d, "marker-end": "url(#arr)"}, gE);
+    const hit = el("path", {class: "edgehit", d: e.d}, gE);
+    const lab = el("g", {class: "elabel", visibility: "hidden"}, gL);
+    if (e.label) {
+      const tx = el("text", {x: e.mx, y: e.my + 3.5, "text-anchor": "middle"}, lab);
+      tx.textContent = e.label;
+      measure.font = `400 10.5px "IBM Plex Sans", system-ui`;
+      const w = measure.measureText(e.label).width + 10;
+      const r = el("rect", {x: e.mx - w / 2, y: e.my - 8, width: w, height: 16, rx: 4});
+      lab.insertBefore(r, tx);
+    }
+    hit.addEventListener("pointerenter", () => { if (!e._hi) lab.setAttribute("visibility", "visible"); p.classList.add("hi"); });
+    hit.addEventListener("pointerleave", () => { if (!e._hi) { lab.setAttribute("visibility", "hidden"); p.classList.remove("hi"); } });
+    const ttl = el("title", {}, hit); ttl.textContent = `${lay.byId[e.s].title} → ${lay.byId[e.t].title}${e.label ? " : " + e.label : ""}`;
+    edgeEls.push({e, p, lab});
+  }
+  const nodeEls = {};
+  for (const n of lay.nodes) {
+    const act = nodeActive(n);
+    const g = el("g", {class: "node" + (n.kind === "off" || act === "inactif" ? " off" : ""), transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button",
+      "aria-label": n.title}, gN);
+    el("rect", {class: "box", width: NW, height: NH, rx: 7}, g);
+    const mods = nodeMods(n), byFile = state.color === "file";
+    if (byFile && mods.length) {
+      const seg = mods.slice(0, 5), h = NH / seg.length;
+      seg.forEach((m, i) => el("rect", {x: 0, y: i * h, width: 5, height: h, style: `fill: ${modColor(m)}`}, g));
+    } else el("rect", {x: 0, y: 0, width: 4, height: NH, rx: 2, style: `fill: ${byFile ? "var(--k-off)" : kcol(n.kind)}`}, g);
+    const subTxt = byFile ? (mods.length ? mods.join(" · ") : "aucune fonction") : n.sub;
+    const t = el("text", {class: "t", x: 13, y: subTxt ? 21 : 30}, g);
+    const badge = act !== "on" ? act : "";
+    t.textContent = fit(n.title, 12.5, 600, NW - 22 - (badge ? 46 : 0));
+    if (subTxt) { const s = el("text", {class: "s", x: 13, y: 37, style: byFile ? "font-family: var(--f-mono)" : ""}, g); s.textContent = fit(subTxt, 10.5, 400, NW - 22); }
+    if (badge) { const b = el("text", {class: "badge", x: NW - 8, y: 15, "text-anchor": "end"}, g); b.textContent = badge; }
+    if (n.goto) { const b = el("text", {class: "s", x: NW - 8, y: NH - 7, "text-anchor": "end"}, g); b.textContent = "↗"; }
+    const pick = () => { state.sel = state.sel === n.id ? null : n.id; paintSelection(v, lay); renderPanelForGraph(v, lay); };
+    g.addEventListener("click", ev => { if (svgCtx.moved) return; ev.stopPropagation(); pick(); });
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } });
+    nodeEls[n.id] = g;
+  }
+  svgCtx = {view: v.id, svg, vp, edgeEls, nodeEls, moved: false};
+  // caméra
+  const cam = state.cam[v.id] || null;
+  const apply = c => { state.cam[v.id] = c; vp.setAttribute("transform", `translate(${c.x},${c.y}) scale(${c.k})`); };
+  const fitCam = () => {
+    const r = svg.getBoundingClientRect();
+    const rw = r.width > 50 ? r.width : 1000, rh = r.height > 120 ? r.height : 600;   // zone pas encore mesurée
+    const k = Math.max(0.15, Math.min((rw - 40) / (lay.W + 20), (rh - 70) / (lay.H + TOP + 10), 1.15));
+    apply({k, x: Math.max(10, (rw - lay.W * k) / 2), y: 20 + TOP * k});
+  };
+  requestAnimationFrame(() => cam ? apply(cam) : fitCam());
+  svgCtx.fit = fitCam;
+  svg.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const c = state.cam[v.id], r = svg.getBoundingClientRect();
+    const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    const k = Math.min(3, Math.max(0.15, c.k * Math.exp(-ev.deltaY * 0.0015)));
+    apply({k, x: mx - (mx - c.x) * k / c.k, y: my - (my - c.y) * k / c.k});
+  }, {passive: false});
+  let drag = null;
+  svg.addEventListener("pointerdown", ev => {
+    drag = {x: ev.clientX, y: ev.clientY, c: {...state.cam[v.id]}}; svgCtx.moved = false;
+  });
+  svg.addEventListener("pointermove", ev => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!svgCtx.moved && Math.hypot(dx, dy) > 4) { svgCtx.moved = true; svg.classList.add("dragging"); svg.setPointerCapture(ev.pointerId); }
+    if (svgCtx.moved) apply({k: drag.c.k, x: drag.c.x + dx, y: drag.c.y + dy});
+  });
+  const end = () => { drag = null; svg.classList.remove("dragging"); setTimeout(() => { svgCtx && (svgCtx.moved = false); }, 0); };
+  svg.addEventListener("pointerup", end); svg.addEventListener("pointercancel", end);
+  svg.addEventListener("click", () => { if (svgCtx.moved) return; if (state.sel) { state.sel = null; paintSelection(v, lay); renderPanelForGraph(v, lay); } });
+  // boutons + légende
+  const z = document.createElement("div"); z.className = "zoom";
+  z.innerHTML = `<button class="btn" type="button" data-z="color" title="Colorer les nœuds par rôle ou par fichier">Couleur : ${state.color === "file" ? "fichier" : "rôle"}</button>
+    <button class="btn" type="button" data-z="path" aria-pressed="${state.path}" title="Surligner tout l'amont et l'aval du nœud choisi">Chemin</button>
+    <button class="btn" type="button" data-z="-" aria-label="Dézoomer">−</button><button class="btn" type="button" data-z="+" aria-label="Zoomer">+</button>
+    <button class="btn" type="button" data-z="fit">Tout voir</button>`;
+  z.addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    const c = state.cam[v.id], r = svg.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
+    if (b.dataset.z === "color") { state.color = state.color === "file" ? "kind" : "file"; state.modHi = null; store("color", state.color); render(); return; }
+    if (b.dataset.z === "fit") fitCam();
+    else if (b.dataset.z === "path") { state.path = !state.path; store("path", state.path); b.setAttribute("aria-pressed", state.path); paintSelection(v, lay); }
+    else { const k = Math.min(3, Math.max(0.15, c.k * (b.dataset.z === "+" ? 1.25 : 0.8))); apply({k, x: mx - (mx - c.x) * k / c.k, y: my - (my - c.y) * k / c.k}); }
+  });
+  stage.appendChild(z);
+  const lg = document.createElement("div"); lg.className = "legend";
+  if (state.color === "file") {
+    const used = [...new Set(lay.nodes.flatMap(nodeMods))].sort();
+    lg.innerHTML = used.map(m => `<button type="button" data-mod="${esc(m)}" aria-pressed="${state.modHi === m}" title="Surligner les nœuds qui utilisent ${esc(m)}.py"><i style="background:${modColor(m)}"></i>${esc(m)}</button>`).join("");
+    lg.addEventListener("click", ev => {
+      ev.stopPropagation();
+      const b = ev.target.closest("[data-mod]"); if (!b) return;
+      state.modHi = state.modHi === b.dataset.mod ? null : b.dataset.mod;
+      lg.querySelectorAll("[data-mod]").forEach(x => x.setAttribute("aria-pressed", x.dataset.mod === state.modHi));
+      paintSelection(v, lay);
+    });
+  } else {
+    const used = [...new Set(lay.nodes.map(n => n.kind))];
+    lg.innerHTML = used.map(k => `<span><i style="background:${kcol(k)}"></i>${esc(KINDS[k] || k)}</span>`).join("") +
+      `<span>– – retour au pas suivant</span>`;
+  }
+  stage.appendChild(lg);
+}
+function paintSelection(v, lay) {
+  const {edgeEls, nodeEls} = svgCtx;
+  const sel = state.sel && lay.byId[state.sel] ? state.sel : null;
+  let keep = null;
+  if (sel) {
+    keep = new Set([sel]);
+    if (state.path) { for (const id of reach(lay, sel, 1)) keep.add(id); for (const id of reach(lay, sel, -1)) keep.add(id); }
+    else for (const e of lay.edges) { if (e.s === sel) keep.add(e.t); if (e.t === sel) keep.add(e.s); }
+  }
+  const modHit = n => state.color === "file" && !!state.modHi && nodeMods(n).includes(state.modHi);
+  const anyMatch = (state.q && lay.nodes.some(nodeMatches)) || (state.color === "file" && !!state.modHi);
+  for (const n of lay.nodes) {
+    const g = nodeEls[n.id];
+    g.classList.toggle("sel", n.id === sel);
+    g.classList.toggle("hi", !!keep && keep.has(n.id) && n.id !== sel);
+    g.classList.toggle("dim", (!!keep && !keep.has(n.id)) || (!keep && anyMatch && !nodeMatches(n) && !modHit(n)));
+    g.classList.toggle("match", (!!state.q && nodeMatches(n)) || modHit(n));
+  }
+  for (const x of edgeEls) {
+    const on = !!keep && keep.has(x.e.s) && keep.has(x.e.t) && (state.path ? true : (x.e.s === sel || x.e.t === sel));
+    x.e._hi = on;
+    x.p.classList.toggle("hi", on);
+    x.p.classList.toggle("dim", !!keep && !on);
+    x.p.setAttribute("marker-end", on ? "url(#arrhi)" : "url(#arr)");
+    x.lab.setAttribute("visibility", on && x.e.label ? "visible" : "hidden");
+  }
+}
+
+// ---------------------------------------------------------------- fiches
+function condsHtml(conds) {
+  if (!conds || !conds.length) return `<span class="always">toujours</span>`;
+  return conds.map(c => `<span class="cond${/^(pour|tant que|dans) /.test(c) ? " loop" : ""}">${esc(c)}</span>`).join(`<span class="and">et</span>`);
+}
+function srcLink(f, line) {
+  const ln = line || f.line;
+  const txt = `${f.file.split("/").pop()}:${ln}`;
+  return DATA.meta.root ? `<a href="vscode://file/${esc(DATA.meta.root)}/${esc(f.file)}:${ln}" title="Ouvrir dans VS Code">${esc(txt)}</a>` : esc(txt);
+}
+function fnBtn(id) {
+  const f = F[id], m = f ? f.mod : "";
+  return `<button class="fn" type="button" data-fn="${esc(id)}" title="${esc(f ? f.file : id)}"><i class="fdot" style="background:${modColor(m)}"></i>${esc(fnLabel(id))}<span class="fmod">${esc(m)}.py</span></button>`;
+}
+function nodeChips(fid, exceptView, exceptNode) {
+  return (nodeByRef[fid] || []).filter(x => !(x.view === exceptView && x.node.id === exceptNode))
+    .map(x => `<button class="nodechip" type="button" data-goto="${x.view}" data-node="${esc(x.node.id)}" title="Vue ${esc(x.view)}"><i style="background:${kcol(x.node.kind)}"></i>${esc(x.node.title)}</button>`).join("");
+}
+function paramsTable(names) {
+  const rows = names.filter(n => P[n]).map(n => `<tr><td>${esc(n)}</td><td class="v">${esc(P[n].value)}</td><td class="c">${esc(P[n].comment)}</td></tr>`);
+  return rows.length ? `<table class="params">${rows.join("")}</table>` : "";
+}
+function srcBlock(f, hlLines) {
+  const L = f.src.split("\n");
+  const hl = new Set(hlLines || []);
+  return `<pre class="src">${L.map((s, i) => { const n = f.line + i; const body = `<span class="ln">${n}</span>${esc(s)}`;
+    return hl.has(n) ? `<span class="hl">${body}</span>` : body; }).join("\n")}</pre>`;
+}
+function uniqCalls(f) {
+  const seen = new Map();
+  for (const c of f.calls) { if (!seen.has(c.to)) seen.set(c.to, c); }
+  return [...seen.values()];
+}
+function fnCard(id, opts = {}) {
+  const f = F[id];
+  if (!f) return `<div class="fcard"><span class="flag off">fonction introuvable : ${esc(id)}</span></div>`;
+  const doc = f.doc ? (opts.fullDoc ? f.doc : f.doc.split(/\n\s*\n/)[0]) : "";
+  const callers = f.callers.slice(0, 12).map(c => `<div class="callrow"><span class="ln">${c.line}</span>${fnBtn(c.from)}<span class="conds">${condsHtml(c.conds)}</span></div>`).join("");
+  const calls = uniqCalls(f);
+  const callees = calls.map(c => `<div class="callrow"><span class="ln">${c.line}</span>${fnBtn(c.to)}<span class="conds">${condsHtml(c.conds)}</span></div>`).join("");
+  const chips = nodeChips(id, opts.view, opts.node);
+  return `<div class="fcard">
+    <div class="head">${fnBtn(id)}<span class="loc">${srcLink(f)}</span></div>
+    ${doc ? `<div class="doc">${esc(doc)}</div>` : ""}
+    ${chips ? `<div>${chips}</div>` : ""}
+    ${f.callers.length ? `<details ${opts.open ? "open" : ""}><summary>Appelée depuis (${f.callers.length}), avec les conditions</summary>${callers}${f.callers.length > 12 ? `<div class="always">…</div>` : ""}</details>` : `<div class="always">Appelée par le simulateur ou par une autre classe non suivie.</div>`}
+    ${calls.length ? `<details ${opts.openCalls ? "open" : ""}><summary>Appelle (${calls.length})</summary>${callees}</details>` : ""}
+    ${f.params.length ? `<details><summary>Paramètres lus (${f.params.length})</summary>${paramsTable(f.params)}</details>` : ""}
+    <details ${opts.openSrc ? "open" : ""}><summary>Code (${f.end - f.line + 1} lignes)</summary>${srcBlock(f, opts.hl)}</details>
+  </div>`;
+}
+function markersHtml(specs) {
+  const out = [];
+  for (const sp of specs) {
+    const ms = markersFor(sp);
+    const what = {mission: "Missions " + (sp.value || "") + " créées", reason: sp.value ? `Raison « ${sp.value} »` : "Raisons de replanification",
+      ctl: sp.value ? `Mode de pilotage « ${sp.value} »` : "Modes de pilotage (ctl_mode)", src: `Origine de mission « ${sp.value || ""} »`}[sp.kind];
+    out.push(`<h3>${esc(what)} : ${ms.length} endroit${ms.length > 1 ? "s" : ""} dans le code</h3>`);
+    out.push(`<ul class="plain">${ms.map(m => `<li><div>${sp.value === undefined ? `<strong>${esc(m.value)}</strong> · ` : ""}${fnBtn(m.fid)} <span class="loc">${srcLink(F[m.fid], m.line)}</span></div><div>${condsHtml(m.conds)}</div></li>`).join("")}</ul>`);
+  }
+  return out.join("");
+}
+function wirePanel(root) {
+  root.querySelectorAll("[data-fn]").forEach(b => b.onclick = ev => { ev.preventDefault(); state.fn = b.dataset.fn; go("code"); });
+  root.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { state.sel = b.dataset.node || null; go(b.dataset.goto); });
+  root.querySelectorAll("[data-sel]").forEach(b => b.onclick = () => { state.sel = b.dataset.sel; render(true); });
+}
+function renderPanelForGraph(v, lay) {
+  const panel = $("#panel");
+  const n = state.sel && lay.byId[state.sel];
+  if (!n) {
+    const nRefs = new Set(v.nodes.flatMap(n => n.refs || [])).size;
+    panel.innerHTML = `<div class="eyebrow">Vue ${esc(v.title)}</div><h2>${esc(v.long)}</h2><p>${esc(v.intro)}</p>
+      <h3>Lire le graphe</h3>
+      <p>Un clic sur un nœud ouvre sa fiche : ce qu'il fait, quand il s'active, et les fonctions du code qu'il couvre, avec les conditions exactes sous lesquelles chacune est appelée (if / else, boucles, retours anticipés, lus dans le code). Survoler un lien montre la donnée qui passe. Glisser pour déplacer, molette pour zoomer.</p>
+      <p>« Chemin » surligne tout ce qui alimente le nœud choisi et tout ce qu'il influence. Un nœud marqué <span class="flag off">inactif</span> dépend d'un drapeau de config.py qui est éteint.</p>
+      <h3>Contenu</h3>
+      <p>${v.nodes.length} nœuds, ${lay.edges.length} liens, ${nRefs} fonctions rattachées. Les conditions, paramètres et sources sont relus à chaque génération (<span class="cond">python perf/agent_graph.py</span>).</p>`;
+    return;
+  }
+  const act = nodeActive(n);
+  const ins = lay.edges.filter(e => e.t === n.id), outs = lay.edges.filter(e => e.s === n.id);
+  const linkRow = (e, other, dir) => `<span class="dir">${dir}</span><span><button class="nodechip" type="button" data-sel="${esc(other.id)}"><i style="background:${kcol(other.kind)}"></i>${esc(other.title)}</button>${e.label ? `<span class="sub">${esc(e.label)}</span>` : ""}${e.back ? ` <span class="always">(pas suivant)</span>` : ""}</span>`;
+  const refs = n.refs || [];
+  const ownParams = (n.params || []).filter(p => P[p]);
+  panel.innerHTML = `
+    <div class="eyebrow"><span class="kchip"><i style="background:${kcol(n.kind)}"></i>${esc(KINDS[n.kind] || n.kind)}</span><span>· ${esc((v.lanes.find(l => l.id === n.lane) || {}).title || "")}</span>
+      ${act !== "on" ? `<span class="flag off">${act}</span>` : ""}</div>
+    <h2>${esc(n.title)}</h2>${n.sub ? `<div class="sub">${esc(n.sub)}</div>` : ""}
+    ${(n.flags || []).length ? `<div style="margin-top:8px">${n.flags.map(f => `<span class="flag ${f.on ? "on" : "off"}" title="config.py">${esc(f.text)}${f.want ? ` (actif si ${esc(f.want)})` : ""}</span>`).join("")}</div>` : ""}
+    ${nodeMods(n).length ? `<div style="margin-top:8px" class="sub">Fichiers : ${nodeMods(n).map(m => `<span style="white-space:nowrap;font-family:var(--f-mono);font-size:12px"><i class="fdot" style="background:${modColor(m)}"></i>${esc(m)}.py</span>`).join(" &nbsp; ")}</div>` : ""}
+    ${n.text ? `<p style="margin-top:10px">${esc(n.text)}</p>` : ""}
+    ${n.when ? `<div class="when"><strong>Quand :</strong> ${esc(n.when)}</div>` : ""}
+    ${n.goto ? `<p><button class="btn" type="button" data-goto="${esc(n.goto)}">Détail : vue ${esc((VIEWS.find(x => x.id === n.goto) || {}).title || n.goto)} →</button></p>` : ""}
+    ${ins.length || outs.length ? `<h3>Liens</h3><div class="links">${ins.map(e => linkRow(e, lay.byId[e.s], "reçoit")).join("")}${outs.map(e => linkRow(e, lay.byId[e.t], "donne")).join("")}</div>` : ""}
+    ${ownParams.length ? `<h3>Paramètres (config.py)</h3>${paramsTable(ownParams)}` : ""}
+    ${(n.markers || []).length ? markersHtml(n.markers) : ""}
+    ${refs.length ? `<h3>Code (${refs.length} fonction${refs.length > 1 ? "s" : ""})</h3><div style="display:grid;gap:10px">${refs.map((r, i) => fnCard(r, {view: v.id, node: n.id, open: i === 0})).join("")}</div>` : ""}`;
+  wirePanel(panel);
+}
+
+// ---------------------------------------------------------------- vue « Un pas » : arbres d'appels dépliables
+const SMALL = 4;
+function isSmall(id) { const f = F[id]; return f && (f.end - f.line + 1) <= SMALL; }
+function outlineHtml(id, depth, stack) {
+  const f = F[id];
+  if (!f) return "";
+  let calls = f.calls.slice().sort((a, b) => a.line - b.line);
+  if (state.hideSmall && depth > 0) calls = calls.filter(c => !isSmall(c.to));
+  else if (state.hideSmall) calls = calls.filter(c => !isSmall(c.to));
+  // conditions communes à (presque) toutes les lignes : affichées une fois en tête
+  const cnt = {};
+  for (const c of calls) for (const k of new Set(c.conds)) cnt[k] = (cnt[k] || 0) + 1;
+  const common = Object.keys(cnt).filter(k => calls.length >= 4 && cnt[k] >= 0.85 * calls.length);
+  const phases = f.phases || [];
+  let pi = 0, html = "";
+  if (common.length) html += `<div class="assume">Sauf mention, chaque ligne suppose : ${condsHtml(common)}</div>`;
+  for (const c of calls) {
+    while (pi < phases.length && phases[pi][0] <= c.line) { html += `<div class="phase">${esc(phases[pi][1])}</div>`; pi++; }
+    const conds = c.conds.filter(k => !common.includes(k));
+    const canOpen = F[c.to] && F[c.to].calls.length && !stack.includes(c.to) && depth < 7;
+    const key = `${id}|${c.line}|${c.to}`;
+    html += `<div class="orow"><span class="ln">${c.line}</span><button class="tog" type="button" data-open="${esc(key)}" ${canOpen ? "" : "disabled"} aria-label="Déplier">▸</button>
+      <span>${fnBtn(c.to)} ${nodeChips(c.to)}</span><span class="conds">${condsHtml(conds)}</span></div>
+      <div class="nest" data-slot="${esc(key)}" hidden></div>`;
+  }
+  return html || `<div class="always">Aucun appel suivi.</div>`;
+}
+function wireOutline(root, depth, stack) {
+  root.querySelectorAll(":scope > .orow > .tog").forEach(b => {
+    b.onclick = () => {
+      const key = b.dataset.open, to = key.split("|")[2];
+      const slot = [...root.children].find(x => x.dataset && x.dataset.slot === key);
+      if (!slot) return;
+      if (!slot.hidden) { slot.hidden = true; b.textContent = "▸"; return; }
+      if (!slot.dataset.filled) {
+        const f = F[to];
+        slot.innerHTML = `<div class="loc" style="margin-bottom:4px">${srcLink(f)} · ${esc((f.doc || "").split("\n")[0])}</div>` + outlineHtml(to, depth + 1, [...stack, to]);
+        slot.dataset.filled = "1";
+        wireOutline(slot, depth + 1, [...stack, to]);
+        wirePanel(slot);
+      }
+      slot.hidden = false; b.textContent = "▾";
+    };
+  });
+}
+function renderStep() {
+  svgCtx = null;
+  const stage = $("#stage");
+  const roots = DATA.focus.length ? DATA.focus : ["brain.Brain.step"];
+  stage.innerHTML = `<div class="scroll"><div class="outline">
+    <h2>Un pas, dans l'ordre du code</h2>
+    <p class="intro">Arbre d'appels lu dans le code : chaque ligne est un appel, dans l'ordre d'exécution, avec les conditions sous lesquelles il a lieu. ▸ déplie la fonction appelée. Les pastilles renvoient aux nœuds du graphe qui couvrent la fonction.</p>
+    <p><label><input type="checkbox" id="hideSmall" ${state.hideSmall ? "checked" : ""}> masquer les petites fonctions (≤ ${SMALL} lignes : accesseurs)</label></p>
+    ${roots.map(r => F[r] ? `<div class="ofn" data-root="${esc(r)}"><div class="ohead"><strong>${esc(fnLabel(r))}</strong><span class="loc">${srcLink(F[r])}</span></div>
+      <div class="doc" style="margin:4px 0 6px">${esc((F[r].doc || "").split(/\n\s*\n/)[0])}</div><div class="body">${outlineHtml(r, 0, [r])}</div></div>` : "").join("")}
+  </div></div>`;
+  $("#hideSmall").onchange = e => { state.hideSmall = e.target.checked; store("hideSmall", state.hideSmall); renderStep(); };
+  stage.querySelectorAll(".ofn").forEach(o => { const b = o.querySelector(".body"); wireOutline(b, 0, [o.dataset.root]); });
+  wirePanel(stage);
+  const panel = $("#panel");
+  const reasons = markersFor({kind: "reason"});
+  panel.innerHTML = `<div class="eyebrow">Vue Un pas</div><h2>Ordre d'exécution</h2>
+    <p>drone.py construit le SensorFrame puis appelle Brain.step. Dans step, les étapes suivent les sections du code : radio, estimation, perception, mission et chemin, asservissement, publication. Le pas s'arrête tout de suite (commande nulle) tant que l'EKF n'a pas reçu de GPS.</p>
+    <h3>Temps de calcul</h3><p>step chronomètre quatre blocs (est, map, plan, ctl) dans Brain.timing ; la boîte noire les enregistre par pas.</p>
+    ${markersHtml([{kind: "reason"}])}`;
+  wirePanel(panel);
+}
+
+// ---------------------------------------------------------------- index du code
+function renderCode() {
+  svgCtx = null;
+  const stage = $("#stage");
+  const q = state.q;
+  const mods = Object.keys(DATA.modules).sort((a, b) => (a === "drone" ? -1 : b === "drone" ? 1 : a === "brain" ? -1 : b === "brain" ? 1 : a.localeCompare(b)));
+  const list = mods.map(m => {
+    const fs = Object.values(F).filter(f => f.mod === m && (!q || (f.id + " " + f.doc).toLowerCase().includes(q))).sort((a, b) => a.line - b.line);
+    if (!fs.length) return "";
+    return `<div class="mod"><span style="color:var(--ink);font-family:var(--f-display);font-size:13px"><i class="fdot" style="background:${modColor(m)}"></i>${esc(m)}.py</span> <span>${DATA.modules[m].lines} l.</span></div>` + fs.map(f =>
+      `<button type="button" data-pick="${esc(f.id)}" ${f.id === state.fn ? 'aria-current="true"' : ""} title="${esc(f.covered ? "rattachée à un nœud" : "aucun nœud ne la cite")}"><span>${esc(f.cls ? f.cls + "." + f.name : f.name)}</span>${f.covered ? "" : '<span class="dot"></span>'}</button>`).join("");
+  }).join("");
+  let main;
+  if (state.fn && F[state.fn]) {
+    const f = F[state.fn];
+    main = `<div class="eyebrow">${esc(f.mod)}.py${f.cls ? " · classe " + esc(f.cls) : ""}</div><h2 style="font-family:var(--f-display);margin:4px 0 8px">${esc(f.sig)}</h2>
+      ${fnCard(f.id, {fullDoc: true, open: true, openCalls: true, openSrc: true})}
+      ${f.markers.length ? `<h3 class="ph">Marqueurs</h3><ul class="plain">${f.markers.map(m => `<li><strong>${esc(m.kind)} : ${esc(m.value)}</strong> <span class="loc">${srcLink(f, m.line)}</span><div>${condsHtml(m.conds)}</div></li>`).join("")}</ul>` : ""}
+      ${f.writes.length ? `<h3 class="ph">État interne modifié (self.…)</h3><p class="loc">${f.writes.map(esc).join(", ")}</p>` : ""}`;
+  } else {
+    const cov = Object.values(F).filter(f => f.covered).length;
+    main = `<h2 style="font-family:var(--f-display);margin:0 0 6px">Index du code</h2>
+      <p class="sub">${Object.keys(F).length} fonctions lues, ${cov} rattachées à un nœud du graphe. Un point orange marque une fonction qu'aucun nœud ne cite.</p>
+      ${DATA.problems.length ? `<h3 class="ph">Écarts entre la spec et le code</h3><ul class="problems">${DATA.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
+        <p class="sub">À corriger dans perf/agent_graph_spec.py, puis relancer python perf/agent_graph.py.</p>` : `<p class="sub">Aucun écart : chaque référence de la spec existe, et chaque fonction de brain.py et drone.py est rattachée à un nœud.</p>`}
+      <h3 class="ph">Modules</h3><ul class="plain">${mods.map(m => `<li><strong style="font-family:var(--f-mono)">${esc(m)}.py</strong> <span class="loc">${DATA.modules[m].lines} lignes</span><div class="doc">${esc((DATA.modules[m].doc || "").split(/\n\s*\n/)[0])}</div></li>`).join("")}</ul>`;
+  }
+  stage.innerHTML = `<div class="scroll"><div class="codegrid"><nav class="codelist" aria-label="Fonctions">${list || '<p class="sub">Aucune fonction ne correspond.</p>'}</nav><div class="codemain">${main}</div></div></div>`;
+  stage.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { state.fn = b.dataset.pick; renderCode(); });
+  wirePanel(stage);
+  const panel = $("#panel");
+  if (state.fn && F[state.fn]) {
+    const f = F[state.fn];
+    const users = nodeByRef[f.id] || [];
+    panel.innerHTML = `<div class="eyebrow">Fonction</div><h2>${esc(fnLabel(f.id))}</h2>
+      <h3>Dans le graphe</h3>${users.length ? `<div>${nodeChips(f.id)}</div>` : `<p class="sub">Aucun nœud ne cite cette fonction.</p>`}
+      ${(f.callers.length) ? `<h3>Quand elle tourne</h3><p class="sub">Conditions de chaque appel, telles qu'écrites dans l'appelant :</p>${f.callers.map(c => `<div class="callrow"><span class="ln">${c.line}</span>${fnBtn(c.from)}<span class="conds">${condsHtml(c.conds)}</span></div>`).join("")}` : ""}
+      ${f.params.length ? `<h3>Paramètres lus</h3>${paramsTable(f.params)}` : ""}`;
+  } else {
+    panel.innerHTML = `<div class="eyebrow">Vue Code</div><h2>Tout le code lu</h2><p>Liste de gauche : toutes les fonctions du paquet de l'agent (drone.py et swarm/). Chaque fiche donne les appelants avec leurs conditions, les appels, les paramètres lus avec leur valeur, et le source.</p><p>La recherche en haut filtre la liste (nom ou docstring).</p>`;
+  }
+  wirePanel(panel);
+}
+
+route();
+window.addEventListener("resize", () => { if (svgCtx && svgCtx.fit && !state.cam[svgCtx.view]) svgCtx.fit(); });
+})();
+</script>
