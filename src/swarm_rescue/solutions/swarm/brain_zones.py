@@ -200,10 +200,9 @@ class ZonesMixin:
                     if float(np.linalg.norm(v)) < 0.3:
                         v = np.asarray(e[2], float) - lp
                     u = v / max(float(np.linalg.norm(v)), 1e-6)
-                    sp_ = lp + 35.0 * u                         # départ de la zone : après une petite marge
+                    sp_ = lp + 50.0 * u                         # départ : là où était la bulle de soupçon (orange)
                     self._kills[-(10 ** 6) - best.origin] = (round(float(sp_[0]), 1), round(float(sp_[1]), 1), round(r, 1))
-                    for q in (lp, lp + 10.0 * u):               # sûr : son dernier point, plus ~10 px sur sa lancée
-                        self.world.kill_safe.add((round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0))
+
                 self._wreck.remove(e)
         known = dict(self._kills)
         for a in self.world.others():                          # zones annoncées par les autres
@@ -223,25 +222,34 @@ class ZonesMixin:
         discs = sorted(set(known.values()) | set(prov))
         if discs != getattr(self.world, "blocked_discs", None) or (discs and t % 25 == 0):
             # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête
-            safe = [pose.pos] + [(x, y) for _, x, y in self._trail]
+            # endroits sûrs : les TRAJETS des drones (trace publiée + position) ; ils y étaient vivants. Y compris le
+            # drone mort jusqu'à son dernier point entendu (limite de la zone). Seul ce qui passe DANS la zone rouge la
+            # rogne ; gardé en mémoire (la trace publiée ne garde que ~300 pas) : la zone ne fait que rétrécir.
+            paths = [[(x, y) for _, x, y in self._trail] + [tuple(pose.pos)]]
             for a in self.world.others():
-                # y compris le drone mort : sa trace et son dernier point entendu, il y était VIVANT (la radio passait) ;
-                # ce sont les limites de la zone. Ils ne retirent que leur voisinage (kill_mask), jamais les points de
-                # départ (épave, juste après le dernier point entendu).
-                safe.append(a.pos)
-                safe += [(x, y) for _, x, y in a.trail]
-            # mémoire des endroits sûrs près des zones : la trace publiée ne garde que ~300 pas ; sans mémoire, la zone
-            # regrandissait une fois oubliée la trace du drone qui en était sorti (elle doit seulement rétrécir)
-            # seul un drone passé VIVANT À L'INTÉRIEUR de la zone rouge la rogne (sa trace, diffusée, transmet la zone
-            # réduite) ; un drone qui la longe de l'extérieur ne la change pas. Rogner seulement : elle ne fait que rétrécir.
+                P = [(x, y) for _, x, y in a.trail] + [tuple(a.pos)]
+                if a.origin in known and len(P) >= 2:
+                    # drone mort : son trajet sûr s'arrête un peu AVANT son dernier point entendu (marge de 15 px) ;
+                    # sinon le couloir sûr (30 px de large) mordait sur le début de la zone mortelle
+                    q0, q1 = np.asarray(P[-2], float), np.asarray(P[-1], float)
+                    L = float(np.linalg.norm(q1 - q0))
+                    P[-1] = tuple(q1 - (q1 - q0) * min(15.0 / L, 1.0)) if L > 1e-6 else P[-1]
+                paths.append(P)
             mem, m = self.world.kill_safe, self.world.map
             prev = getattr(self.world, "kill_mask_conf", None)
             if prev is None:
                 prev = kill_mask(m, sorted(set(known.values())), ())
-            for q in safe:
+
+            def inside(q):
                 ix, iy = m.world_to_cell(np.asarray(q, float))
-                if prev is not None and prev[int(ix[0]), int(iy[0])]:
-                    mem.add((round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0))
+                return prev is not None and bool(prev[int(ix[0]), int(iy[0])])
+
+            r8 = lambda q: (round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0)
+            for P in paths:
+                segs = list(zip(P[:-1], P[1:])) or [(P[0], P[0])]
+                for q0, q1 in segs:
+                    if math.dist(q0, q1) < 60.0 and (inside(q0) or inside(q1)):
+                        mem.add((r8(q0), r8(q1)))
             safe = sorted(mem)
             # confirmée : tracée précisément (goutte d'eau, murs, endroits sûrs) ; provisoire : grand cercle prudent
             conf_m = kill_mask(self.world.map, sorted(set(known.values())), safe)

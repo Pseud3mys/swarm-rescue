@@ -58,6 +58,16 @@ def _point_at(P: np.ndarray, s: float) -> np.ndarray:
     return P[-1]
 
 
+_AXES = (np.array((1.0, 0.0)), np.array((0.0, 1.0)), np.array((1.0, 1.0)) / math.sqrt(2), np.array((1.0, -1.0)) / math.sqrt(2))
+
+
+def _i_yield(d) -> bool:
+    """Départage sans identité : d = ma position - la sienne. Axe fixe le plus aligné avec d ; je cède si je suis du côté
+    positif. Deux axes voisins (45°) donnent le même signe près de leur frontière : la décision ne change pas."""
+    a = max(_AXES, key=lambda ax: abs(float(d @ ax)))
+    return float(d @ a) > 0.0
+
+
 class AvoidMixin:
     # ------------------------------------------------------------------ étage 1 : qui cède
     def _rank_first(self, my_prio, my_eta, other_prio, other_eta, other_id) -> bool:
@@ -140,10 +150,11 @@ class AvoidMixin:
             md = self._my_dir(pose)
             for tr in self.tracker.visible(t):
                 if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
-                    # pas un porteur : départage sans identité, le même pour les deux. On se croise (sens opposés) :
-                    # seul celui qui va dans le demi-plan « en haut à droite » (diagonale : sans ambiguïté dans les
-                    # couloirs horizontaux comme verticaux) cède. Même sens : aucun.
-                    if md is None or md[0] + md[1] <= 0.0 or float(md @ np.asarray(tr.vel, float)) >= 0.0:
+                    # pas un porteur : départage sans identité par les POSITIONS, le même pour les deux. On se croise
+                    # (sens opposés) : axe fixe le plus aligné avec l'écart entre nous (horizontal, vertical, diagonales) ;
+                    # cède celui qui est du côté positif. Les deux voient le même écart (au signe près) : un seul cède,
+                    # dans tous les couloirs. Même sens : aucun.
+                    if md is None or float(md @ np.asarray(tr.vel, float)) >= 0.0 or not _i_yield(pose.pos - tr.pos):
                         continue
                 if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh) \
                         or tr.moved_speed(t) < p.yield_min_speed:

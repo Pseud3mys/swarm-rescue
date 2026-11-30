@@ -73,13 +73,18 @@ def kill_mask(m, discs, safe=()) -> Optional[np.ndarray]:
         out[x0:x1, y0:y1] |= reg > 0
     # endroits sûrs (drone passé vivant) : retirés LOCALEMENT (carré de ~15 px). Avant, ils bloquaient le remplissage :
     # un drone vivant près de l'épave coupait tous les accès et toute la zone disparaissait.
-    rs = int(15.0 / m.res) + 1
-    seeds = [tuple(int(v[0]) for v in m.world_to_cell((bx, by))) for bx, by, _ in discs]
-    for q in safe:
-        sx, sy = (int(v[0]) for v in m.world_to_cell(q))
-        if any(abs(sx - a) <= 1 and abs(sy - b) <= 1 for a, b in seeds):
-            continue                                    # jamais sur un point de départ (épave, point où il s'est tu)
-        out[max(sx - rs, 0):sx + rs + 1, max(sy - rs, 0):sy + rs + 1] = False
+    # `safe` : segments (q0, q1) des trajets de drones VIVANTS (un point seul : q0 == q1). Tracés en couloirs continus
+    # de ~30 px : le chemin par où un drone est arrivé vivant est retiré d'un seul tenant (la zone commence net).
+    cut = np.zeros((view.shape[1], view.shape[0]), np.uint8)          # (lignes = y, colonnes = x) pour cv2
+    th = 2 * int(15.0 / m.res) + 1
+    for q0, q1 in safe:
+        a0, b0 = (int(v[0]) for v in m.world_to_cell(q0))
+        a1, b1 = (int(v[0]) for v in m.world_to_cell(q1))
+        cv2.line(cut, (a0, b0), (a1, b1), 1, thickness=th)
+    for bx, by, _ in discs:                             # jamais sur un point de départ (épave, après le dernier contact)
+        cx, cy = (int(v[0]) for v in m.world_to_cell((bx, by)))
+        cut[max(cy - 1, 0):cy + 2, max(cx - 1, 0):cx + 2] = 0
+    out &= ~(cut.T > 0)
     return out
 
 

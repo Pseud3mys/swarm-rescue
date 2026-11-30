@@ -347,7 +347,7 @@ FLUX_NODES = [
          refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",
                "brain_avoid.AvoidMixin._rank_first", "brain_avoid.AvoidMixin._my_future",
                "brain_avoid.AvoidMixin._their_future", "brain_avoid.AvoidMixin._yield_place",
-               "brain_avoid._dist_to_polyline", "brain_avoid._point_at",
+               "brain_avoid._dist_to_polyline", "brain_avoid._point_at", "brain_avoid._i_yield",
                "brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
                "brain.Brain._prio", "brain.Brain._my_dir", "brain._closest_on_polyline"],
          flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak"],
