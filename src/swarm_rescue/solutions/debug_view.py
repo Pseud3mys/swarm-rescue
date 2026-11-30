@@ -232,7 +232,12 @@ class SwarmDebugView:
             return pw, pw.getPlotItem()
 
         pw, item = plot_widget("Essaim")
-        grid.addWidget(pw, 0, 0, 1, ncol)
+        top = QWidget()                            # ligne du haut : grand panneau + colonne de graphes
+        from PySide6.QtWidgets import QHBoxLayout
+        row = QHBoxLayout(top)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(pw, 4)
+        grid.addWidget(top, 0, 0, 1, ncol)
         self._big = _Panel(item, rect, shape, lut, big=True)
         for d in drones:
             lab = pg.TextItem("", anchor=(0, 1))
@@ -242,7 +247,7 @@ class SwarmDebugView:
         # récemment par drone, santé perdue cumulée de l'essaim, rôles de chaque drone au fil du temps
         from PySide6.QtWidgets import QVBoxLayout
         side = QWidget()
-        side.setMaximumWidth(280)
+        side.setMaximumWidth(260)
         col = QVBoxLayout(side)
         col.setContentsMargins(0, 0, 0, 0)
         ticks = [[(i, f"D{d.identifier}") for i, d in enumerate(drones)]]
@@ -267,7 +272,7 @@ class SwarmDebugView:
         self._role_plot.setMouseEnabled(False, False)
         for w_, k_ in ((hp_pw, 3), (tot_pw, 2), (role_pw, 3)):
             col.addWidget(w_, k_)
-        grid.addWidget(side, 0, ncol, 1, 1)
+        row.addWidget(side, 1)
         self._hist_t, self._hist_lost = [], []                         # relevés (pas, perdu cumulé de l'essaim)
         self._hp_hist = []                                             # santé par drone à chaque relevé
         self._roles = np.full((self._HIST, len(drones), 3), 255, np.uint8)   # colonne = relevé, ligne = drone

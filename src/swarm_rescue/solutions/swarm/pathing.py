@@ -47,17 +47,13 @@ def kill_mask(m, discs, safe=()) -> Optional[np.ndarray]:
     """Zones mortelles (probables) en cases, tracées comme une goutte d'eau : pour chaque (x, y, r) (épave), on se
     répand depuis (x, y) de case en case (4 voisins : pas de fuite en diagonale entre deux coins de mur), sans traverser
     un mur connu (épaissi d'une case), jusqu'à r au plus, et on s'arrête là où un drone VIVANT est passé (`safe` :
-    positions et traces, disque de 15 px : ces endroits ne sont pas mortels). Elle remplit le couloir où elle est.
+    positions et traces : ces endroits sont retirés localement, ~15 px, sans couper le reste). Elle remplit le couloir.
     None s'il n'y en a pas."""
     if not discs:
         return None
     view = m.view()
     wall = cv2.dilate((view >= OCC_THR).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    stop = wall.copy()
-    rs = int(15.0 / m.res) + 1
-    for q in safe:
-        sx, sy = (int(v[0]) for v in m.world_to_cell(q))
-        stop[max(sx - rs, 0):sx + rs + 1, max(sy - rs, 0):sy + rs + 1] = True
+    stop = wall
     out = np.zeros(view.shape, bool)
     k4 = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)
     for bx, by, br in discs:
@@ -75,6 +71,15 @@ def kill_mask(m, discs, safe=()) -> Optional[np.ndarray]:
                 break
             reg = nxt
         out[x0:x1, y0:y1] |= reg > 0
+    # endroits sûrs (drone passé vivant) : retirés LOCALEMENT (carré de ~15 px). Avant, ils bloquaient le remplissage :
+    # un drone vivant près de l'épave coupait tous les accès et toute la zone disparaissait.
+    rs = int(15.0 / m.res) + 1
+    seeds = [tuple(int(v[0]) for v in m.world_to_cell((bx, by))) for bx, by, _ in discs]
+    for q in safe:
+        sx, sy = (int(v[0]) for v in m.world_to_cell(q))
+        if any(abs(sx - a) <= 1 and abs(sy - b) <= 1 for a, b in seeds):
+            continue                                    # jamais sur un point de départ (épave, point où il s'est tu)
+        out[max(sx - rs, 0):sx + rs + 1, max(sy - rs, 0):sy + rs + 1] = False
     return out
 
 

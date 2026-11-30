@@ -132,7 +132,19 @@ class AvoidMixin:
             k_hit = ks[int(np.argmax(d < sep))]
             out.append((k_hit, a.origin, theirs, sep, ap))
         if not f.carrying and self.mission.kind != MissionKind.RETURN:   # drones vus sans message (zone sans radio)
+            # sans identité, on ne cède qu'à un PORTEUR : le blessé qu'il porte est vu (sémantique, « grasped ») collé à
+            # lui. Deux drones sans blessé ne se cèdent pas (chacun cédait à l'autre : 72 % des manœuvres simultanées
+            # sur la carte 01) : le sens de circulation les sépare, le garde-fou évite le contact.
+            carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
+                       for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
+            md = self._my_dir(pose)
             for tr in self.tracker.visible(t):
+                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
+                    # pas un porteur : départage sans identité, le même pour les deux. On se croise (sens opposés) :
+                    # seul celui qui va dans le demi-plan « en haut à droite » (diagonale : sans ambiguïté dans les
+                    # couloirs horizontaux comme verticaux) cède. Même sens : aucun.
+                    if md is None or md[0] + md[1] <= 0.0 or float(md @ np.asarray(tr.vel, float)) >= 0.0:
+                        continue
                 if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh) \
                         or tr.moved_speed(t) < p.yield_min_speed:
                     continue                                   # connu par message, ou immobile

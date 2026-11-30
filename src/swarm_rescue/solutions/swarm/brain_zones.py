@@ -190,6 +190,20 @@ class ZonesMixin:
                 c, r = e[2], p.kill_radius                      # zone : goutte d'eau depuis l'épave (kill_mask)
                 key = best.origin if best is not None else -1 - (int(e[2][0] // 50) % 1000) * 1000 - int(e[2][1] // 50) % 1000
                 self._kills[key] = (round(float(c[0]), 1), round(float(c[1]), 1), round(r, 1))
+                if best is not None:
+                    # il est mort là où il s'est tu (signal capté), pas là où son épave a glissé : la zone part des deux
+                    # (clé distincte : -(10**6) - origine ; ce n'est pas un drone)
+                    # Son dernier point entendu est une LIMITE : il y était vivant, la radio passait. La zone part juste
+                    # après, dans sa direction de marche (sinon vers l'épave), et ce point reste un endroit sûr.
+                    lp = np.asarray(best.pos, float)
+                    v = np.asarray(best.vel, float)
+                    if float(np.linalg.norm(v)) < 0.3:
+                        v = np.asarray(e[2], float) - lp
+                    u = v / max(float(np.linalg.norm(v)), 1e-6)
+                    sp_ = lp + 35.0 * u                         # départ de la zone : après une petite marge
+                    self._kills[-(10 ** 6) - best.origin] = (round(float(sp_[0]), 1), round(float(sp_[1]), 1), round(r, 1))
+                    for q in (lp, lp + 10.0 * u):               # sûr : son dernier point, plus ~10 px sur sa lancée
+                        self.world.kill_safe.add((round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0))
                 self._wreck.remove(e)
         known = dict(self._kills)
         for a in self.world.others():                          # zones annoncées par les autres
@@ -211,11 +225,9 @@ class ZonesMixin:
             # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête
             safe = [pose.pos] + [(x, y) for _, x, y in self._trail]
             for a in self.world.others():
-                # un drone mort (ou tu près d'une zone) n'est pas un endroit sûr : sa trace et sa dernière position, collées
-                # à son épave, empêchaient la goutte de partir de l'épave (la zone confirmée disparaissait)
-                if a.origin in known or (t - a.t >= p.lease and any(
-                        math.hypot(a.pos[0] - c[0], a.pos[1] - c[1]) < c[2] + 60.0 for c in known.values())):
-                    continue
+                # y compris le drone mort : sa trace et son dernier point entendu, il y était VIVANT (la radio passait) ;
+                # ce sont les limites de la zone. Ils ne retirent que leur voisinage (kill_mask), jamais les points de
+                # départ (épave, juste après le dernier point entendu).
                 safe.append(a.pos)
                 safe += [(x, y) for _, x, y in a.trail]
             # mémoire des endroits sûrs près des zones : la trace publiée ne garde que ~300 pas ; sans mémoire, la zone
