@@ -220,11 +220,17 @@ class ZonesMixin:
                 safe += [(x, y) for _, x, y in a.trail]
             # mémoire des endroits sûrs près des zones : la trace publiée ne garde que ~300 pas ; sans mémoire, la zone
             # regrandissait une fois oubliée la trace du drone qui en était sorti (elle doit seulement rétrécir)
-            mem = self.world.kill_safe
+            # seul un drone passé VIVANT À L'INTÉRIEUR de la zone rouge la rogne (sa trace, diffusée, transmet la zone
+            # réduite) ; un drone qui la longe de l'extérieur ne la change pas. Rogner seulement : elle ne fait que rétrécir.
+            mem, m = self.world.kill_safe, self.world.map
+            prev = getattr(self.world, "kill_mask_conf", None)
+            if prev is None:
+                prev = kill_mask(m, sorted(set(known.values())), ())
             for q in safe:
-                if any(math.hypot(q[0] - c[0], q[1] - c[1]) < c[2] + 30.0 for c in discs):
+                ix, iy = m.world_to_cell(np.asarray(q, float))
+                if prev is not None and prev[int(ix[0]), int(iy[0])]:
                     mem.add((round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0))
-            safe = safe + sorted(mem)
+            safe = sorted(mem)
             # confirmée : tracée précisément (goutte d'eau, murs, endroits sûrs) ; provisoire : grand cercle prudent
             conf_m = kill_mask(self.world.map, sorted(set(known.values())), safe)
             prov_m = disc_mask(self.world.map, sorted(set(prov) - set(known.values())))

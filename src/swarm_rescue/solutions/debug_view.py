@@ -92,8 +92,7 @@ def _legend(params) -> str:
     wounded = (f"<b>&#9675;</b> vrai blessé ; blessé cru : {dot(_W_CLASS['unknown'][0])} vu, "
                f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
-    topo = (f"pièces en teintes neutres, <span style='background:rgb{_CORRIDOR_RGB}'>&nbsp;couloir&nbsp;</span>, "
-            f"&#9633; porte, pointillé gris = arbre des pièces ; passage <span style='background:rgb(210,180,235)'>&nbsp;un drone&nbsp;</span> <span style='background:rgb(170,225,240)'>&nbsp;deux (pas de porteur en face)&nbsp;</span> <span style='background:rgb(200,235,200)'>&nbsp;large&nbsp;</span> {dot((170, 110, 230), '&#9670;')} entrée ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
+    topo = (f"&#9633; porte ; passage <span style='background:rgb(210,180,235)'>&nbsp;un drone&nbsp;</span> <span style='background:rgb(170,225,240)'>&nbsp;deux (pas de porteur en face)&nbsp;</span> <span style='background:rgb(200,235,200)'>&nbsp;large&nbsp;</span> {dot((170, 110, 230), '&#9670;')} entrée ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
             f"{dot((230, 190, 0))}&#8212; entrée / sortie sans radio (trait vers l'intérieur) ; "
             f"{dot((255, 120, 0), '&#8212;')} voisin tu d'un coup (à vérifier, sa dernière marche) ; "
             f"<b>&#215;</b> drone mort détecté ; "
@@ -239,13 +238,39 @@ class SwarmDebugView:
             lab = pg.TextItem("", anchor=(0, 1))
             self._big.plot.addItem(lab)
             self._big.labels.append(lab)
-        hp_pw = pg.PlotWidget(background="w", title="Santé perdue")   # barres : points perdus par drone
-        hp_pw.setMaximumWidth(230)
-        grid.addWidget(hp_pw, 0, ncol, 1, 1)
+        # colonne de droite, comme un oscilloscope (fenêtre glissante des _HIST derniers relevés) : santé perdue
+        # récemment par drone, santé perdue cumulée de l'essaim, rôles de chaque drone au fil du temps
+        from PySide6.QtWidgets import QVBoxLayout
+        side = QWidget()
+        side.setMaximumWidth(280)
+        col = QVBoxLayout(side)
+        col.setContentsMargins(0, 0, 0, 0)
+        ticks = [[(i, f"D{d.identifier}") for i, d in enumerate(drones)]]
+        hp_pw = pg.PlotWidget(background="w")                         # barres : perdu sur la fenêtre récente
         self._hp_plot, self._hp_item, self._hp0 = hp_pw.getPlotItem(), None, {}
-        self._hp_plot.getAxis("left").setTicks([[(i, f"D{d.identifier}") for i, d in enumerate(drones)]])
-        self._hp_plot.setYRange(-0.6, len(drones) - 0.4)
+        self._hp_plot.getAxis("left").setTicks(ticks)
+        self._hp_plot.setYRange(-0.6, len(drones) - 0.4, padding=0)
+        self._hp_plot.enableAutoRange(False)
+        self._hp_plot.setMouseEnabled(False, False)
         self._hp_plot.showGrid(x=True, y=False, alpha=0.3)
+        tot_pw = pg.PlotWidget(background="w")                        # courbe : perdu cumulé de l'essaim
+        self._tot_plot = tot_pw.getPlotItem()
+        self._tot_curve = self._tot_plot.plot([], [], pen=pg.mkPen((200, 40, 40), width=2))
+        self._tot_plot.setMouseEnabled(False, False)
+        self._tot_plot.showGrid(x=True, y=True, alpha=0.3)
+        role_pw = pg.PlotWidget(background="w", title="Rôles (une ligne par drone)")
+        self._role_plot = role_pw.getPlotItem()
+        self._role_img = pg.ImageItem()
+        self._role_plot.addItem(self._role_img)
+        self._role_plot.getAxis("left").setTicks([[(i + 0.5, f"D{d.identifier}") for i, d in enumerate(drones)]])
+        self._role_plot.getAxis("bottom").setStyle(showValues=False)
+        self._role_plot.setMouseEnabled(False, False)
+        for w_, k_ in ((hp_pw, 3), (tot_pw, 2), (role_pw, 3)):
+            col.addWidget(w_, k_)
+        grid.addWidget(side, 0, ncol, 1, 1)
+        self._hist_t, self._hist_lost = [], []                         # relevés (pas, perdu cumulé de l'essaim)
+        self._hp_hist = []                                             # santé par drone à chaque relevé
+        self._roles = np.full((self._HIST, len(drones), 3), 255, np.uint8)   # colonne = relevé, ligne = drone
         lab = QLabel(_legend(drones[0]._brain.p))
         lab.setWordWrap(True)
         grid.addWidget(lab, 1, 0, 1, ncol)
@@ -310,31 +335,51 @@ class SwarmDebugView:
         l, c, _ = _ROLE.get(d._brain.mission.kind, ("?", (120, 120, 120), ""))
         return l, c
 
-    def _draw_health(self, drones) -> None:
-        """Points de vie perdus par drone (barres rouges ; mort : barre grise pleine) et total des vivants."""
+    _HIST = 300          # relevés gardés (un relevé par dessin du grand panneau, tous les ~3 pas)
+    _RECENT = 100        # relevés : fenêtre de la santé perdue « récente » par drone (~300 pas)
+
+    def _draw_health(self, drones, t: int) -> None:
+        """Colonne de droite : santé perdue RÉCENTE par drone (barres ; mort : barre grise), santé perdue cumulée de
+        l'essaim (courbe glissante) et rôles de chaque drone au fil du temps (bandes de couleur, couleur = mission)."""
         import pyqtgraph as pg
-        lost, cols, tot, n_dead = [], [], 0.0, 0
+        hp = []
         for i, d in enumerate(drones):
             h = float(d.drone_health)
-            h0 = self._hp0.setdefault(i, max(h, 1.0))
-            dead = d.is_dead or d.removed
-            v = h0 if dead else max(h0 - h, 0.0)
-            lost.append(v)
-            cols.append(pg.mkBrush(150, 150, 150) if dead else pg.mkBrush(220, 60, 60))
-            if dead:
-                n_dead += 1
+            self._hp0.setdefault(i, max(h, 1.0))
+            hp.append(np.nan if (d.is_dead or d.removed) else h)
+        self._hp_hist = (self._hp_hist + [hp])[-self._RECENT:]
+        lost_tot = sum(self._hp0[i] - (h if h == h else 0.0) for i, h in enumerate(hp))
+        self._hist_t = (self._hist_t + [t])[-self._HIST:]
+        self._hist_lost = (self._hist_lost + [lost_tot])[-self._HIST:]
+        old = self._hp_hist[0]
+        recent, cols = [], []
+        for i, h in enumerate(hp):
+            if h != h:                                  # mort
+                recent.append(0.0)
+                cols.append(pg.mkBrush(150, 150, 150))
             else:
-                tot += v
+                h0 = old[i] if old[i] == old[i] else h
+                recent.append(max(h0 - h, 0.0))
+                cols.append(pg.mkBrush(220, 60, 60))
         if self._hp_item is not None:
             self._hp_plot.removeItem(self._hp_item)
-        self._hp_item = pg.BarGraphItem(x0=[0] * len(lost), y=list(range(len(lost))), height=0.7, width=lost,
+        self._hp_item = pg.BarGraphItem(x0=[0] * len(recent), y=list(range(len(recent))), height=0.7, width=recent,
                                         brushes=cols)
         self._hp_plot.addItem(self._hp_item)
-        self._hp_plot.setXRange(0, max(max(self._hp0.values()), 1.0))
-        self._hp_plot.setTitle(f"Santé perdue : {tot:.0f} (vivants)" + (f" ; morts : {n_dead}" if n_dead else ""))
+        self._hp_plot.setXRange(0, max(max(recent), 3.0) * 1.05, padding=0)   # échelle sur la fenêtre : ne déborde pas
+        dead = sum(1 for h in hp if h != h)
+        self._hp_plot.setTitle(f"pv perdus, ~{3 * self._RECENT} derniers pas" + (f" ; morts {dead}" if dead else ""),
+                               size="8pt")
+        self._tot_curve.setData(self._hist_t, self._hist_lost)
+        self._tot_plot.setTitle(f"essaim : {lost_tot:.0f} pv perdus", size="8pt")
+        self._roles = np.roll(self._roles, -1, axis=0)
+        for i, d in enumerate(drones):
+            _, c = self._role(d)
+            self._roles[-1, i] = c
+        self._role_img.setImage(self._roles, autoLevels=False, levels=(0, 255))
 
     def _draw_big(self, drones, t: int) -> None:
-        self._draw_health(drones)
+        self._draw_health(drones, t)
         big = self._big
         alive = [d for d in drones if not d.removed]
         acc = None                                 # union : somme des couches propres

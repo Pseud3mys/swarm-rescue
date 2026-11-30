@@ -217,6 +217,19 @@ class MotionMixin:
                     override_dir, override_speed, repulse, hold = -u, 0.6, True, False
                 elif any(ahead):
                     speed *= 0.4
+        if km is not None and not f.carrying:
+            ix, iy = self.world.map.world_to_cell(pose.pos)
+            if km[int(ix[0]), int(iy[0])]:                 # dans une zone rouge (poussé par une esquive...) : j'en sors
+                for _, x, y in reversed(self._trail):       # par où je suis venu vivant : le dernier point hors zone
+                    jx, jy = self.world.map.world_to_cell(np.array((x, y)))
+                    if not km[int(jx[0]), int(jy[0])]:
+                        to = np.array((x, y)) - pose.pos
+                        n = float(np.linalg.norm(to))
+                        if n > 1e-6:
+                            override_dir, override_speed, repulse, hold = to / n, 1.5, True, False
+                            self.ctl_mode = "sortie-zone"
+                            self._plan_reason = self._plan_reason or "stuck"   # nouvelle route une fois dehors
+                        break
         end_stop = self.mission.kind in (MissionKind.EXPLORE, MissionKind.CARRY, MissionKind.GOTO_WOUNDED, MissionKind.DROP,
                                          MissionKind.RETURN, MissionKind.IDLE, MissionKind.RELAY, MissionKind.FOLLOW)
         cmd = self.follower.command(pose, v_est, lidar, f.angles, self.theta_ref, speed,

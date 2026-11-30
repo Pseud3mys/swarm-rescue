@@ -113,6 +113,7 @@ class PlanGrid:
             blocked = closed > 0
         blocked |= ~arena
         kill = getattr(world, "kill_mask", None)      # zones mortelles (probables) : brain._detect_kills, kill_mask()
+        self.kill = kill if kill is not None and kill.shape == blocked.shape else None
         if kill is not None and kill.shape == blocked.shape:
             blocked |= kill
             if free_start:                            # j'y suis, vivant : ici n'est pas mortel, on doit pouvoir en sortir
@@ -342,6 +343,8 @@ class PlanGrid:
         near_unk = cv2.dilate(unk_core.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         reach = np.isfinite(self._dist)
         front = free & near_unk & self.trav & reach
+        if self.kill is not None:
+            front &= ~self.kill                            # jamais de cible dans une zone rouge (même si j'y suis)
         # Amas suspects : petit tas de cases « mur » isolé, de la taille d'un blessé. Vu au lidar seul (> 200 px), un
         # blessé y ressemble exactement, et rien d'inconnu ne le trahit. Tant qu'aucun drone n'est passé à portée
         # sémantique (world.near, cf. brain._mark_near), le traversable autour est une frontière : on s'approche, l'amas

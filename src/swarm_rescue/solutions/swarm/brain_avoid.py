@@ -160,6 +160,9 @@ class AvoidMixin:
         xy = m.cell_to_world(gx.ravel(), gy.ravel())
         in_sweep = (_dist_to_polyline(xy, sweep) < clear).reshape(view.shape)
         trav = (view <= FREE_THR) & (wall >= p.robot_radius + 2.0)
+        km = getattr(self.world, "kill_mask", None)
+        if km is not None and km.shape == (m.W, m.H):
+            trav &= ~km[x0:x1, y0:y1]                          # jamais se ranger (ni passer) dans une zone rouge
         nar = self._narrow_mask(t)[x0:x1, y0:y1]
         narrow = (nar == keypoints.ONE) | (nar == keypoints.TWO)
         place = trav & ~in_sweep & ~narrow & (wall >= p.robot_radius + 6.0)
