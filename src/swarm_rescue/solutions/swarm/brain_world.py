@@ -183,12 +183,13 @@ class WorldMixin:
                 keep[k] = n
         self._vanish = keep
 
-    def _mark_near(self, xy) -> None:
+    def _mark_near(self, xy, tt: int = 0) -> None:
         """world.near : cellules passées à moins de check_near d'un drone (moi, ou un drone de mon réseau d'après sa
         position annoncée). Un amas suspect ainsi couvert est réglé (cf. PlanGrid.frontiers)."""
         m = self.world.map
         if self.world.near is None:
             self.world.near = np.zeros((m.W, m.H), bool)
+            self.world.seen_t = np.full((m.W, m.H), -1e9, np.float32)
             k = int(self.p.check_near // m.res)
             g = np.arange(-k, k + 1)
             gx, gy = np.meshgrid(g, g, indexing="ij")
@@ -197,4 +198,7 @@ class WorldMixin:
         ix, iy = m.world_to_cell(np.asarray(xy, float))
         cx, cy = int(ix[0]), int(iy[0])
         x0, x1, y0, y1 = max(cx - k, 0), min(cx + k + 1, m.W), max(cy - k, 0), min(cy + k + 1, m.H)
-        self.world.near[x0:x1, y0:y1] |= self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k]
+        dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k]
+        self.world.near[x0:x1, y0:y1] |= dk
+        st = self.world.seen_t[x0:x1, y0:y1]
+        st[dk] = np.maximum(st[dk], tt)

@@ -107,8 +107,10 @@ class PathFollower:
         v_des = np.zeros(2)
         u = None
 
-        if override_dir is not None:                                   # approche finale à vue
+        if override_dir is not None:                                   # approche finale à vue, esquive, dégagement
             u, vt = override_dir, override_speed
+            if p.wall_guard and repulse and ranges is not None and float(np.linalg.norm(u)) > 1e-6:
+                vt = min(vt, self._clearance_cap(pose, ranges, angles, u, a_b))   # même freinage que sur la route
             v_des = u * vt
         elif self.route is not None and len(self.route) > 0 and not hold:
             proj, seg, off = self._project(pos)
@@ -142,6 +144,8 @@ class PathFollower:
         # répulsion douce des obstacles proches (coupée quand on veut justement toucher la cible)
         if repulse and ranges is not None and angles is not None:
             v_des = v_des + self._repulsion(pose, ranges, angles)
+            if p.wall_guard:
+                v_des = self._guard(pose, ranges, angles, v_des)
 
         # rejoindre v_des en vel_time_const pas + compenser le frottement (v_next = drag * v + a)
         a_des = (v_des - v_est) / p.vel_time_const + (1.0 - p.drag) * v_est
@@ -172,6 +176,18 @@ class PathFollower:
             return 99.0
         clear = float(along[blocking].min()) - p.wall_margin
         return math.sqrt(2 * a_b * max(clear, 0.0))
+
+    def _guard(self, pose, ranges, angles, v) -> np.ndarray:
+        """Garde-fou : obstacle à moins de guard_dist (mur, ou autre drone vu au lidar) -> on retire la composante de
+        la vitesse qui va vers lui (on glisse le long). Un contact coûte un point de vie, même lentement."""
+        r = np.asarray(ranges, float)
+        near = np.isfinite(r) & (r < self.p.guard_dist)
+        for a in np.asarray(angles)[near] + pose.theta:
+            n = np.array((math.cos(a), math.sin(a)))
+            toward = float(v @ n)
+            if toward > 0.0:
+                v = v - toward * n
+        return v
 
     def _repulsion(self, pose, ranges, angles) -> np.ndarray:
         p = self.p

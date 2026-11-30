@@ -239,6 +239,13 @@ class SwarmDebugView:
             lab = pg.TextItem("", anchor=(0, 1))
             self._big.plot.addItem(lab)
             self._big.labels.append(lab)
+        hp_pw = pg.PlotWidget(background="w", title="Santé perdue")   # barres : points perdus par drone
+        hp_pw.setMaximumWidth(230)
+        grid.addWidget(hp_pw, 0, ncol, 1, 1)
+        self._hp_plot, self._hp_item, self._hp0 = hp_pw.getPlotItem(), None, {}
+        self._hp_plot.getAxis("left").setTicks([[(i, f"D{d.identifier}") for i, d in enumerate(drones)]])
+        self._hp_plot.setYRange(-0.6, len(drones) - 0.4)
+        self._hp_plot.showGrid(x=True, y=False, alpha=0.3)
         lab = QLabel(_legend(drones[0]._brain.p))
         lab.setWordWrap(True)
         grid.addWidget(lab, 1, 0, 1, ncol)
@@ -303,7 +310,31 @@ class SwarmDebugView:
         l, c, _ = _ROLE.get(d._brain.mission.kind, ("?", (120, 120, 120), ""))
         return l, c
 
+    def _draw_health(self, drones) -> None:
+        """Points de vie perdus par drone (barres rouges ; mort : barre grise pleine) et total des vivants."""
+        import pyqtgraph as pg
+        lost, cols, tot, n_dead = [], [], 0.0, 0
+        for i, d in enumerate(drones):
+            h = float(d.drone_health)
+            h0 = self._hp0.setdefault(i, max(h, 1.0))
+            dead = d.is_dead or d.removed
+            v = h0 if dead else max(h0 - h, 0.0)
+            lost.append(v)
+            cols.append(pg.mkBrush(150, 150, 150) if dead else pg.mkBrush(220, 60, 60))
+            if dead:
+                n_dead += 1
+            else:
+                tot += v
+        if self._hp_item is not None:
+            self._hp_plot.removeItem(self._hp_item)
+        self._hp_item = pg.BarGraphItem(x0=[0] * len(lost), y=list(range(len(lost))), height=0.7, width=lost,
+                                        brushes=cols)
+        self._hp_plot.addItem(self._hp_item)
+        self._hp_plot.setXRange(0, max(max(self._hp0.values()), 1.0))
+        self._hp_plot.setTitle(f"Santé perdue : {tot:.0f} (vivants)" + (f" ; morts : {n_dead}" if n_dead else ""))
+
     def _draw_big(self, drones, t: int) -> None:
+        self._draw_health(drones)
         big = self._big
         alive = [d for d in drones if not d.removed]
         acc = None                                 # union : somme des couches propres

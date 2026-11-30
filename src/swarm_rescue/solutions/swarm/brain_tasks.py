@@ -107,6 +107,8 @@ class TasksMixin:
             self._task, self._task_bid = tid, (c, None)
             self._set_route(t, m, r, "tasks")
             return
+        if p.search_idle and self._search(t, pose, grid, book):
+            return
         self._task, self._task_bid = (), None
         # place de parking : MA place de départ (dans la zone de retour, une par drone) plutôt que le centre de la zone,
         # où tous les drones sans tâche s'agglutinaient
@@ -153,6 +155,52 @@ class TasksMixin:
         self._carry_pred = None
 
     # ------------------------------------------------------------------ coût d'opportunité, transport par tronçons
+    def _search(self, t, pose, grid, book) -> bool:
+        """Rien à faire (ni zone à explorer, ni blessé) : revoir les endroits vus il y a longtemps. Des blessés bougent
+        (chemins sur les cartes des finales) : une zone vue reprend de la valeur avec le temps. Blocs de search_cell px ;
+        ancienneté = pas depuis la dernière observation (world.seen_t : moi, et les positions / traces annoncées des
+        autres) de la plus ancienne case libre du bloc ; candidats : ancienneté > search_stale. Même enchère que le
+        reste (tâche ("s", i, j), coût de chemin, un drone par bloc) ; préférence = coût - search_gain x ancienneté."""
+        p, w = self.p, self.world
+        st = w.seen_t
+        if st is None:
+            return False
+        m = grid.m
+        k = max(int(p.search_cell // m.res), 1)
+        free = (m.view() <= FREE_THR)
+        W, H = min(free.shape[0], st.shape[0]), min(free.shape[1], st.shape[1])
+        best = None
+        for bi in range(0, W, k):
+            for bj in range(0, H, k):
+                fb = free[bi:bi + k, bj:bj + k]
+                if fb.sum() < 4:
+                    continue
+                sb = np.where(fb, st[bi:bi + k, bj:bj + k], np.inf)
+                i, j = np.unravel_index(int(np.argmin(sb)), sb.shape)
+                stale = t - float(sb[i, j])
+                if stale < p.search_stale:
+                    continue
+                q = m.cell_to_world(np.array([bi + i]), np.array([bj + j]))[0]
+                c = grid.cost_to(q)
+                if not math.isfinite(c):
+                    continue
+                tid = ("s", bi // k, bj // k)
+                c *= m.res
+                pref = c - p.search_gain * min(stale, p.search_cap) - (p.claim_margin if tid == self._task else 0.0)
+                if not tasks_mod.mine(tid, c, self.me, book.get(tid), tid == self._task, p.claim_margin):
+                    continue
+                if best is None or pref < best[0]:
+                    best = (pref, c, tid, q)
+        if best is None:
+            return False
+        _, c, tid, q = best
+        r = grid.route_to(q, t, self._speed(False))
+        if r is None:
+            return False
+        self._task, self._task_bid = tid, (c, None)
+        self._set_route(t, Mission(MissionKind.EXPLORE, (float(q[0]), float(q[1])), t), r, "search")
+        return True
+
     def _base_dist(self):
         """PlanGrid résolue depuis le centre de secours (distances base -> partout), recalculée tous les 100 pas."""
         rp = self.planner.rescue_point()

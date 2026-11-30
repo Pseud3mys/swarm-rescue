@@ -121,10 +121,14 @@ class MotionMixin:
                        and (override_dir is not None or self.follower.remaining(pose.pos) > 25.0))
         self._narrow_wait = False
         ydir = None
-        if t >= self._recover_until and p.narrow_yield:
-            ydir = self._narrow_yield(t, pose, f)  # règle de passage d'abord : dans un passage, pas d'esquive latérale
-        if ydir is None and t >= self._recover_until:
-            ydir = self._yield_dir(t, pose, f)
+        if p.yield_v3:                              # évitement v3 (brain_avoid) : un seul cède, vers une place libre
+            if t >= self._recover_until:
+                ydir = self._yield_v3(t, pose, f)
+        else:
+            if t >= self._recover_until and p.narrow_yield:
+                ydir = self._narrow_yield(t, pose, f)  # règle de passage d'abord : dans un passage, pas d'esquive latérale
+            if ydir is None and t >= self._recover_until:
+                ydir = self._yield_dir(t, pose, f)
         if ydir is not None and not ydir.any():      # même sens, il est juste devant : on attend (pas trop longtemps)
             if self._wait_since is None:
                 self._wait_since = t
@@ -136,7 +140,7 @@ class MotionMixin:
         else:
             self._wait_since = None
         if ydir is not None and not ydir.any():
-            self.ctl_mode = "attente-passage" if self._narrow_wait else "file"
+            self.ctl_mode = self._yield_kind if p.yield_v3 else ("attente-passage" if self._narrow_wait else "file")
             hold = True
             override_dir, spin = None, False
             expect_move = False
@@ -144,7 +148,9 @@ class MotionMixin:
             ydir = None
         if ydir is not None:                        # un drone plus prioritaire arrive : on lui laisse le passage
             self.ctl_mode = "esquive"
-            override_dir, override_speed, repulse, lidar = ydir, p.yield_speed, True, f.lidar
+            if p.yield_v3:
+                self.ctl_mode = self._yield_kind
+            override_dir, override_speed, repulse, lidar = ydir, (self._yield_v if p.yield_v3 else p.yield_speed), True, f.lidar
             expect_move = False
             self._hist.clear()
         if t < self._recover_until:
@@ -191,6 +197,9 @@ class MotionMixin:
         # prudence réactive (sans le planificateur) : zone mortelle probable devant moi -> je ralentis ; tout près -> je
         # recule. Mon élan suffisait à m'y faire entrer avant que la nouvelle route ne s'applique
         speed = self._speed(f.carrying)
+        if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \
+                and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
+            speed = min(speed, p.park_speed)          # se garer / s'écarter au pas : on était dans les voisins
         u = pose.vel / float(np.linalg.norm(pose.vel)) if float(np.linalg.norm(pose.vel)) > 0.5 else self._my_dir(pose)
         if u is not None:                           # épave possible devant moi : vitesse selon la distance
             for q in self._unclaimed:
@@ -253,10 +262,12 @@ class MotionMixin:
         self._recover_theta = _wrap_angle(pose.theta + turn) if f.carrying else None
 
     # ------------------------------------------------------------------ priorités de passage
-    @staticmethod
-    def _prio(kind) -> int:
-        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.GOTO_WOUNDED: 3,
-                MissionKind.EXPLORE: 2, MissionKind.FOLLOW: 2, MissionKind.RETURN: 1,
+    def _prio(self, kind) -> int:
+        """Priorité de passage. prio_explore_first : l'explorateur passe avant le drone qui va chercher un blessé (le
+        blessé attend, la frontière ouverte non : l'exploration fait avancer toute l'équipe)."""
+        explore, goto = (3, 2) if self.p.prio_explore_first else (2, 3)
+        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.GOTO_WOUNDED: goto,
+                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RETURN: 1,
                 MissionKind.RELAY: 1}.get(kind, 0)
 
     def _narrow_mask(self, t) -> np.ndarray:
@@ -409,7 +420,7 @@ class MotionMixin:
         for a in self.world.others():
             if t - a.t > 10 or a.mission.kind not in (MissionKind.CARRY, MissionKind.DROP):
                 continue
-            P = [np.array(a.pos, float)] + [np.array((q.x, q.y)) for q in a.route if q.eta >= t]
+            P = [np.array(a.pos, float)] + [np.array((q.x, q.y)) for q in a.route if t <= q.eta <= t + self.p.park_horizon]
             if len(P) >= 2:
                 out.append(np.array(P))
         return out
@@ -427,12 +438,14 @@ class MotionMixin:
         if not routes or self._route_gap(goal, routes) >= p.park_clear:
             return goal
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
+        others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
+                   and a.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
         best, bc = goal, float("inf")
         for rad in radii:
             for k in range(16):
                 a = 2.0 * math.pi * k / 16
                 q = goal + rad * np.array((math.cos(a), math.sin(a)))
-                if self._route_gap(q, routes) < p.park_clear + 10.0 or any(np.linalg.norm(q - o) < 35.0 for o in others):
+                if self._route_gap(q, routes) < p.park_clear + 10.0 or any(np.linalg.norm(q - o) < p.park_gap for o in others):
                     continue
                 c = grid.cost_to(q)
                 if math.isfinite(c) and c < bc:

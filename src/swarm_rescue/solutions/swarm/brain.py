@@ -42,10 +42,11 @@ from .brain_zones import ZonesMixin
 from .brain_motion import MotionMixin
 from .brain_plan import PlanModeMixin
 from .brain_debug import DebugMixin
+from .brain_avoid import AvoidMixin
 from .geom import _truncate, _closest_on_polyline, _wrap_angle
 
 
-class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, DebugMixin):
+class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanModeMixin, DebugMixin):
     def __init__(self, me: int, size_area, params: Optional[Params] = None, t_limit: Optional[int] = None):
         self.p = p = params or Params()
         self.me = me
@@ -116,6 +117,9 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
+        self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
+        self._yield_v, self._yield_kind = 1.5, "esquive"   # vitesse et nom de la manœuvre de cession
+        self._gp_carry = None           # paramètres de planification du porteur (brain_avoid._grid_params)
         self._home_grid_c = None        # (pas, PlanGrid depuis la zone de retour) : départ de fin de partie
         self.carry_log = []             # portages : grandeurs connues au départ + durée réelle (perf/carry_pred.py)
         self._carry_pred = None         # portage en cours : {"t0": ..., grandeurs de traffic.route_features}
@@ -217,7 +221,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
             lap("carte_lidar")
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
             if pose.sigma < p.max_pose_sigma_for_mapping:
-                self._mark_near(pose.pos)
+                self._mark_near(pose.pos, t)
                 if t % 10 == 0:
                     self._trail.append((t, float(pose.x), float(pose.y)))
             # positions des AUTRES, de tout l'essaim et quel que soit l'âge de l'état : sa position et sa trace récente
@@ -229,8 +233,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
                     continue
                 for tt, x, y in a.trail:
                     if tt > last:
-                        self._mark_near((x, y))
-                self._mark_near(a.pos)
+                        self._mark_near((x, y), tt)
+                self._mark_near(a.pos, a.t)
                 self._near_t[a.origin] = a.t
         lap("couverture")
         seen = observe_semantic(w, pose, f.semantic, t, p)
@@ -356,13 +360,20 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         comp = next((c for c in net.components() if self.me in c), {self.me})
         return articulation_points(net, comp)
 
-    def _agent_cost(self, t, pose):
-        """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents)."""
+    def _agent_cost(self, t, pose, carrying: bool = False):
+        """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents),
+        plus, sans blessé, les voies des porteurs (carrier_lanes, brain_avoid)."""
         w, p = self.world, self.p
         if p.route_avoid_radius > 0.0:
-            return extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me, center=pose.pos,
-                                          max_dist=p.route_avoid_radius, max_age=p.lease)
-        return extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
+            extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me, center=pose.pos,
+                                           max_dist=p.route_avoid_radius, max_age=p.lease)
+        else:
+            extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
+        if p.carrier_lanes and not carrying:
+            lane = self._lane_cost(t)
+            if lane is not None and lane.shape == (w.map.W, w.map.H):
+                extra = lane if extra is None else extra + lane
+        return extra
 
     def _set_route(self, t, mission, route, src) -> None:
         self.mission, self.route, self.mission_src = mission, route, src
@@ -494,7 +505,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         tic = time.perf_counter()
         self._last_plan = t
         p, w = self.p, self.world
-        extra = self._agent_cost(t, pose)
+        extra = self._agent_cost(t, pose, f.carrying)
         route, chosen = None, None
         if self._homing and not f.carrying and self._home_xy is not None:     # fin de partie : retour au départ
             for k in (None, p.inflate_cells_tight):
@@ -523,7 +534,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         if self.mission.kind == MissionKind.DROP and self.mission.dest is not None:
             goal = self.mission.dest if f.carrying else self.mission.target
             for k in inflates:
-                grid = PlanGrid(w, p, pose.pos, inflate=k, extra_cost=extra)
+                grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra)
                 grid.solve()
                 route = grid.route_to(goal, t, self._speed(f.carrying))
                 if route is not None:
@@ -562,7 +573,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
                 # la frontière la plus proche de la base ; les deux alternaient à chaque replanification)
                 team_mission = replace(team_mission, target=self.mission.target)
         for k in inflates:
-            grid = PlanGrid(w, p, pose.pos, inflate=k, extra_cost=extra)
+            grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra)
             grid.solve()
             cands = [team_mission] if team_mission is not None and k is None else []
             cands += self.planner.candidates(t, pose, grid, f.carrying, self.mission, taken)   # repli individuel

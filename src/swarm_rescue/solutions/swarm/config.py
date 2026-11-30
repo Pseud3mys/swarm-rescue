@@ -136,7 +136,9 @@ class Params:
                                        # (MapFinal_2025_26_02 : centre -> base 2050 px au lieu de 850 ; perf/time_budget.py)
     inflate_cells_tight: int = 0       # repli si le but est injoignable
     inflate_cells_carry: int = 1       # porteur : le blessé suit dans la trace, même largeur utile
-    wall_cost_cells: float = 6.0       # coût de proximité des murs jusqu'à 6 cellules (48 px) : reste au milieu des couloirs
+    wall_cost_cells: float = 4.0       # coût de proximité des murs jusqu'à 4 cellules (32 px) : reste au milieu des couloirs
+                                       # (6 = 48 px : routes 1,3 à 1,4 fois plus longues que le plus court chemin)
+    wall_cost_cells_carry: float = 6.0 # porteur : 48 px (le blessé suit derrière, virages plus larges)
     wall_cost: float = 6.0             # surcoût max (collé au mur)
     los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
     unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
@@ -164,10 +166,36 @@ class Params:
                                        # MapTraffic (2 graines) : fin de partie -5 % et -23 %, chocs /4 sur la graine 11
     narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
     wide_px: float = 35.0              # px : demi-largeur sous laquelle un porteur ne croise pas un autre drone (keypoints)
-    park_make_way: bool = False        # (en essai) drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
+    park_make_way: bool = True         # drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
     park_clear: float = 50.0           # px : un drone garé s'écarte si la route annoncée d'un porteur passe plus près
     queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
     narrow_max_wait: int = 150         # pas : attente max à l'entrée d'un passage (règle de passage, keypoints)
+    park_horizon: int = 200            # pas : seuls les porteurs qui arrivent bientôt font s'écarter
+    park_gap: float = 45.0             # px : une place d'écart loin des autres drones ET des places qu'ils visent
+    park_speed: float = 1.5            # px/pas : vitesse pour se garer / s'écarter (près de sa place)
+    # ---- évitement v3 (brain_avoid.py) : un seul drone cède par conflit, vers une place libre ; garde-fou des murs
+    wall_guard: bool = True            # contrôleur : aucune commande vers un obstacle trop proche (esquives comprises)
+    guard_dist: float = 16.0           # px (lidar, depuis le centre) : en dessous, on retire la vitesse vers l'obstacle
+    yield_v3: bool = True              # qui cède (collision prévue, priorité) et où il se range (remplace narrow_yield et _yield_dir)
+    yield_horizon: int = 40            # pas : prévision des positions (routes annoncées, sinon vitesse vue)
+    yield_sep: float = 26.0            # px : distance minimale prévue sous laquelle il y a conflit (2 rayons + marge)
+    yield_sep_carry: float = 18.0      # px : en plus si l'un des deux porte (le blessé traîné)
+    yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
+    yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
+    yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
+    yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
+    yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
+    prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé
+    carrier_lanes: bool = True         # routes : surcoût dans les passages étroits que traverseront les porteurs
+    lane_cost: float = 3.0             # surcoût par case (coût de base 1, murs jusqu'à +6)
+    lane_px: float = 24.0              # px : demi-largeur de la voie d'un porteur
+    lane_horizon: int = 300            # pas : routes des porteurs prises en compte
+    # ---- recherche des blessés mobiles (brain_tasks._search)
+    search_idle: bool = True           # sans tâche : revoir les blocs vus il y a longtemps (blessés mobiles)
+    search_cell: float = 120.0         # px : taille d'un bloc de recherche
+    search_stale: int = 600            # pas : un bloc vu depuis plus longtemps redevient intéressant
+    search_gain: float = 1.0           # px de préférence par pas d'ancienneté
+    search_cap: int = 1500             # pas : ancienneté plafonnée
     recover_steps: int = 30            # durée de la manœuvre de dégagement après un blocage
     recover_carry_turn: float = 60.0   # deg : en portant, rotation bornée pendant le dégagement (sens alterné)
 
