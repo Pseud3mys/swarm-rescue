@@ -1,4 +1,4 @@
-"""Mode « plan » (alloc_mode = "plan", plan d'équipe teamplan.py) gardé comme RÉFÉRENCE, et passage de relais entre porteurs (handoff, désactivé : le donneur et le receveur se bloquaient). Le mode par défaut est "tasks".
+"""Mode « plan » (alloc_mode = "plan", plan d'équipe teamplan.py) gardé comme RÉFÉRENCE,. Le mode par défaut est "tasks".
 
 Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'état du drone (self)."""
 from __future__ import annotations
@@ -144,64 +144,3 @@ class PlanModeMixin:
         self.route = r
         self.follower.set_route(r)
 
-    # ------------------------------------------------------------------ passage de relais du blessé
-    def _handoff_logic(self, t, pose, f) -> None:
-        """Porteur : demande à un relais plus proche du centre de prendre le blessé, puis le lâche quand ce
-        relais l'a saisi. Receveur : répond à la demande. Tout passe par les missions annoncées (gossip)."""
-        p, w = self.p, self.world
-        if not p.handoff_enabled:
-            return
-        if f.carrying:
-            h = self._handoff
-            if h is None:
-                if t % 10 or t - self._carry_since < 20 or self.mission.kind != MissionKind.CARRY:
-                    return
-                R = self.planner.rescue_point()
-                if R is None:
-                    return
-                d_me = float(np.linalg.norm(R - pose.pos))
-                best, bd = None, p.handoff_range
-                for a in w.others():
-                    if t - a.t > 5 or a.health <= 5 or self._handoff_ban.get(a.origin, -1) > t \
-                            or a.mission.kind not in (MissionKind.RELAY, MissionKind.IDLE):
-                        continue
-                    d = float(np.linalg.norm(np.array(a.pos) - pose.pos))
-                    if d < bd and float(np.linalg.norm(R - np.array(a.pos))) < d_me - p.handoff_gain:
-                        best, bd = a.origin, d
-                if best is not None:
-                    self._handoff = {"peer": best, "since": t, "ack": False}
-                    self.mission = replace(self.mission, peer=best)
-                return
-            a = w.agents.get(h["peer"])
-            fresh = a is not None and t - a.t <= 10
-            if fresh and a.mission.kind == MissionKind.RECEIVE and a.mission.peer == self.me:
-                h["ack"] = True
-            if fresh and h["ack"] and a.mission.kind == MissionKind.CARRY \
-                    and np.linalg.norm(np.array(a.pos) - pose.pos) < 80.0:
-                self._grasp = 0                                # il tient le blessé : on lâche
-                self._handoff_release = True
-                self._handoff = None
-                return
-            if not fresh or t - h["since"] > p.handoff_timeout or (not h["ack"] and t - h["since"] > 60):
-                self._handoff_ban[h["peer"]] = t + 400
-                self._handoff = None
-                if self.mission.kind == MissionKind.CARRY:
-                    self.mission = replace(self.mission, peer=-1)
-            return
-        self._handoff = None
-        if self.mission.kind != MissionKind.RECEIVE:
-            if self.mission.kind not in (MissionKind.RELAY, MissionKind.IDLE):
-                return
-            req = [a for a in w.others() if t - a.t <= 5 and a.mission.kind == MissionKind.CARRY
-                   and a.mission.peer == self.me]
-            if req:
-                a = min(req, key=lambda x: x.origin)
-                self.mission = Mission(MissionKind.RECEIVE, a.pos, t, a.origin)
-                self._recv_since = t
-                self._last_follow = -10 ** 9                   # route vers le porteur au prochain pas
-            return
-        g = w.agents.get(self.mission.peer)
-        if g is None or t - g.t > 10 or g.mission.kind != MissionKind.CARRY or g.mission.peer != self.me \
-                or t - self._recv_since > p.handoff_timeout:
-            self.mission = Mission(MissionKind.IDLE)          # demande retirée / échouée : retour à l'équipe
-            self._plan_reason = "stuck"

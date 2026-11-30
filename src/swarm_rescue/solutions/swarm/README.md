@@ -302,4 +302,4 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
    (intersection de covariances, surtout sans GPS ; `AgentState.pos_sigma` est déjà publié).
 2. Comms : priorité des tuiles selon leur utilité (frontières, routes), résumé d'une pièce explorée.
 3. Sous-réseaux : 2-3 groupes entiers, chacun connexe (aujourd'hui : excursions de binômes hors réseau).
-4. Routes de rapatriement partagées, puis retour du passage de relais (`handoff_enabled`).
+4. Routes de rapatriement partagées (le passage de relais coordonné est retiré : un blessé se pose, un autre le reprend).

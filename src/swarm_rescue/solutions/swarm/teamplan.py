@@ -37,7 +37,7 @@ from .topo import CORRIDOR, TopoMap
 from .world import WorldModel
 
 BIG = 1e7
-_BUSY = (MissionKind.CARRY, MissionKind.RECEIVE, MissionKind.DROP)
+_BUSY = (MissionKind.CARRY, MissionKind.DROP)
 
 # type de créneau -> type de mission annoncée
 _SLOT_MISSION = {"wounded": MissionKind.GOTO_WOUNDED, "leader": MissionKind.EXPLORE, "follower": MissionKind.FOLLOW,

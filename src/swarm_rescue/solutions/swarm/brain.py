@@ -112,10 +112,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self._recover_theta = None      # porteur : cap visé pendant le dégagement (rotation bornée)
         self._n_recover = 0
         self._carry_since = 0
-        self._handoff = None            # porteur : {"peer", "since", "ack"} passage de relais en cours
-        self._handoff_ban: dict = {}    # receveur -> pas jusqu'auquel on ne le sollicite plus
-        self._handoff_release = False   # le lâcher en cours est un passage de relais (pas une dépose)
-        self._recv_since = 0
         self._wait_since = None         # début de l'attente en file (même sens, drone devant)
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
@@ -264,10 +260,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
                 if self._take_full and self.mission.kind == MissionKind.DROP:
                     self.mission = Mission(MissionKind.IDLE)   # pris par le meneur : on le porte jusqu'au centre
                 self._take_full = False
-            elif self._handoff_release:
-                self._end_carry(t, "relais")                            # passé à un autre drone : sa piste prend le relais
-                self._handoff_release = False
-                self._carry_key = None
             elif self._drop_release and self._carry_key is not None:   # déposé exprès devant la porte : reste à prendre
                 self._drop_release = False
                 w.move_track(self._carry_key, pose.pos + 25.0 * np.array((math.cos(pose.theta + self._carry_bearing),
@@ -297,7 +289,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         if f.carrying and self._carry_key is not None and t % p.carry_track_period == 0:
             a = pose.theta + self._carry_bearing                # la piste suit le blessé, donc le porteur
             w.move_track(self._carry_key, pose.pos + 25.0 * np.array((math.cos(a), math.sin(a))), t)
-        self._handoff_logic(t, pose, f)
         if self.p.leg_drop and f.carrying and self.p.alloc_mode == "tasks" and t % 25 == 0:
             self._leg_drop(t, pose, f)
         if t % 3 == 0 and not f.carrying:
@@ -306,7 +297,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         if reason:
             self.last_reason = reason
             self._replan(t, pose, f)
-        elif self.mission.kind in (MissionKind.FOLLOW, MissionKind.RECEIVE) and t - self._last_follow >= p.follow_replan:
+        elif self.mission.kind == MissionKind.FOLLOW and t - self._last_follow >= p.follow_replan:
             self._refresh_follow(t, pose, f)
         elif self.mission.kind == MissionKind.EXPLORE and not f.carrying and t - self._last_explore >= p.explore_refresh:
             if p.alloc_mode == "tasks":                  # la frontière recule : réévaluer MA liste (le tenant garde sa marge)
@@ -487,9 +478,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         tic = time.perf_counter()
         self._last_plan = t
         p, w = self.p, self.world
-        if self.mission.kind == MissionKind.RECEIVE and not f.carrying:
-            self._refresh_follow(t, pose, f)                   # passage de relais en cours : on ne réaffecte pas
-            return
         extra = self._agent_cost(t, pose)
         route, chosen = None, None
         if self._homing and not f.carrying and self._home_xy is not None:     # fin de partie : retour au départ
@@ -585,8 +573,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         # origine de la mission (debug / mesures) : plan d'équipe, repli individuel faute de route, ou pas de ligne
         self.mission_src = ("carry" if f.carrying else "team" if chosen is not None and chosen is team_mission
                             else "fallback" if team_mission is not None else "no-team")
-        if f.carrying and self._handoff is not None and self.mission.kind == MissionKind.CARRY:
-            self.mission = replace(self.mission, peer=self._handoff["peer"])   # demande de relais toujours annoncée
         self.route = route
         self.follower.set_route(route)
         self._arrived_t = None
@@ -596,7 +582,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self.timing["n_plan"] += 1
 
     def _route_for(self, grid, cand, t, pose, carrying) -> Optional[Route]:
-        if cand.kind not in (MissionKind.FOLLOW, MissionKind.RECEIVE):
+        if cand.kind != MissionKind.FOLLOW:
             return grid.route_to(cand.target, t, self._speed(carrying))
         peer = self.world.agents.get(cand.peer)
         if peer is None or t - peer.t > 30:

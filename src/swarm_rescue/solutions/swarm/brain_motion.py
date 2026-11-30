@@ -81,35 +81,6 @@ class MotionMixin:
             if self._grasp and not f.carrying and t - self._grasp_since > 40:
                 self._grasp = 0                                    # saisie ratée : on réessaie
 
-        if self.mission.kind == MissionKind.RECEIVE and not f.carrying:
-            g = self.world.agents.get(self.mission.peer)
-            if g is not None:                                  # blessé porté par le donneur, vu près de lui
-                gp = np.array(g.pos)
-                vis = [(pos, d) for pos, d, st in seen["wounded"] if st == ObjState.CARRIED
-                       and np.linalg.norm(pos - gp) < 60.0]
-                if vis:
-                    pos, d = min(vis, key=lambda x: x[1])
-                    if d < 90.0:
-                        override_dir, override_speed, lidar = self._approach(pose, pos, d, f)
-                        if d < p.grasp_close_dist:
-                            self._grasp, self._grasp_since = 1, t
-                elif np.linalg.norm(gp - pose.pos) < 80.0:
-                    # blessé caché derrière le porteur (la vue sémantique s'arrête au premier drone) : on tourne
-                    # autour du porteur à ~50 px jusqu'à le voir
-                    rel = pose.pos - gp
-                    a = math.atan2(rel[1], rel[0]) + math.radians(50.0)
-                    goal = gp + 50.0 * np.array((math.cos(a), math.sin(a)))
-                    to = goal - pose.pos
-                    override_dir = to / max(float(np.linalg.norm(to)), 1e-6)
-                    override_speed = 1.0
-            if self._grasp and t - self._grasp_since > 40:
-                self._grasp = 0
-
-        if f.carrying and self._handoff is not None:           # le receveur arrive : on l'attend sur place
-            g = self.world.agents.get(self._handoff["peer"])
-            if g is not None and np.linalg.norm(np.array(g.pos) - pose.pos) < 90.0:
-                hold = True
-
         if f.carrying and self.mission.kind == MissionKind.DROP and self.mission.dest is not None:
             # dépose devant la porte : on lâche au point prévu, la piste reste « à prendre » (cf. step)
             self._grasp = 1
@@ -284,7 +255,7 @@ class MotionMixin:
     # ------------------------------------------------------------------ priorités de passage
     @staticmethod
     def _prio(kind) -> int:
-        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.RECEIVE: 4, MissionKind.GOTO_WOUNDED: 3,
+        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.GOTO_WOUNDED: 3,
                 MissionKind.EXPLORE: 2, MissionKind.FOLLOW: 2, MissionKind.RETURN: 1,
                 MissionKind.RELAY: 1}.get(kind, 0)
 
@@ -396,10 +367,8 @@ class MotionMixin:
             pa = self._prio(a.mission.kind)
             if pa < mine or (pa == mine and a.origin > self.me):
                 continue
-            if self.mission.kind in (MissionKind.FOLLOW, MissionKind.RECEIVE) and a.origin == self.mission.peer:
+            if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
                 continue                                       # on ne fuit pas celui qu'on rejoint
-            if a.mission.kind == MissionKind.RECEIVE and a.mission.peer == self.me:
-                continue                                       # ni celui qui vient prendre notre blessé
             pts = [ap] + [np.array((w.x, w.y)) for w in a.route if w.eta >= t]
             if len(pts) < 2:
                 continue                                       # il ne va nulle part

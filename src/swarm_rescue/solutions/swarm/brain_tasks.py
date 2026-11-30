@@ -190,7 +190,7 @@ class TasksMixin:
         compris (_tasks_assign) : moi, j'ai mieux à faire près d'ici ; un drone libre n'a rien à perdre."""
         p, w = self.p, self.world
         if self.mission.kind != MissionKind.CARRY or self.route is None or len(self.route.pts) < 2 \
-                or self._handoff is not None or not getattr(w, "chokes", None):
+                or not getattr(w, "chokes", None):
             return
         others = [a for a in w.others() if t - a.t <= 5]
         idle = [a for a in others if a.mission.kind in (MissionKind.RELAY, MissionKind.IDLE) and not a.task]

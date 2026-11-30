@@ -121,10 +121,6 @@ class Params:
     home_speed_frac: float = 0.6       # vitesse moyenne de retour (freinages, virages, croisements) / v_cruise
     home_margin: int = 120             # pas de marge
     # ---- passage de relais du blessé (désactivé) -----------------------------------------------------------------
-    handoff_enabled: bool = False      # désactivé : le donneur reste collé au receveur et ils se bloquent (à reprendre)
-    handoff_gain: float = 150.0        # px : un receveur doit être au moins ça plus près du centre que le porteur
-    handoff_range: float = 220.0       # px : et à portée radio du porteur
-    handoff_timeout: int = 200         # pas : passage de relais abandonné au-delà
     # ---- blessés imaginaires (pistes périmées, blessés mobiles) --------------------------------------------------
     vanish_check_dist: float = 110.0   # px : un blessé connu plus près que ça, en vue directe (lidar) et absent ...
     vanish_checks: int = 4             # ... à N contrôles consécutifs (un pas sur deux) est retiré de la carte

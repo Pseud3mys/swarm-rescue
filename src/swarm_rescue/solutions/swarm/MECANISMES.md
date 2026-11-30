@@ -14,8 +14,7 @@ Le cerveau d'un drone (`Brain`) est réparti par sujet (méthodes `brain._x` cit
 fichiers) : `brain.py` (boucle du pas, décision, replanification, route), `brain_world.py` (corps mobiles, fantômes,
 blessés, couverture), `brain_tasks.py` (allocation des tâches, consensus, coût d'opportunité, tronçons),
 `brain_zones.py` (zones sans radio, voisins tus, épaves, zones mortelles), `brain_motion.py` (asservissement, évitement,
-passages étroits, stationnement), `brain_plan.py` (mode « plan », gardé comme référence, et passage de relais
-désactivé), `brain_debug.py` (boîte noire), `geom.py` (petites fonctions de géométrie).
+passages étroits, stationnement), `brain_plan.py` (mode « plan », gardé comme référence), `brain_debug.py` (boîte noire), `geom.py` (petites fonctions de géométrie).
 
 Colonne « piste » : ce qui pourrait la remplacer par un mécanisme général (voir `perf/README.md` pour mesurer).
 Diagnostic des décisions : `python perf/trace_replans.py --steps 600 --quiet` (raisons des replans, conflits,
@@ -69,7 +68,6 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Transport par tronçons (mode tasks) | `brain._leg_drop` (`leg_drop`, `leg_min_rest`, `leg_margin`) | **en essai** : le porteur dépose à l'entrée d'un passage de sa route (de son côté, un peu à l'écart) si un drone de son réseau attend sans tâche et que son temps libéré (porter K → base + base → ma zone − K → ma zone) dépasse l'attente du blessé de 100 pas ; sans zone à explorer, rien à gagner (pas de ping-pong) ; qui reprend le blessé : l'enchère, coût d'opportunité compris |
 | Réservation d'un blessé jusqu'à l'arrivée annoncée | `tasks.claims` | la réservation d'un drone parti chercher un blessé vaut jusqu'à son heure d'arrivée annoncée (+ bail, 600 pas au plus), pas seulement 10 pas : sorti de portée radio (pièce isolée), il n'est pas mort ; sans ça un drone à 700 px partait chercher le même blessé |
 | Stationnement : laisser passer les porteurs | `brain._park_spot`, `_park_blocking` (`park_make_way`, `park_clear`) | **en essai** : la zone de retour est collée au centre de secours sur toutes les cartes ; un drone garé (ou qui rentre en fin de partie) dont la place est à moins de 50 px de la route annoncée d'un porteur se gare à côté (en fin de partie : 80 px au plus, pour rester dans la zone), puis reprend sa place |
-| Passage de relais (handoff) | `brain._handoff_logic` (`handoff_*`) | **désactivé** (`handoff_enabled = False`) : donneur et receveur se bloquaient |
 | Tourner autour du porteur | `brain._control` | blessé caché derrière le porteur (sémantique arrêtée au 1er drone) : orbite à ~50 px |
 | Approche finale | `brain._approach` | droit dessus, rayons vers lui ignorés (répulsion), vitesse jamais nulle |
 | Saisie ratée, cible vide | `brain._control` | on réessaie ; arrivé sans rien voir 25 pas → oubli + bannissement 600 pas ; injoignable → bannissement 300 pas |
