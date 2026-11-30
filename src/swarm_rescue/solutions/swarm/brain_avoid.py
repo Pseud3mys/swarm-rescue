@@ -170,11 +170,38 @@ class AvoidMixin:
                     if not _i_yield(pose.pos - tr.pos):
                         self._anon_pass_until = t + 5
                         continue
+                elif not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried) and self._anon_loop(t, tr):
+                    # BOUCLE : je lui ai déjà cédé au moins 2 fois ici (300 pas), lui aussi sans doute (les deux cèdent,
+                    # reprennent, se retrouvent face à face). Départage par la topologie : celui qui s'éloigne de la base
+                    # cède, celui qui y revient passe au ralenti ; même sens par rapport à la base : tirage au sort.
+                    if not self._loop_i_yield(t, pose, md, tr):
+                        self._anon_pass_until = t + 5
+                        continue
                 if True:                                       # je cède : porteur en face, ou désigné par le départage
                     k_hit = ks[int(np.argmax(d < p.yield_sep + p.yield_sep_carry))]
                     key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
                     out.append((k_hit, key, theirs, p.yield_sep + p.yield_sep_carry, np.array(tr.pos, float)))
         return out
+
+    def _anon_loop(self, t, tr) -> bool:
+        """Ai-je déjà cédé au moins 2 fois en 300 pas, à moins de 80 px d'ici, à un drone vu sans radio ?"""
+        self._anon_yields = [(tt, q) for tt, q in self._anon_yields if t - tt < 300]
+        return sum(1 for _, q in self._anon_yields if float(np.linalg.norm(q - tr.pos)) < 80.0) >= 2
+
+    def _loop_i_yield(self, t, pose, md, tr) -> bool:
+        """Départage d'une boucle sans radio : vers la base ou s'en éloignant (distance de chemin depuis le centre de
+        secours, brain_tasks._base_dist). Les deux qui se croisent dans un couloir vont forcément l'un vers la base,
+        l'autre à l'opposé : celui qui s'en éloigne cède. Indécidable : tirage au sort (propre à chaque drone, change
+        tous les 100 pas)."""
+        g = self._base_dist()
+        v = np.asarray(tr.vel, float)
+        nv = float(np.linalg.norm(v))
+        if g is not None and md is not None and nv > 1e-6:
+            mine = g.cost_to(pose.pos + 30.0 * md) - g.cost_to(pose.pos)            # < 0 : je vais vers la base
+            his = g.cost_to(tr.pos + 30.0 * v / nv) - g.cost_to(tr.pos)
+            if np.isfinite(mine) and np.isfinite(his) and (mine < 0) != (his < 0):
+                return mine > 0                                                    # je m'éloigne de la base : je cède
+        return bool(np.random.default_rng(self.me * 7919 + t // 100).random() < 0.5)
 
     # ------------------------------------------------------------------ étage 2 : où se ranger
     def _yield_place(self, t, pose, sweep, clear, other_pos) -> Optional[np.ndarray]:
@@ -247,6 +274,8 @@ class AvoidMixin:
             if st is None or st["key"] != key or t - st["t_plan"] >= 10:
                 path = self._yield_place(t, pose, sweep, clear + p.robot_radius, ap)
                 st = self._yv3 = dict(key=key, path=path, t_plan=t, until=t + p.yield_hold)
+                if isinstance(key, tuple) and key[0] == "vu":                             # cession à un drone vu sans radio (détection de boucle)
+                    self._anon_yields.append((t, np.array(ap, float)))
             else:
                 st["until"] = max(st["until"], t + p.yield_hold // 2)
         elif st is not None and t >= st["until"]:

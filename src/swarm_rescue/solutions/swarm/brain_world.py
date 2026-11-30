@@ -183,9 +183,21 @@ class WorldMixin:
                 keep[k] = n
         self._vanish = keep
 
+    def _cover(self, cells, tt: int) -> None:
+        """Couverture sémantique (couche bas niveau, une seule pour tous) : cases vues par le capteur sémantique ->
+        world.near (vue au moins une fois) et world.seen_t (dernier pas où elle a été vue). Lue par pathing.frontiers
+        (amas suspects), topo.annotate (ancienneté des régions), brain_tasks._search (blessés mobiles)."""
+        self._mark_near(None, tt)                     # crée les couches au premier appel
+        if cells is None:
+            return
+        ix, iy = cells
+        self.world.near[ix, iy] = True
+        self.world.seen_t[ix, iy] = np.maximum(self.world.seen_t[ix, iy], tt)
+
     def _mark_near(self, xy, tt: int = 0) -> None:
-        """world.near : cellules passées à moins de check_near d'un drone (moi, ou un drone de mon réseau d'après sa
-        position annoncée). Un amas suspect ainsi couvert est réglé (cf. PlanGrid.frontiers)."""
+        """Couverture approchée d'un AUTRE drone (sa position annoncée, sa trace) : disque de check_near limité aux
+        cases libres connues (pas les murs) ; sans ligne de vue (inconnue), contrairement à la mienne (_cover, lidar).
+        Un amas suspect ainsi couvert est réglé (cf. PlanGrid.frontiers)."""
         m = self.world.map
         if self.world.near is None:
             self.world.near = np.zeros((m.W, m.H), bool)
@@ -194,11 +206,13 @@ class WorldMixin:
             g = np.arange(-k, k + 1)
             gx, gy = np.meshgrid(g, g, indexing="ij")
             self._disc = (gx * gx + gy * gy) * m.res ** 2 <= self.p.check_near ** 2
+        if xy is None:
+            return
         k = self._disc.shape[0] // 2
         ix, iy = m.world_to_cell(np.asarray(xy, float))
         cx, cy = int(ix[0]), int(iy[0])
         x0, x1, y0, y1 = max(cx - k, 0), min(cx + k + 1, m.W), max(cy - k, 0), min(cy + k + 1, m.H)
-        dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k]
+        dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k] & (m.view()[x0:x1, y0:y1] <= FREE_THR)
         self.world.near[x0:x1, y0:y1] |= dk
         st = self.world.seen_t[x0:x1, y0:y1]
         st[dk] = np.maximum(st[dk], tt)

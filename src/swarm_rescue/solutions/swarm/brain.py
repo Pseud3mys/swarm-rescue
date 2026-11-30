@@ -29,7 +29,7 @@ from .missions import MissionPlanner
 from . import keypoints
 from . import traffic
 from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
-from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
+from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic, semantic_coverage
 from .scanmatch import ScanMatcher
 from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Route, SensorFrame
 from .teamplan import TeamPlanner
@@ -119,6 +119,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
+        self._anon_yields = []              # [(pas, position)] mes cessions à des drones vus sans radio (boucles)
         self._anon_pass_until = -1      # sans radio, je passe sans céder mais au ralenti jusqu'à ce pas (brain_avoid)
         self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
         self._yield_v, self._yield_kind = 1.5, "esquive"   # vitesse et nom de la manœuvre de cession
@@ -141,6 +142,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._drop_release = False      # le lâcher en cours est une dépose volontaire devant une porte
         self._take_full = False         # DROP pris par le meneur sur un blessé proche : après la saisie, sauvetage complet
         self._last_explore = -10 ** 9
+        self._cover_mask = None         # rayons lidar masqués (corps mobiles) du pas : couverture sémantique
         self._disc = None               # disque de rayon check_near (cf. _mark_near)
         self._lane = None               # dernière cible d'exploration (voie reprise après une dépose devant une porte)
         self._dropped = None            # (position, instant) de ma dernière dépose devant une porte, annoncée (mission.dest)
@@ -204,6 +206,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
             self._home_xy = pose.pos.copy()
         if f.lidar is not None and t % 2 == 0:       # un scan sur deux suffit (on bouge de < 5 px par pas)
             mask = dynamic_ray_mask(f.lidar, f.angles, f.semantic, pose, self._bodies(t))
+            self._cover_mask = mask                  # rayons sur un corps mobile : la couverture s'arrête devant
             # recalage sur la carte AVANT d'y graver ce scan. Le modèle de mouvement de l'EKF tient le cap à ~0,1°/pas :
             # se recaler sur SA carte (dont l'orientation garde le biais de boussole de son passé) le dégradait (mesuré).
             # Seuls cas utiles : la carte des AUTRES drones (indépendante, tous les sm_pose_period pas : coût), et, sans
@@ -223,8 +226,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
                     self._last_int = (pose.x, pose.y, pose.theta, t)
             lap("carte_lidar")
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
-            if pose.sigma < p.max_pose_sigma_for_mapping:
-                self._mark_near(pose.pos, t)
+            if pose.sigma < p.max_pose_sigma_for_mapping:   # ma couverture : ce que le sémantique a vu (lidar)
+                self._cover(semantic_coverage(w.map, pose, f.lidar, f.angles, self._cover_mask, p.check_near), t)
                 if t % 10 == 0:
                     self._trail.append((t, float(pose.x), float(pose.y)))
             # positions des AUTRES, de tout l'essaim et quel que soit l'âge de l'état : sa position et sa trace récente

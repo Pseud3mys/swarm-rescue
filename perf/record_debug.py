@@ -291,6 +291,15 @@ def main():
                                                  bool(d.communicator_is_disabled()),
                                                  getattr(d._brain, "ctl_mode", "?")))
             S["hp"][d._brain.me] = hp
+        if t % 100 == 0:                               # carte topologique de chaque drone (perf/topo_divergence.py) :
+            for d in ds:                               # (t, drone, radio, [(clé, branche, profondeur, attributs)])
+                tp = getattr(d._brain.world, "topo", None)
+                if d.is_dead or tp is None:
+                    continue
+                S.setdefault("topo_ts", []).append((t, d._brain.me, not d.communicator_is_disabled(), [
+                    (list(r.key), list(r.branch), r.depth,
+                     {k: (list(v) if isinstance(v, tuple) else v) for k, v in r.attrs.items() if k != "vu_il_y_a"})
+                    for r in tp.regions.values() if r.key]))
         if t % 5 == 0:                                 # erreur de position (perf/pose_errors.py) : (t, drone, err px,
             for d in ds:                               # sigma annoncé, GPS dispo, portant)
                 b = d._brain
@@ -400,7 +409,7 @@ def main():
     if a.bb:
         BB["step_s"] = TM["steps"]                    # durée de chaque pas (simulateur + drones), hors journal
         _bb_save(BB, os.path.join(a.out, f"bb_{a.tag}_seed{a.seed}.npz"))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), pose=S.get("pose", []),
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), topo_ts=S.get("topo_ts", []), pose=S.get("pose", []),
                    wounded=S.get("wounded", []),
                    carry_log=[dict(e, me=i) for i, d in enumerate(the_map.drones)
                               for e in getattr(getattr(d, "_brain", None), "carry_log", [])]),
