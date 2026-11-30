@@ -10,6 +10,13 @@ EKF (`estimator.py`), recalage scan → carte (`scanmatch.py`), grille log-odds 
 gossip (`comms.py`), Dijkstra / frontières (`pathing.py`), topologie (`topo.py`), allocation d'équipe (`teamplan.py`),
 suivi de route (`controller.py`). Tout ce qui suit est une règle ajoutée par-dessus, avec des seuils réglés à la main.
 
+Le cerveau d'un drone (`Brain`) est réparti par sujet (méthodes `brain._x` citées ci-dessous : chercher dans ces
+fichiers) : `brain.py` (boucle du pas, décision, replanification, route), `brain_world.py` (corps mobiles, fantômes,
+blessés, couverture), `brain_tasks.py` (allocation des tâches, consensus, coût d'opportunité, tronçons),
+`brain_zones.py` (zones sans radio, voisins tus, épaves, zones mortelles), `brain_motion.py` (asservissement, évitement,
+passages étroits, stationnement), `brain_plan.py` (mode « plan », gardé comme référence, et passage de relais
+désactivé), `brain_debug.py` (boîte noire), `geom.py` (petites fonctions de géométrie).
+
 Colonne « piste » : ce qui pourrait la remplacer par un mécanisme général (voir `perf/README.md` pour mesurer).
 Diagnostic des décisions : `python perf/trace_replans.py --steps 600 --quiet` (raisons des replans, conflits,
 cohérence des plans entre drones, voies en double, sauvetages).

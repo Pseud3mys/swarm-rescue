@@ -1,0 +1,222 @@
+"""Zones spéciales : entrées de zone sans radio, voisins tus (suspects), épaves et zones mortelles (détail : ZONES.md).
+
+Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'état du drone (self)."""
+from __future__ import annotations
+import math
+import os
+import time
+from collections import deque
+from dataclasses import replace
+from typing import Optional
+import numpy as np
+from .comms import Gossip, GossipConfig, extract_packets
+from . import tasks as tasks_mod
+from .network import articulation_points, build_network
+from .config import Params
+from .controller import PathFollower
+from . import fusion
+from .estimator import PoseEKF
+from .gridmap import FREE_THR, OCC_THR
+from .landmarks import LandmarkTracker
+from .missions import MissionPlanner
+from . import keypoints
+from . import traffic
+from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
+from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
+from .scanmatch import ScanMatcher
+from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Route, SensorFrame
+from .teamplan import TeamPlanner
+from .world import WorldModel
+from .monitoring import MissionMonitor
+from .tracker import DroneTracker
+from .geom import _truncate, _closest_on_polyline, _wrap_angle
+
+
+class ZonesMixin:
+
+    def _nocom_watch(self, t, pose, f) -> None:
+        """Zone sans radio : MA radio me dit si je suis dedans (comm_ok). Passage OK -> coupée : point d'entrée = ma
+        dernière position avec radio, orienté dans mon sens de marche. Si aucune entrée connue n'est proche (zone
+        nouvelle) : demi-tour jusqu'à retrouver la radio (_probe, cf. _control), pour que l'entrée soit diffusée avant
+        que j'y entre ; ressortir vivant prouve aussi que ce n'est pas une zone mortelle. Passage coupée -> OK : point
+        de sortie (orienté vers l'intérieur). Les points sont publiés (gates) ; tasks.build pénalise les zones devant."""
+        p = self.p
+        self._phist.append((float(pose.x), float(pose.y)))
+        if f.comm_ok:
+            self._ok_hist.append((float(pose.x), float(pose.y)))
+        if f.comm_ok != self._comm_prev and len(self._phist) == self._phist.maxlen and self._ok_hist:
+            u = np.subtract(self._phist[-1], self._phist[0])     # sens de marche (10 derniers pas)
+            n = float(np.linalg.norm(u))
+            if n > 5.0:
+                u = u / n if not f.comm_ok else -u / n          # vers l'intérieur de la zone
+                x1, y1 = self._ok_hist[-1]                      # dernière position avec radio
+                known = any(math.hypot(gx - x1, gy - y1) < 150.0 for gx, gy, _, _ in self.world.nocom_gates())
+                if not any(math.hypot(gx - x1, gy - y1) < 60.0 for gx, gy, _, _ in self._gates):
+                    self._gates.append((round(x1, 1), round(y1, 1), round(float(u[0]), 2), round(float(u[1]), 2)))
+                if not f.comm_ok and not known and p.nocom_probe and not f.carrying:
+                    self._probe = ["out", np.array((x1, y1)), u, t]
+        if t % 5 == 0:
+            self._watch_silences(t, pose, f)
+        pr = self._probe
+        if pr is not None and pr[0] == "out" and f.comm_ok and t > pr[3]:
+            # radio retrouvée : l'entrée ne sert que si quelqu'un l'entend. Personne à portée -> je vais vers le
+            # dernier point connu du drone le plus proche jusqu'à en entendre un (gossip : il reçoit mes gates)
+            pr[0], pr[3] = "tell", t
+            if not self.gossip.heard:
+                ag = min(self.world.others(), key=lambda a: math.dist(a.pos, pose.pos), default=None)
+                if ag is not None:
+                    grid = PlanGrid(self.world, p, pose.pos)
+                    grid.solve()
+                    r = grid.route_to(np.array(ag.pos), t, self._speed(False))
+                    if r is not None:
+                        self._set_route(t, Mission(MissionKind.RELAY, (float(ag.pos[0]), float(ag.pos[1])), t), r, "tell")
+        if pr is not None and (pr[0] == "out" and t - pr[3] > p.nocom_probe_max
+                               or pr[0] == "tell" and (self.gossip.heard or t - pr[3] > 3 * p.nocom_probe_max)):
+            self._probe = None                         # entrée transmise (ou abandon) : je reprends ma tâche
+            self._plan_reason = "stuck"
+        self._comm_prev = f.comm_ok
+
+    def _watch_silences(self, t, pose, f) -> None:
+        """Coupure vue de l'extérieur : un voisin que j'entendais, proche (< 200 px) et en marche, se tait d'un coup
+        (moi avec la radio) -> suspect : entrée probable d'une zone (sans radio OU mortelle) à sa dernière position,
+        dans son sens de marche. Pénalisée comme une entrée sans radio (world.suspect_gates, tasks.build) : on attend
+        de voir. Il reparle -> zone sans radio (ses propres points d'entrée / sortie prennent le relais), suspect levé.
+        Son épave reste vue immobile sur sa lancée -> zone mortelle (_detect_kills), suspect levé."""
+        p = self.p
+        fresh = set()
+        sg = set(getattr(self.world, "suspect_gates", ()))
+        real_gates = [g for g in self.world.nocom_gates() if g not in sg]   # près d'une entrée sans radio connue :
+                                                                            # se taire est attendu, pas suspect
+        for a in self.world.others():
+            age = t - a.t
+            if age < p.lease:
+                fresh.add(a.origin)
+                self._suspects.pop(a.origin, None)
+                continue
+            v = np.asarray(a.vel, float)
+            sp = float(np.linalg.norm(v))
+            near_gate = any(math.hypot(g[0] - a.pos[0], g[1] - a.pos[1]) < 150.0 for g in real_gates)
+            if (f.comm_ok and a.origin in self._fresh and a.origin not in self._kills and sp > 0.3 and not near_gate
+                    and math.dist(a.pos, pose.pos) < 200.0):          # portée radio 250 : il n'en sort pas en 10 pas
+                self._suspects[a.origin] = (round(float(a.pos[0]), 1), round(float(a.pos[1]), 1),
+                                            round(float(v[0] / sp), 2), round(float(v[1] / sp), 2), t)
+        self._fresh = fresh
+        dead = set(self._kills) | {z[0] for a in self.world.others() for z in a.kills}
+        merged = {}                                    # les miens + ceux diffusés, non résolus
+        self._all_sus = list(self._suspects.items()) + [(z[0], z[1:]) for a in self.world.others() for z in a.suspects]
+        for o, s in self._all_sus:
+            ag = self.world.agents.get(o)
+            if o in dead or t - s[4] > 600 or (ag is not None and t - ag.t < p.lease) or o == self.me:
+                if o in self._suspects:
+                    self._suspects.pop(o)
+                continue
+            merged[o] = s[:4]
+        self.world.suspects = merged
+        verify = {o: merged[o] for o in merged         # à vérifier : silence plus long qu'un demi-tour
+                  if t - min(s[4] for oo, s in self._all_sus if oo == o) >= p.verify_delay}
+        if p.alloc_mode == "tasks" and set(verify) != set(getattr(self.world, "verify", {})):
+            self._plan_reason = "suspect"              # tâche de vérification apparue / résolue : je réévalue
+        self.world.verify = verify
+        self.world.suspect_gates = sorted(merged.values())
+
+    @staticmethod
+    def _still(e) -> bool:
+        """Piste immobile : moyenne des 10 dernières positions = moyenne des 10 premières, à 10 px près. Le bruit de la
+        piste (direction sémantique arrondie à ~10° : +-12 px à 150 px) est centré ; un porteur lent qui louvoie
+        (1-1,5 px/pas) dérive, lui, de ~50 px en 40 pas."""
+        return len(e[3]) == 10 and float(np.linalg.norm(np.mean(e[4], axis=0) - e[2])) < 10.0
+
+    def _detect_kills(self, t, pose, f) -> None:
+        """Zone mortelle : une ÉPAVE. Le drone tué se tait, glisse sur sa lancée (jusqu'à ~100 px) puis reste sur place,
+        VISIBLE au sémantique. Règle (moi avec la radio, sinon je ne sais pas qui parle) : une piste du tracker que
+        personne n'annonce (pas un drone qui parle, arrêté là) et qui reste IMMOBILE (< 20 px de sa première position)
+        kill_confirm pas (trous de détection tolérés 10 pas) = une épave, même sans suspect préalable (un explorateur
+        seul meurt sans témoin : le suivant voit son épave). Rattachée au drone tu dont la dernière marche y mène
+        (segment de 120 px). Les suspects (_watch_silences) envoient UN vérificateur la voir (tâche "v").
+        Zone bloquée : disque couvrant son dernier point annoncé et l'épave. Diffusée (état publié : kills)."""
+        p = self.p
+        self._unclaimed = []
+        if f.comm_ok:
+            claimed = [a.pos for a in self.world.others() if t - a.t < p.lease]   # drones vus mais qui parlent
+            vis = [tr for tr in self.tracker.visible(t) if all(math.dist(tr.pos, q) > 50.0 for q in claimed)]
+            # il faut qu'il MANQUE quelqu'un : un drone muet qui a pu aller là depuis son dernier état (sinon ce sont
+            # des détections multiples d'un drone qui parle, ex. à la base)
+            silent = [a for a in self.world.others() if t - a.t >= p.lease and a.origin not in self._kills]
+            vis = [tr for tr in vis if any(math.dist(a.pos, tr.pos) < 4.0 * (t - a.t) + 30.0 for a in silent)]
+            done = list(self._kills.values()) + [z[1:] for a in self.world.others() for z in a.kills]
+            vis = [tr for tr in vis if all(math.dist(tr.pos, z[:2]) > z[2] for z in done)]   # épave déjà connue
+            self._wreck = [e for e in self._wreck if all(math.dist(e[2], z[:2]) > z[2] for z in done)]
+            # zone sans radio connue (devant une entrée, ou juste derrière) : un drone vivant s'y tait aussi -> pas
+            # d'épave cherchée là (une zone mortelle DANS une zone sans radio connue n'est pas détectée)
+            sg = set(getattr(self.world, "suspect_gates", ()))
+            gates = [g for g in self.world.nocom_gates() if g not in sg]
+            vis = [tr for tr in vis if not any(
+                -80.0 < (tr.pos[0] - g[0]) * g[2] + (tr.pos[1] - g[1]) * g[3] < p.nocom_range
+                and abs((tr.pos[0] - g[0]) * g[3] - (tr.pos[1] - g[1]) * g[2]) < p.nocom_range for g in gates)]
+            for tr in vis:
+                e = next((e for e in self._wreck if math.dist(tr.pos, e[2]) < 30.0), None)
+                if e is None:   # [début, dernière vue, position (moyenne des 10 premières), 10 premières, 10 dernières]
+                    self._wreck.append([t, t, tr.pos.copy(), [tr.pos.copy()], deque([tr.pos.copy()], maxlen=10)])
+                else:
+                    e[1] = t
+                    if len(e[3]) < 10:
+                        e[3].append(tr.pos.copy())
+                        e[2] = np.mean(e[3], axis=0)
+                    e[4].append(tr.pos.copy())
+            # oubli : 10 pas sans la voir, sauf épave possible déjà observée 10 pas (gardée 300 pas : sa prudence aussi)
+            self._wreck = [e for e in self._wreck
+                           if t - e[1] <= 10 or (e[1] - e[0] >= 20 and self._still(e) and t - e[1] <= 300)]
+            # drones vus, que personne n'annonce, alors qu'il manque quelqu'un : peut-être une épave -> on s'en approche
+            # lentement (_control), avant même de savoir s'il est immobile (à 4 px/pas, on arrivait avant la preuve)
+            self._unclaimed = [e[2] for e in self._wreck if t - e[1] <= 5]
+            # je la vois et elle n'est pas confirmée : je m'arrête pour la regarder (sinon le détour me la faisait perdre
+            # de vue avant la confirmation, et la zone n'était jamais diffusée)
+            if any(e[1] >= t - 5 and t - e[0] >= 20 and self._still(e) for e in self._wreck):
+                self._watch_until = t + 6
+            for e in [e for e in self._wreck if e[1] == t and e[1] - e[0] >= p.kill_confirm and self._still(e)]:
+                best, bd = None, 30.0
+                for a in silent:                                # qui ? distance au segment [pos, pos + 120 u]
+                    p0, v = np.asarray(a.pos, float), np.asarray(a.vel, float)
+                    sp = float(np.linalg.norm(v))
+                    u = v / sp if sp > 0.3 else np.zeros(2)
+                    s_ = float(np.clip((e[2] - p0) @ u, 0.0, 120.0))
+                    dd = float(np.linalg.norm(e[2] - (p0 + s_ * u)))
+                    if dd < bd:
+                        best, bd = a, dd
+                if best is None:                                # sa marche n'y mène pas (seul, hors réseau avant de
+                    reach = [a for a in silent                  # mourir) : un drone tu qui a pu y aller depuis
+                             if math.dist(a.pos, e[2]) < 4.0 * (t - a.t) + 30.0]
+                    best = min(reach, key=lambda a: math.dist(a.pos, e[2]), default=None)
+                c, r = e[2], p.kill_radius                      # zone : goutte d'eau depuis l'épave (kill_mask)
+                key = best.origin if best is not None else -1 - (int(e[2][0] // 50) % 1000) * 1000 - int(e[2][1] // 50) % 1000
+                self._kills[key] = (round(float(c[0]), 1), round(float(c[1]), 1), round(r, 1))
+                self._wreck.remove(e)
+        known = dict(self._kills)
+        for a in self.world.others():                          # zones annoncées par les autres
+            for z in a.kills:
+                known.setdefault(z[0], tuple(z[1:]))
+        # suspect non résolu : interdit provisoirement devant son dernier point (au plus UN mort par zone mortelle ; le
+        # poste d'observation de la vérification, verify_back en retrait, reste dehors). Il reparle : levé.
+        prov = [(round(x + 50.0 * ux, 1), round(y + 50.0 * uy, 1), 55.0)
+                for o, (x, y, ux, uy) in getattr(self.world, "suspects", {}).items() if o not in known]
+        # épave possible vue depuis 10 pas (pas encore confirmée) : prudence immédiate, je n'y vais pas (le témoin qui
+        # s'approche mourait avant la confirmation)
+        prov += [(round(float(e[2][0]), 1), round(float(e[2][1]), 1), p.kill_radius) for e in self._wreck
+                 if e[1] - e[0] >= 20 and self._still(e)]
+        conf = list(known.values())                    # épaves possibles diffusées par les autres : même prudence
+        prov += [(x, y, p.kill_radius) for a in self.world.others() for x, y, tl in a.wrecks
+                 if t - tl < 300 and all(math.hypot(x - c[0], y - c[1]) > 60.0 for c in conf)]
+        discs = sorted(set(known.values()) | set(prov))
+        if discs != getattr(self.world, "blocked_discs", None) or (discs and t % 25 == 0):
+            # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête
+            safe = [pose.pos] + [(x, y) for _, x, y in self._trail]
+            for a in self.world.others():
+                if a.origin not in known:
+                    safe.append(a.pos)
+                safe += [(x, y) for _, x, y in a.trail]
+            # confirmée : tracée précisément (goutte d'eau, murs, endroits sûrs) ; provisoire : grand cercle prudent
+            conf_m = kill_mask(self.world.map, sorted(set(known.values())), safe)
+            prov_m = disc_mask(self.world.map, sorted(set(prov) - set(known.values())))
+            self.world.kill_mask_conf = conf_m
+            self.world.kill_mask = prov_m if conf_m is None else (conf_m if prov_m is None else conf_m | prov_m)
+        self.world.blocked_discs = discs
