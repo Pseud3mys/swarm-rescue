@@ -236,7 +236,7 @@ FLUX_NODES = [
          when="chaque pas",
          text="Renvoie une raison (drapeau en attente, fin de partie, pas de route, période, nombre de blessés "
               "changé, route bloquée, arrivé) ou rien. La vue Décision détaille l'ordre et les conditions.",
-         refs=["brain.Brain._replan_reason", "brain.Brain._time_to_go_home", "brain.Brain._route_blocked"],
+         refs=["brain.Brain._replan_reason", "brain.Brain._time_to_go_home", "brain.Brain._home_grid", "brain.Brain._route_blocked"],
          markers=[{"kind": "reason"}], goto="decision"),
     dict(id="conflicts", lane="decision", kind="decide", title="Consensus sur ma tâche", sub="tous les 3 pas",
          when="tous les 3 pas, sans blessé porté",
@@ -258,7 +258,8 @@ FLUX_NODES = [
               "par préférence ; je prends la première que la règle me donne. Je garde un blessé tant qu'on ne me "
               "surenchérit pas. Rien à prendre : je reste si je relie deux parties du réseau radio, sinon je vais à "
               "ma place de départ.",
-         refs=["brain.Brain._tasks_assign", "tasks.build", "tasks.wounded_id", "tasks.zone_id",
+         refs=["brain.Brain._tasks_assign", "brain_tasks.TasksMixin._search", "brain_avoid.AvoidMixin._lane_cost",
+               "brain_avoid.AvoidMixin._grid_params", "tasks.build", "tasks.wounded_id", "tasks.zone_id",
                "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
                "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
          flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
@@ -337,13 +338,20 @@ FLUX_NODES = [
               "tourné vers le centre. Collé trop longtemps sans sauvetage : rotation sur place.",
          refs=["brain._wrap_angle"], params=["rescue_approach_dist", "rescue_spin_dist", "rescue_spin_after"]),
     dict(id="ctl_yield", lane="manoeuvres", kind="control", title="Priorités de passage", sub="passage · esquive · file",
-         text="Priorité porteur > dépose > va-chercher > explorateur > relais, puis identifiant. Passage étroit : "
-              "attendre à l'entrée ou reculer si un plus prioritaire arrive en sens inverse. Sinon s'écarter de sa "
-              "route annoncée, ou attendre derrière lui (même sens), attente bornée. Drones vus sans radio : serrer à "
-              "droite.",
-         refs=["brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
+         text="yield_v3 (brain_avoid) : conflit seulement si une collision est PRÉVUE (positions futures sur "
+              "yield_horizon pas). Un seul drone cède : le moins prioritaire (porteur > dépose > explorateur > "
+              "va-chercher > relais), puis le plus tard arrivé à son but, puis l'identifiant ; décision tenue "
+              "yield_hold pas. Il va se ranger sur une place libre hors du couloir de l'autre et des passages "
+              "étroits (Dijkstra local), sinon recule le long de sa route, sinon s'arrête. Même sens : file. Drones "
+              "vus sans radio : même logique. Sans yield_v3 : règle de passage et esquive d'avant.",
+         refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",
+               "brain_avoid.AvoidMixin._rank_first", "brain_avoid.AvoidMixin._my_future",
+               "brain_avoid.AvoidMixin._their_future", "brain_avoid.AvoidMixin._yield_place",
+               "brain_avoid._dist_to_polyline", "brain_avoid._point_at",
+               "brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
                "brain.Brain._prio", "brain.Brain._my_dir", "brain._closest_on_polyline"],
-         flags=["narrow_yield"], params=["yield_radius", "queue_max_wait", "narrow_max_wait"]),
+         flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak"],
+         params=["yield_horizon", "yield_sep", "yield_hold", "yield_search", "queue_max_wait", "narrow_max_wait"]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
          text="On devrait avancer mais on a bougé de moins de 10 px en 60 pas : recul à l'opposé de l'obstacle le "
               "plus proche, ±40° alterné, pendant recover_steps pas ; zone d'exploration bannie 400 pas ; "
