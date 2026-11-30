@@ -182,6 +182,8 @@ class Params:
     yield_sep: float = 26.0            # px : distance minimale prévue sous laquelle il y a conflit (2 rayons + marge)
     yield_sep_carry: float = 18.0      # px : en plus si l'un des deux porte (le blessé traîné)
     yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
+    anon_one_yields: bool = False      # sans radio : un seul cède (porteur vu, sinon départage par les positions) ; non :
+                                       # les deux cèdent (moins de chocs mesuré, cf. debug_export/LISEZMOI.txt)
     anon_pass_speed: float = 1.5       # px/pas : sans radio, celui qui ne cède pas ralentit le temps de se croiser
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger

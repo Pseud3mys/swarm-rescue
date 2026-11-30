@@ -156,7 +156,10 @@ class AvoidMixin:
                 d = np.linalg.norm(mine - theirs, axis=1)
                 if d[1:].min() >= p.yield_sep + p.yield_sep_carry:
                     continue                                   # pas de collision prévue
-                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
+                # par défaut (anon_one_yields = False) : je cède à tout drone vu qui bouge (le porteur, lui, ne cède
+                # jamais : f.carrying plus haut). Les deux qui se croisent cèdent : le moins de chocs mesuré (F01 sans
+                # radio : 58 pv contre 110 à 207 avec un seul qui cède, repéré trop tard sans radio).
+                if p.anon_one_yields and not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried):
                     # pas un porteur : départage sans identité par les POSITIONS, le même pour les deux. On se croise
                     # (sens opposés) : axe fixe le plus aligné avec l'écart entre nous (horizontal, vertical, diagonales) ;
                     # cède celui qui est du côté positif ; les deux voient le même écart (au signe près) : un seul cède.
