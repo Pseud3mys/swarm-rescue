@@ -23,10 +23,11 @@ from .config import Params
 from .controller import PathFollower
 from . import fusion
 from .estimator import PoseEKF
-from .gridmap import OCC_THR
+from .gridmap import FREE_THR, OCC_THR
 from .landmarks import LandmarkTracker
 from .missions import MissionPlanner
 from . import keypoints
+from . import traffic
 from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
 from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
 from .scanmatch import ScanMatcher
@@ -111,6 +112,11 @@ class Brain:
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
+        self.carry_log = []             # portages : grandeurs connues au départ + durée réelle (perf/carry_pred.py)
+        self._carry_pred = None         # portage en cours : {"t0": ..., grandeurs de traffic.route_features}
+        self._shared_cells = 0          # cases connues de ma carte à mon dernier contact radio
+        self.unshared = 0               # cases connues depuis, pas encore transmises (info non partagée)
+        self.unshared_max = 0
         self.n_legs = 0                 # déposes à un point clé (transport par tronçons, journal perf/record_debug.py)
         # Pince = PivotJoint fixé dans le repère du drone : le blessé reste du côté où on l'a saisi.
         # Il devient invisible aux capteurs une fois saisi, mais cet angle (repère drone) reste valable.
@@ -226,12 +232,14 @@ class Brain:
                 w.add_track(ObjKind.WOUNDED, tr.pos, t, ObjState.TAKEN, tr.cov)   # "pris ici" : efface sa position
                 self._carry_key = tr.key
                 self._carry_since = t
+                self._carry_pred = {"t0": t}
                 w.set_state(tr.key, ObjState.CARRIED, t)
                 self._clear_around_grasp(t, gp, seen)
                 if self._take_full and self.mission.kind == MissionKind.DROP:
                     self.mission = Mission(MissionKind.IDLE)   # pris par le meneur : on le porte jusqu'au centre
                 self._take_full = False
-            elif self._handoff_release:                            # passé à un autre drone : sa piste prend le relais
+            elif self._handoff_release:
+                self._end_carry(t, "relais")                            # passé à un autre drone : sa piste prend le relais
                 self._handoff_release = False
                 self._carry_key = None
             elif self._drop_release and self._carry_key is not None:   # déposé exprès devant la porte : reste à prendre
@@ -245,6 +253,7 @@ class Brain:
                 # d'équipe, le même chez tous, ne me redonne pas ce blessé (teamplan, étape 5) ; un autre viendra.
                 # Sans ça j'étais le plus proche et je le reprenais au pas suivant : la dépose ne servait à rien.
                 self._dropped = ((float(xy[0]), float(xy[1])), t)
+                self._end_carry(t, "dépose")
                 self.mission = Mission(MissionKind.EXPLORE, self._lane, t, -1, self._dropped[0])
                 if self.p.alloc_mode == "tasks":   # tronçon déposé : nouvelle allocation (qui le reprend : enchère,
                     self._plan_reason = "stuck"    # coût d'opportunité compris, cf. _tasks_assign)
@@ -254,6 +263,7 @@ class Brain:
                 # Sauvé jusqu'à preuve du contraire : resté « porté » sans porteur, la piste était libre pour les planners
                 # (teamplan._wounded, missions.candidates) et je repartais chercher le blessé que je venais de livrer
                 w.set_state(self._carry_key, ObjState.RESCUED, t)
+                self._end_carry(t, "base")
                 self._pending_drop = (self._carry_key, t + self.p.drop_check_steps, t)
                 self._carry_key = None
             self._grasp = 1 if f.carrying else 0
@@ -277,6 +287,19 @@ class Brain:
                 self._tasks_assign(t, pose, recompute=True)
             else:
                 self._refresh_explore(t, pose, f)
+        if self._carry_pred is not None and "L" not in self._carry_pred and f.carrying \
+                and self.mission.kind == MissionKind.CARRY and self.route is not None and len(self.route.pts) >= 2:
+            rp = self.planner.rescue_point()       # portage : ce qu'on sait au départ (mesure de l'estimateur de trafic)
+            self._carry_pred.update(traffic.route_features(self.route.pts, getattr(w, "chokes", None), w.others(), t,
+                                                           None if rp is None else tuple(rp), self.me))
+            self._carry_pred["t_plan"] = t
+        if t % 10 == 0:                            # information pas encore transmise (cases connues depuis le contact)
+            v = w.map.view()
+            n = int(np.count_nonzero((v >= OCC_THR) | (v <= FREE_THR)))
+            if self.gossip.heard:
+                self._shared_cells = n
+            self.unshared = max(n - self._shared_cells, 0)
+            self.unshared_max = max(self.unshared_max, self.unshared)
         t3 = T()
 
         # ---- asservissement
@@ -485,8 +508,20 @@ class Brain:
                 if bg is not None:
                     d = bg.cost_to(np.asarray(T, float)) * w.map.res
                     opp = d if math.isfinite(d) else 0.0
+            # information non transmise : plus j'ai de cases connues depuis mon dernier contact radio, plus une tâche
+            # qui me ramène à portée (près d'un drone connu récemment ou de la base ; un blessé : je le porte à la base)
+            # vaut la peine ; si je meurs seul, cette carte est perdue (préférence seulement, pas l'enchère)
+            info, anchors = 0.0, []
+            if p.info_cost and self.unshared > 0:
+                info = p.info_w * min(self.unshared, p.info_cap)
+                rp = self.planner.rescue_point()
+                anchors = ([np.asarray(rp, float)] if rp is not None else []) + \
+                    [np.asarray(a.pos, float) for a in w.others() if t - a.t <= p.info_fresh]
             out = []
             for pref, c, tid, m in lst:
+                if info > 0.0 and m.target is not None and (tid and tid[0] == "w" or any(
+                        np.linalg.norm(q - np.asarray(m.target, float)) < p.info_range for q in anchors)):
+                    pref -= info
                 if tid and tid[0] == "w":
                     pref, c = pref + opp, c + opp
                     if bg is not None:
@@ -880,6 +915,13 @@ class Brain:
                 or t - self._recv_since > p.handoff_timeout:
             self.mission = Mission(MissionKind.IDLE)          # demande retirée / échouée : retour à l'équipe
             self._plan_reason = "stuck"
+
+    def _end_carry(self, t, how) -> None:
+        cp = self._carry_pred
+        if cp is not None and "L" in cp:
+            cp.update(t1=t, how=how, dur=t - cp["t_plan"])
+            self.carry_log.append(cp)
+        self._carry_pred = None
 
     # ------------------------------------------------------------------ coût d'opportunité, transport par tronçons
     def _base_dist(self):

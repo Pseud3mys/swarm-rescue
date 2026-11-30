@@ -108,6 +108,12 @@ class Params:
     leg_drop: bool = False             # transport par tronçons (brain._leg_drop) : dépose à l'entrée d'un passage si un
                                        # drone libre du réseau le reprend et que l'essaim y gagne du temps
     leg_min_rest: float = 250.0        # px : pas de dépose si la base est à moins de ça (sur ma route)
+    info_cost: bool = False            # mode tasks : préférence pour les tâches qui ramènent à portée radio, en proportion
+                                       # des cases connues pas encore transmises (carte perdue si je meurs seul)
+    info_w: float = 0.15               # px de préférence par case non transmise (3000 cases, une grande pièce : 450 px)
+    info_cap: int = 3000
+    info_range: float = 220.0          # px : une tâche à moins de ça d'un drone connu ou de la base me ramène à portée
+    info_fresh: int = 150              # pas : position d'un autre drone encore utilisable comme point de contact
     opp_cost: bool = False             # mode tasks : enchère sur un blessé + retour base -> mon travail (zone à explorer)
     leg_margin: float = 100.0          # pas : gain minimal (portage + retour évités - attente du blessé)
     wounded_claim_time: int = 300      # pas : blessé réservé par le dernier état connu d'un drone hors de mon réseau

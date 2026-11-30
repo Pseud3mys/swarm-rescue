@@ -45,6 +45,18 @@ def draw_zones(view, the_map, zones) -> None:
         view._big.plot.addItem(r)
 
 
+def _timing(TM) -> dict:
+    """Temps par pas (s) : moyenne, p90, max, part > 0,2 s (5 pas/s : 2700 pas en 540 s), découpage moyen (ms)."""
+    import numpy as np
+    st = np.array(TM["steps"] or [0.0])
+    n = max(len(TM["steps"]), 1)
+    parts = {k: round(1000.0 * v / n, 1) for k, v in TM["parts"].items()}
+    parts["sim"] = round(1000.0 * (st.sum() - sum(TM["parts"].values())) / n, 1)
+    return dict(total_s=round(float(st.sum()), 1), mean_s=round(float(st.mean()), 3),
+                p90_s=round(float(np.percentile(st, 90)), 3), max_s=round(float(st.max()), 3),
+                over_02=round(float((st > 0.2).mean()), 3), ms=parts)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="MapMedium02")
@@ -83,9 +95,21 @@ def main():
     pyglet.options.dpi_scaling = "real"
 
     the_map = find_map(a.map)(drone_type=SwarmDrone, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
+    OFF_STEPS, OFF_WALL = the_map._max_timestep_limit, the_map._max_walltime_limit   # limites officielles (score)
     if a.steps > 0:                                    # 0 : limite de la carte (fin de partie)
         the_map._max_timestep_limit = a.steps
-    the_map._max_walltime_limit = 10 ** 9              # pas de limite de temps réel : la vidéo ralentit le calcul
+    the_map._max_walltime_limit = 10 ** 9              # pas de limite de temps réel : la vidéo ralentit le calcul ;
+    # la coupure officielle (OFF_WALL s) est notée à part : pas où elle serait tombée + score à ce moment-là
+    import time as _time
+    from swarm_rescue.simulation.reporting.score_manager import ScoreManager
+    SM = ScoreManager(number_drones=the_map.number_drones, max_timestep_limit=OFF_STEPS,
+                      max_walltime_limit=OFF_WALL, total_number_wounded_persons=the_map.number_wounded_persons)
+
+    def official(rescued, explo, health, full_t):
+        sc, pr, st = SM.compute_score(rescued, explo, health, full_t if full_t else OFF_STEPS)
+        return dict(final=round(sc, 2), rescued_pct=round(pr, 1), explo=round(explo, 1), health_ret=round(health, 1),
+                    time_score=round(st, 1))
+    TM = {"wall": 0.0, "steps": [], "drones": [], "parts": {}, "prev": None, "t_out": None, "cut": None}
     em = the_map.explored_map
     upd0 = em.update_drones
     S = {"t": 0, "view": None, "vw": None, "wall": None}
@@ -99,6 +123,35 @@ def main():
         return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
 
     def upd(drones):
+        # temps du pas (simulateur + drones), hors de ce crochet (journal, vidéo) : du crochet précédent à celui-ci
+        t_in = _time.perf_counter()
+        if TM["t_out"] is not None:
+            dt = t_in - TM["t_out"]
+            TM["wall"] += dt
+            TM["steps"].append(dt)
+            tot = {}
+            for d in drones:
+                b = getattr(d, "_brain", None)
+                if b is not None:
+                    for k in ("est", "map", "plan", "ctl"):
+                        tot[k] = tot.get(k, 0.0) + b.timing.get(k, 0.0)
+            if TM["prev"] is not None:
+                dd = {k: tot[k] - TM["prev"].get(k, 0.0) for k in tot}
+                for k, v in dd.items():
+                    TM["parts"][k] = TM["parts"].get(k, 0.0) + v
+                TM["drones"].append(sum(dd.values()))
+            TM["prev"] = tot
+            g = S.get("gui")
+            if TM["cut"] is None and OFF_WALL and TM["wall"] > OFF_WALL and g is not None:
+                TM["cut"] = dict(t=S["t"], **official(g._rescued_number, em.score() * 100.0,
+                                                      the_map.compute_score_health_returned() * 100.0,
+                                                      g._full_rescue_timestep))
+        try:
+            _upd(drones)
+        finally:
+            TM["t_out"] = _time.perf_counter()
+
+    def _upd(drones):
         upd0(drones)
         S["t"] += 1
         t = S["t"]
@@ -259,9 +312,17 @@ def main():
                    health_alive=round(float(np.mean([d.drone_health for d in the_map.drones if not d.is_dead]
                                                     or [0.0])), 1),
                    narrow=[dict(getattr(getattr(d, "_brain", None), "n_narrow", {})) for d in the_map.drones],
-                   legs=[int(getattr(getattr(d, "_brain", None), "n_legs", 0)) for d in the_map.drones])
+                   legs=[int(getattr(getattr(d, "_brain", None), "n_legs", 0)) for d in the_map.drones],
+                   score=official(int(gui._rescued_number), em.score() * 100.0,
+                                  the_map.compute_score_health_returned() * 100.0, gui._full_rescue_timestep),
+                   official_limits=dict(steps=OFF_STEPS, walltime=OFF_WALL),
+                   walltime_cut=TM["cut"],
+                   timing=_timing(TM),
+                   unshared_max=[int(getattr(getattr(d, "_brain", None), "unshared_max", 0)) for d in the_map.drones])
     json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), pose=S.get("pose", []),
-                   wounded=S.get("wounded", [])),
+                   wounded=S.get("wounded", []),
+                   carry_log=[dict(e, me=i) for i, d in enumerate(the_map.drones)
+                              for e in getattr(getattr(d, "_brain", None), "carry_log", [])]),
               open(os.path.join(a.out, f"log_{a.tag}_seed{a.seed}.json"), "w"))
     print("DONE", a.tag, "steps", S["t"], "rescued", gui._rescued_number, "wall_events", len(events), "mission_changes", len(miss),
           "explo", round(em.score() * 100, 1))

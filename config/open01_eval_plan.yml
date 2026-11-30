@@ -1,0 +1,15 @@
+# Carte ouverte MapOpen01 (reconstruite d'après la page des résultats de la compétition) : 2 parties avec les zones
+# (sans radio + mortelle), puis 2 sans zones, scores calculés par le lanceur officiel (score_manager)
+stat_saving_enabled: true
+video_capture_enabled: false
+
+evaluation_plan:
+  - map_name: MapOpen01
+    nb_rounds: 2
+    config_weight: 1
+    zones_config: [NO_COM_ZONE, KILL_ZONE]
+
+  - map_name: MapOpen01
+    nb_rounds: 2
+    config_weight: 1
+    zones_config: []
