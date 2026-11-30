@@ -1,4 +1,4 @@
-"""Mode « plan » (alloc_mode = "plan", plan d'équipe teamplan.py) gardé comme RÉFÉRENCE,. Le mode par défaut est "tasks".
+"""Mode « plan » (alloc_mode = "plan", plan d'équipe teamplan.py) gardé comme RÉFÉRENCE. Le mode par défaut est "tasks".
 
 Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'état du drone (self)."""
 from __future__ import annotations
