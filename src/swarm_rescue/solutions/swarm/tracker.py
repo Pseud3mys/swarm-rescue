@@ -32,40 +32,51 @@ class DroneTracker:
         dt = 1 if self._t is None else max(t - self._t, 1)
         self._t = t
         dets = []
-        for det in semantic:
-            if det.kind != "drone" or det.distance <= 0.0:
-                continue
+        seen = [det for det in semantic if det.kind == "drone" and det.distance > 0.0]
+        near = None                                            # rayon lidar le plus proche de chaque détection
+        if seen and lidar is not None and angles is not None and len(angles):
+            A = np.asarray(angles)
+            da = np.array([det.angle for det in seen])
+            near = np.argmin(np.abs((A[None, :] - da[:, None] + math.pi) % (2 * math.pi) - math.pi), axis=1)
+        px0, py0 = float(pose.pos[0]), float(pose.pos[1])
+        for k, det in enumerate(seen):
             r = det.distance
-            if lidar is not None and angles is not None and len(angles):
-                i = int(np.argmin(np.abs((np.asarray(angles) - det.angle + math.pi) % (2 * math.pi) - math.pi)))
+            if near is not None:
+                i = int(near[k])
                 if np.isfinite(lidar[i]) and abs(lidar[i] - r) < 15.0:
                     r = 0.5 * (r + float(lidar[i]))           # recalage lidar (même surface vue)
             a = pose.theta + det.angle
-            dets.append(pose.pos + (r + self.radius) * np.array((math.cos(a), math.sin(a))))
+            sr = r + self.radius
+            dets.append((px0 + sr * math.cos(a), py0 + sr * math.sin(a)))
         # un drone renvoie souvent plusieurs rayons sémantiques (directions voisines) : une détection par drone, sinon
-        # des pistes fantômes décalées de 20-50 px (prises pour des drones muets : fausses épaves, faux évitements)
+        # des pistes fantômes décalées de 20-50 px (prises pour des drones muets : fausses épaves, faux évitements).
+        # Nombres simples plutôt que vecteurs numpy de 2 éléments (même calcul, ~10 fois plus rapide)
         merged = []
-        for z in dets:
+        lim = 2.5 * self.radius
+        for zx, zy in dets:
             for grp in merged:
-                if float(np.linalg.norm(z - grp[0] / grp[1])) < 2.5 * self.radius:
-                    grp[0] += z
-                    grp[1] += 1
+                cx, cy = grp[0] / grp[2], grp[1] / grp[2]
+                if math.sqrt((zx - cx) ** 2 + (zy - cy) ** 2) < lim:
+                    grp[0] += zx
+                    grp[1] += zy
+                    grp[2] += 1
                     break
             else:
-                merged.append([np.array(z, float), 1])
-        dets = [g[0] / g[1] for g in merged]
+                merged.append([zx, zy, 1])
+        dets = [(g[0] / g[2], g[1] / g[2]) for g in merged]
         used = set()
         for tr in self.tracks:                                 # association : plus proche de la position prédite
-            pred = tr.pos + tr.vel * dt
+            qx, qy = float(tr.pos[0]) + float(tr.vel[0]) * dt, float(tr.pos[1]) + float(tr.vel[1]) * dt
             best, bd = None, self.gate
-            for k, z in enumerate(dets):
-                d = float(np.linalg.norm(z - pred))
+            for k, (zx, zy) in enumerate(dets):
+                d = math.sqrt((zx - qx) ** 2 + (zy - qy) ** 2)
                 if k not in used and d < bd:
                     best, bd = k, d
             if best is None:
                 continue
             used.add(best)
-            res = dets[best] - pred
+            pred = np.array((qx, qy))
+            res = np.array(dets[best]) - pred
             tr.pos = pred + self.alpha * res
             tr.vel = tr.vel + (self.beta / dt) * res
             tr.t, tr.n = t, tr.n + 1
