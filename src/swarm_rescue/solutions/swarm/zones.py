@@ -16,13 +16,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-CELL = 24.0                    # px : grain d'identité des portes (comme keypoints.Choke.id)
+from .geom import pos_key
 NEAR_GATE = 80.0               # px : un drone tu à moins de ça d'une porte (ou derrière) est compté dans la zone
 
 
 def gate_id(g) -> tuple:
-    """Identité d'une porte : sa position arrondie (deux drones qui l'observent à quelques px près la partagent)."""
-    return ("g", int(round(g[0] / CELL)), int(round(g[1] / CELL)))
+    """Identité d'une porte : sa position (geom.pos_key, la même que les passages et les régions de la topologie)."""
+    return pos_key(g)
 
 
 @dataclass

@@ -289,9 +289,10 @@ class MotionMixin:
         """Cases étroites (keypoints : deux drones ne s'y croisent pas), recalculées tous les 20 pas ; les goulots et
         leurs entrées sont rangés dans world.chokes (debug, et plus tard points de dépose / postes)."""
         if self._narrow is None or t - self._narrow[0] >= 20:
+            home = self._home_xy if self._home_xy is not None else self.planner.home()
             nar, chokes, self._kp_topo = keypoints.chokepoints(
                 self.world.map, narrow_px=self.p.narrow_px, wide_px=self.p.wide_px, r_room=self.p.topo_room_core,
-                prev=getattr(self, "_kp_topo", None))
+                prev=getattr(self, "_kp_topo", None), root_xy=home)
             self._narrow = (t, nar)
             self.world.chokes = chokes
             lane = (nar == keypoints.TWO) | (nar == keypoints.WIDE)  # sens de circulation (pathing, traffic_rule)
@@ -300,6 +301,10 @@ class MotionMixin:
                 cor = [r.rid for r in topo.regions.values() if r.is_axis]   # couloirs
                 lane |= np.isin(topo.labels, cor)
             self.world.lane_mask = lane
+            if topo is not None:                     # carte topologique unique, partagée par tous les consommateurs
+                topo.annotate(nar, self.world.nocom_zones, getattr(self.world, "kill_mask", None),
+                              getattr(self.world, "seen_t", None), t)
+                self.world.topo = topo
         return self._narrow[1]
 
     def _narrow_yield(self, t, pose, f) -> Optional[np.ndarray]:

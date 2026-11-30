@@ -25,12 +25,13 @@ import cv2
 import numpy as np
 
 from .gridmap import FREE_THR, OCC_THR
+from .geom import pos_key
 from .topo import CORRIDOR, TopoMap
 
 
 @dataclass
 class Choke:
-    id: tuple                    # ("g", i, j) : position du goulot en cases de 24 px (stable d'un calcul à l'autre)
+    id: tuple                    # geom.pos_key : position du goulot (stable d'un calcul à l'autre, commune aux drones)
     kind: str                    # "couloir" | "porte"
     cls: str                     # "un" (pas de croisement) | "deux" (croisement sans porteur) | "large"
     width: float                 # px
@@ -58,11 +59,11 @@ CLS = {"un": ONE, "deux": TWO, "large": WIDE}
 
 
 def chokepoints(m, narrow_px: float, wide_px: float = 35.0, r_room: float = 48.0,
-                prev: Optional[TopoMap] = None) -> tuple:
+                prev: Optional[TopoMap] = None, root_xy=None) -> tuple:
     """(classe de chaque case : 0 hors passage, ONE / TWO / WIDE ; [Choke] (tous les passages, classés) ; TopoMap)
     sur la carte d'occupation `m`. Une case de deux passages prend la classe la plus étroite."""
     g = _Grid(m)
-    topo = TopoMap(g, r_room=r_room, prev=prev)
+    topo = TopoMap(g, root_xy, r_room=r_room, prev=prev)
     lim = 2.0 * wide_px
     zone = np.zeros(topo.labels.shape, bool)
     out = []
@@ -71,9 +72,7 @@ def chokepoints(m, narrow_px: float, wide_px: float = 35.0, r_room: float = 48.0
         by_region.setdefault(lk.a, []).append(lk)
         by_region.setdefault(lk.b, []).append(lk)
 
-    def cid(xy):
-        ix, iy = m.world_to_cell(np.asarray(xy, float))
-        return ("g", int(ix[0]) // 3, int(iy[0]) // 3)
+    cid = pos_key                                               # identité = position (commune à toute la topologie)
 
     def pt(xy):
         return (round(float(xy[0]), 1), round(float(xy[1]), 1))

@@ -22,6 +22,8 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from .geom import pos_key
+
 ROOM, CORRIDOR = "pièce", "couloir"
 DOOR = "porte"          # (plus un type de région : les portes sont des arêtes ; gardé pour compatibilité)
 
@@ -39,6 +41,9 @@ class Region:
     link: int = -1                  # passage vers le parent
     depth: int = -1
     frontiers: list = field(default_factory=list)   # indices de frontières (PlanGrid.frontiers) dans la région
+    key: tuple = ()                 # identité PARTAGÉE : ("base",) pour la racine, sinon pos_key de sa porte d'entrée
+    branch: tuple = ()              # clé de son ancêtre juste sous la base (la branche où elle est)
+    attrs: dict = field(default_factory=dict)       # attributs calculés au même endroit (TopoMap.annotate)
 
     @property
     def open(self) -> bool:
@@ -232,6 +237,41 @@ class TopoMap:
             if rid in self.regions:
                 self.regions[rid].frontiers.append(i)
 
+    def annotate(self, passages=None, nocom_zones=None, kill=None, seen_t=None, t: int = 0) -> None:
+        """Attributs de chaque région, calculés au même endroit (une seule structure pour tous les consommateurs) :
+        passage (classe la plus étroite : keypoints ONE / TWO / WIDE, 0 sinon), nocom (identité de la zone sans radio
+        dont une porte est dans la région), kill (touchée par une zone rouge), vu_il_y_a (pas depuis la case libre la
+        moins récemment vue)."""
+        lab = self.labels
+        gate_region = {}
+        for z in (nocom_zones or {}).values():
+            for g in z.gates:
+                rid = self.region_at((g[0], g[1]), search=3)
+                if rid >= 0:
+                    gate_region.setdefault(rid, z.zid)
+        for r in self.regions.values():
+            mk = lab == r.rid
+            a = {"nocom": gate_region.get(r.rid)}
+            if passages is not None and passages.shape == lab.shape:
+                v = passages[mk]
+                v = v[v > 0]
+                a["passage"] = int(v.min()) if v.size else 0
+            if kill is not None and kill.shape == lab.shape:
+                a["kill"] = bool(kill[mk].any())
+            if seen_t is not None and seen_t.shape == lab.shape:
+                v = seen_t[mk]
+                v = v[v > -1e8]                      # cases jamais approchées par un drone : pas d'ancienneté
+                a["vu_il_y_a"] = int(t - float(v.min())) if v.size else None
+            r.attrs = a
+
+    def branches(self) -> dict:
+        """Branches (premier niveau sous la base) : clé -> régions qu'elles contiennent."""
+        out = {}
+        for r in self.regions.values():
+            if r.branch and r.branch != ("base",):
+                out.setdefault(r.branch, []).append(r.rid)
+        return out
+
     # ------------------------------------------------------------------ arbre
     def _build_tree(self) -> None:
         if self.root < 0:
@@ -250,6 +290,14 @@ class TopoMap:
                     self.regions[nbr].parent = r
                     self.regions[nbr].link = lid
                     queue.append(nbr)
+        # identités partagées : une région = la porte par où on y entre depuis la base ; sa branche = le premier niveau
+        links = {l.lid: l for l in self.links}
+        for r in sorted(self.regions.values(), key=lambda r: r.depth if r.depth >= 0 else 10 ** 6):
+            if r.rid == self.root:
+                r.key = r.branch = ("base",)
+            elif r.depth > 0 and r.link in links:
+                r.key = pos_key(links[r.link].pos)
+                r.branch = r.key if r.depth == 1 else self.regions[r.parent].branch
 
 
 def _adjacent_pairs(la, lb):

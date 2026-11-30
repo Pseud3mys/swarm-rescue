@@ -6,6 +6,15 @@ import math
 import numpy as np
 
 
+POS_CELL = 24.0          # px : grain des identités par position (portes, passages, régions, zones sans radio)
+
+
+def pos_key(xy) -> tuple:
+    """Identité d'un lieu = sa position arrondie à POS_CELL : deux drones qui l'observent à quelques px près (cartes
+    un peu différentes) la désignent pareil, sans rien diffuser de plus que la carte."""
+    return ("g", int(round(float(xy[0]) / POS_CELL)), int(round(float(xy[1]) / POS_CELL)))
+
+
 def _truncate(r: Route, back: float, here) -> Route:
     """Raccourcit la route de `back` px depuis sa fin (le suiveur s'arrête derrière le meneur).
     Si elle est plus courte que ça, route réduite au point courant : on attend sur place."""

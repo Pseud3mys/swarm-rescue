@@ -386,6 +386,17 @@ def main():
                    walltime_cut=TM["cut"],
                    timing=_timing(TM),
                    unshared_max=[int(getattr(getattr(d, "_brain", None), "unshared_max", 0)) for d in the_map.drones])
+    # carte topologique de chaque drone en fin de partie (clés partagées, profondeur, branche, attributs) : comparer
+    # d'un drone à l'autre ce qui doit être commun (topo.TopoMap via keypoints, world.topo)
+    topo_end = {}
+    for d in the_map.drones:
+        tp = getattr(getattr(getattr(d, "_brain", None), "world", None), "topo", None)
+        if tp is not None:
+            topo_end[d._brain.me] = sorted(
+                [list(r.key), r.depth, r.kind, r.area, list(r.branch), {k: (list(v) if isinstance(v, tuple) else v)
+                                                                       for k, v in r.attrs.items()}]
+                for r in tp.regions.values() if r.key)
+    summary["topo_end"] = topo_end
     if a.bb:
         BB["step_s"] = TM["steps"]                    # durée de chaque pas (simulateur + drones), hors journal
         _bb_save(BB, os.path.join(a.out, f"bb_{a.tag}_seed{a.seed}.npz"))

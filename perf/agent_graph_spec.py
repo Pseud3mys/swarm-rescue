@@ -223,8 +223,9 @@ FLUX_NODES = [
          when="tous les 20 pas",
          text="Tirés de la carte topologique (pièces, couloirs, interfaces) : « un » (< 50 px, pas de croisement), "
               "« deux » (< 70 px, pas de porteur face à un autre), « large ». Rangés dans world.chokes avec un "
-              "masque des cases étroites.",
-         refs=["brain.Brain._narrow_mask", "keypoints.chokepoints"], params=["narrow_px", "wide_px"]),
+              "masque des cases étroites. La même carte topologique (arbre depuis la base, clés partagées par "
+              "position, branches, attributs : passage, zone sans radio, zone rouge, ancienneté) est world.topo.",
+         refs=["brain.Brain._narrow_mask", "keypoints.chokepoints", "geom.pos_key", "topo.TopoMap.annotate", "topo.TopoMap.branches"], params=["narrow_px", "wide_px"]),
     # ---------------------------------------------------------------- décision
     dict(id="carryevt", lane="decision", kind="event", title="Saisie / lâcher", sub="f.carrying change",
          text="Prise : piste « pris ici » à l'endroit de la saisie, état porté, doublons voisins oubliés. Lâcher : "

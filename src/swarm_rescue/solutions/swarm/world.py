@@ -179,6 +179,8 @@ class WorldModel:
         self.seen_t = None   # (W, H) float : pas où la case a été vue pour la dernière fois (recherche, brain)
         self.kill_safe = set()  # endroits sûrs (drone vivant passé) près des zones mortelles, gardés (brain_zones)
         self.lane_mask = None  # (W, H) bool : voies à sens de circulation (brain._narrow_mask, pathing)
+        self.topo = None       # carte topologique du drone (topo.TopoMap via keypoints) : arbre depuis la base, clés
+                               # partagées par position, attributs (brain_motion._narrow_mask)
         self.nocom_zones = {}  # zones sans radio partagées et drones comptés dedans (zones.py, brain_zones)
         self.near = None     # (W, H) bool : passé à portée sémantique d'un drone (local, écrit par brain._mark_near)
         self.agents: dict[int, AgentState] = {}
