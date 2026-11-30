@@ -279,6 +279,12 @@ class MotionMixin:
                 prev=getattr(self, "_kp_topo", None))
             self._narrow = (t, nar)
             self.world.chokes = chokes
+            lane = (nar == keypoints.TWO) | (nar == keypoints.WIDE)  # sens de circulation (pathing, traffic_rule)
+            topo = self._kp_topo
+            if topo is not None and topo.labels.shape == lane.shape:
+                cor = [r.rid for r in topo.regions.values() if r.is_axis]   # couloirs
+                lane |= np.isin(topo.labels, cor)
+            self.world.lane_mask = lane
         return self._narrow[1]
 
     def _narrow_yield(self, t, pose, f) -> Optional[np.ndarray]:

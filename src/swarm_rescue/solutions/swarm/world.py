@@ -177,6 +177,8 @@ class WorldModel:
         self.me = me
         self.map = ChunkedMap(size_area, resolution, chunk)
         self.seen_t = None   # (W, H) float : pas où la case a été vue pour la dernière fois (recherche, brain)
+        self.kill_safe = set()  # endroits sûrs (drone vivant passé) près des zones mortelles, gardés (brain_zones)
+        self.lane_mask = None  # (W, H) bool : voies à sens de circulation (brain._narrow_mask, pathing)
         self.near = None     # (W, H) bool : passé à portée sémantique d'un drone (local, écrit par brain._mark_near)
         self.agents: dict[int, AgentState] = {}
         self.objects: dict[tuple[int, int], ObjectTrack] = {}

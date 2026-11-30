@@ -20,6 +20,16 @@ class Track:
     vel: np.ndarray
     t: int                 # dernier pas où il a été vu
     n: int = 1             # nombre de mises à jour
+    trail: list = None     # [(t, x, y)] positions récentes (vitesse réelle sur ~10 pas, brain_avoid)
+
+    def moved_speed(self, t: int, span: int = 10) -> float:
+        """Vitesse moyenne réellement parcourue sur ~span pas (px/pas) ; 0 si trop peu d'historique. Moins bruitée que
+        vel (direction sémantique discrétisée ~10°) : un drone arrêté ne semble plus avancer."""
+        old = [q for q in (self.trail or ()) if t - q[0] >= span]
+        if not old:
+            return 0.0
+        t0, x0, y0 = old[-1]
+        return math.hypot(float(self.pos[0]) - x0, float(self.pos[1]) - y0) / max(t - t0, 1)
 
 
 class DroneTracker:
@@ -80,6 +90,7 @@ class DroneTracker:
             tr.pos = pred + self.alpha * res
             tr.vel = tr.vel + (self.beta / dt) * res
             tr.t, tr.n = t, tr.n + 1
+            tr.trail = ((tr.trail or []) + [(t, float(tr.pos[0]), float(tr.pos[1]))])[-20:]
         for k, z in enumerate(dets):
             if k not in used:
                 self.tracks.append(Track(np.array(z, float), np.zeros(2), t))

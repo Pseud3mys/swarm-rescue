@@ -229,7 +229,9 @@ def main():
             busy = any(not d.is_dead and (d.grasped_wounded_persons() or any(
                 o.kind.name == "WOUNDED" and o.state.name == "SEEN" for o in d._brain.world.objects_view()))
                 for d in drones if getattr(d, "_brain", None) is not None)
-            if busy or sc > S.get("sc", -1) + 0.005 or rr != S.get("rr"):
+            ra = getattr(the_map, "_return_area", None)        # et tous les vivants rentrés dans la zone de retour
+            home = ra is None or all(d in ra.drone_inside_set for d in drones if not d.is_dead)
+            if busy or not home or sc > S.get("sc", -1) + 0.005 or rr != S.get("rr"):
                 S["sc"], S["rr"], S["t_prog"] = sc, rr, t
             elif t - S.get("t_prog", t) >= a.idle:
                 g._max_timestep_limit = g._elapsed_timestep

@@ -141,6 +141,16 @@ class PlanGrid:
         self.unknown = unknown
         self.trav = ~blocked
         d = cv2.distanceTransform((1 - closed).astype(np.uint8), cv2.DIST_L2, 3)
+        # sens de circulation (traffic_rule) : dans les voies (couloirs, passages deux / larges), la pente de la distance
+        # aux murs pointe vers le milieu ; rouler avec le milieu à sa DROITE = être sur la moitié gauche -> surcoût
+        self._lane, self._directed, self.p_traffic = None, False, params.traffic_cost
+        lane = getattr(world, "lane_mask", None)
+        if params.traffic_rule and lane is not None and lane.shape == d.shape:
+            gx, gy = np.gradient(np.minimum(d, 50.0).astype(np.float32))
+            gn = np.hypot(gx, gy)
+            ok = lane & (gn > 0.3)                  # pente nette : on est d'un côté du couloir (pas au milieu)
+            if ok.any():
+                self._lane = (ok, np.where(ok, gx / np.maximum(gn, 1e-6), 0.0), np.where(ok, gy / np.maximum(gn, 1e-6), 0.0))
         rw = params.wall_cost_cells
         prox = np.clip((rw - d) / rw, 0.0, 1.0) ** 2 * params.wall_cost
         self.los_max_cost = 1.0 + params.wall_cost * ((rw - params.los_wall_cells) / rw) ** 2
@@ -169,12 +179,23 @@ class PlanGrid:
             if dx != 0 and dy != 0:          # pas de coupe-coin à travers un obstacle
                 ok &= trav[xs0 + dx:xs1 + dx, ys0:ys1] & trav[xs0:xs1, ys0 + dy:ys1 + dy]
             w = ln * 0.5 * (cost[sl_s] + cost[sl_d])
-            rows.append(idx[sl_s][ok]); cols.append(idx[sl_d][ok]); wts.append(w[ok])
+            if self._lane is None:
+                rows.append(idx[sl_s][ok]); cols.append(idx[sl_d][ok]); wts.append(w[ok])
+                continue
+            # arêtes orientées : aller (s -> d, direction u) et retour (d -> s, direction -u) ; droite de u = (uy, -ux)
+            lm, gx, gy = self._lane
+            ux, uy = dx / ln, dy / ln
+            left_fw = np.clip(gx[sl_s] * uy - gy[sl_s] * ux, 0.0, 1.0) * lm[sl_s]   # milieu à droite : je suis à gauche
+            left_bw = np.clip(-gx[sl_d] * uy + gy[sl_d] * ux, 0.0, 1.0) * lm[sl_d]
+            pc = self.p_traffic
+            rows += [idx[sl_s][ok], idx[sl_d][ok]]; cols += [idx[sl_d][ok], idx[sl_s][ok]]
+            wts += [(w + ln * pc * left_fw)[ok], (w + ln * pc * left_bw)[ok]]
         r, c, w = np.concatenate(rows), np.concatenate(cols), np.concatenate(wts)
         g = coo_matrix((w, (r, c)), shape=(W * H, W * H)).tocsr()
+        self._directed = self._lane is not None
         self._g = g
         src = self.start[0] * H + self.start[1]
-        dist, pred = dijkstra(g, directed=False, indices=src, return_predecessors=True)
+        dist, pred = dijkstra(g, directed=self._directed, indices=src, return_predecessors=True)
         self._dist = dist.reshape(W, H)
         self._pred = pred
 
@@ -185,13 +206,13 @@ class PlanGrid:
         idx = [c[0] * H + c[1] for c in cells]
         if not idx:
             return np.zeros((0, self.W, H))
-        d = dijkstra(self._g, directed=False, indices=idx)
+        d = dijkstra(self._g, directed=self._directed, indices=idx)
         return np.asarray(d).reshape(len(idx), self.W, H)
 
     def tree_from(self, cell):
         """(distances (W, H), prédécesseurs) depuis une cellule : pour tracer des chemins depuis un point fixe."""
         src = cell[0] * self.H + cell[1]
-        d, pred = dijkstra(self._g, directed=False, indices=src, return_predecessors=True)
+        d, pred = dijkstra(self._g, directed=self._directed, indices=src, return_predecessors=True)
         return d.reshape(self.W, self.H), pred
 
     @staticmethod

@@ -211,9 +211,20 @@ class ZonesMixin:
             # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête
             safe = [pose.pos] + [(x, y) for _, x, y in self._trail]
             for a in self.world.others():
-                if a.origin not in known:
-                    safe.append(a.pos)
+                # un drone mort (ou tu près d'une zone) n'est pas un endroit sûr : sa trace et sa dernière position, collées
+                # à son épave, empêchaient la goutte de partir de l'épave (la zone confirmée disparaissait)
+                if a.origin in known or (t - a.t >= p.lease and any(
+                        math.hypot(a.pos[0] - c[0], a.pos[1] - c[1]) < c[2] + 60.0 for c in known.values())):
+                    continue
+                safe.append(a.pos)
                 safe += [(x, y) for _, x, y in a.trail]
+            # mémoire des endroits sûrs près des zones : la trace publiée ne garde que ~300 pas ; sans mémoire, la zone
+            # regrandissait une fois oubliée la trace du drone qui en était sorti (elle doit seulement rétrécir)
+            mem = self.world.kill_safe
+            for q in safe:
+                if any(math.hypot(q[0] - c[0], q[1] - c[1]) < c[2] + 30.0 for c in discs):
+                    mem.add((round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0))
+            safe = safe + sorted(mem)
             # confirmée : tracée précisément (goutte d'eau, murs, endroits sûrs) ; provisoire : grand cercle prudent
             conf_m = kill_mask(self.world.map, sorted(set(known.values())), safe)
             prov_m = disc_mask(self.world.map, sorted(set(prov) - set(known.values())))

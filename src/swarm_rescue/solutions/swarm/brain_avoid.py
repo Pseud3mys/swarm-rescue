@@ -108,6 +108,8 @@ class AvoidMixin:
                 continue
             if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
                 continue                                       # on ne fuit pas celui qu'on rejoint
+            if self.mission.kind == MissionKind.RETURN and a.mission.kind not in (MissionKind.CARRY, MissionKind.DROP):
+                continue                                       # je rentre (fin de partie) : je ne cède qu'aux porteurs
             if float(np.linalg.norm(a.vel)) < p.yield_min_speed:
                 continue                                       # immobile (il attend) : un obstacle, pas un drone qui vient
                                                                # (sa route annoncée, figée, le ferait croire en marche)
@@ -129,10 +131,10 @@ class AvoidMixin:
                 continue                                       # c'est à lui de céder
             k_hit = ks[int(np.argmax(d < sep))]
             out.append((k_hit, a.origin, theirs, sep, ap))
-        if not f.carrying:                                     # drones vus sans message (zone sans radio)
+        if not f.carrying and self.mission.kind != MissionKind.RETURN:   # drones vus sans message (zone sans radio)
             for tr in self.tracker.visible(t):
                 if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh) \
-                        or float(np.linalg.norm(tr.vel)) < p.yield_min_speed:
+                        or tr.moved_speed(t) < p.yield_min_speed:
                     continue                                   # connu par message, ou immobile
                 theirs = np.array([tr.pos + tr.vel * k for k in ks])
                 d = np.linalg.norm(mine - theirs, axis=1)
@@ -231,7 +233,7 @@ class AvoidMixin:
             return np.zeros(2)
         dd = np.linalg.norm(path - pose.pos, axis=1)
         if float(np.linalg.norm(path[-1] - pose.pos)) < 8.0:
-            self._narrow_wait = True                           # à ma place : j'attends qu'il passe (attente longue)
+                                                               # à ma place : j'attends qu'il passe (queue_max_wait au plus)
             self._yield_kind = "rangé"
             return np.zeros(2)
         i = int(np.argmin(dd))

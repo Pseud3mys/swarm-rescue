@@ -191,6 +191,9 @@ class Params:
     lane_cost: float = 3.0             # surcoût par case (coût de base 1, murs jusqu'à +6)
     lane_px: float = 24.0              # px : demi-largeur de la voie d'un porteur
     lane_horizon: int = 300            # pas : routes des porteurs prises en compte
+    traffic_rule: bool = True          # sens de circulation : dans les couloirs et passages « deux » / larges, chacun roule
+                                       # sur la moitié DROITE de son sens de marche (coût de route orienté, même règle partout)
+    traffic_cost: float = 1.5          # surcoût par case pour rouler sur la moitié gauche (coût de base 1, murs jusqu'à +6)
     # ---- recherche des blessés mobiles (brain_tasks._search)
     search_idle: bool = False          # (paquet A, à revoir) sans tâche : revoir les blocs vus il y a longtemps (blessés mobiles)
     search_cell: float = 120.0         # px : taille d'un bloc de recherche
