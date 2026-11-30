@@ -120,7 +120,8 @@ def main():
     ap.add_argument("--set", action="append", default=[], metavar="PARAM=VAL")
     ap.add_argument("--every", type=int, default=2, help="une image tous les N pas")
     ap.add_argument("--no-video", action="store_true", help="journal et résumé seulement (beaucoup plus rapide)")
-    ap.add_argument("--idle", type=int, default=0, help="arrêt si ni exploration ni sauvetage ne progresse pendant N pas")
+    ap.add_argument("--idle", type=int, default=200, help="arrêt quand tous les drones vivants sont rentrés dans la zone "
+                    "de retour et que rien ne progresse pendant N pas (0 : jamais, la partie va jusqu'à sa limite)")
     ap.add_argument("--tag", default="run")
     ap.add_argument("--bb", action="store_true", help="boîte noire : état interne de chaque drone à chaque pas (bb_*.npz)")
     ap.add_argument("--bb-lidar", type=int, default=5, help="lidar complet tous les N pas (0 = jamais)")
