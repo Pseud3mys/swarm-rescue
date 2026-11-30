@@ -57,4 +57,5 @@ class DebugMixin:
             heard=len(self.gossip.heard), fresh=sum(1 for a in w.others() if t - a.t <= 10),
             wounded_seen=sum(1 for o in w.objects_view(ObjKind.WOUNDED) if o.state == ObjState.SEEN),
             unshared=int(getattr(self, "unshared", 0)),
-            ms_est=1e3 * dts[0], ms_map=1e3 * dts[1], ms_plan=1e3 * dts[2], ms_ctl=1e3 * dts[3])
+            ms_est=1e3 * dts[0], ms_map=1e3 * dts[1], ms_plan=1e3 * dts[2], ms_ctl=1e3 * dts[3],
+            **{"tm_" + k: v for k, v in getattr(self, "tm", {}).items()})

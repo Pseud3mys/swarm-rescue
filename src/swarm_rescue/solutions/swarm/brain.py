@@ -155,7 +155,15 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self._t_now = t
         T = time.perf_counter
         t0 = T()
+        tm = self.tm = {}                            # minutage fin de ce pas (ms par section, boîte noire)
+        _lt = [t0]
+
+        def lap(name):
+            now = T()
+            tm[name] = tm.get(name, 0.0) + 1e3 * (now - _lt[0])
+            _lt[0] = now
         self.gossip.ingest(extract_packets(f.inbox), t)
+        lap("radio_in")
 
         # ---- estimation
         self.ekf.predict(f.odom, f.gps is not None, f.compass is not None,
@@ -166,16 +174,21 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self.ekf.update_compass(f.compass)
         if not self.ekf.initialized:
             return Command()
+        lap("ekf")
         # amers : recalage dès qu'un coin connu est revu sans GPS ; avec GPS, entretien + recalage sur les coins convergés
         if f.lidar is not None and t % (2 if f.gps is None else 4) == 0:
             self.landmarks.process(t, f.lidar, f.angles)
+        lap("amers")
         pose = self.ekf.pose()
         self.tracker.update(t, pose, f.semantic, f.lidar, f.angles)
+        lap("suivi_drones")
         if p.kill_detect:                            # à chaque pas : une épave doit être reconnue avant qu'on y arrive
             self._detect_kills(t, pose, f)
         self._nocom_watch(t, pose, f)
+        lap("zones")
         if t % 20 == 0:
             self._narrow_mask(t)                     # goulots (keypoints) : passage, debug
+        lap("passages")
         if self.theta_ref is None:
             self.theta_ref = pose.theta
         t1 = T()
@@ -193,15 +206,18 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
             # GPS, ma carte quand le cap est vraiment incertain (en portant : odomètre seul, ~1°/pas)
             gps_mode = f.gps is not None
             use_own = not gps_mode and math.sqrt(max(float(pose.cov[2, 2]), 0.0)) > math.radians(p.sm_own_min_sth)
+            lap("perception")
             if p.sm_enabled and (use_own or t % p.sm_pose_period == 0):
                 fix = self.matcher.match(t, pose, f.lidar, f.angles, mask, compass_ok=f.compass is not None,
                                          want_pose=t % p.sm_pose_period == 0, use_own=use_own)
                 if fix is not None and (self.ekf.update_pose(fix[1], fix[2]) if fix[0] == "pose"
                                         else self.ekf.update_heading(fix[1], fix[2])):
                     pose = self.ekf.pose()
+            lap("recalage_carte")
             if self._moved_since_scan(pose, t):
                 if self.scan.integrate(pose, f.lidar, f.angles, mask) > 0:
                     self._last_int = (pose.x, pose.y, pose.theta, t)
+            lap("carte_lidar")
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
             if pose.sigma < p.max_pose_sigma_for_mapping:
                 self._mark_near(pose.pos)
@@ -219,12 +235,14 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
                         self._mark_near((x, y))
                 self._mark_near(a.pos)
                 self._near_t[a.origin] = a.t
+        lap("couverture")
         seen = observe_semantic(w, pose, f.semantic, t, p)
         self._wounded_landmarks(t, f, seen)
         if t % 2 == 1:
             self._check_vanished(t, pose, f, seen)
         if t % 20 == 0:
             self._clear_phantoms()
+        lap("semantique")
         t2 = T()
 
         # ---- mission / chemin
@@ -311,7 +329,9 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         t3 = T()
 
         # ---- asservissement
+        lap("decision")
         cmd = self._control(t, pose, f, seen)
+        lap("controle")
         self.last_cmd = cmd
         t4 = T()
 
@@ -324,6 +344,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
                        tuple((round(float(e[2][0]), 1), round(float(e[2][1]), 1), e[1]) for e in self._wreck
                              if e[1] - e[0] >= 20 and self._still(e)))
         self._packet = self.gossip.build_packet(t)
+        lap("radio_out")
         self.monitor.observe(self, t)
         for k, a, b in (("est", t0, t1), ("map", t1, t2), ("plan", t2, t3), ("ctl", t3, t4)):
             self.timing[k] += b - a
