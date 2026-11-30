@@ -186,6 +186,9 @@ class Params:
     anon_one_yields: bool = False      # sans radio : un seul cède (porteur vu, sinon départage par les positions) ; non :
                                        # les deux cèdent (moins de chocs mesuré, cf. debug_export/LISEZMOI.txt)
     anon_pass_speed: float = 1.5       # px/pas : sans radio, celui qui ne cède pas ralentit le temps de se croiser
+    yield_closing: bool = True         # on ne cède qu'à un drone dont on se rapproche (pas s'il s'éloigne, ni s'il est
+                                       # derrière moi plus lent dans le même sens, ni s'il est loin sans me rejoindre)
+    yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger

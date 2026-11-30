@@ -61,6 +61,16 @@ def _point_at(P: np.ndarray, s: float) -> np.ndarray:
 _AXES = (np.array((1.0, 0.0)), np.array((0.0, 1.0)), np.array((1.0, 1.0)) / math.sqrt(2), np.array((1.0, -1.0)) / math.sqrt(2))
 
 
+def _closing(d, p) -> bool:
+    """On se rapproche-t-il vraiment ? d = distances prévues (pas 0, 4, 8, ...). Non si la plus courte distance à venir
+    n'est pas nettement plus courte qu'aujourd'hui : on s'éloigne (sens opposés, déjà croisés), ou je suis devant et
+    plus rapide dans le même sens, ou un drone loin ne fait que traverser ma route plus tard sans me rejoindre.
+    Céder alors ne sert à rien et coûte un arrêt (13 % du temps des drones « rangés » sur la carte 01)."""
+    if not p.yield_closing:
+        return True
+    return float(d[1:].min()) < float(d[0]) - p.yield_closing_px
+
+
 def _i_yield(d) -> bool:
     """Départage sans identité : d = ma position - la sienne. Axe fixe le plus aligné avec d ; je cède si je suis du côté
     positif. Deux axes voisins (45°) donnent le même signe près de leur frontière : la décision ne change pas."""
@@ -136,6 +146,10 @@ class AvoidMixin:
                 if float((ap - pose.pos) @ my_dir) > 0 and d[0] < 60.0:
                     out.append((0, a.origin, None, sep, ap))   # même sens, devant moi : je le suis
                 continue
+            if not _closing(d, p):
+                continue                                       # on s'éloigne déjà (ou il ne fait que croiser ma route
+                                                               # plus tard) : céder ne sert à rien. Après la file d'attente
+                                                               # (même sens, même vitesse : distance constante, je le suis)
             a_eta = (a.route[-1].eta - t) if a.route else 1e9
             if not self._rank_first(my_prio, my_eta, self._prio(a.mission.kind), a_eta, a.origin):
                 continue                                       # c'est à lui de céder
@@ -154,8 +168,8 @@ class AvoidMixin:
                     continue                                   # connu par message, ou immobile
                 theirs = np.array([tr.pos + tr.vel * k for k in ks])
                 d = np.linalg.norm(mine - theirs, axis=1)
-                if d[1:].min() >= p.yield_sep + p.yield_sep_carry:
-                    continue                                   # pas de collision prévue
+                if d[1:].min() >= p.yield_sep + p.yield_sep_carry or not _closing(d, p):
+                    continue                                   # pas de collision prévue, ou on s'éloigne déjà
                 # par défaut (anon_one_yields = False) : je cède à tout drone vu qui bouge (le porteur, lui, ne cède
                 # jamais : f.carrying plus haut). Les deux qui se croisent cèdent : le moins de chocs mesuré (F01 sans
                 # radio : 58 pv contre 110 à 207 avec un seul qui cède, repéré trop tard sans radio).

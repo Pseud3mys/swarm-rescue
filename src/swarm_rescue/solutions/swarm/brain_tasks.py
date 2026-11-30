@@ -42,9 +42,17 @@ class TasksMixin:
         Rien à prendre : je reste en place si je relie deux parties du réseau radio (relais émergent), sinon base."""
         p, w = self.p, self.world
         if recompute or self._task_list is None:
-            extra = self._agent_cost(t, pose)
+            # deux grilles : le CHOIX de la tâche (enchère) compte les autres drones ; la ROUTE vers elle, non (guide
+            # stable, cf. route_agent_cost ; les autres : évitement local). Une seule si les deux coûts sont égaux.
+            extra = self._agent_cost(t, pose, route=False)
             grid = PlanGrid(w, p, pose.pos, extra_cost=extra)
             grid.solve()
+            rextra = self._agent_cost(t, pose)
+            if rextra is extra:
+                rgrid = grid
+            else:
+                rgrid = PlanGrid(w, p, pose.pos, extra_cost=rextra)
+                rgrid.solve()
             net = build_network(w, t, fresh=p.lease, link_range=0.0)      # graphe radio réellement entendu
             lst = tasks_mod.build(w, grid, p, self.planner._banned, t,
                                   tasks_mod.claims(w.others(), self.me, t, p.lease), net, self.me)
@@ -87,9 +95,9 @@ class TasksMixin:
                     pref += p.cut_penalty / links                # partir couperait le réseau (préférence, pas enchère)
                 out.append((pref - (p.claim_margin if tid == self._task else 0.0), c, tid, m))
             out.sort(key=lambda x: (x[0], x[2]))
-            self._task_list, self._task_grid, self._task_cut = out, grid, cut
+            self._task_list, self._task_grid, self._task_rgrid, self._task_cut = out, grid, rgrid, cut
         book = tasks_mod.claims(w.others(), self.me, t, p.lease)
-        grid = self._task_grid
+        grid = self._task_rgrid                       # routes : grille sans les autres drones (le choix est fait)
         # engagement (CBBA) : je garde ma tâche tant qu'elle existe et qu'on ne me surenchérit pas, au lieu de passer à
         # une autre qui paraît un peu meilleure (blessé abandonné pour une zone, changements de tâche incessants)
         # (une zone à explorer n'engage pas : l'exploration se reprend à tout moment, un blessé apparu passe devant si

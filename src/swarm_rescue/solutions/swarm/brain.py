@@ -102,7 +102,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._task_bid = None                    # (coût au choix, chemin restant au choix)
         self._narrow = None                      # (pas, masque des cellules « un drone ») : voie unique
         self._lost_t = None                      # pas où ma tâche a été vue perdue (reprise au contrôle suivant)
-        self._task_list = self._task_grid = None
+        self._task_list = self._task_grid = self._task_rgrid = None
         self._task_cut = False
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
@@ -370,11 +370,14 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         comp = next((c for c in net.components() if self.me in c), {self.me})
         return articulation_points(net, comp)
 
-    def _agent_cost(self, t, pose, carrying: bool = False):
+    def _agent_cost(self, t, pose, carrying: bool = False, route: bool = True):
         """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents),
-        plus, sans blessé, les voies des porteurs (carrier_lanes, brain_avoid)."""
+        plus, sans blessé, les voies des porteurs (carrier_lanes, brain_avoid).
+        route=False : pour CHOISIR une tâche (coût de chemin = enchère). Le surcoût y reste toujours : il écarte un
+        explorateur des zones déjà proches d'un autre ; sans lui, deux drones se disputent la même zone et basculent.
+        route_agent_cost ne concerne que le tracé de la route."""
         w, p = self.world, self.p
-        if not p.route_agent_cost:
+        if route and not p.route_agent_cost:
             extra = None                       # route = guide stable (carte, sens de circulation) ; les autres drones :
                                                # évitement local (brain_avoid). Sinon les routes se poursuivaient.
         elif p.route_avoid_radius > 0.0:
