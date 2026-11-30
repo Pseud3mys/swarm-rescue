@@ -116,6 +116,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
+        self._home_grid_c = None        # (pas, PlanGrid depuis la zone de retour) : départ de fin de partie
         self.carry_log = []             # portages : grandeurs connues au départ + durée réelle (perf/carry_pred.py)
         self._carry_pred = None         # portage en cours : {"t0": ..., grandeurs de traffic.route_features}
         self._shared_cells = 0          # cases connues de ma carte à mon dernier contact radio
@@ -442,10 +443,25 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, PlanModeMixin, Debu
         p = self.p
         if self.t_limit is None or self._home_xy is None or t < self.t_limit - p.home_window:
             return False
-        G = self.team.grid
+        G = self.team.grid                               # mode plan : grille d'équipe (depuis la zone de retour)
+        if G is None:                                    # mode tasks : elle n'est pas calculée, on fait la nôtre
+            G = self._home_grid(t)
         r = G.route_to(pose.pos, t, p.v_cruise) if G is not None else None
         L = r.length if r is not None else 1.5 * float(np.linalg.norm(pose.pos - self._home_xy))
         return t + L / (p.home_speed_frac * p.v_cruise) + p.home_margin >= self.t_limit
+
+    def _home_grid(self, t):
+        """Distances depuis la ZONE DE RETOUR (comme la grille d'équipe du mode plan), recalculées tous les 100 pas.
+        Pas depuis le centre de secours : son intérieur, inconnu, forme une poche fermée dont le calcul ne sort pas.
+        Appelée seulement pendant la fenêtre de fin de partie : rien à payer le reste du temps."""
+        if self._home_grid_c is None or t - self._home_grid_c[0] >= 100:
+            home = self.planner.home()
+            if home is None:
+                home = self._home_xy
+            g = PlanGrid(self.world, self.p, np.asarray(home, float), extra_cost=None, free_start=False)
+            g.solve()
+            self._home_grid_c = (t - 10 * (self.me % 10), g)   # décalé selon le drone : pas tous au même pas
+        return self._home_grid_c[1]
 
     def _route_blocked(self, pose) -> bool:
         """Les 150 prochains px de la route traversent-ils un obstacle connu ?"""
