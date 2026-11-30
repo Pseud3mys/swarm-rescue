@@ -108,6 +108,9 @@ class AvoidMixin:
                 continue
             if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
                 continue                                       # on ne fuit pas celui qu'on rejoint
+            if float(np.linalg.norm(a.vel)) < p.yield_min_speed:
+                continue                                       # immobile (il attend) : un obstacle, pas un drone qui vient
+                                                               # (sa route annoncée, figée, le ferait croire en marche)
             theirs = self._their_future(t, a, ks)
             carry = f.carrying or a.mission.kind in (MissionKind.CARRY, MissionKind.DROP)
             sep = p.yield_sep + (p.yield_sep_carry if carry else 0.0)
@@ -128,8 +131,9 @@ class AvoidMixin:
             out.append((k_hit, a.origin, theirs, sep, ap))
         if not f.carrying:                                     # drones vus sans message (zone sans radio)
             for tr in self.tracker.visible(t):
-                if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh):
-                    continue
+                if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh) \
+                        or float(np.linalg.norm(tr.vel)) < p.yield_min_speed:
+                    continue                                   # connu par message, ou immobile
                 theirs = np.array([tr.pos + tr.vel * k for k in ks])
                 d = np.linalg.norm(mine - theirs, axis=1)
                 if d[1:].min() < p.yield_sep + p.yield_sep_carry:      # sans identité : il porte peut-être

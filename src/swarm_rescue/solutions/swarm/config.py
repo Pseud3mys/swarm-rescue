@@ -181,6 +181,7 @@ class Params:
     yield_sep: float = 26.0            # px : distance minimale prévue sous laquelle il y a conflit (2 rayons + marge)
     yield_sep_carry: float = 18.0      # px : en plus si l'un des deux porte (le blessé traîné)
     yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
+    yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
@@ -191,7 +192,7 @@ class Params:
     lane_px: float = 24.0              # px : demi-largeur de la voie d'un porteur
     lane_horizon: int = 300            # pas : routes des porteurs prises en compte
     # ---- recherche des blessés mobiles (brain_tasks._search)
-    search_idle: bool = True           # sans tâche : revoir les blocs vus il y a longtemps (blessés mobiles)
+    search_idle: bool = False          # (paquet A, à revoir) sans tâche : revoir les blocs vus il y a longtemps (blessés mobiles)
     search_cell: float = 120.0         # px : taille d'un bloc de recherche
     search_stale: int = 600            # pas : un bloc vu depuis plus longtemps redevient intéressant
     search_gain: float = 1.0           # px de préférence par pas d'ancienneté
