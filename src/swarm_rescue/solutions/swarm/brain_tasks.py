@@ -121,7 +121,12 @@ class TasksMixin:
         # place de parking : MA place de départ (dans la zone de retour, une par drone) plutôt que le centre de la zone,
         # où tous les drones sans tâche s'agglutinaient
         home = self._home_xy if self._home_xy is not None else self.planner.home()
-        goal = pose.pos if (self._task_cut or home is None) else home
+        # poste de relais (je relie deux parties du réseau radio) seulement si quelqu'un travaille encore dehors : un drone
+        # entendu en mission (exploration, va-chercher, porteur, dépose, suiveur). Sinon (tout est fini, personne en
+        # route ni qui arrive) je rentre me garer : un relais resté dehors empêchait la fin de partie (M02 : 3 400 pas)
+        busy = any(a.mission.kind in (MissionKind.EXPLORE, MissionKind.GOTO_WOUNDED, MissionKind.CARRY, MissionKind.DROP,
+                                      MissionKind.FOLLOW) for a in self.world.others() if t - a.t <= p.lease)
+        goal = pose.pos if ((self._task_cut and busy) or home is None) else home
         goal = self._park_spot(t, np.asarray(goal, float), grid)   # pas sur le chemin d'un porteur qui arrive
         r = grid.route_to(goal, t, self._speed(False))
         self._set_route(t, Mission(MissionKind.RELAY, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")

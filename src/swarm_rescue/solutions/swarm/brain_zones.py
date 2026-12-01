@@ -162,14 +162,17 @@ class ZonesMixin:
                        disques=sorted((k, v) for k, v in known.items()), provisoires=sorted(prov))
 
     def _at_nocom_gate(self, xy) -> bool:
-        """Devant une entrée connue de zone sans radio, ou juste derrière : un drone vivant s'y tait aussi (en entrant,
-        ou en faisant demi-tour pour annoncer l'entrée). Une épave possible n'y est pas crédible ; vérifié à chaque pas,
-        aussi pour les épaves déjà vues ou reçues (l'entrée est souvent connue APRÈS : publiée par celui qui ressort)."""
-        p = self.p
+        """Dans la bulle d'une entrée de zone sans radio confirmée : la même que la bulle orange d'une coupure (55 px
+        autour du point à 50 px après l'entrée, dans le sens d'entrée) ; un drone vivant s'y tait aussi, en entrant ou
+        en faisant demi-tour. Une épave possible n'y est pas crédible ; vérifié à chaque pas, aussi pour les épaves déjà
+        vues ou reçues (l'entrée est souvent connue APRÈS : publiée par celui qui ressort). Avant : rectangle de
+        nocom_range (300 px) ; il couvrait la zone mortelle voisine (M02 : épave à 200 px de l'entrée levée, 4 morts).
+        Pas « dans la zone d'après la topologie » : la région de la zone mortelle voisine y était comptée."""
         sg = set(getattr(self.world, "suspect_gates", ()))
-        return any(-80.0 < (xy[0] - g[0]) * g[2] + (xy[1] - g[1]) * g[3] < p.nocom_range
-                   and abs((xy[0] - g[0]) * g[3] - (xy[1] - g[1]) * g[2]) < p.nocom_range
-                   for g in self.world.nocom_gates() if g not in sg)
+        if any(math.hypot(xy[0] - g[0] - 50.0 * g[2], xy[1] - g[1] - 50.0 * g[3]) < 55.0
+               for g in self.world.nocom_gates() if g not in sg):
+            return True
+        return False
 
     def _alive_at(self, x, y, r, since, until=None) -> bool:
         """Preuve de vie : un drone VIVANT a été à moins de r px de (x, y) entre les pas `since` et `until` (traces

@@ -44,7 +44,7 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Trace partagée | `brain.step` (`_trail`, `_near_t`), `AgentState.trail` | amas suspects approchés marqués pour tout l'essaim, même hors réseau | visites inutiles 25 -> 14 |
 | Parking (mode tasks) | `brain._tasks_assign` | sans tâche : SA place de départ (plus d'agglutinement) | |
 | Règle d'arbitrage unique | `tasks.mine` / `tasks.claims` | coût de chemin jusqu'à CETTE tâche, puis id ; tenant gardé sauf battu, `claim_margin` pour prendre ; bail `lease` ; enchère qui monte si le drone n'avance plus | utilisée aussi par `_resolve_conflicts` en mode plan (blessé, dépose, suiveur) ; voies du mode plan : encore `_refresh_explore` |
-| Point d'articulation du réseau radio | `network.articulation_points`, `brain._real_cut` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode tasks) partir loin coûte à un drone qui relie deux parties ; sans tâche, il reste en place : relais émergent | |
+| Point d'articulation du réseau radio | `network.articulation_points`, `brain._real_cut` (liens `heard` des états < `lease` pas), `cut_penalty` | (mode tasks) partir loin coûte à un drone qui relie deux parties ; sans tâche, il reste en place : relais émergent, seulement tant qu'un drone entendu travaille encore (exploration, va-chercher, porteur, dépose, suiveur) ; sinon il rentre se garer (un relais resté dehors empêchait la fin de partie) | |
 
 ## Zones spéciales (détail : `ZONES.md`)
 
