@@ -207,23 +207,57 @@ class PathFollower:
         Glisser : si la contrainte enlève presque toute la vitesse voulue (je vise un mur : coin, point visé mal placé,
         erreur de position ou de cap), la même vitesse est réorientée LE LONG de l'obstacle, du côté le plus proche de la
         direction voulue, puis contrainte à nouveau (au lieu de rester figé contre le mur : porteurs bloqués 50 à 130 pas
-        dans les coins). Tout est lu au lidar, dans le repère du drone : robuste à une erreur de position."""
+        dans les coins). Tout est lu au lidar, dans le repère du drone : robuste à une erreur de position.
+        Murs de côté : un point hors de la bande que le corps va balayer (à plus de SWEEP px de l'axe de la marche) ne
+        limite que la vitesse DE CÔTÉ vers lui, pas la marche (avant : les rayons obliques voyaient « s'approcher » du mur
+        d'un couloir qu'on longe : 0,6 px/pas). Passage étroit (obstacles des deux côtés à ma hauteur) : la distance de
+        garde se réduit à la marge réelle (corps + la moitié du jeu), sinon 20 px de chaque côté dans 39 px de large."""
         p = self.p
         r = np.asarray(ranges, float)
         near = np.isfinite(r) & (r < p.brake_look)
         rays = [(np.array((math.cos(a), math.sin(a))), float(ri)) for a, ri in zip(np.asarray(angles)[near] + pose.theta, r[near])]
 
+        BODY, SWEEP = 12.0, 14.0                       # px : demi-côté du corps, demi-largeur balayée (corps + 2)
+        v0 = np.asarray(v, float)
+        s0 = float(np.linalg.norm(v0))
+        u = v0 / s0 if s0 > 0.3 else None              # sens de marche voulu
+        side = None if u is None else np.array((-u[1], u[0]))
+        guard = p.guard_dist
+        if u is not None:
+            # obstacles à ma hauteur de chaque côté : largeur réelle du passage
+            lr = [min((abs(ri * float(n @ side)) for n, ri in rays
+                       if abs(ri * float(n @ u)) < BODY and float(n @ side) * k > 0.0), default=None) for k in (1.0, -1.0)]
+            if lr[0] is not None and lr[1] is not None:
+                half = 0.5 * (lr[0] + lr[1])
+                guard = min(guard, max(BODY + 1.0, BODY + 0.5 * (half - BODY)))
+        # un côté n'est un mur « longé » que si ses points hors de la bande forment une droite parallèle à la marche
+        # (à 20° près, résidu < 4 px, bruit du lidar compris) ; un mur en biais ou des obstacles épars restent freinés
+        # comme avant
+        parallel = set()
+        if u is not None:
+            pts = [(ri * float(n @ u), ri * float(n @ side)) for n, ri in rays]
+            for k in (1.0, -1.0):
+                S = np.array([q for q in pts if q[1] * k >= SWEEP], float)
+                if len(S) >= 5 and np.ptp(S[:, 0]) >= 20.0:
+                    slope, off = np.polyfit(S[:, 0], S[:, 1], 1)
+                    if abs(slope) < 0.36 and float(np.sqrt(np.mean((S[:, 1] - slope * S[:, 0] - off) ** 2))) < 4.0:
+                        parallel.add(k)
+        limits = []                                    # (direction, distance restante)
+        for n, ri in rays:
+            lat = 0.0 if u is None else ri * float(n @ side)
+            if abs(lat) >= SWEEP and (1.0 if lat > 0.0 else -1.0) in parallel:
+                limits.append((side if lat > 0.0 else -side, abs(lat) - guard))
+            else:
+                limits.append((n, ri - guard))
+
         def constrain(v):
-            for n, ri in rays:
-                room = ri - p.guard_dist
-                allowed = stop_speed(room, p.ctl_lag, a_b * p.brake_use) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
+            for n, room in limits:
+                allowed = stop_speed(room, p.ctl_lag, a_b * p.brake_use) if room > 0.0 else -p.guard_push * (-room) / guard
                 toward = float(v @ n)
                 if toward > allowed:
                     v = v - (toward - allowed) * n
             return v
 
-        v0 = np.asarray(v, float)
-        s0 = float(np.linalg.norm(v0))
         v = constrain(v0)
         if s0 > 0.5 and float(np.linalg.norm(v)) < p.slide_frac * s0 and rays:
             # normale moyenne des obstacles proches (pondérée par la proximité) ; tangente du côté de la vitesse voulue
