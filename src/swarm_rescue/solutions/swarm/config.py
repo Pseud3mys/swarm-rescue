@@ -200,6 +200,8 @@ class Params:
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
+    drop_queue_place: bool = False     # file de dépose : deux porteurs à moins de 150 px du centre de secours, le second
+                                       # attend à une place (False : il ralentit ou suit, comme partout)
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
     prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé

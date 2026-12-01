@@ -35,14 +35,14 @@ class MissionPlanner:
         h = self.w.objects_view(ObjKind.RETURN_AREA)
         return np.array(h[0].pos) if h else None
 
-    def return_box(self) -> Optional[tuple]:
+    def return_box(self, margin: float = 20.0) -> Optional[tuple]:
         """Zone de retour approchée : boîte des positions de départ de tous les drones (tous partent dedans ; chaque
-        drone publie la sienne, objet RETURN_AREA), élargie de 20 px. None si inconnue."""
+        drone publie la sienne, objet RETURN_AREA), élargie de `margin` px. None si inconnue."""
         pts = [o.pos for o in self.w.objects.values() if o.kind == ObjKind.RETURN_AREA]
         if not pts:
             return None
         P = np.array(pts, float)
-        return P.min(axis=0) - 20.0, P.max(axis=0) + 20.0
+        return P.min(axis=0) - margin, P.max(axis=0) + margin
 
     def rescue_point(self) -> Optional[np.ndarray]:
         r = self.w.objects_view(ObjKind.RESCUE_CENTER)

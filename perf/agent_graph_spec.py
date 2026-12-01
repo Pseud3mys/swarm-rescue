@@ -352,7 +352,8 @@ FLUX_NODES = [
               "à rejoindre seulement si le croisement est impossible (largeur entre les murs lue sur la carte). Dépose : "
               "ordre de passage par la priorité (radio), le second ralentit. De côté : le moins prioritaire ralentit pour passer après. Drone garé ou immobile sur mon "
               "chemin : contourné par la droite (un drone vivant n'est jamais un obstacle à attendre). Priorité : "
-              "porteur > dépose > explorateur > va-chercher > relais, puis le plus près de son but, puis l'identifiant.",
+              "porteur > dépose > retour (fin de partie) > explorateur > va-chercher > relais, puis le plus près de son "
+              "but, puis l'identifiant.",
          refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",
                "brain_avoid.AvoidMixin._rank_first", "brain_avoid.AvoidMixin._my_future",
                "brain_avoid.AvoidMixin._their_path", "brain_avoid.AvoidMixin._right_dir",
@@ -393,7 +394,7 @@ FLUX_NODES = [
                "controller.PathFollower._clearance_cap", "controller.PathFollower._brake_guard",
                "controller.PathFollower.remaining", "controller.PathFollower.set_route"],
          params=["lookahead", "lookahead_min", "lookahead_time", "v_cruise", "brake_frac", "guard_dist", "slide_frac",
-                 "tow_lat_ratio"]),
+                 "tow_lat_ratio", "tow_max_err"]),
     # ---------------------------------------------------------------- sortie
     dict(id="command", lane="sortie", kind="output", title="Commande", sub="forward · lateral · rotation · grasper",
          text="Renvoyée au simulateur. Gardée comme last_cmd : la prédiction de l'EKF du pas suivant l'utilise.",
@@ -514,7 +515,8 @@ DEC_NODES = [
             "pas : elle est bannie 300 pas pour moi et la réévaluation périodique choisit la suivante.", 9),
 
     dict(id="b_homing", lane="branches", kind="decide", title="Fin de partie", sub="_homing, sans blessé",
-         text="Route vers ma place de départ (décalée si un porteur passe), gonflage normal puis serré.",
+         text="Route vers ma place de départ (décalée si un porteur passe, mais seulement dans la boîte des positions "
+              "de départ : rester DANS la zone de retour), gonflage normal puis serré.",
          refs=["brain.Brain._park_spot"], markers=[{"kind": "src", "value": "homing"}]),
     dict(id="b_drop", lane="branches", kind="decide", title="Dépose en cours", sub="mission DROP",
          text="Aller au blessé (sans lui) ou au point de dépose (avec). Blessé disparu ou cible bannie → IDLE. "

@@ -1,24 +1,26 @@
 """Évitement : rencontres entre drones (serrer à droite, place si impossible, ralentir), file, routes selon le rôle.
 
-Un contact (mur, boîte ou drone) coûte 1 point de vie, quelle que soit la vitesse (au plus 1 par 30 pas). Les chocs
-mesurés venaient presque tous des murs, pendant des esquives : trop de drones esquivaient à la fois, quelques pas à
-peine, dans une direction choisie sans regarder la place. Trois étages :
+Un contact (mur, boîte ou drone) coûte 1 point de vie, quelle que soit la vitesse (au plus 1 par 30 pas). Un drone
+vivant n'est jamais un obstacle à attendre : chacun continue vers sa cible. Mêmes règles partout (base, couloir, sans
+radio) :
 
-  1. DEUX QUESTIONS, les mêmes partout (base, couloir, sans radio), sans cas particuliers :
-     a. suis-je sur le CHEMIN d'un drone prioritaire (_conflicts) ? Son chemin restant, parcouru à sa vitesse NORMALE
-        (un porteur bloqué par moi reste à laisser passer) ; priorité : porteur > dépose > explorateur / suiveur >
-        va-chercher > relais, puis le plus près de son but, puis l'identifiant. Je lui laisse la place ;
-     b. quelqu'un devant moi sur MA route (_keep_distance) ? Je règle ma vitesse sur lui, quel que soit son rôle
-        (file d'attente, drone arrêté, même sens). S'il me bloque et qu'il est moins prioritaire, c'est lui qui cède (a).
-  2. OÙ SE RANGER. Place hors des chemins de tous ceux à qui je cède, à distance des murs, hors des passages étroits,
-     pas collée à un autre drone, atteignable sur la carte locale ; on y reste tant qu'on est sur leur chemin. Sans
-     place à portée : deux fois plus loin ; sinon j'avance devant lui le long de son chemin, au moins à sa vitesse.
-  3. ROUTES SELON LE RÔLE. Coût de proximité des murs plus court sans blessé (routes plus directes) ; voies des
-     porteurs : les drones sans blessé paient un surcoût dans les passages étroits que traverseront les porteurs.
+  1. RENCONTRES (_conflicts) : son chemin restant (route annoncée, sinon sa trace) à sa vitesse NORMALE, et le mien ;
+     rencontre s'ils passent à moins du contact réel + marge (prudence). Priorité : porteur > dépose > explorateur /
+     suiveur > va-chercher > relais (retour de fin de partie : juste après la dépose), puis le plus près de son
+     but, puis l'identifiant.
+       - en face, ou un plus prioritaire me rattrape : les DEUX serrent à droite (_right_dir) ; si se croiser est
+         impossible (_can_pass, largeur entre les murs de la carte), le moins prioritaire va à une place (_yield_place) ;
+       - de côté : le moins prioritaire ralentit pour passer après (_cross_cap) ;
+       - drone garé ou immobile sur mon chemin : je le contourne par la droite (_around).
+     Pas en route moi-même (garé, arrivé) : ni serrer ni contourner (stationnement : brain_motion._park_spot).
+  2. FILE (_keep_distance) : un drone qui veut aller dans MON sens, devant moi sur ma route : je règle ma vitesse sur
+     lui (sa vitesse + celle qui permet encore de s'arrêter avant le contact).
+  3. ROUTES SELON LE RÔLE : coût de proximité des murs plus long en portant (_grid_params) ; voies des porteurs
+     (_lane_cost, désactivé).
 
-Même drone suivi par les capteurs sans message (zone sans radio) : il est traité comme un drone sans identité ; je lui
-cède si je ne porte pas (les deux peuvent se ranger, c'est sans danger). Le garde-fou contre les murs (aucune commande
-vers un obstacle trop proche) est dans le contrôleur (controller.py, _brake_guard : freinage selon la distance).
+Drone suivi par les capteurs sans message (zone sans radio) : sa direction voulue = sa vitesse, sinon sa trace ; un
+porteur (son blessé vu collé à lui) est prioritaire ; deux drones sans blessé serrent tous deux à droite. Le freinage
+devant les murs et les drones (lidar) est dans le contrôleur (controller.py, _brake_guard).
 """
 from __future__ import annotations
 
@@ -112,8 +114,8 @@ class AvoidMixin:
 
     def _their_path(self, a) -> Optional[np.ndarray]:
         """Chemin restant d'un drone qui annonce son état : sa position puis les points de sa route encore devant lui,
-        coupé à yield_sweep_len px. None : pas de route, ou presque arrivé (garé, en attente) : un obstacle, pas un
-        drone qui doit passer."""
+        coupé à yield_sweep_len px. None : pas de route, ou presque arrivé (garé, en attente) : pas de direction de
+        marche (contourné par la droite, _around)."""
         pts = [(w.x, w.y) for w in a.route if w.eta >= a.t]
         if not pts:
             return None
@@ -151,7 +153,8 @@ class AvoidMixin:
             (self._cross_cap), sans quitter sa route ;
           - DEVANT moi dans mon sens : pas ici (_keep_distance : je règle ma vitesse sur lui).
         Dépose (porteurs qui convergent vers le centre de secours) : même règle ; le second ralentit (de côté) ou suit
-        (même sens, _keep_distance) ; pas de place.
+        (même sens, _keep_distance) ; pas de place. Variante drop_queue_place : à moins de 150 px du centre, le second
+        porteur attend son tour à une place.
         Retour : places à rejoindre [(urgence en pas, clé, son chemin, écartement, sa pos, sa vitesse normale)]."""
         p = self.p
         ks = list(range(0, p.yield_horizon + 1, 4))
@@ -175,12 +178,19 @@ class AvoidMixin:
         def nominal(P, v):
             return np.array([_point_at(P, v * k) for k in ks])
 
-        def meet(key, ap, their_dir, d, k_hit, sep, va, sweep, i_lower, both_carry):
-            """Une rencontre prévue (d : distances prévues, k_hit : pas de la rencontre) -> serrer, place ou ralentir."""
+        def meet(key, ap, their_dir, k_hit, sep, va, sweep, i_lower, both_carry):
+            """Une rencontre prévue (k_hit : pas de la rencontre) -> serrer, place ou ralentir."""
             rel = ap - pose.pos
             head_on = my_dir is not None and their_dir is not None and float(my_dir @ their_dir) < -0.5
             from_behind = my_dir is not None and their_dir is not None and float(my_dir @ their_dir) > 0.5 \
                 and float(rel @ my_dir) < 0.0
+            if p.drop_queue_place and both_carry and rp is not None \
+                    and float(np.linalg.norm(pose.pos - np.asarray(rp, float))) < 150.0:
+                # file de dépose, variante « place » : deux porteurs près du centre de secours, le moins prioritaire
+                # attend son tour à une place (sinon : même règle que partout, le second ralentit ou suit)
+                if i_lower:
+                    out.append((k_hit, key, sweep, sep, ap, va))
+                return
             if head_on or (from_behind and i_lower):
                 if self._can_pass(pose, f, my_dir, sep):
                     self._pass.append((k_hit, ap, va, i_lower))  # on se croise : les deux serrent à droite
@@ -189,9 +199,9 @@ class AvoidMixin:
                 return
             if not i_lower:
                 return
-            # de côté (dont deux porteurs qui convergent vers le centre de secours : l'ordre de passage est la priorité,
-            # connue par radio, le plus près de son but d'abord ; le second ralentit, sans aller attendre à une place :
-            # c'était beaucoup trop lent, jusqu'à 450 pas devant la base) : je ralentis pour arriver au croisement après lui (il le dégage en k_hit + sep / va pas)
+            # de côté : je ralentis pour arriver au croisement après lui (il le dégage en k_hit + sep / va pas). Dont deux
+            # porteurs qui convergent vers le centre de secours : ordre de passage = la priorité (radio), le plus près de
+            # son but d'abord ; le second ralentit sans aller attendre à une place (drop_queue_place : variante avec place)
             D = my_v * k_hit
             v_cap = D / (k_hit + sep / max(va, 0.5) + p.safety_tau)
             self._cross_cap = v_cap if self._cross_cap is None else min(self._cross_cap, v_cap)
@@ -224,11 +234,9 @@ class AvoidMixin:
                 continue                                       # il ne passera pas par où je suis
             a_eta = (a.route[-1].eta - t) if a.route else 1e9
             i_lower = self._rank_first(my_prio, my_eta, self._prio(a.mission.kind), a_eta, a.origin)
-            if self.mission.kind == MissionKind.RETURN and not a_carry:
-                i_lower = False                                # je rentre (fin de partie) : je ne cède qu'aux porteurs
             seg = path[1] - path[0] if len(path) > 1 else np.zeros(2)
             their_dir = seg / float(np.linalg.norm(seg)) if float(np.linalg.norm(seg)) > 1e-6 else None
-            meet(a.origin, ap, their_dir, d, k_hit, sep, va, path, i_lower, f.carrying and a_carry)
+            meet(a.origin, ap, their_dir, k_hit, sep, va, path, i_lower, f.carrying and a_carry)
         if f.carrying and (p.anon_carrier_follow or blocked):
             self._anon_carriers(t, pose, f, fresh, mine, blocked, out)
         # ---- drones vus sans message (zone sans radio)
@@ -269,7 +277,7 @@ class AvoidMixin:
             k_hit = self._hit_step(d, ks, sep)
             if k_hit is None or not _closing(d, p):
                 continue
-            meet(key, np.array(tr.pos, float), their_dir, d, k_hit, sep, va, sweep, i_lower, f.carrying and his_carry)
+            meet(key, np.array(tr.pos, float), their_dir, k_hit, sep, va, sweep, i_lower, f.carrying and his_carry)
         return out
 
     def _around(self, pose, md, mine, ap, sep) -> None:
@@ -551,8 +559,9 @@ class AvoidMixin:
 
     def _yield_v3(self, t, pose, f) -> Optional[np.ndarray]:
         """Réponse aux rencontres (_conflicts) : serrer à droite (cas de base, _pass_dir), ou, si se croiser est
-        impossible, direction vers ma place / vecteur nul = attendre à ma place ; None = rien à faire. J'y reste tant que je suis sur le chemin de quelqu'un de prioritaire (pas de limite de temps : face à
-        un porteur lent, je revenais dans son passage avant qu'il soit passé). Pas de place à portée : je cherche deux
+        impossible, direction vers ma place / vecteur nul = attendre à ma place ; None = rien à faire. J'y reste tant que je suis
+        sur le chemin de quelqu'un de prioritaire (fin 3 pas après le conflit ; pas de limite de temps : face à un porteur
+        lent, je revenais dans son passage avant qu'il soit passé). Pas de place à portée : je cherche deux
         fois plus loin ; sinon j'avance devant lui le long de son chemin, au moins à sa vitesse (couloir long et étroit).
         Je m'y rends au moins aussi vite que lui. Remplit self._yield_kind (boîte noire) et self._yield_v (vitesse)."""
         p = self.p

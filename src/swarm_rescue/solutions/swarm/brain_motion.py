@@ -1,4 +1,4 @@
-"""Mouvement : asservissement (_control), évitement des drones (priorités, esquive, passages étroits, anonymes), stationnement, dégagement.
+"""Mouvement : asservissement (_control), priorités de passage, stationnement à la base, dégagement.
 
 Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'état du drone (self)."""
 from __future__ import annotations
@@ -274,13 +274,14 @@ class MotionMixin:
         self._recover_theta = _wrap_angle(pose.theta + turn) if f.carrying else None
 
     # ------------------------------------------------------------------ priorités de passage
-    def _prio(self, kind) -> int:
+    def _prio(self, kind) -> float:
         """Priorité de passage. prio_explore_first : l'explorateur passe avant le drone qui va chercher un blessé (le
-        blessé attend, la frontière ouverte non : l'exploration fait avancer toute l'équipe)."""
+        blessé attend, la frontière ouverte non : l'exploration fait avancer toute l'équipe). Retour de fin de partie :
+        après les porteurs, avant tous les autres (il doit être DANS la zone de retour à la fin ; avant, il ne cédait
+        qu'aux porteurs mais les autres le voyaient au plus bas : de côté, personne ne ralentissait)."""
         explore, goto = (3, 2) if self.p.prio_explore_first else (2, 3)
-        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.GOTO_WOUNDED: goto,
-                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RETURN: 1,
-                MissionKind.RELAY: 1}.get(kind, 0)
+        return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.RETURN: 3.5, MissionKind.GOTO_WOUNDED: goto,
+                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RELAY: 1}.get(kind, 0)
 
     def _narrow_mask(self, t) -> np.ndarray:
         """Cases étroites (keypoints : deux drones ne s'y croisent pas), recalculées tous les 20 pas ; les goulots et
@@ -341,6 +342,9 @@ class MotionMixin:
             routes = routes + self._arrival_axes(t)
         if not routes or self._route_gap(goal, routes) >= p.park_clear:
             return goal
+        # fin de partie : une place de remplacement seulement dans la boîte des positions de départ (sûrement dans la
+        # zone de retour, qui les contient toutes) ; sinon je garde ma place de départ
+        box = self.planner.return_box(margin=0.0) if self._homing else None
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
                    and a.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
@@ -351,6 +355,8 @@ class MotionMixin:
                 q = goal + rad * np.array((math.cos(a), math.sin(a)))
                 if self._route_gap(q, routes) < p.park_clear + 10.0 or any(np.linalg.norm(q - o) < p.park_gap for o in others):
                     continue
+                if box is not None and not (np.all(q >= box[0]) and np.all(q <= box[1])):
+                    continue                        # fin de partie : hors de la zone de retour
                 c = grid.cost_to(q)
                 if math.isfinite(c) and c < bc:
                     best, bc = q, c

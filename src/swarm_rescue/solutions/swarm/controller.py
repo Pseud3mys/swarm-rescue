@@ -165,7 +165,7 @@ class PathFollower:
         lat = -s * cmd_w[0] + c * cmd_w[1]
         if tow_axis is not None:
             # porteur : on se déplace surtout dans l'axe du blessé (devant ou derrière soi), peu de côté, comme un
-            # véhicule qui tracte ; un écart plus grand que tow_lat_ratio (~27°) attend que la rotation rattrape. Le cap
+            # véhicule qui tracte ; un écart plus grand que tow_lat_ratio (~60°) attend que la rotation rattrape. Le cap
             # estimé est moins précis que la position : ce rapport tolère une erreur de cap modérée
             e = np.array((math.cos(tow_axis), math.sin(tow_axis)))
             cb = np.array((fwd, lat))
