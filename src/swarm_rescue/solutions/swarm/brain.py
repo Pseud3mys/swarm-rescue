@@ -91,7 +91,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._nocom_in = None                    # porte par où je suis entré dans la zone sans radio où je suis
         self._gates: list = []                   # mes points d'entrée / sortie de zone sans radio (x, y, ux, uy)
         self._fresh: set = set()                 # voisins entendus (état récent) à mon dernier contrôle
-        self._suspects: dict = {}                # origine -> (t, x, y, ux, uy) : s'est tu d'un coup en marchant
+        self._suspects: dict = {}                # origine -> (x, y, ux, uy, t) : s'est tu d'un coup en marchant
         self._probe = None                       # zone sans radio nouvelle : ["out" | "tell", point d'entrée, u, t0]
         self._watch_until = -1
         self._unclaimed: list = []               # positions des drones vus non annoncés (épaves possibles)                   # j'observe une épave possible (_detect_kills) : arrêt

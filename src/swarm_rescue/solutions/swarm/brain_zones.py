@@ -233,23 +233,15 @@ class ZonesMixin:
                 c, r = e[2], p.kill_radius                      # zone : goutte d'eau depuis l'épave (kill_mask)
                 key = best.origin if best is not None else -1 - (int(e[2][0] // 50) % 1000) * 1000 - int(e[2][1] // 50) % 1000
                 self._kills[key] = (round(float(c[0]), 1), round(float(c[1]), 1), round(r, 1))
-                if best is not None:
-                    # il est mort là où il s'est tu (signal capté), pas là où son épave a glissé : la zone part des deux
-                    # (clé distincte : -(10**6) - origine ; ce n'est pas un drone)
-                    # Son dernier point entendu est une LIMITE : il y était vivant, la radio passait. La zone part juste
-                    # après, dans sa direction de marche (sinon vers l'épave), et ce point reste un endroit sûr.
-                    lp = np.asarray(best.pos, float)
-                    v = np.asarray(best.vel, float)
-                    if float(np.linalg.norm(v)) < 0.3:
-                        v = np.asarray(e[2], float) - lp
-                    u = v / max(float(np.linalg.norm(v)), 1e-6)
-                    sp_ = lp + 50.0 * u                         # départ : là où était la bulle de soupçon (orange)
-                    # seulement si ce point est sur la lancée de l'épave (elle glisse jusqu'à ~100 px) : sinon son dernier
-                    # point entendu est périmé (entendu loin d'ici, longtemps avant) et le disque tombait ailleurs
-                    # (fausse zone rouge à 170 px de l'épave, M02 nuit du 01/12)
-                    if math.dist(sp_, e[2]) <= 120.0:
-                        self._kills[-(10 ** 6) - best.origin] = (round(float(sp_[0]), 1), round(float(sp_[1]), 1),
-                                                                 round(r, 1))
+                # Second départ de la zone : là où il s'est TU, seulement si une coupure a été captée (soupçon : un voisin à
+                # portée radio l'a entendu se taire d'un coup, en marche ; le mien ou diffusé par un autre). La zone part
+                # juste après ce point, dans son sens de marche (la bulle orange). Sans soupçon, seule l'épave compte :
+                # son dernier point « entendu » peut être loin et ancien (fausse zone rouge à 170 px, M02 nuit du 01/12).
+                # Plusieurs témoins : le soupçon le plus récent (le plus près de la mort). Clé -(10**6) - origine.
+                sus = [s for o, s in getattr(self, "_all_sus", ()) if best is not None and o == best.origin]
+                if sus:
+                    x, y, ux, uy, _ = max(sus, key=lambda s: s[4])
+                    self._kills[-(10 ** 6) - best.origin] = (round(x + 50.0 * ux, 1), round(y + 50.0 * uy, 1), round(r, 1))
 
                 self._wreck.remove(e)
         known = dict(self._kills)
