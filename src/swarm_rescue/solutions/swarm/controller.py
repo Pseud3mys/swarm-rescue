@@ -190,7 +190,7 @@ class PathFollower:
         along = ranges[ok] * np.cos(rel[ok])
         # largeur du corridor : on ne s'inquiète que des rayons qui passent dans la largeur du drone
         lateral = np.abs(ranges[ok] * np.sin(rel[ok]))
-        blocking = lateral < (p.robot_radius + 4.0)
+        blocking = lateral < 14.0     # largeur balayée (corps 12 px + 2), comme _brake_guard : à 18, les murs d'un couloir de 39 px freinaient sans cesse
         if not blocking.any():
             return 99.0
         clear = float(along[blocking].min()) - p.wall_margin

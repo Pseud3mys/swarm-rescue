@@ -198,9 +198,12 @@ class PlanGrid:
         # demi-largeur réelle : la carte épaissit les murs d'environ une demi-case de chaque côté (map_wall_bias)
         half = hw * res + params.map_wall_bias
         o = np.clip(half - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
-        # passage à une seule voie : deux drones n'y tiennent pas côte à côte (2 x 2 rayons + 3 marges) -> pas de décalage,
-        # on reste au milieu (couloir de 39 px de la carte 01 : la voie poussait les drones à 4 px du milieu, contre un mur)
-        o = np.where(2.0 * half < 4.0 * params.robot_radius + 3.0 * params.lane_wall_gap, 0.0, o)
+        # passage à une seule voie : deux drones n'y tiennent pas côte à côte (2 x 2 rayons + 3 marges) -> PAS de voie du
+        # tout (coût ordinaire de proximité des murs, qui garde au milieu). Une voie, même de décalage nul, faisait zigzaguer
+        # la route d'une case à l'autre quand les bords sont irréguliers (perf/corridor_route.py)
+        mask &= 2.0 * half >= 4.0 * params.robot_radius + 3.0 * params.lane_wall_gap
+        if not mask.any():
+            return None
         mpx = np.maximum(hw - d, 0.0) * res
         return (mask, np.where(mask, gx / np.maximum(gn, 1e-6), 0.0), np.where(mask, gy / np.maximum(gn, 1e-6), 0.0),
                 mpx, o)
