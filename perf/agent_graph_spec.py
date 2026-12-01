@@ -265,7 +265,7 @@ FLUX_NODES = [
          refs=["brain.Brain._tasks_assign", "brain_tasks.TasksMixin._search", "brain_avoid.AvoidMixin._lane_cost",
                "brain_avoid.AvoidMixin._grid_params", "tasks.build", "tasks.wounded_id", "tasks.zone_id",
                "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
-               "brain.Brain._park_spot", "brain_motion.MotionMixin._arrival_axes", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
+               "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
          flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
                                               "frontier_size_cap", "nocom_cost", "nocom_cap"], goto="decision"),
     dict(id="plangrid", lane="decision", kind="decide", title="Coûts + Dijkstra", sub="PlanGrid sur la carte fusionnée",

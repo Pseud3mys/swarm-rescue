@@ -333,19 +333,13 @@ class MotionMixin:
         annoncée d'un porteur passe à moins de park_clear, je me gare à côté (plus proche point libre, hors des routes des
         porteurs et pas sur un autre drone) ; je reprends ma place quand plus aucun porteur n'y passe (replan suivant)."""
         p = self.p
-        carriers = self._carrier_routes(t) if p.park_make_way else []
-        routes = list(carriers)
-        # axes d'arrivée des porteurs (fixes : entrées des passages proches -> centre de secours) : on ne s'y gare pas,
-        # même sans porteur en vue (avant : on ne s'écartait qu'au dernier moment, à plusieurs, de façon désordonnée)
-        if not self._homing:
-            # (pendant la partie seulement : en fin de partie la place doit rester DANS la zone de retour, collée au
-            # centre de secours et traversée par ces axes ; deux drones finissaient juste au bord, hors zone)
-            routes = routes + self._arrival_axes(t)
+        # routes annoncées des porteurs seulement (plus d'axes d'arrivée fixes, 01/12 : rien de mesurable, et deux bugs :
+        # drones garés hors de la zone de retour)
+        routes = self._carrier_routes(t) if p.park_make_way else []
         if not routes or self._route_gap(goal, routes) >= p.park_clear:
             return goal
         # place de remplacement DANS la boîte des positions de départ (sûrement dans la zone de retour, qui les contient
-        # toutes). Hors de la boîte seulement si un porteur annonce vraiment sa route sur ma place et que rien n'est libre
-        # dedans (pas pour les axes fixes : un drone garé à 110 px hors de la zone y restait jusqu'à la fin, M02)
+        # toutes). Hors de la boîte seulement si rien n'est libre dedans, et pas en fin de partie
         box = self.planner.return_box(margin=0.0)
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
@@ -370,28 +364,9 @@ class MotionMixin:
             return best
 
         best = search(True)
-        if best is None and not self._homing and carriers and self._route_gap(goal, carriers) < p.park_clear:
-            best = search(False)                    # un porteur arrive vraiment sur ma place : je sors un moment
+        if best is None and not self._homing:
+            best = search(False)                    # un porteur arrive sur ma place et rien de libre dedans : je sors
         return goal if best is None else best
-
-    def _arrival_axes(self, t) -> list:
-        """Axes d'arrivée des porteurs à la base : segments (entrée d'un passage à moins de arrival_px du centre de
-        secours -> centre de secours). Fixes (carte topologique, passages) : les places de stationnement les évitent
-        d'avance. Recalculés tous les 100 pas."""
-        p = self.p
-        if self._axes is not None and t - self._axes[0] < 100:
-            return self._axes[1]
-        rp = self.planner.rescue_point()
-        out = []
-        if rp is not None and p.park_make_way:
-            rp = np.asarray(rp, float)
-            for c in getattr(self.world, "chokes", None) or ():
-                for e in c.entrances:
-                    e = np.asarray(e, float)
-                    if 30.0 < float(np.linalg.norm(e - rp)) < p.arrival_px:
-                        out.append(np.array([e, rp]))
-        self._axes = (t, out)
-        return out
 
     def _park_blocking(self, t, pose) -> bool:
         """Garé (sans tâche) et un porteur va passer sur moi ou sur ma place : il faut se pousser."""

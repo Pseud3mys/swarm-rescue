@@ -171,7 +171,6 @@ class Params:
     narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
     wide_px: float = 35.0              # px : demi-largeur sous laquelle un porteur ne croise pas un autre drone (keypoints)
     park_make_way: bool = True         # drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
-    arrival_px: float = 400.0          # px : entrées de passage prises comme axes d'arrivée des porteurs (stationnement)
     park_clear: float = 50.0           # px : un drone garé s'écarte si la route annoncée d'un porteur passe plus près
     park_horizon: int = 200            # pas : seuls les porteurs qui arrivent bientôt font s'écarter
     park_gap: float = 45.0             # px : une place d'écart loin des autres drones ET des places qu'ils visent
