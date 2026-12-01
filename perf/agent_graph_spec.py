@@ -345,15 +345,15 @@ FLUX_NODES = [
               "yield_hold pas. Il va se ranger sur une place libre hors du couloir de l'autre et des passages "
               "étroits et des zones rouges (Dijkstra local), sinon recule le long de sa route, sinon s'arrête. Même "
               "sens : file. Drones vus sans radio (qui bougent vraiment) : je leur cède, sauf si je porte (les deux "
-              "cèdent : le moins de chocs mesuré ; option anon_one_yields : un seul). Sans yield_v3 : règle de passage "
+              "serrent à droite). Sans yield_v3 : règle de passage "
               "et esquive d'avant.",
          refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",
                "brain_avoid.AvoidMixin._rank_first", "brain_avoid.AvoidMixin._my_future",
                "brain_avoid.AvoidMixin._their_future", "brain_avoid.AvoidMixin._yield_place",
-               "brain_avoid._dist_to_polyline", "brain_avoid._point_at", "brain_avoid._i_yield",
+               "brain_avoid._dist_to_polyline", "brain_avoid._point_at",
                "brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
                "brain.Brain._prio", "brain.Brain._my_dir", "brain._closest_on_polyline"],
-         flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak", "anon_one_yields"],
+         flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak"],
          params=["yield_horizon", "prudence", "yield_hold", "yield_search"]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
          text="On devrait avancer mais on a bougé de moins de 10 px en 60 pas : recul à l'opposé de l'obstacle le "

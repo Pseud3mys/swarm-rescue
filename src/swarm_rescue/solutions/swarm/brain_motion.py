@@ -156,6 +156,9 @@ class MotionMixin:
         self._keep_cap = None
         if p.yield_v3 and ydir is None and override_dir is None and t >= self._recover_until:
             self._keep_cap = self._keep_distance(t, pose, f)   # quelqu'un devant moi sur ma route : je règle ma vitesse
+        if p.yield_v3 and self._cross_cap is not None and t >= self._recover_until:
+            # croisement de côté avec un plus prioritaire : je ralentis pour passer après lui (sans quitter ma route)
+            self._keep_cap = self._cross_cap if self._keep_cap is None else min(self._keep_cap, self._cross_cap)
         if t < self._recover_until:
             self.ctl_mode = "dégagement"
             override_dir, override_speed, repulse = self._recover_dir, 1.0, True

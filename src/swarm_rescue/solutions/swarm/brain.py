@@ -122,6 +122,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._anon_yields = []              # [(pas, position)] mes cessions à des drones vus sans radio (boucles)
         self._yv3_pending = None       # cession prévue mais pas encore commencée (place, temps pour l'atteindre)
         self._prio_hist = {}           # drone prioritaire -> ses positions (tous les 10 pas) : avance-t-il ?
+        self._pass, self._cross_cap = [], None   # croisements en cours (serrer à droite), ralentissement de côté
         self._keep_cap = None          # vitesse maximale du pas : quelqu'un devant moi sur ma route (brain_avoid)
         self._carry_follow_until = -1   # sans radio, un autre porteur devant : je ralentis jusqu'à ce pas (brain_avoid)
         self._anon_pass_until = -1      # sans radio, je passe sans céder mais au ralenti jusqu'à ce pas (brain_avoid)

@@ -158,7 +158,9 @@ class Params:
     v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
     v_carry: float = 3.2              # px/pas en portant (max physique ~3,6) ; 2,5 -> 3,2 : fin de partie -8 à -10 %, même santé
     brake_frac: float = 0.7            # part de l'accélération max réservée au freinage
-    lookahead: float = 45.0
+    lookahead: float = 45.0            # px : point visé sur la route, au plus (ligne droite à pleine vitesse)
+    lookahead_min: float = 20.0        # px : au moins (virages lents)
+    lookahead_time: float = 8.0        # pas : point visé = vitesse prévue x ce temps
     wall_margin: float = 14.0
     brake_look: float = 60.0           # px : obstacles pris en compte par la contrainte de freinage (controller)
     guard_push: float = 1.0            # px/pas : recul quand un obstacle est plus près que guard_dist
@@ -187,10 +189,9 @@ class Params:
                                        # Toutes les marges en dérivent (safety_tau, brake_use, lat_margin, ctl_lag), via la
                                        # vitesse (réaction) et l'énergie cinétique (freinage v² / 2a)
     pred_growth: float = 0.2           # px par pas d'horizon : incertitude de la prévision
-    yield_sep_carry: float = 18.0      # px : en plus si l'un des deux porte (le blessé traîné)
+    carry_swing: float = 6.0           # px : en portant, le blessé traîné derrière n'élargit sur les côtés que de son balancement
+    carry_tail: float = 30.0           # px : longueur du blessé derrière un porteur (le suivre : écart en plus)
     yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
-    anon_one_yields: bool = False      # sans radio : un seul cède (porteur vu, sinon départage par les positions) ; non :
-                                       # les deux cèdent (moins de chocs mesuré, cf. debug_export/LISEZMOI.txt)
     anon_pass_speed: float = 1.5       # px/pas : sans radio, celui qui ne cède pas ralentit le temps de se croiser
     yield_closing: bool = True         # on ne cède qu'à un drone dont on se rapproche (pas s'il s'éloigne, ni s'il est
                                        # derrière moi plus lent dans le même sens, ni s'il est loin sans me rejoindre)

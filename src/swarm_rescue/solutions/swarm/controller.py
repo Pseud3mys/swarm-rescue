@@ -117,11 +117,6 @@ class PathFollower:
         elif self.route is not None and len(self.route) > 0 and not hold:
             proj, seg, off = self._project(pos)
             P = self.route.pts
-            carrot = self._carrot(proj, seg, p.lookahead)
-            to = carrot - pos
-            nrm = float(np.linalg.norm(to))
-            if nrm > 1e-6:
-                u = to / nrm
             s_rem = self.remaining(pos)
             vt = v_cruise
             if end_stop:
@@ -138,6 +133,16 @@ class PathFollower:
                 s_acc += float(n2)
                 if s_acc > 400:
                     break
+            # point visé : à la distance parcourue en lookahead_time pas à la vitesse PRÉVUE (virages, fin de route ; pas
+            # la vitesse mesurée, pas de rétroaction), entre lookahead_min et lookahead : loin en ligne droite (pas
+            # d'oscillation, la boucle de vitesse a du retard), près dans les virages où l'on ralentit (on garde sa voie au
+            # lieu de couper vers l'intérieur, sur la voie d'en face dans un virage à gauche)
+            look = min(p.lookahead, max(p.lookahead_min, vt * p.lookahead_time))
+            carrot = self._carrot(proj, seg, look)
+            to = carrot - pos
+            nrm = float(np.linalg.norm(to))
+            if nrm > 1e-6:
+                u = to / nrm
             # distance libre devant (lidar)
             if ranges is not None and u is not None:
                 vt = min(vt, self._clearance_cap(pose, ranges, angles, u, a_b))
