@@ -89,7 +89,7 @@ def run_job(job, a):
         return job, "ok"
     cmd = [PY, "perf/record_debug.py", "--map", m, "--seed", str(seed), "--tag", tag, "--out", a.out,
            "--steps", str(a.steps)]
-    cmd += ["--every", "4"] if video and not a.no_video else ["--no-video"]
+    cmd += ["--every", "4"] + (["--sim-video"] if getattr(a, "sim_video", False) else []) if video and not a.no_video else ["--no-video"]
     if a.bb:
         cmd += ["--bb"]
     if a.idle:

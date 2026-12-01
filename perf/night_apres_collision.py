@@ -1,11 +1,10 @@
-"""Série « après collisions » (nuit du 2026-12-01) : les 10 parties de référence avant / après (mêmes cartes, zones,
-graines que ref_apres_collision__correctifs_2026-11-30 et perf/compare_refs.py), plus trois variantes :
-  - F02 toutes zones g7 avec opp_cost (l'exploration d'abord), comme F02_full_opts de la nuit du 29/11 ;
-  - M02 toutes zones g7 avec track_precise (suivi des drones plus précis : détection des épaves, zone mortelle) ;
-  - F01 sans radio g11 avec track_precise ET la nouvelle file de dépose (drop_queue_place=0) : îlots qui ressemblent
-    à des drones, drones muets.
+"""Série « après collisions » finale (nuit du 2026-12-01) : code final du travail sur les collisions.
+  - comparables à la série d'avant (nuit du 29/11) : M02 toutes zones g7, F01 sans radio g11, F02 et F03 toutes zones g7 ;
+  - graine nouvelle : F01 sans radio, F02 et F03 toutes zones g13 ;
+  - option exploration d'abord (opp_cost) : F02 toutes zones g7.
+Vidéos debug + simulateur : M02, une partie par carte F (graines de comparaison) et la variante exploration.
 
-    python perf/night_apres_collision.py --out debug_export/ref_apres_collision__nuit_2026-12-01   # lance ou REPREND
+    python perf/night_apres_collision.py --out debug_export/ref_apres_collision__final_2026-12-01   # lance ou REPREND
     python perf/night_apres_collision.py --out <dossier> --report
 
 Réutilise perf/night_plan.py (reprise, une relance si plantage, délai, pas de mise en veille, journal progress.log).
@@ -25,18 +24,18 @@ SLOT = threading.Lock()   # un seul fil attend une place à la fois
 
 F1, F2, F3, M2 = "MapFinal_2025_26_01", "MapFinal_2025_26_02", "MapFinal_2025_26_03", "MapMedium02"
 ALL = ["NO_COM_ZONE", "NO_GPS_ZONE", "KILL_ZONE"]
-# (étiquette, carte, zones, graine, vidéo, réglages) ; étiquettes = celles de la série de référence
+# (étiquette, carte, zones, graine, vidéo, réglages). Zones : celles des cartes de référence (F01 sans radio ; F02 et F03
+# toutes zones, M02 toutes zones), jamais « aucune ». Vidéo (debug + simulateur) : M02, une partie par carte F et la
+# variante exploration ; boîte noire partout.
 JOBS = [
-    # base (réglages par défaut) : les 4 cartes, graines les plus utiles à la comparaison avant / après
-    ("M02_toutes_zones_s7", M2, ALL, 7, True, []),
-    ("F01_sans_radio_s11", F1, ["NO_COM_ZONE"], 11, True, []),
+    ("M02_toutes_zones_s7", M2, ALL, 7, True, []),                 # comparable à la nuit précédente
+    ("F01_sans_radio_s11", F1, ["NO_COM_ZONE"], 11, True, []),     # comparables au 29/11 (avant les collisions)
     ("F02_toutes_zones_s7", F2, ALL, 7, True, []),
     ("F03_toutes_zones_s7", F3, ALL, 7, True, []),
-    ("F01_aucune_s7", F1, [], 7, False, []),
-    # variantes
-    ("M02_toutes_zones_suivi_s7", M2, ALL, 7, True, ["track_precise=True"]),
-    ("F01_sans_radio_suivi_nouvfile_s11", F1, ["NO_COM_ZONE"], 11, True, ["track_precise=True", "drop_queue_place=False"]),
-    ("F02_toutes_zones_explo_s7", F2, ALL, 7, False, ["opp_cost=True"]),
+    ("F01_sans_radio_s13", F1, ["NO_COM_ZONE"], 13, False, []),    # graine nouvelle
+    ("F02_toutes_zones_s13", F2, ALL, 13, False, []),
+    ("F03_toutes_zones_s13", F3, ALL, 13, False, []),
+    ("F02_toutes_zones_explo_s7", F2, ALL, 7, True, ["opp_cost=True"]),   # option exploration d'abord
 ]
 
 
@@ -73,7 +72,7 @@ def main():
     a = ap.parse_args()
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
-    a.no_video, a.bb, a.set = False, True, []
+    a.no_video, a.bb, a.set, a.sim_video = False, True, [], True
     if a.report:
         NP.report(a.out)
         return
