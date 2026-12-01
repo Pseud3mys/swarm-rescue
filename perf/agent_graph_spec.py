@@ -208,7 +208,7 @@ FLUX_NODES = [
               "disque devant un suspect ou une épave possible ; levé par une preuve de vie sur place (trace d'un drone "
               "vivant) ou devant une entrée sans radio connue. Écrit world.kill_mask, bloqué par la planification.",
          refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask",
-               "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._at_nocom_gate"],
+               "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._in_nocom_entry", "brain_zones.ZonesMixin._zlog", "brain_zones.ZonesMixin._zlog_shape"],
          flags=["kill_detect"], params=["kill_confirm", "kill_radius"]),
     dict(id="nocom", lane="veille", kind="watch", title="Zones sans radio", sub="entrées (gates), demi-tour",
          when="chaque pas ; changement de comm_ok",
@@ -267,7 +267,7 @@ FLUX_NODES = [
                "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
                "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
          flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
-                                              "frontier_size_cap", "nocom_cost", "nocom_cap"], goto="decision"),
+                                              "frontier_size_cap", "nocom_cap"], goto="decision"),
     dict(id="plangrid", lane="decision", kind="decide", title="Coûts + Dijkstra", sub="PlanGrid sur la carte fusionnée",
          text="Murs fermés puis gonflés (inflate_cells), zones mortelles bloquées, coût de proximité des murs, inconnu "
               "traversable à coût élevé (planification optimiste). Voies de circulation tirées de la géométrie (couloirs "
@@ -363,7 +363,7 @@ FLUX_NODES = [
                "brain_avoid._dist_to_polyline", "brain_avoid._point_at",
                "brain.Brain._prio", "brain.Brain._my_dir",
                "brain_avoid.AvoidMixin._a_brake", "brain_avoid.AvoidMixin._anon_carriers",
-               "brain_avoid.AvoidMixin._busy_paths", "brain_avoid.AvoidMixin._carrier_path",
+               "brain_avoid.AvoidMixin._busy_paths", "brain_avoid.AvoidMixin._carrier_path", "brain_avoid.AvoidMixin._radio_positions", "brain_avoid.AvoidMixin._unannounced", "brain_avoid.AvoidMixin._carried_seen", "brain_avoid._is_carrier",
                "brain_avoid.AvoidMixin._carry_blocked", "brain_avoid.AvoidMixin._contact_dist",
                "brain_avoid.AvoidMixin._drone_positions", "brain_avoid.AvoidMixin._hit_step",
                "brain_avoid.AvoidMixin._pass_dir", "brain_avoid.AvoidMixin._progressing",
@@ -438,7 +438,7 @@ FLUX_EDGES = [
     ("gossip_in", "w_map", "tuiles"), ("gossip_in", "w_obj", "pistes"), ("gossip_in", "w_agents", "états"),
     ("tracker", "kills", "pistes muettes"), ("w_agents", "kills", "qui s'est tu"),
     ("kills", "plangrid", "kill_mask"), ("kills", "ctl_caution", "épaves, zones"), ("kills", "publish", "kills, épaves"),
-    ("nocom", "publish", "gates"), ("nocom", "tasks", "entrées (pénalité)"), ("nocom", "ctl_caution", "demi-tour"),
+    ("nocom", "publish", "gates"), ("nocom", "tasks", "zones (plafond)"), ("nocom", "ctl_caution", "demi-tour"),
     ("w_agents", "silences", "silences"), ("silences", "tasks", "vérifications"),
     ("w_map", "chokes", "vue fusionnée"), ("chokes", "ctl_yield", "passages"),
     ("carryevt", "w_obj", "états du blessé"), ("carryevt", "triggers", "carry-change"),
@@ -536,10 +536,10 @@ DEC_NODES = [
 
     dict(id="a_build", lane="alloc", kind="decide", title="Construire ma liste", sub="tasks.build",
          text="Blessés libres (préférence −wounded_bonus), vérifications (−verify_bonus), zones = frontières "
-              "regroupées à moins de frontier_spacing, bonus de taille plafonné, pénalité devant une entrée sans radio. "
+              "regroupées à moins de frontier_spacing, bonus de taille plafonné, plafond par zone sans radio (nocom_cap). "
               "Coût = longueur de MON chemin (Dijkstra) : c'est l'enchère.",
          refs=["tasks.build", "tasks._connectivity"], params=["wounded_bonus", "verify_bonus", "frontier_spacing",
-                                                             "frontier_size_cap", "nocom_cost"]),
+                                                             "frontier_size_cap", "nocom_cap"]),
     dict(id="a_pref", lane="alloc", kind="decide", title="Préférences à moi", sub="ne changent pas l'enchère",
          text="Point d'articulation du réseau qui partirait loin : +cut_penalty / nombre de liens. Ma tâche actuelle : "
               "−claim_margin (pas de clignotement). Coût d'opportunité et information non transmise : en essai.",

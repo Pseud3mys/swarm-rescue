@@ -103,10 +103,10 @@ class AgentState:
     kills: tuple = ()               # zones mortelles confirmées par moi ((origine du drone mort, x, y, r), ...)
     suspects: tuple = ()            # voisins tus d'un coup vus par moi ((origine, x, y, ux, uy, t), ...) : à vérifier
     wrecks: tuple = ()              # épaves possibles que je vois, pas encore confirmées ((x, y, t), ...) : prudence
-    links: tuple = ()               # MES passages sans radio terminés : (porte d'entrée, porte de sortie) (zones.py)
+    links: tuple = ()               # liens connus (passage d'entrée, passage de sortie) : même zone sans radio (zones.py)
     safe: tuple = ()                # passages sûrs connus dans les zones mortelles (les miens + reçus, relayés) :
                                     # segments ((x0, y0), (x1, y1)) arrondis à 8 px ; elles ne font que rétrécir
-    gates: tuple = ()               # MES points d'entrée / sortie de zone sans radio observés ((x, y, ux, uy), ...),
+    gates: tuple = ()               # passages de zone sans radio connus (les miens + reçus, relayés) ((x, y, ux, uy), ...),
                                     # u vers l'intérieur de la zone
 
 

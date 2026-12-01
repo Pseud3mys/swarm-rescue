@@ -40,15 +40,23 @@ class Params:
     nocom_probe: bool = True           # radio perdue loin de toute entrée connue : demi-tour jusqu'à la retrouver, puis
                                        # annonce du point d'entrée orienté (champ gates de l'état publié)
     nocom_probe_max: int = 100         # pas : abandon du demi-tour
-    nocom_cost: float = 300.0          # px : (mode tasks) préférence ajoutée à une zone devant une entrée connue
     nocom_cap: int = 5                 # plafond : au plus ça de drones dans une même zone sans radio (dedans ou en route) ;
                                        # au-delà, ses zones à explorer ne sont plus proposées (sauf à ceux déjà dedans). 0 = aucun
-    nocom_count: bool = True          # surcoût x (1 + drones déjà dans la zone sans radio ou en route vers elle) (zones.py)
-    nocom_range: float = 300.0         # px : portée de cette pénalité devant l'entrée
+    # entrées de zone sans radio (zones.py) : une seule notion de « près d'une entrée »
+    nocom_merge_px: float = 30.0       # px : deux passages plus proches (tournés du même côté) = la même entrée, de proche
+                                       # en proche (ils dessinent la ligne de la limite)
+    nocom_bubble_r: float = 55.0       # px : bulle juste après un passage (la bulle orange d'une coupure : rayon ...
+    nocom_bubble_ahead: float = 50.0   # ... autour du point à ça vers l'intérieur)
+    nocom_front: float = 20.0          # px : rectangle d'une entrée, devant la ligne (court : la zone mortelle voisine)
+    nocom_depth: float = 300.0         # px : ... derrière la ligne (portée lidar : un drone garé dedans reste vu vivant)
+    nocom_margin: float = 40.0         # px : ... de chaque côté de la ligne (s'élargit avec les passages fusionnés)
+    nocom_room: float = 150.0          # px : murs des deux côtés de la ligne plus près que ça : le rectangle couvre le couloir
+                                       # (centré sur lui) au lieu des passages + nocom_margin
     verify_bonus: float = 80.0         # (mode tasks, en coût de chemin comme wounded_bonus) vérifier un voisin tu
                                        # (tâche ("v", o)) : un drone proche la prend, pas tout l'essaim (avant : 10000)
     verify_delay: int = 30             # pas de silence avant de créer la tâche (un demi-tour revient en ~15-25 pas)
-    verify_back: float = 60.0          # px : poste d'observation en retrait de son dernier point, hors de la zone
+    verify_back: float = 20.0          # px : poste d'observation hors du disque kill_radius autour du point de coupure,
+                                       # avec cette marge (puis plus loin si injoignable) : au plus un mort par zone
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
     conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes

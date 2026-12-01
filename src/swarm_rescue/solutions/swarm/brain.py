@@ -84,9 +84,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._comm_prev = True                   # radio au pas précédent
         self._ok_hist = deque(maxlen=2)          # (x, y) : mes dernières positions AVEC radio
         self._phist = deque(maxlen=10)           # (x, y) : mes 10 dernières positions (sens de marche)
-        self._links: list = []                   # mes passages sans radio terminés (porte d'entrée, de sortie)
-        self._nocom_in = None                    # porte par où je suis entré dans la zone sans radio où je suis
-        self._gates: list = []                   # mes points d'entrée / sortie de zone sans radio (x, y, ux, uy)
+        self._nocom_in = None                    # passage par où je suis entré dans la zone sans radio où je suis
+        self._gates: list = []                   # mes passages de zone sans radio (x, y, ux, uy), aussi dans world.gate_mem
         self._fresh: set = set()                 # voisins entendus (état récent) à mon dernier contrôle
         self._zone_log = deque(maxlen=500)       # décisions de zones (brain_zones._zlog), vidées par record_debug
         self._suspects: dict = {}                # origine -> (x, y, ux, uy, t) : s'est tu d'un coup en marchant
@@ -340,11 +339,11 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         w.publish_self(t, pose.pos, pose.vel, f.health, self.mission,
                        self.route.waypoints(pos=pose.pos, t=t) if self.route is not None else (), self.gossip.heard, pose.sigma,
                        self._bid(pose), self._task if self.p.alloc_mode == "tasks" else self._my_task(),
-                       tuple(self._trail), tuple((o,) + v for o, v in self._kills.items()), tuple(self._gates[-8:]),
+                       tuple(self._trail), tuple((o,) + v for o, v in self._kills.items()), tuple(sorted(w.gate_mem)),
                        tuple((o,) + v for o, v in self._suspects.items()),
                        tuple((round(float(e[2][0]), 1), round(float(e[2][1]), 1), e[1]) for e in self._wreck
                              if e[1] - e[0] >= 20 and self._still(e)),
-                       tuple(self._links[-8:]), tuple(sorted(w.kill_safe)))
+                       tuple(sorted(w.link_mem)), tuple(sorted(w.kill_safe)))
         self._packet = self.gossip.build_packet(t)
         lap("radio_out")
         self.monitor.observe(self, t)

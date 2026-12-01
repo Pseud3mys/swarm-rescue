@@ -190,7 +190,30 @@ Deux mécanismes actuels touchent directement les postes et le partage des zones
 - Chaque drone ne diffuse que ses 8 dernières portes (`_gates[-8:]`) et ses 8 derniers passages (`_links[-8:]`, `brain.step`, publication).
 - `world.nocom_gates()` est reconstruit à chaque fois à partir des seuls états diffusés, y compris pour moi. Au-delà de 8, les portes les plus anciennes disparaissent chez tout le monde, et rien ne les fusionne dans le temps.
 - Effets : zones sans radio qui perdent des portes, regroupement (`zones.group_gates`) et comptage des drones faux, surcoût d'entrée qui disparaît. C'est un candidat pour les régressions vues sur M02 (v3c).
-- À faire : une mémoire des portes et passages connus, fusionnée et qui ne fait que grandir (comme `kills`), sur laquelle s'appuient le comptage par zone et les postes aux entrées (section 7 bis).
+- À faire : une mémoire des portes et passages connus, fusionnée et qui ne fait que grandir (comme `kills`), sur laquelle s'appuient le comptage par zone et les postes aux entrées (section 7 bis). Brouillon complet ci-dessous.
+
+### Entrées / sorties de zone sans radio (CODÉ le 2026-12-01 : `zones.py`, `brain_zones._nocom_watch`, ZONES.md ; reste : postes aux entrées, section 7 bis)
+
+Une « entrée » n'est pas une porte de la carte topologique : c'est un endroit de la LIMITE de la zone sans radio, là où un drone a perdu (ou retrouvé) sa radio. Les drones qui y passent la découvrent.
+
+**Faits observés et diffusés (en ajout seulement, fusionnés, relayés : pas de limite à 8)**
+- Passage : (point, direction vers l'intérieur, pas). Le point est ma dernière position avec radio. La direction vient de ma marche sur 10 pas ; si j'ai trop peu bougé (aujourd'hui : moins de 5 px, et rien n'est noté), on prend la direction de ma route.
+- Lien : je suis entré par A et ressorti par B, donc A et B donnent sur la MÊME zone. C'est le drone qui ressort ailleurs qui le diffuse, avec le fait qu'il est dehors.
+
+**Ce que chacun en déduit (même calcul chez tous, sans rien diffuser de plus)**
+- Même entrée : passages très proches (environ 30 px, la largeur d'un couloir à un drone ; aujourd'hui 60 px), fusionnés de proche en proche. Plusieurs passages côte à côte dessinent peu à peu la ligne de la limite.
+- Même zone : entrées reliées par un lien. Jamais par simple proximité de deux entrées différentes, ni par la topologie : `zones.zone_of` disparaît, ce qui règle la zone qui déborde.
+- Dedans : un drone dont le dernier passage connu est une entrée (sans sortie depuis).
+- En route vers la zone : un drone dont la route annoncée traverse la ligne d'une entrée vers l'intérieur.
+- Plus aucun rectangle : `behind`, `NEAR_GATE`, `nocom_range` et le surcoût `nocom_cost` / `nocom_count` sont retirés. Le plafond par zone (`nocom_cap`) suffit.
+
+**Une seule notion de « près d'une entrée »** (remplace les six distances actuelles)
+- Fusion de deux passages en une entrée : environ 30 px.
+- Bulle juste après l'entrée (55 px autour du point à 50 px vers l'intérieur) : un drone qui s'y tait n'est pas suspect (aujourd'hui 150 px), une épave possible n'y est pas crédible.
+- Demi-tour pour annoncer une entrée : seulement si je perds la radio hors de la bulle d'une entrée CONFIRMÉE. Les soupçons ne comptent pas : un soupçon n'est pas une entrée (aujourd'hui ils comptent dans les 150 px).
+- Épave possible : un drone connu dedans (entré, pas ressorti) ne « manque » pas. Il n'est pas candidat épave, même immobile loin de l'entrée (aujourd'hui : bulle de 55 px seulement, au-delà un drone vivant garé dedans peut devenir une épave).
+
+**Déjà en place, à garder** : le premier drone qui entre dans une zone nouvelle ressort l'annoncer ; quand il reparle, le soupçon créé par ses voisins est levé (règle « il reparle »). Le porteur ne fait pas ce demi-tour (il connaît son chemin de retour).
 
 **Relais qui reste en place (relais émergent).**
 - Règle actuelle (`brain_tasks._tasks_assign`) : un drone sans tâche qui est un point d'articulation du réseau radio réellement entendu (`_real_cut`) reste où il est, tant qu'un drone entendu, n'importe lequel, travaille encore (exploration, va-chercher, porteur, dépose, suiveur). Sinon il rentre se garer.

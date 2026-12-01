@@ -182,6 +182,9 @@ class WorldModel:
         self.topo = None       # carte topologique du drone (topo.TopoMap via keypoints) : arbre depuis la base, clés
                                # partagées par position, attributs (brain_motion._narrow_mask)
         self.nocom_zones = {}  # zones sans radio partagées et drones comptés dedans (zones.py, brain_zones)
+        self.gate_mem = set()  # passages de zone sans radio connus (les miens + reçus), en ajout seulement, republiés
+        self.link_mem = set()  # liens (passage d'entrée, passage de sortie) connus : même zone (zones.group)
+        self.my_nocom_zone = None   # identité de la zone sans radio où je suis (tasks.build : plafond)
         self.near = None     # (W, H) bool : passé à portée sémantique d'un drone (local, écrit par brain._mark_near)
         self.agents: dict[int, AgentState] = {}
         self.objects: dict[tuple[int, int], ObjectTrack] = {}
@@ -420,9 +423,9 @@ class WorldModel:
 
 
     def nocom_gates(self) -> list:
-        """Points d'entrée / sortie de zone sans radio connus (les miens, ceux diffusés, et mes suspects : voisins tus
-        d'un coup, cf. brain._watch_silences) : (x, y, ux, uy)."""
-        return sorted({g for a in self.agents.values() for g in a.gates} | set(getattr(self, "suspect_gates", ())))
+        """Passages de zone sans radio connus (mémoire fusionnée gate_mem, plus mes suspects : voisins tus d'un coup,
+        cf. brain._watch_silences) : (x, y, ux, uy)."""
+        return sorted(self.gate_mem | set(getattr(self, "suspect_gates", ())))
 
     def others(self) -> list[AgentState]:
         return [a for o, a in self.agents.items() if o != self.me]

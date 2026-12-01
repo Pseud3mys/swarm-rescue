@@ -133,10 +133,13 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             out.append(((c - p.wounded_bonus) * res, c * res, wounded_id(o),
                         Mission(MissionKind.GOTO_WOUNDED, tuple(o.pos), t)))
     # vérification : un voisin s'est tu d'un coup (brain._watch_silences) -> UN drone va voir, depuis l'extérieur, si
-    # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît
+    # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît. Poste en retrait,
+    # HORS du disque kill_radius autour du point de coupure (la zone provisoire, que les routes évitent) : au plus un mort
+    # par zone mortelle (avant : 60 px derrière son dernier point, le vérificateur M02 est mort au bord de la zone)
     for o, (x, y, ux, uy) in getattr(world, "verify", {}).items():
-        for back in (p.verify_back, 0.5 * p.verify_back, 0.0):
-            q = np.array((x - back * ux, y - back * uy))
+        cx, cy = x + p.nocom_bubble_ahead * ux, y + p.nocom_bubble_ahead * uy
+        for back in (p.kill_radius + p.verify_back, p.kill_radius + 3 * p.verify_back, p.kill_radius + 6 * p.verify_back):
+            q = np.array((cx - back * ux, cy - back * uy))
             c = grid.cost_to(q)
             if math.isfinite(c):
                 out.append(((c - p.verify_bonus) * res, c * res, ("v", o),
@@ -173,16 +176,12 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             zones[tid] = (score, fx.cost * res, tid, Mission(MissionKind.EXPLORE, (float(xy[0]), float(xy[1])), t))
     book = book or {}
     held = [(a.mission.target, a.origin) for tid, a in book.items() if tid[0] == "z" and a.mission.target is not None]
-    by_gate = {zones_mod.gate_id(g): zc for zc in getattr(world, "nocom_zones", {}).values() for g in zc.gates}
-    topo = getattr(world, "topo", None)
     nz = getattr(world, "nocom_zones", {})
-    my_zone = None                             # zone sans radio où je suis déjà (j'y garde mes tâches)
-    if p.nocom_cap > 0 and nz:
-        mz = zones_mod.zone_of(topo, nz, grid.m.cell_to_world(np.array([grid.start[0]]), np.array([grid.start[1]]))[0])
-        my_zone = mz.zid if mz is not None else None
+    my_zone = getattr(world, "my_nocom_zone", None)   # zone sans radio où je suis déjà (j'y garde mes tâches)
     for tid, z in list(zones.items()):
         if p.nocom_cap > 0 and nz:
-            zc = zones_mod.zone_of(topo, nz, z[3].target)
+            # plafond : cible dans la région d'une entrée d'une zone qui a déjà nocom_cap drones dedans ou en route
+            zc = zones_mod.zone_at(nz, z[3].target, p)
             if zc is not None and zc.zid != my_zone \
                     and len((zc.inside | zc.heading) - {world.me}) >= p.nocom_cap:
                 del zones[tid]                         # plafond : assez de drones dans cette zone sans radio
@@ -194,18 +193,6 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
                    for a in world.others() for _, x, y in a.trail):
                 zones[tid] = (zones[tid][0] + p.trail_gain,) + zones[tid][1:]
                 z = zones[tid]
-        if p.nocom_cost > 0.0:                 # devant une entrée de zone sans radio : on n'y va pas tous
-            x, y = z[3].target
-            for gx, gy, ux, uy in world.nocom_gates():
-                along = (x - gx) * ux + (y - gy) * uy
-                if 0.0 < along < p.nocom_range and abs((x - gx) * uy - (y - gy) * ux) < p.nocom_range:
-                    k = 1                      # nocom_count : x (1 + drones déjà dedans ou en route, moi exclu)
-                    zc = by_gate.get(zones_mod.gate_id((gx, gy, ux, uy))) if p.nocom_count else None
-                    if zc is not None:
-                        k += len((zc.inside | zc.heading) - {world.me})
-                    zones[tid] = (zones[tid][0] + p.nocom_cost * k,) + zones[tid][1:]
-                    z = zones[tid]
-                    break
         if p.burgard_gain > 0.0:
             gain = sum(max(0.0, 1.0 - math.dist(z[3].target, q) / p.burgard_range) for q, _ in held)
             zones[tid] = (z[0] + p.burgard_gain * gain,) + z[1:]
