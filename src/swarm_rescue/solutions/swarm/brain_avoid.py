@@ -85,6 +85,16 @@ def _track_heading(tr) -> Optional[np.ndarray]:
     return (np.asarray(tr.pos, float) - np.array(old[-1][1:3], float)) if old else None
 
 
+def _is_carrier(tr, carried, me_pos=None) -> bool:
+    """Drone vu sans message qui porte un blessé : un blessé saisi (vu par mon sémantique, `carried`) à moins de 40 px de
+    lui ; avec me_pos, en plus plus près de lui que de moi."""
+    for q in carried:
+        d = float(np.linalg.norm(tr.pos - q))
+        if d < 40.0 and (me_pos is None or d < float(np.linalg.norm(me_pos - q))):
+            return True
+    return False
+
+
 def _closing(d, p) -> bool:
     """On se rapproche-t-il vraiment ? d = distances prévues (pas 0, 4, 8, ...). Non si la plus courte distance à venir
     n'est pas nettement plus courte qu'aujourd'hui : on s'éloigne (sens opposés, déjà croisés), ou je suis devant et
@@ -126,19 +136,28 @@ class AvoidMixin:
         """Chemin supposé d'un porteur vu sans message : son cap s'il avance (il suit sa voie ; la ligne droite vers le
         centre de secours coupait en diagonale sur la voie d'en face dans un couloir), sinon vers le centre de secours
         (où vont tous les porteurs), coupé à yield_sweep_len px."""
-        v = np.asarray(tr.vel, float)
-        old = [q for q in (tr.trail or ()) if float(np.hypot(q[1] - tr.pos[0], q[2] - tr.pos[1])) > 8.0]
-        if float(np.linalg.norm(v)) > 0.3:
-            u, L = v, self.p.yield_sweep_len
-        elif old:                                              # arrêté : sa dernière direction de marche (sa trace)
-            u, L = np.asarray(tr.pos, float) - np.array(old[-1][1:3], float), self.p.yield_sweep_len
-        elif rp is not None and float(np.linalg.norm(np.asarray(rp, float) - tr.pos)) > 2 * self.p.robot_radius:
+        u, L = _track_heading(tr), self.p.yield_sweep_len     # sa vitesse, sinon sa dernière direction de marche
+        if u is None:                                          # jamais vu bouger : vers le centre de secours
+            if rp is None or float(np.linalg.norm(np.asarray(rp, float) - tr.pos)) <= 2 * self.p.robot_radius:
+                return None
             u = np.asarray(rp, float) - tr.pos
             L = min(self.p.yield_sweep_len, float(np.linalg.norm(u)))
-        else:
-            return None
         u = u / float(np.linalg.norm(u))
         return np.array([tr.pos, tr.pos + u * L])
+
+    def _radio_positions(self, t) -> list:
+        """Positions des autres drones connues par message récent (3 pas au plus), vivants."""
+        return [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 3 and a.health > 0]
+
+    def _unannounced(self, t, known) -> list:
+        """Drones vus (tracker) qui ne sont pas déjà connus par message : à plus de 40 px de toutes les positions `known`."""
+        return [tr for tr in self.tracker.visible(t) if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in known)]
+
+    @staticmethod
+    def _carried_seen(pose, f) -> list:
+        """Blessés saisis par d'autres, vus par mon capteur sémantique : position estimée (surface + 12 px de rayon)."""
+        return [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
+                for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
 
     def _conflicts(self, t, pose, f) -> list:
         """Rencontres prévues avec les autres drones. Réponse de BASE : serrer à droite, les deux, en continuant vers sa
@@ -172,7 +191,8 @@ class AvoidMixin:
         # je porte et je n'avance plus (bloqué par un drone devant moi) : je lui laisse le passage moi aussi, en quittant
         # ma propre route (son couloir = ma route : il veut passer par là)
         blocked = f.carrying and p.carry_unblock and self._carry_blocked(t, pose)
-        out, fresh = [], []
+        out = []
+        fresh = self._radio_positions(t)                       # drones connus par message (les vus en double : ignorés)
         self._pass, self._cross_cap = [], None
 
         def nominal(P, v):
@@ -210,7 +230,6 @@ class AvoidMixin:
             if t - a.t > 3 or a.health <= 0:
                 continue
             ap = np.array(a.pos, float)
-            fresh.append(ap)
             if float(np.linalg.norm(ap - pose.pos)) > 2 * p.yield_horizon * p.v_cruise:
                 continue
             if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
@@ -240,14 +259,10 @@ class AvoidMixin:
         if f.carrying and (p.anon_carrier_follow or blocked):
             self._anon_carriers(t, pose, f, fresh, mine, blocked, out)
         # ---- drones vus sans message (zone sans radio)
-        carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
-                   for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
-        for tr in self.tracker.visible(t):
-            if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh):
-                continue                                       # connu par message : traité plus haut
+        carried = self._carried_seen(pose, f)
+        for tr in self._unannounced(t, fresh):                 # (connus par message : traités plus haut)
             key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
-            his_carry = any(float(np.linalg.norm(tr.pos - q)) < 40.0 and
-                            float(np.linalg.norm(tr.pos - q)) < float(np.linalg.norm(pose.pos - q)) for q in carried)
+            his_carry = _is_carrier(tr, carried, pose.pos)
             sep = self._contact_dist(f.carrying or his_carry) + p.lat_margin
             if his_carry:
                 path = self._carrier_path(tr, rp)              # porteur : prioritaire, même lent (bloqué par moi ?)
@@ -393,13 +408,10 @@ class AvoidMixin:
                 w = (path[1] - path[0]) if path is not None and len(path) > 1 else np.asarray(a.vel, float)
                 others.append((np.array(a.pos, float), np.array(a.vel, float),
                                a.mission.kind in (MissionKind.CARRY, MissionKind.DROP), w))
-        carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
-                   for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
-        for tr in self.tracker.visible(t):
-            if any(float(np.linalg.norm(tr.pos - q[0])) < 40.0 for q in others):
-                continue
-            others.append((np.array(tr.pos, float), np.array(tr.vel, float),
-                           any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried), _track_heading(tr)))
+        carried = self._carried_seen(pose, f)
+        for tr in self._unannounced(t, [q[0] for q in others]):
+            others.append((np.array(tr.pos, float), np.array(tr.vel, float), _is_carrier(tr, carried),
+                           _track_heading(tr)))
         cap = None
         for q, v, his_carry, w in others:
             rel = q - pose.pos
@@ -429,11 +441,8 @@ class AvoidMixin:
         p = self.p
         rp = self.planner.rescue_point()
         md = self._my_dir(pose)
-        grasped = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
-                   for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
-        for tr in self.tracker.visible(t):
-            if any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in fresh):
-                continue                                       # connu par message : traité plus haut
+        grasped = self._carried_seen(pose, f)
+        for tr in self._unannounced(t, fresh):                 # (connus par message : traités plus haut)
             dist = float(np.linalg.norm(tr.pos - pose.pos))
             if dist > 60.0:
                 continue
@@ -443,8 +452,7 @@ class AvoidMixin:
                 continue
             if not p.anon_carrier_follow or rp is None:
                 continue
-            his = any(float(np.linalg.norm(tr.pos - q)) < 40.0
-                      and float(np.linalg.norm(tr.pos - q)) < float(np.linalg.norm(pose.pos - q)) for q in grasped)
+            his = _is_carrier(tr, grasped, pose.pos)
             if his and float(np.linalg.norm(tr.pos - rp)) < float(np.linalg.norm(pose.pos - rp)):
                 self._carry_follow_until = t + 5
 
@@ -543,9 +551,8 @@ class AvoidMixin:
 
     def _drone_positions(self, t) -> list:
         """Positions des autres drones connues maintenant : messages récents et drones vus."""
-        out = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 3 and a.health > 0]
-        out += [np.array(tr.pos, float) for tr in self.tracker.visible(t)
-                if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in out)]
+        out = self._radio_positions(t)
+        out += [np.array(tr.pos, float) for tr in self._unannounced(t, out)]
         return out
 
     def _pass_dir(self, pose, f) -> Optional[np.ndarray]:
