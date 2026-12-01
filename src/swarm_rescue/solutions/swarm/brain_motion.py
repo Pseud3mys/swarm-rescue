@@ -160,6 +160,16 @@ class MotionMixin:
                     # glissait de côté et le blessé passait sur le côté (porteurs bloqués de travers dans les virages)
                     want = _wrap_angle(math.atan2(-u[1], -u[0]) - self._carry_bearing)
                     self.theta_ref = _wrap_angle(self.theta_ref + p.carry_heading_gain * _wrap_angle(want - self.theta_ref))
+        elif not spin and not recovering:
+            # sans blessé : côtés du corps (carré de 24 px) parallèles à la direction de marche, au multiple de 90° le plus
+            # proche (demi-largeur 12 px au lieu de 17 à 45° : dans un couloir de 39 px, c'est la marge). Même lissage que
+            # le porteur, rotation seulement (pas de contrainte sur le déplacement)
+            u = override_dir if override_dir is not None else self._my_dir(pose)
+            if u is not None and not (override_dir is None and self.route is not None
+                                      and self.follower.remaining(pose.pos) < 30.0):
+                a = math.atan2(u[1], u[0])
+                want = a + (math.pi / 2) * round(_wrap_angle(self.theta_ref - a) / (math.pi / 2))
+                self.theta_ref = _wrap_angle(self.theta_ref + p.carry_heading_gain * _wrap_angle(want - self.theta_ref))
 
         # prudence réactive (sans le planificateur) : zone mortelle probable devant moi -> je ralentis ; tout près -> je
         # recule. Mon élan suffisait à m'y faire entrer avant que la nouvelle route ne s'applique

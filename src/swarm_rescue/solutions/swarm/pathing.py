@@ -196,7 +196,11 @@ class PlanGrid:
         if not mask.any():
             return None
         # demi-largeur réelle : la carte épaissit les murs d'environ une demi-case de chaque côté (map_wall_bias)
-        o = np.clip(hw * res + params.map_wall_bias - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
+        half = hw * res + params.map_wall_bias
+        o = np.clip(half - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
+        # passage à une seule voie : deux drones n'y tiennent pas côte à côte (2 x 2 rayons + 3 marges) -> pas de décalage,
+        # on reste au milieu (couloir de 39 px de la carte 01 : la voie poussait les drones à 4 px du milieu, contre un mur)
+        o = np.where(2.0 * half < 4.0 * params.robot_radius + 3.0 * params.lane_wall_gap, 0.0, o)
         mpx = np.maximum(hw - d, 0.0) * res
         return (mask, np.where(mask, gx / np.maximum(gn, 1e-6), 0.0), np.where(mask, gy / np.maximum(gn, 1e-6), 0.0),
                 mpx, o)
@@ -454,9 +458,11 @@ class PlanGrid:
         out = []
         for s, e in zip(starts, np.r_[starts[1:], len(lab)]):
             d = self._dist[ix[s:e], iy[s:e]]
-            # cible : la case la plus proche, mais dégagée (vers le milieu du passage plutôt que contre le mur)
+            # cible : la case la plus proche du MILIEU de la frontière, dégagée (pas le bout le plus proche, collé au mur :
+            # sur une longue frontière le bout gagnait toujours) ; le coût de l'enchère reste le chemin jusqu'à elle
             clear = np.minimum(self.wall_d[ix[s:e], iy[s:e]], self.p.frontier_center_cells)
-            j = int(np.argmin(d - self.p.frontier_center_gain * clear))
+            mid = np.hypot(ix[s:e] - ix[s:e].mean(), iy[s:e] - iy[s:e].mean())
+            j = int(np.argmin(mid - self.p.frontier_center_gain * clear))
             cell = (int(ix[s + j]), int(iy[s + j]))
             pos = self.m.cell_to_world(np.array([ix[s:e].mean()]), np.array([iy[s:e].mean()]))[0]
             out.append(Frontier(cell, float(d[j]), int(e - s), pos, (ix[s:e].copy(), iy[s:e].copy())))
