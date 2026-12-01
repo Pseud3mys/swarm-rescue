@@ -197,7 +197,7 @@ FLUX_NODES = [
          refs=["world.WorldModel.objects_view", "world.fuse_tracks", "world._fuse_group", "world.WorldModel.motion_class",
                "world.WorldModel.set_state", "world.WorldModel.move_track", "world.WorldModel.add_track"]),
     dict(id="w_agents", lane="memoire", kind="store", title="États des autres", sub="AgentState par drone",
-         text="Position, vitesse, mission, route (8 points avec heure de passage), tâche et enchère, voisins "
+         text="Position, vitesse, mission, route (partie à venir : 8 points serrés sur 200 px, avec heure de passage), tâche et enchère, voisins "
               "entendus, trace, zones mortelles, suspects, épaves, entrées de zone sans radio.",
          refs=["world.WorldModel.others", "world.WorldModel.merge_agent"]),
     # ---------------------------------------------------------------- veille
@@ -205,7 +205,8 @@ FLUX_NODES = [
          when="chaque pas, avec ma radio",
          text="Piste du tracker que personne n'annonce, immobile pendant kill_confirm pas alors qu'un drone s'est tu "
               "→ épave → zone (goutte d'eau depuis l'épave, arrêtée aux murs et aux endroits sûrs). Provisoire : "
-              "disque devant un suspect ou une épave possible. Écrit world.kill_mask, bloqué par la planification.",
+              "disque devant un suspect ou une épave possible ; levé par une preuve de vie sur place (trace d'un drone "
+              "vivant) ou devant une entrée sans radio connue. Écrit world.kill_mask, bloqué par la planification.",
          refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask",
                "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._at_nocom_gate"],
          flags=["kill_detect"], params=["kill_confirm", "kill_radius"]),
@@ -257,7 +258,8 @@ FLUX_NODES = [
     dict(id="tasks", lane="decision", kind="decide", title="Allocation de tâches",
          sub="une tâche par drone · enchère = coût de chemin",
          text="Liste de MES tâches (blessés libres, vérifications, zones à explorer = frontières regroupées) triée "
-              "par préférence ; je prends la première que la règle me donne. Je garde un blessé tant qu'on ne me "
+              "par préférence (coût de chemin AVEC les autres drones) ; une zone sans radio qui a déjà nocom_cap drones "
+              "n'est plus proposée (sauf à ceux qui y sont) ; je prends la première que la règle me donne. Je garde un blessé tant qu'on ne me "
               "surenchérit pas. Rien à prendre : je reste si je relie deux parties du réseau radio, sinon je vais à "
               "ma place de départ.",
          refs=["brain.Brain._tasks_assign", "brain_tasks.TasksMixin._search", "brain_avoid.AvoidMixin._lane_cost",
@@ -265,16 +267,20 @@ FLUX_NODES = [
                "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
                "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
          flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
-                                              "frontier_size_cap", "nocom_cost"], goto="decision"),
+                                              "frontier_size_cap", "nocom_cost", "nocom_cap"], goto="decision"),
     dict(id="plangrid", lane="decision", kind="decide", title="Coûts + Dijkstra", sub="PlanGrid sur la carte fusionnée",
          text="Murs fermés puis gonflés (inflate_cells), zones mortelles bloquées, coût de proximité des murs, inconnu "
-              "traversable à coût élevé (planification optimiste), surcoût sur les routes annoncées des autres. Un "
-              "Dijkstra donne le coût de TOUTES les cibles ; frontières = libre au bord de l'inconnu, plus les amas "
-              "suspects pas encore approchés.",
+              "traversable à coût élevé (planification optimiste). Voies de circulation tirées de la géométrie (couloirs "
+              "et portes : ligne de voie à droite du milieu, arêtes orientées). Le coût autour des autres drones ne sert "
+              "qu'à CHOISIR la tâche (grille de choix), pas à tracer la route (grille de route). Un Dijkstra donne le "
+              "coût de TOUTES les cibles ; frontières = libre au bord de l'inconnu (pas les bandes collées aux murs déjà "
+              "couvertes ; cible dégagée), plus les amas suspects pas encore approchés. Route simplifiée sans couper "
+              "(Douglas-Peucker).",
          refs=["pathing.PlanGrid.__init__", "pathing.PlanGrid.solve", "pathing.PlanGrid.route_to",
                "pathing.PlanGrid.frontiers", "pathing.PlanGrid._simplify", "pathing.PlanGrid.cost_to",
                "pathing.extra_cost_from_agents", "brain.Brain._agent_cost"],
-         params=["inflate_cells", "wall_cost", "unknown_cost", "frontier_min_cells"]),
+         params=["inflate_cells", "wall_cost", "unknown_cost", "frontier_min_cells", "traffic_cost", "lane_hw_max",
+                 "lane_max", "map_wall_bias", "route_simplify_px", "frontier_wall_px", "route_agent_cost"]),
     dict(id="planmode", lane="decision", kind="off", title="Mode plan d'équipe", sub="ancienne allocation",
          text="Plan d'équipe recalculé par chaque drone (voies, binômes, réserve, dépose devant les portes). Actif "
               "seulement avec alloc_mode = \"plan\".",
@@ -336,7 +342,7 @@ FLUX_NODES = [
               "40 pas : on réessaie.",
          refs=["brain.Brain._approach"], params=["grasp_close_dist", "approach_mask_deg"]),
     dict(id="ctl_rescue", lane="manoeuvres", kind="control", title="Dépose au centre", sub="en portant",
-         text="Pince fermée. Centre vu à moins de rescue_approach_dist : on fonce dessus, répulsion coupée, blessé "
+         text="Pince fermée. Centre vu à moins de rescue_approach_dist : on fonce dessus, freinage coupé, blessé "
               "tourné vers le centre. Collé trop longtemps sans sauvetage : rotation sur place.",
          refs=["brain._wrap_angle"], params=["rescue_approach_dist", "rescue_spin_dist", "rescue_spin_after"]),
     dict(id="ctl_yield", lane="manoeuvres", kind="control", title="Rencontres entre drones", sub="serrer à droite · place · ralentir",
@@ -413,7 +419,7 @@ FLUX_EDGES = [
     ("frame", "landmarks", "lidar"), ("frame", "raymask", "lidar, sémantique"),
     ("frame", "semobs", "sémantique"), ("frame", "tracker", "sémantique + lidar"),
     ("frame", "vanish", "lidar"), ("frame", "nocom", "comm_ok"), ("frame", "carryevt", "pince"),
-    ("frame", "follower", "lidar (répulsion)"),
+    ("frame", "follower", "lidar (freinage)"),
     ("w_agents", "bodies", "drones annoncés"), ("w_obj", "bodies", "blessés connus"),
     ("bodies", "raymask", "corps"),
     ("ekf_pred", "pose", ""), ("ekf_abs", "pose", ""), ("landmarks", "pose", "recalage"),
@@ -605,7 +611,7 @@ CTL_NODES = [
     dict(id="c_dropdoor", lane="blesse", kind="control", title="Lâcher au point de dépose", sub="DROP en portant",
          text="À moins de 25 px de dest : pince ouverte, la piste reste à prendre."),
     dict(id="c_rescue", lane="blesse", kind="control", title="Fonce sur le centre", sub="en portant",
-         text="Centre vu < rescue_approach_dist : direction imposée, répulsion coupée ; collé trop longtemps → spin.",
+         text="Centre vu < rescue_approach_dist : direction imposée, freinage coupé ; collé trop longtemps → spin.",
          params=["rescue_approach_dist", "rescue_spin_after"]),
     dict(id="c_leader", lane="coord", kind="control", title="Meneur attend son suiveur", sub="EXPLORE",
          text="Un suiveur annoncé plus loin que pair_max → hold.", params=["pair_max"]),
