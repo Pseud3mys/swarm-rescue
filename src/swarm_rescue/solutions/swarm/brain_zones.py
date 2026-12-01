@@ -116,6 +116,8 @@ class ZonesMixin:
             near_gate = any(math.hypot(g[0] - a.pos[0], g[1] - a.pos[1]) < 150.0 for g in real_gates)
             if (f.comm_ok and a.origin in self._fresh and a.origin not in self._kills and sp > 0.3 and not near_gate
                     and math.dist(a.pos, pose.pos) < 200.0):          # portée radio 250 : il n'en sort pas en 10 pas
+                if a.origin not in self._suspects:
+                    self._zlog(t, "soupçon créé", o=a.origin, xy=(round(float(a.pos[0])), round(float(a.pos[1]))))
                 self._suspects[a.origin] = (round(float(a.pos[0]), 1), round(float(a.pos[1]), 1),
                                             round(float(v[0] / sp), 2), round(float(v[1] / sp), 2), t)
         self._fresh = fresh
@@ -124,9 +126,13 @@ class ZonesMixin:
         self._all_sus = list(self._suspects.items()) + [(z[0], z[1:]) for a in self.world.others() for z in a.suspects]
         for o, s in self._all_sus:
             ag = self.world.agents.get(o)
-            if o in dead or t - s[4] > 600 or (ag is not None and t - ag.t < p.lease) or o == self.me                     or self._alive_at(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 55.0, s[4]):
+            why = ("épave confirmée" if o in dead else "expiré (600 pas)" if t - s[4] > 600
+                   else "il reparle" if (ag is not None and t - ag.t < p.lease) else "c'est moi" if o == self.me
+                   else "preuve de vie" if self._alive_at(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 55.0, s[4]) else None)
+            if why is not None:
                 if o in self._suspects:
                     self._suspects.pop(o)
+                    self._zlog(t, "soupçon levé", o=o, xy=(round(s[0]), round(s[1])), règle=why)
                 continue
             merged[o] = s[:4]
         self.world.suspects = merged
@@ -136,6 +142,24 @@ class ZonesMixin:
             self._plan_reason = "suspect"              # tâche de vérification apparue / résolue : je réévalue
         self.world.verify = verify
         self.world.suspect_gates = sorted(merged.values())
+
+    def _zlog(self, t, kind, **kw) -> None:
+        """Journal des décisions de zones (record_debug : zone_why) : création, levée et sa règle, confirmation."""
+        self._zone_log.append((t, kind, kw))
+
+    def _zlog_shape(self, t, conf_m, prov_m, known, prov) -> None:
+        """Forme des zones rouges (confirmées / provisoires) quand elle change : cases, boîte englobante, disques."""
+        def box(mk):
+            if mk is None or not mk.any():
+                return None
+            ix, iy = np.nonzero(mk)
+            P = self.world.map.cell_to_world(ix, iy)
+            return (int(mk.sum()), int(P[:, 0].min()), int(P[:, 0].max()), int(P[:, 1].min()), int(P[:, 1].max()))
+        sh = (box(conf_m), box(prov_m))
+        if sh != getattr(self, "_zone_shape", None):
+            self._zone_shape = sh
+            self._zlog(t, "forme", confirmée=sh[0], provisoire=sh[1],
+                       disques=sorted((k, v) for k, v in known.items()), provisoires=sorted(prov))
 
     def _at_nocom_gate(self, xy) -> bool:
         """Devant une entrée connue de zone sans radio, ou juste derrière : un drone vivant s'y tait aussi (en entrant,
@@ -200,6 +224,7 @@ class ZonesMixin:
                 e = next((e for e in self._wreck if math.dist(tr.pos, e[2]) < 30.0), None)
                 if e is None:   # [début, dernière vue, position (moyenne des 10 premières), 10 premières, 10 dernières]
                     self._wreck.append([t, t, tr.pos.copy(), [tr.pos.copy()], deque([tr.pos.copy()], maxlen=10)])
+                    self._zlog(t, "épave possible vue", xy=(round(float(tr.pos[0])), round(float(tr.pos[1]))))
                 else:
                     e[1] = t
                     if len(e[3]) < 10:
@@ -207,8 +232,12 @@ class ZonesMixin:
                         e[2] = np.mean(e[3], axis=0)
                     e[4].append(tr.pos.copy())
             # oubli : 10 pas sans la voir, sauf épave possible déjà observée 10 pas (gardée 300 pas : sa prudence aussi)
-            self._wreck = [e for e in self._wreck
-                           if t - e[1] <= 10 or (e[1] - e[0] >= 20 and self._still(e) and t - e[1] <= 300)]
+            keep = [e for e in self._wreck if t - e[1] <= 10 or (e[1] - e[0] >= 20 and self._still(e) and t - e[1] <= 300)]
+            for e in self._wreck:
+                if not any(e is k for k in keep):
+                    self._zlog(t, "épave possible oubliée", xy=(round(float(e[2][0])), round(float(e[2][1]))),
+                               règle="plus vue" if e[1] - e[0] < 20 or not self._still(e) else "plus vue depuis 300 pas")
+            self._wreck = keep
             # drones vus, que personne n'annonce, alors qu'il manque quelqu'un : peut-être une épave -> on s'en approche
             # lentement (_control), avant même de savoir s'il est immobile (à 4 px/pas, on arrivait avant la preuve)
             self._unclaimed = [e[2] for e in self._wreck if t - e[1] <= 5]
@@ -233,6 +262,8 @@ class ZonesMixin:
                 c, r = e[2], p.kill_radius                      # zone : goutte d'eau depuis l'épave (kill_mask)
                 key = best.origin if best is not None else -1 - (int(e[2][0] // 50) % 1000) * 1000 - int(e[2][1] // 50) % 1000
                 self._kills[key] = (round(float(c[0]), 1), round(float(c[1]), 1), round(r, 1))
+                self._zlog(t, "épave confirmée", o=key, xy=(round(float(c[0])), round(float(c[1]))), r=round(r),
+                           drone=None if best is None else best.origin)
                 # Second départ de la zone : là où il s'est TU, seulement si une coupure a été captée (soupçon : un voisin à
                 # portée radio l'a entendu se taire d'un coup, en marche ; le mien ou diffusé par un autre). La zone part
                 # juste après ce point, dans son sens de marche (la bulle orange). Sans soupçon, seule l'épave compte :
@@ -242,6 +273,8 @@ class ZonesMixin:
                 if sus:
                     x, y, ux, uy, _ = max(sus, key=lambda s: s[4])
                     self._kills[-(10 ** 6) - best.origin] = (round(x + 50.0 * ux, 1), round(y + 50.0 * uy, 1), round(r, 1))
+                    self._zlog(t, "départ au point de coupure", o=best.origin, xy=(round(x + 50.0 * ux), round(y + 50.0 * uy)),
+                               témoins=len(sus))
 
                 self._wreck.remove(e)
         known = dict(self._kills)
@@ -255,8 +288,15 @@ class ZonesMixin:
         # épave possible vue depuis 10 pas (pas encore confirmée) : prudence immédiate, je n'y vais pas (le témoin qui
         # s'approche mourait avant la confirmation). Un drone vivant passé là depuis (souvent elle-même : un drone garé
         # sans radio ressemble à une épave) : ce n'en est pas une, je l'oublie (et ne la diffuse plus)
-        self._wreck = [e for e in self._wreck if not self._alive_at(e[2][0], e[2][1], p.alive_px, e[0], e[1])
-                       and not self._at_nocom_gate(e[2])]
+        keep = []
+        for e in self._wreck:
+            why = ("preuve de vie" if self._alive_at(e[2][0], e[2][1], p.alive_px, e[0], e[1])
+                   else "porte sans radio" if self._at_nocom_gate(e[2]) else None)
+            if why is None:
+                keep.append(e)
+            else:
+                self._zlog(t, "épave possible levée", xy=(round(float(e[2][0])), round(float(e[2][1]))), règle=why)
+        self._wreck = keep
         prov += [(round(float(e[2][0]), 1), round(float(e[2][1]), 1), p.kill_radius) for e in self._wreck
                  if e[1] - e[0] >= 20 and self._still(e)]
         conf = list(known.values())                    # épaves possibles diffusées par les autres : même prudence
@@ -299,5 +339,6 @@ class ZonesMixin:
             conf_m = kill_mask(self.world.map, sorted(set(known.values())), safe)
             prov_m = disc_mask(self.world.map, sorted(set(prov) - set(known.values())))
             self.world.kill_mask_conf = conf_m
+            self._zlog_shape(t, conf_m, prov_m, known, prov)
             self.world.kill_mask = prov_m if conf_m is None else (conf_m if prov_m is None else conf_m | prov_m)
         self.world.blocked_discs = discs

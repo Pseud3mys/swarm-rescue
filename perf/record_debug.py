@@ -277,6 +277,11 @@ def main():
                 S.setdefault("zone_events", []).append((t, b.me, round(float(tp[0])), round(float(tp[1])),
                                                         {k: v for k, v in st.items() if pv is None or pv[k] != v}))
                 S["zst"][b.me] = st
+        for d in ds:                                   # décisions de zones, avec leur règle (brain_zones._zlog)
+            b = d._brain
+            if b is not None and getattr(b, "_zone_log", None):
+                S.setdefault("zone_why", []).extend((tt, b.me, k, kw) for tt, k, kw in b._zone_log)
+                b._zone_log.clear()
         for d in ds:                                   # morts (zone mortelle : l'épave reste, santé non nulle)
             if (d.is_dead or d.drone_health <= 0) and d._brain.me not in S.setdefault("dead", {}):
                 tp = d.true_position()
@@ -417,7 +422,7 @@ def main():
     if a.bb:
         BB["step_s"] = TM["steps"]                    # durée de chaque pas (simulateur + drones), hors journal
         _bb_save(BB, os.path.join(a.out, f"bb_{a.tag}_seed{a.seed}.npz"))
-    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), topo_ts=S.get("topo_ts", []), pose=S.get("pose", []),
+    json.dump(dict(summary=summary, missions=miss, wall_events=events, trace=S.get("trace", []), hits=S.get("hits", []), zone_events=S.get("zone_events", []), zone_why=S.get("zone_why", []), topo_ts=S.get("topo_ts", []), pose=S.get("pose", []),
                    wounded=S.get("wounded", []),
                    carry_log=[dict(e, me=i) for i, d in enumerate(the_map.drones)
                               for e in getattr(getattr(d, "_brain", None), "carry_log", [])]),
