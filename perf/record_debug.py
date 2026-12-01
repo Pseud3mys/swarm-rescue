@@ -237,6 +237,7 @@ def main():
             busy = any(not d.is_dead and (d.grasped_wounded_persons() or any(
                 o.kind.name == "WOUNDED" and o.state.name == "SEEN" for o in d._brain.world.objects_view()))
                 for d in drones if getattr(d, "_brain", None) is not None)
+            busy = busy and rr < the_map.number_wounded_persons    # tous sauvés : un blessé « vu » resté dans une carte n'est plus du travail
             ra = getattr(the_map, "_return_area", None)        # et tous les vivants rentrés dans la zone de retour
             home = ra is None or all(d in ra.drone_inside_set for d in drones
                                      if not (d.is_dead or d.drone_health <= 0 or d._brain.me in S.get("dead", {})))
