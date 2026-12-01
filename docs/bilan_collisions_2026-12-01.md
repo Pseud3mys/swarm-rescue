@@ -65,7 +65,7 @@ Résultats : `debug_export/ref_avant_collision__nuit_2026-11-29_finales` contre 
 
 **Suivi des drones sans radio**
 - 3 à 4 fois plus rapide.
-- Option `track_precise` (désactivée par défaut) : direction prise au lidar, filtre plus doux.
+- Suivi précis (par défaut depuis le 01/12) : direction prise au lidar, filtre plus doux.
 
 **Désactivés mais encore dans le code** (à supprimer ou à réessayer) :
 - `carrier_lanes` / `_lane_cost` ;

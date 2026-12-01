@@ -152,11 +152,6 @@ class Params:
     blob_max_cells: int = 16           # cellules occupées au plus
     blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
     check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
-    track_precise: bool = False        # suivi des drones vus sans radio (tracker) : direction prise au lidar (2°, pas la
-                                       # direction sémantique à ~10°), filtre 0,4 / 0,1 (au lieu de 0,6 / 0,3), centre à
-                                       # 8 px de la surface vue. Mesuré hors ligne (carte de bouchon, 700 pas) : erreur de
-                                       # côté p90 9,6 -> 6,9 px, de vitesse p90 3,2 -> 1,5 px/pas. Touche l'évitement sans
-                                       # radio et la détection des épaves (_detect_kills) : à vérifier (M02, F01)
     semantic_cover: bool = False      # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas suspects collés aux obstacles restaient non couverts -> revisites
                                        # 200 px, 35 rayons : un blessé y est vu à coup sûr)
 

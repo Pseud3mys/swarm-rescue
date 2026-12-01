@@ -33,14 +33,16 @@ class Track:
 
 
 class DroneTracker:
-    def __init__(self, radius: float = 10.0, gate: float = 30.0, keep: int = 5, alpha: float = 0.6, beta: float = 0.3,
-                 lidar_bearing: bool = False, offset: float | None = None):
+    def __init__(self, radius: float = 14.0, gate: float = 30.0, keep: int = 5, alpha: float = 0.4, beta: float = 0.1,
+                 lidar_bearing: bool = True, offset: float = 8.0):
         """lidar_bearing : direction de chaque détection prise au CENTRE des rayons lidar qui touchent le drone (2° entre
         rayons) au lieu de la direction sémantique (35 rayons, ~10° : +-9 px de côté à 100 px). offset : distance de la
-        surface vue au centre du drone (px ; None = radius)."""
+        surface vue au centre du drone (8 px : sans biais, mesuré). Filtre alpha-bêta 0,4 / 0,1 (avant 0,6 / 0,3 :
+        vitesse aussi bruitée que la vitesse d'un drone). Hors ligne (700 pas, carte de bouchon) : position méd
+        8,5 -> 4,9 px, vitesse p90 4,0 -> 1,9 px/pas, biais radial +6 -> +1 px."""
         self.radius, self.gate, self.keep, self.alpha, self.beta = radius, gate, keep, alpha, beta
         self.lidar_bearing = lidar_bearing
-        self.offset = radius if offset is None else offset
+        self.offset = offset
         self.tracks: list[Track] = []
         self._t = None
 
