@@ -333,7 +333,8 @@ class MotionMixin:
         annoncée d'un porteur passe à moins de park_clear, je me gare à côté (plus proche point libre, hors des routes des
         porteurs et pas sur un autre drone) ; je reprends ma place quand plus aucun porteur n'y passe (replan suivant)."""
         p = self.p
-        routes = self._carrier_routes(t) if p.park_make_way else []
+        carriers = self._carrier_routes(t) if p.park_make_way else []
+        routes = list(carriers)
         # axes d'arrivée des porteurs (fixes : entrées des passages proches -> centre de secours) : on ne s'y gare pas,
         # même sans porteur en vue (avant : on ne s'écartait qu'au dernier moment, à plusieurs, de façon désordonnée)
         if not self._homing:
@@ -342,27 +343,36 @@ class MotionMixin:
             routes = routes + self._arrival_axes(t)
         if not routes or self._route_gap(goal, routes) >= p.park_clear:
             return goal
-        # fin de partie : une place de remplacement seulement dans la boîte des positions de départ (sûrement dans la
-        # zone de retour, qui les contient toutes) ; sinon je garde ma place de départ
-        box = self.planner.return_box(margin=0.0) if self._homing else None
+        # place de remplacement DANS la boîte des positions de départ (sûrement dans la zone de retour, qui les contient
+        # toutes). Hors de la boîte seulement si un porteur annonce vraiment sa route sur ma place et que rien n'est libre
+        # dedans (pas pour les axes fixes : un drone garé à 110 px hors de la zone y restait jusqu'à la fin, M02)
+        box = self.planner.return_box(margin=0.0)
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
                    and a.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
-        best, bc = goal, float("inf")
-        for rad in radii:
-            for k in range(16):
-                a = 2.0 * math.pi * k / 16
-                q = goal + rad * np.array((math.cos(a), math.sin(a)))
-                if self._route_gap(q, routes) < p.park_clear + 10.0 or any(np.linalg.norm(q - o) < p.park_gap for o in others):
-                    continue
-                if box is not None and not (np.all(q >= box[0]) and np.all(q <= box[1])):
-                    continue                        # fin de partie : hors de la zone de retour
-                c = grid.cost_to(q)
-                if math.isfinite(c) and c < bc:
-                    best, bc = q, c
-            if math.isfinite(bc):
-                break
-        return best
+
+        def search(in_box):
+            best, bc = None, float("inf")
+            for rad in radii:
+                for k in range(16):
+                    a = 2.0 * math.pi * k / 16
+                    q = goal + rad * np.array((math.cos(a), math.sin(a)))
+                    if self._route_gap(q, routes) < p.park_clear + 10.0 or any(np.linalg.norm(q - o) < p.park_gap
+                                                                                for o in others):
+                        continue
+                    if in_box and box is not None and not (np.all(q >= box[0]) and np.all(q <= box[1])):
+                        continue
+                    c = grid.cost_to(q)
+                    if math.isfinite(c) and c < bc:
+                        best, bc = q, c
+                if best is not None:
+                    break
+            return best
+
+        best = search(True)
+        if best is None and not self._homing and carriers and self._route_gap(goal, carriers) < p.park_clear:
+            best = search(False)                    # un porteur arrive vraiment sur ma place : je sors un moment
+        return goal if best is None else best
 
     def _arrival_axes(self, t) -> list:
         """Axes d'arrivée des porteurs à la base : segments (entrée d'un passage à moins de arrival_px du centre de
