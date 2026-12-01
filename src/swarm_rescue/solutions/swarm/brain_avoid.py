@@ -1,4 +1,4 @@
-"""Évitement v3 (yield_v3) : qui cède, où il se range, et les routes selon le rôle.
+"""Évitement : rencontres entre drones (serrer à droite, place si impossible, ralentir), file, routes selon le rôle.
 
 Un contact (mur, boîte ou drone) coûte 1 point de vie, quelle que soit la vitesse (au plus 1 par 30 pas). Les chocs
 mesurés venaient presque tous des murs, pendant des esquives : trop de drones esquivaient à la fois, quelques pas à
@@ -88,8 +88,6 @@ def _closing(d, p) -> bool:
     n'est pas nettement plus courte qu'aujourd'hui : on s'éloigne (sens opposés, déjà croisés), ou je suis devant et
     plus rapide dans le même sens, ou un drone loin ne fait que traverser ma route plus tard sans me rejoindre.
     Céder alors ne sert à rien et coûte un arrêt (13 % du temps des drones « rangés » sur la carte 01)."""
-    if not p.yield_closing:
-        return True
     return float(d[1:].min()) < float(d[0]) - p.yield_closing_px
 
 
@@ -261,11 +259,9 @@ class AvoidMixin:
                 sweep = np.array([tr.pos + v * k for k in ks])
                 d = np.linalg.norm(mine - sweep, axis=1)
                 their_dir = v / va if va > 1e-6 else None
-                # sans identité, deux drones sans blessé : chacun se croit le moins prioritaire (les deux serrent et
-                # ralentissent un peu ; s'il faut une place, départage des boucles par la topologie)
+                # sans identité, deux drones sans blessé : chacun se croit le moins prioritaire (les deux serrent à
+                # droite et ralentissent un peu)
                 i_lower = not f.carrying
-                if not f.carrying and self._anon_loop(t, tr) and not self._loop_i_yield(t, pose, my_dir, tr):
-                    i_lower = False
             k_hit = self._hit_step(d, ks, sep)
             if k_hit is None or not _closing(d, p):
                 continue
@@ -440,26 +436,6 @@ class AvoidMixin:
             if his and float(np.linalg.norm(tr.pos - rp)) < float(np.linalg.norm(pose.pos - rp)):
                 self._carry_follow_until = t + 5
 
-    def _anon_loop(self, t, tr) -> bool:
-        """Ai-je déjà cédé au moins 2 fois en 300 pas, à moins de 80 px d'ici, à un drone vu sans radio ?"""
-        self._anon_yields = [(tt, q) for tt, q in self._anon_yields if t - tt < 300]
-        return sum(1 for _, q in self._anon_yields if float(np.linalg.norm(q - tr.pos)) < 80.0) >= 2
-
-    def _loop_i_yield(self, t, pose, md, tr) -> bool:
-        """Départage d'une boucle sans radio : vers la base ou s'en éloignant (distance de chemin depuis le centre de
-        secours, brain_tasks._base_dist). Les deux qui se croisent dans un couloir vont forcément l'un vers la base,
-        l'autre à l'opposé : celui qui s'en éloigne cède. Indécidable : tirage au sort (propre à chaque drone, change
-        tous les 100 pas)."""
-        g = self._base_dist()
-        v = np.asarray(tr.vel, float)
-        nv = float(np.linalg.norm(v))
-        if g is not None and md is not None and nv > 1e-6:
-            mine = g.cost_to(pose.pos + 30.0 * md) - g.cost_to(pose.pos)            # < 0 : je vais vers la base
-            his = g.cost_to(tr.pos + 30.0 * v / nv) - g.cost_to(tr.pos)
-            if np.isfinite(mine) and np.isfinite(his) and (mine < 0) != (his < 0):
-                return mine > 0                                                    # je m'éloigne de la base : je cède
-        return bool(np.random.default_rng(self.me * 7919 + t // 100).random() < 0.5)
-
     # ------------------------------------------------------------------ étage 2 : où se ranger
     def _yield_place(self, t, pose, sweeps, clear, other_pos, radius) -> Optional[np.ndarray]:
         """Chemin (points monde) vers la meilleure place hors des chemins `sweeps` de tous ceux à qui je cède (à `clear`
@@ -598,8 +574,6 @@ class AvoidMixin:
                     return self._pass_dir(pose, f)
                 st = self._yv3 = dict(key=key, path=pend["path"], t_plan=pend["t_plan"], until=t + p.yield_hold,
                                       ap=np.array(ap, float), sweep=sweep, va=va)
-                if isinstance(key, tuple) and key[0] == "vu":  # cession à un drone vu sans radio (détection de boucle)
-                    self._anon_yields.append((t, np.array(ap, float)))
             else:
                 st["until"] = max(st["until"], t + p.yield_hold // 2)
             if st is not None:

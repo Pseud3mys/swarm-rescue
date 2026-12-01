@@ -115,17 +115,13 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._recover_theta = None      # porteur : cap visé pendant le dégagement (rotation bornée)
         self._n_recover = 0
         self._carry_since = 0
-        self._wait_since = None         # début de l'attente en file (même sens, drone devant)
-        self._narrow_wait = False       # l'attente vient de la règle de passage (attente max plus longue)
         self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
-        self._anon_yields = []              # [(pas, position)] mes cessions à des drones vus sans radio (boucles)
         self._yv3_pending = None       # cession prévue mais pas encore commencée (place, temps pour l'atteindre)
         self._prio_hist = {}           # drone prioritaire -> ses positions (tous les 10 pas) : avance-t-il ?
         self._pass, self._cross_cap = [], None   # croisements en cours (serrer à droite), ralentissement de côté
         self._keep_cap = None          # vitesse maximale du pas : quelqu'un devant moi sur ma route (brain_avoid)
         self._carry_follow_until = -1   # sans radio, un autre porteur devant : je ralentis jusqu'à ce pas (brain_avoid)
-        self._anon_pass_until = -1      # sans radio, je passe sans céder mais au ralenti jusqu'à ce pas (brain_avoid)
         self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
         self._yield_v, self._yield_kind = 1.5, "esquive"   # vitesse et nom de la manœuvre de cession
         self._gp_carry = None           # paramètres de planification du porteur (brain_avoid._grid_params)
@@ -141,7 +137,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._wounded_bearing = None    # relèvement (repère drone) du blessé visé pendant l'approche
         self._carry_bearing = math.pi   # relèvement du blessé porté (repère drone)
         self._rc_close_since = None
-        self._no_wait_until = -1
         self._last_follow = -10 ** 9
         self._cleared: set = set()      # blessés dont les impacts lidar ont été effacés de ma couche
         self._drop_release = False      # le lâcher en cours est une dépose volontaire devant une porte

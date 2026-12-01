@@ -1,13 +1,13 @@
 """Points clés de la carte : goulots (passages où deux drones ne se croisent pas) et leurs entrées.
 
-Infrastructure commune (plan « points clés ») : règle de passage dans un goulot (brain._narrow_yield), affichage
+Infrastructure commune (plan « points clés ») : croisement impossible dans un goulot (brain_avoid._can_pass, places), affichage
 (debug), et plus tard points de dépose des blessés et postes. Tirés de la carte topologique (topo.TopoMap : pièces
 = noyaux à plus de topo_room_core du mur étendus sans traverser les murs, reste = couloirs, passages = interfaces
 entre régions, avec leur largeur), calculée sur la carte d'occupation fusionnée : les drones d'un réseau obtiennent à
 peu près les mêmes goulots (identité = position).
 
 Passages classés par largeur (couloir = région couloir ; porte = interface étroite entre deux régions) :
-  - "un"   : < 2 x narrow_px (50 px) : deux drones ne s'y croisent pas -> un seul sens à la fois (brain._narrow_yield) ;
+  - "un"   : < 2 x narrow_px (50 px) : deux drones ne s'y croisent pas -> un seul sens à la fois (brain_avoid : le moins prioritaire attend dehors) ;
   - "deux" : < 2 x wide_px (70 px) : deux drones se croisent, pas un porteur (blessé traîné) face à un autre ;
   - "large" : le reste (toutes les autres portes et couloirs, pour l'information et le debug).
 Zone rendue : classe de chaque case (ONE / TWO / WIDE, 0 hors passage).

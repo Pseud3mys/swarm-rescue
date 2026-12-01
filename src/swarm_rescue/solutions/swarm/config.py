@@ -49,8 +49,6 @@ class Params:
                                        # (tâche ("v", o)) : un drone proche la prend, pas tout l'essaim (avant : 10000)
     verify_delay: int = 30             # pas de silence avant de créer la tâche (un demi-tour revient en ~15-25 pas)
     verify_back: float = 60.0          # px : poste d'observation en retrait de son dernier point, hors de la zone
-    anon_yield_radius: float = 0.0     # px : évitement des drones vus sans message (0 = yield_radius)
-    anon_closing: float = 0.3          # px/pas : vitesse de rapprochement minimale pour céder           # px : case d'une zone à explorer (deux bords dans la même case = une seule tâche)
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
     conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes
@@ -101,7 +99,8 @@ class Params:
     approach_mask_deg: float = 30.0    # rayons lidar ignorés autour de la cible (sinon la répulsion nous en écarte)
     grasp_clear_radius: float = 80.0   # px : à la saisie, les blessés connus non vus autour du saisi sont des doublons
     carry_track_period: int = 15       # pas : la piste du blessé porté suit le porteur
-    carry_heading_tol: float = 20.0    # deg : le cap du porteur ne suit la route qu'au-delà de cet écart
+    carry_heading_gain: float = 0.3    # porteur : le cap suit la direction de marche en continu (lissage par pas)
+    tow_lat_ratio: float = 0.5         # porteur : déplacement de côté au plus 0,5 x celui dans l'axe du blessé (~27°)
     rescue_approach_dist: float = 120.0  # centre de secours vu plus près : on fonce dessus à vue (le blessé est sauvé au contact)
     rescue_approach_speed: float = 1.2
     rescue_spin_dist: float = 30.0     # centre plus près que ça ...
@@ -167,24 +166,15 @@ class Params:
     guard_push: float = 1.0            # px/pas : recul quand un obstacle est plus près que guard_dist
     vel_time_const: float = 6.0        # pas : constante de temps de l'asservissement de vitesse
     rot_gain: float = 3.0              # rotation = gain x erreur de cap (0,176 rad/pas pour 1 : gain 3 -> ~50 % par pas)
-    yield_radius: float = 75.0         # px : en dessous, le drone le moins prioritaire s'écarte
-    yield_path_dist: float = 40.0      # px : ... si la route annoncée de l'autre passe à moins de ça de lui
-    yield_speed: float = 1.5
-    narrow_yield: bool = True          # règle de passage (keypoints : attendre / reculer devant un plus prioritaire en sens inverse) ;
-                                       # MapTraffic (2 graines) : fin de partie -5 % et -23 %, chocs /4 sur la graine 11
     narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
     wide_px: float = 35.0              # px : demi-largeur sous laquelle un porteur ne croise pas un autre drone (keypoints)
     park_make_way: bool = True         # drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
     park_clear: float = 50.0           # px : un drone garé s'écarte si la route annoncée d'un porteur passe plus près
-    queue_max_wait: int = 40           # pas : attente max derrière un drone qui va dans le même sens, puis on passe
-    narrow_max_wait: int = 150         # pas : attente max à l'entrée d'un passage (règle de passage, keypoints)
     park_horizon: int = 200            # pas : seuls les porteurs qui arrivent bientôt font s'écarter
     park_gap: float = 45.0             # px : une place d'écart loin des autres drones ET des places qu'ils visent
     park_speed: float = 1.5            # px/pas : vitesse pour se garer / s'écarter (près de sa place)
     # ---- évitement v3 (brain_avoid.py) : un seul drone cède par conflit, vers une place libre ; garde-fou des murs
-    wall_guard: bool = True            # contrôleur : aucune commande vers un obstacle trop proche (esquives comprises)
     guard_dist: float = 20.0           # px (lidar, depuis le centre) : on freine pour s'arrêter à cette distance (corps : 12-17 px)
-    yield_v3: bool = True              # qui cède (collision prévue, priorité) et où il se range (remplace narrow_yield et _yield_dir)
     yield_horizon: int = 40            # pas : prévision des positions (routes annoncées, sinon vitesse vue)
     prudence: float = 0.5              # CURSEUR GLOBAL : 0 = partie rapide (des chocs), 1 = partie lente (sans perte de vie).
                                        # Toutes les marges en dérivent (safety_tau, brake_use, lat_margin, ctl_lag), via la
@@ -193,9 +183,6 @@ class Params:
     carry_swing: float = 6.0           # px : en portant, le blessé traîné derrière n'élargit sur les côtés que de son balancement
     carry_tail: float = 30.0           # px : longueur du blessé derrière un porteur (le suivre : écart en plus)
     yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
-    anon_pass_speed: float = 1.5       # px/pas : sans radio, celui qui ne cède pas ralentit le temps de se croiser
-    yield_closing: bool = True         # on ne cède qu'à un drone dont on se rapproche (pas s'il s'éloigne, ni s'il est
-                                       # derrière moi plus lent dans le même sens, ni s'il est loin sans me rejoindre)
     yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
     carry_unblock: bool = True         # porteur bloqué (< 15 px en carry_unblock_steps) par un drone devant : il dégage sa
     carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)

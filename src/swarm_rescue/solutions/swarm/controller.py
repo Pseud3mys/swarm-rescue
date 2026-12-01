@@ -100,7 +100,8 @@ class PathFollower:
     def command(self, pose: Pose, v_est: np.ndarray, ranges: Optional[np.ndarray], angles: Optional[np.ndarray],
                 theta_ref: float, v_cruise: float, grasp: int = 0, hold: bool = False,
                 override_dir: Optional[np.ndarray] = None, override_speed: float = 0.0,
-                end_stop: bool = True, repulse: bool = True, accel: Optional[float] = None) -> Command:
+                end_stop: bool = True, repulse: bool = True, accel: Optional[float] = None,
+                tow_axis: Optional[float] = None) -> Command:
         """`accel` : accélération obtenue pour une commande de 1 (plus faible en portant un blessé)."""
         p = self.p
         accel = p.accel_per_cmd if accel is None else accel
@@ -111,7 +112,7 @@ class PathFollower:
 
         if override_dir is not None:                                   # approche finale à vue, esquive, dégagement
             u, vt = override_dir, override_speed
-            if p.wall_guard and repulse and ranges is not None and float(np.linalg.norm(u)) > 1e-6:
+            if repulse and ranges is not None and float(np.linalg.norm(u)) > 1e-6:
                 vt = min(vt, self._clearance_cap(pose, ranges, angles, u, a_b))   # même freinage que sur la route
             v_des = u * vt
         elif self.route is not None and len(self.route) > 0 and not hold:
@@ -162,6 +163,19 @@ class PathFollower:
         c, s = math.cos(pose.theta), math.sin(pose.theta)
         fwd = c * cmd_w[0] + s * cmd_w[1]
         lat = -s * cmd_w[0] + c * cmd_w[1]
+        if tow_axis is not None:
+            # porteur : on se déplace surtout dans l'axe du blessé (devant ou derrière soi), peu de côté, comme un
+            # véhicule qui tracte ; un écart plus grand que tow_lat_ratio (~27°) attend que la rotation rattrape. Le cap
+            # estimé est moins précis que la position : ce rapport tolère une erreur de cap modérée
+            e = np.array((math.cos(tow_axis), math.sin(tow_axis)))
+            cb = np.array((fwd, lat))
+            par = float(cb @ e)
+            perp = cb - par * e
+            lim = p.tow_lat_ratio * abs(par) + 0.05
+            npp = float(np.linalg.norm(perp))
+            if npp > lim:
+                cb = par * e + perp * (lim / npp)
+            fwd, lat = float(cb[0]), float(cb[1])
         err = _wrap(theta_ref - pose.theta)
         rot = float(np.clip(err * p.rot_gain, -1.0, 1.0)) if abs(err) > 0.03 else 0.0
         return Command(float(fwd), float(lat), rot, grasp)

@@ -119,44 +119,25 @@ class MotionMixin:
             self._hist.append((t, pose.pos.copy()))
         expect_move = (not hold and not spin and self.route is not None
                        and (override_dir is not None or self.follower.remaining(pose.pos) > 25.0))
-        self._narrow_wait = False
         ydir = None
-        if p.yield_v3:                              # évitement v3 (brain_avoid) : un seul cède, vers une place libre
-            if t >= self._recover_until:
-                ydir = self._yield_v3(t, pose, f)
-        else:
-            if t >= self._recover_until and p.narrow_yield:
-                ydir = self._narrow_yield(t, pose, f)  # règle de passage d'abord : dans un passage, pas d'esquive latérale
-            if ydir is None and t >= self._recover_until:
-                ydir = self._yield_dir(t, pose, f)
-        if ydir is not None and not ydir.any() and not p.yield_v3:   # (ancien évitement) attente bornée
-            if self._wait_since is None:
-                self._wait_since = t
-            max_wait = p.narrow_max_wait if self._narrow_wait else p.queue_max_wait   # passage : il doit le traverser
-            if t - self._wait_since > max_wait or t < self._no_wait_until:
-                if t - self._wait_since > max_wait:
-                    self._no_wait_until, self._wait_since = t + 60, None   # il est bloqué devant : on n'attend plus
-                ydir = None
-        else:
-            self._wait_since = None
-        if ydir is not None and not ydir.any():
-            self.ctl_mode = self._yield_kind if p.yield_v3 else ("attente-passage" if self._narrow_wait else "file")
+        if t >= self._recover_until:                # évitement (brain_avoid) : serrer à droite, sinon une place
+            ydir = self._yield_v3(t, pose, f)
+        if ydir is not None and not ydir.any():     # à ma place : j'attends
+            self.ctl_mode = self._yield_kind
             hold = True
             override_dir, spin = None, False
             expect_move = False
             self._hist.clear()
             ydir = None
-        if ydir is not None:                        # un drone plus prioritaire arrive : on lui laisse le passage
-            self.ctl_mode = "esquive"
-            if p.yield_v3:
-                self.ctl_mode = self._yield_kind
-            override_dir, override_speed, repulse, lidar = ydir, (self._yield_v if p.yield_v3 else p.yield_speed), True, f.lidar
+        if ydir is not None:                        # serrer à droite, ou rejoindre ma place
+            self.ctl_mode = self._yield_kind
+            override_dir, override_speed, repulse, lidar = ydir, self._yield_v, True, f.lidar
             expect_move = False
             self._hist.clear()
         self._keep_cap = None
-        if p.yield_v3 and ydir is None and override_dir is None and t >= self._recover_until:
+        if ydir is None and override_dir is None and t >= self._recover_until:
             self._keep_cap = self._keep_distance(t, pose, f)   # quelqu'un devant moi sur ma route : je règle ma vitesse
-        if p.yield_v3 and self._cross_cap is not None and t >= self._recover_until:
+        if self._cross_cap is not None and t >= self._recover_until:
             # croisement de côté avec un plus prioritaire : je ralentis pour passer après lui (sans quitter ma route)
             self._keep_cap = self._cross_cap if self._keep_cap is None else min(self._keep_cap, self._cross_cap)
         if t < self._recover_until:
@@ -196,20 +177,20 @@ class MotionMixin:
                 if override_dir is None and self.route is not None and self.follower.remaining(pose.pos) < 30.0:
                     u = None                        # fin de route : la direction de la carotte n'est que du bruit
                 if u is not None:
+                    # le cap suit la direction de marche EN CONTINU (lissé : la direction de la carotte est bruitée),
+                    # sans seuil : avant, il ne suivait qu'au-delà de 20° puis tournait d'un coup ; entre-temps le drone
+                    # glissait de côté et le blessé passait sur le côté (porteurs bloqués de travers dans les virages)
                     want = _wrap_angle(math.atan2(-u[1], -u[0]) - self._carry_bearing)
-                    if abs(_wrap_angle(want - self.theta_ref)) > math.radians(p.carry_heading_tol):
-                        self.theta_ref = want
+                    self.theta_ref = _wrap_angle(self.theta_ref + p.carry_heading_gain * _wrap_angle(want - self.theta_ref))
 
         # prudence réactive (sans le planificateur) : zone mortelle probable devant moi -> je ralentis ; tout près -> je
         # recule. Mon élan suffisait à m'y faire entrer avant que la nouvelle route ne s'applique
         speed = self._speed(f.carrying)
-        if p.yield_v3 and t < self._anon_pass_until:
-            speed = min(speed, p.anon_pass_speed)       # on se croise sans radio, l'autre cède : je ralentis
-        if p.yield_v3 and self._keep_cap is not None:
+        if self._keep_cap is not None:
             if self._keep_cap < 0.5 * speed:
                 self.ctl_mode = "file"
             speed = min(speed, self._keep_cap)          # quelqu'un devant moi sur ma route : je règle ma vitesse sur lui
-        if p.yield_v3 and t < self._carry_follow_until:
+        if t < self._carry_follow_until:
             speed = min(speed, p.carry_follow_speed)    # sans radio, un autre porteur devant moi : je le suis
         if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \
                 and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
@@ -250,7 +231,9 @@ class MotionMixin:
                                     grasp=self._grasp, hold=hold or self.route is None,
                                     override_dir=override_dir, override_speed=override_speed, end_stop=end_stop,
                                     repulse=repulse,
-                                    accel=p.accel_per_cmd_carry if f.carrying else p.accel_per_cmd)
+                                    accel=p.accel_per_cmd_carry if f.carrying else p.accel_per_cmd,
+                                    tow_axis=self._carry_bearing if (f.carrying and not spin and repulse
+                                                                     and t >= self._recover_until) else None)
         if spin:
             cmd = Command(cmd.forward, cmd.lateral, 1.0, cmd.grasper)
             self.theta_ref = pose.theta            # on garde le cap atteint une fois la manœuvre faite
@@ -319,78 +302,6 @@ class MotionMixin:
                 self.world.topo = topo
         return self._narrow[1]
 
-    def _narrow_yield(self, t, pose, f) -> Optional[np.ndarray]:
-        """Règle de passage (keypoints) : les ~100 px devant moi entrent dans un passage, et un drone plus prioritaire
-        (même ordre que _yield_dir) va y passer EN SENS INVERSE (route annoncée, 60 pas) :
-          - passage « un » (deux drones ne s'y croisent pas) : toujours ;
-          - passage « deux » : seulement si l'un de nous porte un blessé (le blessé traîné prend la place du croisement).
-        Alors j'attends à l'entrée si je n'y suis pas encore, je recule le long de ma route si j'y suis (pas d'esquive
-        contre le mur). Même sens : plusieurs drones se suivent (file d'attente de _yield_dir)."""
-        self._narrow_wait = False
-        mine_dir = self._my_dir(pose)
-        if mine_dir is None or self.route is None:
-            return None
-        m = self.world.map
-        zc = self._narrow_mask(t)
-        ahead = np.array([pose.pos + mine_dir * s for s in (0.0, 25.0, 50.0, 75.0, 100.0)])
-        ix, iy = m.world_to_cell(ahead)
-        cls = zc[ix, iy]
-        hit = (cls == keypoints.ONE) | (cls == keypoints.TWO)
-        if not hit.any():
-            return None
-        one = bool((cls == keypoints.ONE).any())
-        pts_n = ahead[hit]
-        carry_kinds = (MissionKind.CARRY, MissionKind.DROP)
-        mine = 5 if f.carrying else self._prio(self.mission.kind)
-        for a in self.world.others():
-            if t - a.t > 3:
-                continue
-            pa = self._prio(a.mission.kind)
-            if pa < mine or (pa == mine and a.origin > self.me):
-                continue
-            if not one and not (f.carrying or a.mission.kind in carry_kinds):
-                continue                                   # « deux » : deux drones sans blessé se croisent
-            route = [np.array(a.pos)] + [np.array((w.x, w.y)) for w in a.route if t <= w.eta <= t + 60]
-            if len(route) < 2:
-                continue
-            their = route[1] - route[0]
-            nt = float(np.linalg.norm(their))
-            if nt < 1e-6 or float(mine_dir @ (their / nt)) > -0.3:
-                continue                                   # même sens : la file d'attente (_yield_dir) suffit
-            q, dq = _closest_on_polyline(np.array(route), pts_n.mean(axis=0))
-            if dq > 30.0:
-                continue
-            if hit[0]:
-                self.n_narrow["recule"] += 1
-                return -mine_dir                           # dedans : je recule vers l'entrée
-            self.n_narrow["attend"] += 1
-            self._narrow_wait = True
-            return np.zeros(2)                             # devant : j'attends à l'entrée
-        return None
-
-    def _anonymous_yield(self, t, pose):
-        """Drone suivi par les capteurs (tracker) SANS état annoncé à moins de 60 px : la radio manque (lui ou moi).
-        Règle symétrique sans identité : s'il est devant moi et se rapproche, chacun serre à droite. Avec la radio,
-        tous les voisins annoncent leur état : rien ne change par rapport à l'évitement par messages."""
-        mine_dir = self._my_dir(pose)
-        if mine_dir is None:
-            return None
-        me, vme = pose.pos, np.asarray(pose.vel, float)
-        fresh = [np.array(a.pos) for a in self.world.others() if t - a.t <= 3]
-        best, bd = None, (self.p.anon_yield_radius or self.p.yield_radius)
-        for tr in self.tracker.visible(t):
-            if any(float(np.linalg.norm(tr.pos - q)) < 60.0 for q in fresh):
-                continue                                       # connu par message : règle de priorité
-            rel = tr.pos - me
-            d = float(np.linalg.norm(rel))
-            if d >= bd or d < 1e-6:
-                continue
-            closing = -float((rel / d) @ (tr.vel - vme))       # > 0 : la distance diminue
-            if float(rel @ mine_dir) < 0.5 * d or closing < self.p.anon_closing:
-                continue
-            best, bd = ("right", mine_dir), d
-        return best
-
     def _my_dir(self, pose) -> Optional[np.ndarray]:
         if self.route is None or len(self.route.pts) < 2:
             return None
@@ -399,59 +310,6 @@ class MotionMixin:
         n = float(np.linalg.norm(c))
         return c / n if n > 1e-6 else None
 
-    def _yield_dir(self, t, pose, f) -> Optional[np.ndarray]:
-        """Direction d'évitement si un drone plus prioritaire arrive sur moi (sa route annoncée passe près de moi).
-        Priorité : porteur > receveur > va-chercher > explorateur/suiveur > relais/réserve, puis plus petit identifiant."""
-        p = self.p
-        mine = 5 if f.carrying else self._prio(self.mission.kind)
-        me = pose.pos
-        best, bd = None, p.yield_radius
-        for a in self.world.others():
-            if t - a.t > 3:
-                continue
-            ap = np.array(a.pos)
-            d = float(np.linalg.norm(ap - me))
-            if d >= bd:
-                continue
-            pa = self._prio(a.mission.kind)
-            if pa < mine or (pa == mine and a.origin > self.me):
-                continue
-            if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
-                continue                                       # on ne fuit pas celui qu'on rejoint
-            pts = [ap] + [np.array((w.x, w.y)) for w in a.route if w.eta >= t]
-            if len(pts) < 2:
-                continue                                       # il ne va nulle part
-            q, dq = _closest_on_polyline(np.array(pts), me)
-            if dq >= p.yield_path_dist:
-                continue
-            their = pts[1] - pts[0]
-            their = their / max(float(np.linalg.norm(their)), 1e-6)
-            mine_dir = self._my_dir(pose)
-            if mine_dir is not None and float(mine_dir @ their) > 0.3:
-                # même sens : pas d'esquive. S'il est devant moi, j'attends derrière (file d'attente).
-                if float((ap - me) @ mine_dir) > 0 and d < 60.0:
-                    best, bd = ("wait", None), d
-                continue
-            best, bd = (q, ap), d
-        if best is None:
-            best = self._anonymous_yield(t, pose)              # drones VUS sans message (zone sans communication)
-        if best is None:
-            return None
-        q, ap = best
-        if isinstance(q, str):
-            if q == "right":                                   # serrer à droite (repère monde, y vers le haut)
-                u = ap
-                v = np.array((u[1], -u[0])) + 0.3 * u
-                return v / max(float(np.linalg.norm(v)), 1e-6)
-            return np.zeros(2)                                 # attendre : vitesse nulle
-        perp, away = me - q, me - ap
-        v = away / max(np.linalg.norm(away), 1e-6) * 0.6
-        if np.linalg.norm(perp) > 3.0:
-            v = v + perp / np.linalg.norm(perp)
-        n = float(np.linalg.norm(v))
-        return v / n if n > 1e-6 else None
-
-    # ------------------------------------------------------------------ stationnement : laisser passer les porteurs
     def _carrier_routes(self, t) -> list:
         """Routes annoncées (radio) des porteurs : position + points de passage à venir."""
         out = []

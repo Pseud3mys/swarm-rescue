@@ -178,7 +178,7 @@ FLUX_NODES = [
          text="Cases passées à moins de check_near d'un drone : moi (si σ < max), et positions et traces annoncées "
               "par tous les autres. Un petit amas « mur » de la taille d'un blessé reste une frontière tant que "
               "personne n'est passé près.",
-         refs=["brain.Brain._mark_near"], params=["check_near"]),
+         refs=["brain.Brain._mark_near", "brain_world.WorldMixin._cover"], params=["check_near"]),
     # ---------------------------------------------------------------- mémoire
     dict(id="gossip_in", lane="memoire", kind="store", title="Réception (gossip)", sub="début de chaque pas",
          text="Paquets reçus fusionnés : états des drones (le plus récent gagne), pistes d'objets et tuiles de carte "
@@ -206,7 +206,8 @@ FLUX_NODES = [
          text="Piste du tracker que personne n'annonce, immobile pendant kill_confirm pas alors qu'un drone s'est tu "
               "→ épave → zone (goutte d'eau depuis l'épave, arrêtée aux murs et aux endroits sûrs). Provisoire : "
               "disque devant un suspect ou une épave possible. Écrit world.kill_mask, bloqué par la planification.",
-         refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask"],
+         refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask",
+               "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._at_nocom_gate"],
          flags=["kill_detect"], params=["kill_confirm", "kill_radius"]),
     dict(id="nocom", lane="veille", kind="watch", title="Zones sans radio", sub="entrées (gates), demi-tour",
          when="chaque pas ; changement de comm_ok",
@@ -338,23 +339,33 @@ FLUX_NODES = [
          text="Pince fermée. Centre vu à moins de rescue_approach_dist : on fonce dessus, répulsion coupée, blessé "
               "tourné vers le centre. Collé trop longtemps sans sauvetage : rotation sur place.",
          refs=["brain._wrap_angle"], params=["rescue_approach_dist", "rescue_spin_dist", "rescue_spin_after"]),
-    dict(id="ctl_yield", lane="manoeuvres", kind="control", title="Priorités de passage", sub="passage · esquive · file",
-         text="yield_v3 (brain_avoid) : conflit seulement si une collision est PRÉVUE (positions futures sur "
-              "yield_horizon pas). Un seul drone cède : le moins prioritaire (porteur > dépose > explorateur > "
-              "va-chercher > relais), puis le plus tard arrivé à son but, puis l'identifiant ; décision tenue "
-              "yield_hold pas. Il va se ranger sur une place libre hors du couloir de l'autre et des passages "
-              "étroits et des zones rouges (Dijkstra local), sinon recule le long de sa route, sinon s'arrête. Même "
-              "sens : file. Drones vus sans radio (qui bougent vraiment) : je leur cède, sauf si je porte (les deux "
-              "serrent à droite). Sans yield_v3 : règle de passage "
-              "et esquive d'avant.",
+    dict(id="ctl_yield", lane="manoeuvres", kind="control", title="Rencontres entre drones", sub="serrer à droite · place · ralentir",
+         text="brain_avoid : rencontre si les trajectoires prévues (son chemin restant à sa vitesse normale ; sans radio "
+              "sa trace) passent à moins du contact réel + marge (prudence). En face, ou un plus prioritaire me rattrape : "
+              "les DEUX serrent à droite en continuant vers leur cible (le moins prioritaire ralentit un peu plus). Place "
+              "à rejoindre seulement si le croisement est impossible (largeur entre les murs lue sur la carte) ou en file "
+              "de dépose. De côté : le moins prioritaire ralentit pour passer après. Drone garé ou immobile sur mon "
+              "chemin : contourné par la droite (un drone vivant n'est jamais un obstacle à attendre). Priorité : "
+              "porteur > dépose > explorateur > va-chercher > relais, puis le plus près de son but, puis l'identifiant.",
          refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",
                "brain_avoid.AvoidMixin._rank_first", "brain_avoid.AvoidMixin._my_future",
-               "brain_avoid.AvoidMixin._their_future", "brain_avoid.AvoidMixin._yield_place",
+               "brain_avoid.AvoidMixin._their_path", "brain_avoid.AvoidMixin._right_dir",
+               "brain_avoid.AvoidMixin._can_pass", "brain_avoid.AvoidMixin._around",
+               "brain_avoid.AvoidMixin._keep_distance", "brain_avoid.AvoidMixin._yield_place",
                "brain_avoid._dist_to_polyline", "brain_avoid._point_at",
-               "brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
-               "brain.Brain._prio", "brain.Brain._my_dir", "brain._closest_on_polyline"],
-         flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak"],
-         params=["yield_horizon", "prudence", "yield_hold", "yield_search"]),
+               "brain.Brain._prio", "brain.Brain._my_dir",
+               "brain_avoid.AvoidMixin._a_brake", "brain_avoid.AvoidMixin._anon_carriers",
+               "brain_avoid.AvoidMixin._busy_paths", "brain_avoid.AvoidMixin._carrier_path",
+               "brain_avoid.AvoidMixin._carry_blocked", "brain_avoid.AvoidMixin._contact_dist",
+               "brain_avoid.AvoidMixin._drone_positions", "brain_avoid.AvoidMixin._hit_step",
+               "brain_avoid.AvoidMixin._pass_dir", "brain_avoid.AvoidMixin._progressing",
+               "brain_avoid.AvoidMixin._side_room", "brain_avoid.AvoidMixin._wall_room",
+               "brain_avoid._ahead", "brain_avoid._closing", "brain_avoid._track_heading",
+               "geom.stop_speed", "geom._closest_on_polyline"],
+         flags=["prio_explore_first", "yield_eta_tiebreak"],
+         params=["yield_horizon", "prudence", "yield_hold", "yield_search", "keep_dist"],
+         markers=[{"kind": "ctl", "value": "droite"}, {"kind": "ctl", "value": "esquive"},
+                  {"kind": "ctl", "value": "rangé"}, {"kind": "ctl", "value": "file"}]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
          text="On devrait avancer mais on a bougé de moins de 10 px en 60 pas : recul à l'opposé de l'obstacle le "
               "plus proche, ±40° alterné, pendant recover_steps pas ; zone d'exploration bannie 400 pas ; "
@@ -366,15 +377,17 @@ FLUX_NODES = [
               "ressortir annoncer l'entrée.",
          refs=[]),
     # ---------------------------------------------------------------- asservissement
-    dict(id="follower", lane="asserv", kind="control", title="Suivi de route", sub="carotte · freinage · répulsion",
+    dict(id="follower", lane="asserv", kind="control", title="Suivi de route", sub="point visé · freinage · glisser",
          when="chaque pas",
-         text="Carotte à lookahead px sur la route. Vitesse limitée par la distance de freinage (fin de route, "
-              "virages, obstacle dans le couloir du drone). Répulsion douce des obstacles proches. Holonome : on "
-              "commande avant + latéral ; le cap est seulement maintenu (theta_ref).",
+         text="Point visé sur la route à (vitesse prévue x lookahead_time), entre lookahead_min et lookahead px. Vitesse "
+              "limitée par la distance de freinage (fin de route, virages, obstacle dans le couloir du drone). Vers chaque "
+              "obstacle vu au lidar : vitesse d'approche limitée pour s'arrêter à guard_dist (v² / 2a) ; si presque tout "
+              "est retiré, glisser le long de l'obstacle. En portant : déplacement surtout dans l'axe du blessé.",
          refs=["controller.PathFollower.command", "controller.PathFollower._carrot", "controller.PathFollower._project",
-               "controller.PathFollower._clearance_cap", "controller.PathFollower._repulsion",
+               "controller.PathFollower._clearance_cap", "controller.PathFollower._brake_guard",
                "controller.PathFollower.remaining", "controller.PathFollower.set_route"],
-         params=["lookahead", "v_cruise", "brake_frac", "repulse_dist", "wall_margin"]),
+         params=["lookahead", "lookahead_min", "lookahead_time", "v_cruise", "brake_frac", "guard_dist", "slide_frac",
+                 "tow_lat_ratio"]),
     # ---------------------------------------------------------------- sortie
     dict(id="command", lane="sortie", kind="output", title="Commande", sub="forward · lateral · rotation · grasper",
          text="Renvoyée au simulateur. Gardée comme last_cmd : la prédiction de l'EKF du pas suivant l'utilise.",
@@ -596,17 +609,12 @@ CTL_NODES = [
          params=["rescue_approach_dist", "rescue_spin_after"]),
     dict(id="c_leader", lane="coord", kind="control", title="Meneur attend son suiveur", sub="EXPLORE",
          text="Un suiveur annoncé plus loin que pair_max → hold.", params=["pair_max"]),
-    dict(id="c_narrow", lane="coord", kind="control", title="Règle de passage", sub="attente-passage",
-         text="Passage « un » (ou « deux » avec un porteur) devant moi et un plus prioritaire en sens inverse → "
-              "j'attends à l'entrée ou je recule si j'y suis. Prime sur l'esquive.",
-         refs=["brain.Brain._narrow_yield"], flags=["narrow_yield"], markers=[{"kind": "ctl", "value": "attente-passage"}]),
-    dict(id="c_yield", lane="coord", kind="control", title="Esquive / file", sub="esquive · file",
-         text="Plus prioritaire dont la route passe près de moi : je m'en écarte ; même sens et juste devant : file "
-              "d'attente. Drone vu sans radio qui arrive : serrer à droite.",
-         refs=["brain.Brain._yield_dir", "brain.Brain._anonymous_yield"],
-         markers=[{"kind": "ctl", "value": "esquive"}, {"kind": "ctl", "value": "file"}]),
-    dict(id="c_waitmax", lane="coord", kind="control", title="Attente bornée", sub="queue_max_wait / narrow_max_wait",
-         text="Au-delà, on n'attend plus pendant 60 pas.", params=["queue_max_wait", "narrow_max_wait"]),
+    dict(id="c_yield", lane="coord", kind="control", title="Serrer à droite / place / file", sub="droite · esquive · rangé · file",
+         text="Rencontre en face : les deux serrent à droite. Croisement impossible : le moins prioritaire rejoint une "
+              "place et attend (fin 3 pas après le conflit). Drone dans mon sens devant moi : je règle ma vitesse sur lui.",
+         refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._keep_distance"],
+         markers=[{"kind": "ctl", "value": "droite"}, {"kind": "ctl", "value": "esquive"},
+                  {"kind": "ctl", "value": "rangé"}, {"kind": "ctl", "value": "file"}]),
     dict(id="c_recover", lane="secu", kind="control", title="Dégagement", sub="dégagement",
          text="Moins de 10 px en 60 pas alors qu'on devrait avancer → recul ±40° pendant recover_steps ; fin → stuck.",
          refs=["brain.Brain._start_recovery"], markers=[{"kind": "ctl", "value": "dégagement"}],
@@ -619,10 +627,10 @@ CTL_NODES = [
          text="Épave possible devant à < 150 px : vitesse selon la distance. kill_mask à 20 px : recul ; à 40-60 px : "
               "× 0,4."),
     dict(id="c_heading", lane="cap", kind="control", title="Cap du porteur", sub="theta_ref",
-         text="Blessé DERRIÈRE dans le sens de la marche, DEVANT à l'approche du centre ; changement seulement "
-              "au-delà de carry_heading_tol ; rotation bornée pendant un dégagement.", params=["carry_heading_tol"]),
+         text="Blessé DERRIÈRE dans le sens de la marche, DEVANT à l'approche du centre ; le cap suit la marche en "
+              "continu (lissé) ; rotation bornée pendant un dégagement.", params=["carry_heading_gain"]),
     dict(id="c_follow", lane="cap", kind="control", title="PathFollower.command", sub="route ou direction imposée",
-         text="override_dir s'il y en a une, sinon la carotte sur la route ; freinage ; répulsion (sauf coupée).",
+         text="override_dir s'il y en a une, sinon le point visé sur la route ; freinage par obstacle (sauf coupé).",
          refs=["controller.PathFollower.command"], markers=[{"kind": "ctl", "value": "route"}]),
     dict(id="c_spin", lane="cap", kind="control", title="Rotation forcée", sub="spin",
          text="Dépose au centre bloquée : rotation = 1, le blessé balaie le centre."),
@@ -633,12 +641,11 @@ CTL_NODES = [
 CTL_EDGES = [
     ("c_verdict", "c_approach", "puis"), ("c_approach", "c_dropdoor", "puis"),
     ("c_dropdoor", "c_rescue", "sinon, en portant"),
-    ("c_rescue", "c_leader", "puis"), ("c_leader", "c_narrow", "puis"), ("c_narrow", "c_yield", "sinon"),
-    ("c_yield", "c_waitmax", "attente"),
-    ("c_waitmax", "c_recover", "puis"), ("c_recover", "c_watch", "puis"), ("c_watch", "c_probe", "puis"),
+    ("c_rescue", "c_leader", "puis"), ("c_leader", "c_yield", "puis"),
+    ("c_yield", "c_recover", "puis"), ("c_recover", "c_watch", "puis"), ("c_watch", "c_probe", "puis"),
     ("c_probe", "c_heading", "puis"), ("c_heading", "c_caution", "puis"), ("c_caution", "c_follow", "vitesse"),
-    ("c_approach", "c_follow", "direction imposée"), ("c_rescue", "c_follow", "direction, répulsion coupée"),
-    ("c_leader", "c_follow", "hold"), ("c_narrow", "c_follow", "attente / recul"), ("c_yield", "c_follow", "esquive"),
+    ("c_approach", "c_follow", "direction imposée"), ("c_rescue", "c_follow", "direction, freinage coupé"),
+    ("c_leader", "c_follow", "hold"), ("c_yield", "c_follow", "serrer à droite / place / vitesse"),
     ("c_recover", "c_follow", "recul"), ("c_watch", "c_follow", "hold"), ("c_probe", "c_follow", "direction"),
     ("c_heading", "c_follow", "theta_ref"),
     ("c_follow", "c_spin", ""), ("c_follow", "c_cmd", ""), ("c_spin", "c_cmd", "rotation = 1"),
