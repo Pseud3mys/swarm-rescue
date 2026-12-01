@@ -117,6 +117,14 @@ def in_entry(e: Entry, xy, p) -> bool:
     return -p.nocom_front < along < p.nocom_depth and e.lo < lat < e.hi
 
 
+def on_line(e: Entry, xy, u, p) -> bool:
+    """xy (passage orienté u) est-il sur le prolongement de la ligne de l'entrée e : même orientation, à moins de
+    nocom_front de la ligne, jusqu'à nocom_line_px de ses bouts ? Même limite de zone : pas une zone nouvelle."""
+    along, lat = e.frame(xy)
+    return (u[0] * e.u[0] + u[1] * e.u[1] > 0.5 and abs(along) < p.nocom_front
+            and e.smin - p.nocom_line_px < lat < e.smax + p.nocom_line_px)
+
+
 def route_enters(e: Entry, pts, p) -> bool:
     """La polyligne pts traverse-t-elle la ligne de l'entrée e vers l'intérieur (dans la largeur du rectangle) ?"""
     for a, b in zip(pts[:-1], pts[1:]):
@@ -167,6 +175,8 @@ def count_drones(zones: dict, agents, t: int, p, dead=()) -> dict:
         if a.health <= 0 or a.origin in dead:
             continue
         silent = t - a.t >= p.lease
+        if t - a.t > p.nocom_silent_max:
+            continue                                 # état périmé : on ne sait plus où il est
         route = [a.pos] + [(w.x, w.y) for w in a.route]
         for z in zones.values():
             if silent:

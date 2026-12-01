@@ -37,7 +37,8 @@ class ZonesMixin:
                 u = u / n if not f.comm_ok else -u / n          # vers l'intérieur de la zone
                 x1, y1 = self._ok_hist[-1]                      # dernière position avec radio
                 ents = zones.entries_of(w.gate_mem, p)
-                known = any(zones.in_entry(e, (x1, y1), p) for e in ents)
+                # entrée connue : dans sa région, ou sur le prolongement de sa ligne (même limite, plus loin)
+                known = any(zones.in_entry(e, (x1, y1), p) or zones.on_line(e, (x1, y1), u, p) for e in ents)
                 # même entrée qu'un passage connu (moins de nocom_merge_px, même côté) : je le réutilise
                 g = next((g for g in sorted(w.gate_mem) if math.hypot(g[0] - x1, g[1] - y1) < p.nocom_merge_px
                           and g[2] * u[0] + g[3] * u[1] > 0.0), None)
@@ -74,19 +75,24 @@ class ZonesMixin:
                 self._zlog(t, "zones sans radio", zones=d)
         pr = self._probe
         if pr is not None and pr[0] == "out" and f.comm_ok and t > pr[3]:
-            # radio retrouvée : l'entrée ne sert que si quelqu'un l'entend. Personne à portée -> je vais vers le
-            # dernier point connu du drone le plus proche jusqu'à en entendre un (gossip : il reçoit mes gates)
+            # radio retrouvée : l'entrée ne sert que si quelqu'un l'entend. Personne à portée -> je prends la route de
+            # la base (là où l'essaim passe) jusqu'à en entendre un (gossip : il reçoit mes passages), 3 x
+            # nocom_probe_max pas au plus. Avant : vers le dernier point connu d'un voisin, souvent parti (M02 : 300
+            # pas d'attente devant l'entrée)
             pr[0], pr[3] = "tell", t
-            if not self.gossip.heard:
-                ag = min(self.world.others(), key=lambda a: math.dist(a.pos, pose.pos), default=None)
-                if ag is not None:
-                    grid = PlanGrid(self.world, p, pose.pos)
-                    grid.solve()
-                    r = grid.route_to(np.array(ag.pos), t, self._speed(False))
-                    if r is not None:
-                        self._set_route(t, Mission(MissionKind.RELAY, (float(ag.pos[0]), float(ag.pos[1])), t), r, "tell")
+            self._zlog(t, "transmettre", xy=(round(float(pose.x)), round(float(pose.y))), entendu=bool(self.gossip.heard))
+            base = self.planner.rescue_point()
+            base = base if base is not None else (self._home_xy if self._home_xy is not None else self.planner.home())
+            if not self.gossip.heard and base is not None:
+                grid = PlanGrid(self.world, p, pose.pos)
+                grid.solve()
+                r = grid.route_to(np.asarray(base, float), t, self._speed(False))
+                if r is not None:
+                    self._set_route(t, Mission(MissionKind.RELAY, (float(base[0]), float(base[1])), t), r, "tell")
         if pr is not None and (pr[0] == "out" and t - pr[3] > p.nocom_probe_max
                                or pr[0] == "tell" and (self.gossip.heard or t - pr[3] > 3 * p.nocom_probe_max)):
+            if pr[0] == "tell":
+                self._zlog(t, "transmis" if self.gossip.heard else "abandon transmettre", après=t - pr[3])
             self._probe = None                         # entrée transmise (ou abandon) : je reprends ma tâche
             self._plan_reason = "stuck"
         self._comm_prev = f.comm_ok
@@ -298,7 +304,7 @@ class ZonesMixin:
                 known[k] = d
         # suspect non résolu : interdit provisoirement devant son dernier point (au plus UN mort par zone mortelle ; le
         # poste d'observation de la vérification, verify_back en retrait, reste dehors). Il reparle : levé.
-        # Disque kill_radius autour de la bulle orange : la zone mortelle réelle (~100 px) peut s'étendre de tous côtés
+        # Disque kill_radius autour de la bulle orange : la zone mortelle réelle (90 à 120 px de côté) peut s'étendre de tous côtés
         # (M02 : le vérificateur, routé par l'autre côté d'un disque de 55 px, y est mort)
         prov = [(round(x + p.nocom_bubble_ahead * ux, 1), round(y + p.nocom_bubble_ahead * uy, 1), p.kill_radius)
                 for o, (x, y, ux, uy) in getattr(self.world, "suspects", {}).items() if o not in dead_ids]

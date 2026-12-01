@@ -218,11 +218,14 @@ FLUX_NODES = [
               "à moins de 30 px) ; sortie ailleurs : lien entrée -> sortie. Passages et liens : mémoire fusionnée, "
               "republiée en entier. Entrées (passages de proche en proche), zones (entrées reliées par un lien), région "
               "d'une entrée (bulle + rectangle derrière la ligne, centré sur le couloir), drones dedans / en route. "
-              "Hors de la région d'une entrée connue : demi-tour (« out ») jusqu'à retrouver la radio, puis « tell ».",
+              "Hors de la région d'une entrée connue et du prolongement de sa ligne : demi-tour (« out ») jusqu'à retrouver "
+              "la radio, puis « tell » : route de la base jusqu'à être entendu. Drone tu depuis plus de "
+              "nocom_silent_max pas : plus compté dedans.",
          refs=["brain.Brain._nocom_watch", "zones.entries_of", "zones.group", "zones.in_entry", "zones.route_enters",
-               "zones.count_drones", "zones.zone_at", "zones.describe"],
+               "zones.count_drones", "zones.zone_at", "zones.describe", "zones.on_line"],
          flags=["nocom_probe"], params=["nocom_probe_max", "nocom_merge_px", "nocom_bubble_r", "nocom_front",
-                                        "nocom_depth", "nocom_margin", "nocom_room", "nocom_cap"]),
+                                        "nocom_depth", "nocom_margin", "nocom_room", "nocom_cap", "nocom_line_px",
+                                        "nocom_silent_max"]),
     dict(id="silences", lane="veille", kind="watch", title="Voisins qui se taisent", sub="suspects → vérification",
          when="tous les 5 pas",
          text="Un voisin proche (< 200 px) qui marchait se tait d'un coup, hors de la région d'une entrée sans radio "
@@ -321,7 +324,7 @@ FLUX_NODES = [
          markers=[{"kind": "mission", "value": "DROP"}]),
     dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="rester · garer · vérifier · transmettre",
          text="Sans tâche : ma place de départ, ou sur place si je suis un point d'articulation du réseau radio. "
-              "Aussi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio à un voisin).",
+              "Aussi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
          markers=[{"kind": "mission", "value": "RELAY"}]),
     dict(id="m_return", lane="missions", kind="mission", title="RETURN", sub="fin de partie",
          text="Quand le temps restant approche la durée du trajet plus une marge : retour à ma place dans la zone de "

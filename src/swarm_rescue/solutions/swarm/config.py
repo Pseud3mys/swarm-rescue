@@ -34,7 +34,9 @@ class Params:
     trail_gain: float = 0.0            # px : (mode tasks) préférence ajoutée à une zone près des traces récentes des autres
     trail_radius: float = 150.0        # px
     kill_detect: bool = True           # voisin muet dont l'épave reste VUE au même endroit -> zone mortelle probable
-    kill_radius: float = 110.0         # px : zone bloquée autour de l'épave (sans traverser les murs, pathing.kill_mask)
+    kill_radius: float = 75.0          # px : zone bloquée autour de l'épave (sans traverser les murs, pathing.kill_mask),
+                                       # et disques orange (épave possible, soupçon). Zones des cartes : 90 x 80 à 120 x 110 px
+                                       # (110 avant le 01/12 : zone rouge ~3 fois la vraie sur M02)
     kill_confirm: int = 40             # pas d'observation de l'épave immobile avant de conclure (prudence dès 20 pas)
     # ---- zone sans communication (cf. ZONES.md) -------------------------------------------------------------------
     nocom_probe: bool = True           # radio perdue loin de toute entrée connue : demi-tour jusqu'à la retrouver, puis
@@ -50,6 +52,10 @@ class Params:
     nocom_front: float = 20.0          # px : rectangle d'une entrée, devant la ligne (court : la zone mortelle voisine)
     nocom_depth: float = 300.0         # px : ... derrière la ligne (portée lidar : un drone garé dedans reste vu vivant)
     nocom_margin: float = 40.0         # px : ... de chaque côté de la ligne (s'élargit avec les passages fusionnés)
+    nocom_line_px: float = 150.0       # px : perdre la radio sur le prolongement de la ligne d'une entrée connue (même
+                                       # orientation, à moins de nocom_front de la ligne, jusqu'à ça le long) : même limite,
+                                       # pas de demi-tour (la zone n'est pas fusionnée pour autant : liens seulement)
+    nocom_silent_max: int = 600        # pas : un drone tu depuis plus longtemps n'est plus compté dedans (état périmé)
     nocom_room: float = 150.0          # px : murs des deux côtés de la ligne plus près que ça : le rectangle couvre le couloir
                                        # (centré sur lui) au lieu des passages + nocom_margin
     verify_bonus: float = 80.0         # (mode tasks, en coût de chemin comme wounded_bonus) vérifier un voisin tu

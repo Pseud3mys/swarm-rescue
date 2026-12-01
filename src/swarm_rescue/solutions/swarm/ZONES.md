@@ -17,8 +17,8 @@ alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KI
 |---|---|---|
 | passage d'entrée / sortie orienté | `brain_zones._nocom_watch`, `AgentState.gates`, `world.gate_mem` | radio perdue : ma dernière position avec radio, orientée dans mon sens de marche (trop peu bougé : direction de ma route) ; radio retrouvée : passage de sortie (orienté vers l'intérieur) ; un passage connu à moins de 30 px est réutilisé. Mémoire fusionnée, republiée en entier |
 | entrées, zones, comptage | `zones.py` | entrée = passages de proche en proche (30 px) ; région d'une entrée = bulle après chaque passage + rectangle derrière la ligne (20 px devant, 300 derrière, ligne + 40 px de large) ; zone = entrées reliées par un lien (entré par l'une, ressorti par l'autre) ; dedans / en route ; plafond `nocom_cap` |
-| demi-tour sur une zone nouvelle | `brain_zones._nocom_watch` / `_control` (`_probe` "out") | hors de la région d'une entrée connue (les soupçons ne comptent pas) : je ressors jusqu'à retrouver la radio (`nocom_probe_max` pas au plus) |
-| transmettre l'entrée | `_probe` "tell" | radio retrouvée mais personne à portée : route vers le dernier point connu du voisin le plus proche, jusqu'à en entendre un |
+| demi-tour sur une zone nouvelle | `brain_zones._nocom_watch` / `_control` (`_probe` "out") | hors de la région d'une entrée connue et hors du prolongement de sa ligne (`zones.on_line` : même orientation, 150 px le long ; les soupçons ne comptent pas) : je ressors jusqu'à retrouver la radio (`nocom_probe_max` pas au plus) |
+| transmettre l'entrée | `_probe` "tell" | radio retrouvée mais personne à portée : route de la base (là où l'essaim passe) jusqu'à en entendre un, 300 pas au plus (avant : dernier point connu d'un voisin, souvent parti : 300 pas d'attente devant l'entrée sur M02) |
 | ne pas s'y ruer | `tasks.build` (`nocom_cap`) | au plus 5 drones dedans ou en route ; au-delà, ses cibles (dans la région d'une entrée) ne sont plus proposées (sauf à ceux déjà dedans). Plus de surcoût devant une entrée (retiré le 01/12) |
 | debug | `debug_view.py`, journal `zone_why` (passage, lien, demi-tour, zones sans radio), `perf/zone_trace.py` | flèches jaunes (vers l'intérieur) ; chronologie et état des zones à un pas donné, avec dessin |
 
@@ -46,12 +46,20 @@ alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KI
   contre 95,0 ; 1 contact contre 3 ; santé ramenée 40,0 contre 29,5. Tous les drones vivants finissent avec les mêmes
   zones sans radio (2 zones, 5 entrées, 8 liens) et la même zone mortelle (416-419 cases). Une seule graine : à
   confirmer. Dossier `debug_export/entrees_nocom_2026-12-01` ; `perf/zone_trace.py` pour tout relire.
+- MapMedium02 toutes zones, graine 7, partie COMPLÈTE (vidéo de debug) : après correction (demi-tour seulement hors du
+  prolongement de la ligne d'une entrée connue, « tell » vers la base, comptage sans états de plus de 600 pas,
+  kill_radius 110 -> 75) : 94,9, 6/6 sauvés au pas 1338, fin au pas 1801, 1 mort, 7 contacts, 1 seul demi-tour (transmis
+  aussitôt). Avant correction : 94,24 (demi-tours sur une limite déjà connue, « tell » de 140 et 300 pas devant
+  l'entrée) ; nuit du 01/12 (suivi précis) : 94,42. Zone rouge : 192 cases contre 350, la même chez tous.
 
 ## À faire
 1. Intention annoncée AVANT d'entrer dans une zone sans radio connue (tâche, retour prévu, point de sortie) : les
    voisins savent qu'il va se taire et quand le revoir ; `_watch_silences` / la vérification en tiennent compte.
 2. Zone mortelle dans la région d'une entrée sans radio connue (300 px derrière la ligne) : non détectée (épave pas cherchée là). Plus loin dedans : un drone vivant garé, vu depuis dehors, peut encore être pris pour une épave. Piste : immobilité très
    longue, ou témoin sans radio.
+2 bis. Épave attribuée à un drone vivant : M02 complète v2, D8 attribue l'épave de D2 à D0 (vivant, hors de portée de
+   D8 depuis un moment : « muet dont la marche y mène »). La zone est juste (doublon fusionné), mais tout l'essaim croit D0
+   mort. Piste : n'attribuer qu'à un drone dont le silence a commencé près de l'épave (soupçon), sinon sans propriétaire.
 3. Binômes / suiveurs : un explorateur seul meurt sans témoin (D5 sur MapFinal_2025_26_02) ; cf. réseau éclaté.
 4. MapMedium02NoComWest reste lente (dernier sauvetage ~2400 pas) : chocs et évitement sans radio.
 5. Partie entière MapFinal_2025_26_02 à confirmer (morts, zone, blessés orphelins).
