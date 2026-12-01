@@ -152,8 +152,9 @@ class Params:
     blob_max_cells: int = 16           # cellules occupées au plus
     blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
     check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
-    semantic_cover: bool = False      # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas suspects collés aux obstacles restaient non couverts -> revisites
                                        # 200 px, 35 rayons : un blessé y est vu à coup sûr)
+    semantic_cover: bool = False       # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas
+                                       # suspects collés aux obstacles restaient non couverts -> revisites
 
     # ================================================================================== CONTRÔLE (controller.py, brain)
     v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
@@ -184,7 +185,6 @@ class Params:
     pred_growth: float = 0.2           # px par pas d'horizon : incertitude de la prévision
     carry_swing: float = 6.0           # px : en portant, le blessé traîné derrière n'élargit sur les côtés que de son balancement
     carry_tail: float = 30.0           # px : longueur du blessé derrière un porteur (le suivre : écart en plus)
-    yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
     yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
     carry_unblock: bool = True         # porteur bloqué (< 15 px en carry_unblock_steps) par un drone devant : il dégage sa
     carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)

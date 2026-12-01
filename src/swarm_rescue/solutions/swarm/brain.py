@@ -21,14 +21,12 @@ from . import tasks as tasks_mod
 from .network import articulation_points, build_network
 from .config import Params
 from .controller import PathFollower
-from . import fusion
 from .estimator import PoseEKF
 from .gridmap import FREE_THR, OCC_THR
 from .landmarks import LandmarkTracker
 from .missions import MissionPlanner
-from . import keypoints
 from . import traffic
-from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
+from .pathing import PlanGrid, extra_cost_from_agents
 from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic, semantic_coverage
 from .scanmatch import ScanMatcher
 from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Route, SensorFrame
@@ -43,7 +41,7 @@ from .brain_motion import MotionMixin
 from .brain_plan import PlanModeMixin
 from .brain_debug import DebugMixin
 from .brain_avoid import AvoidMixin
-from .geom import _truncate, _closest_on_polyline, _wrap_angle
+from .geom import _truncate
 
 
 class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanModeMixin, DebugMixin):
@@ -76,7 +74,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._was_carrying = False
         self._grasp = 0
         self._grasp_since = 0
-        self._stuck = 0
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
@@ -94,8 +91,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._zone_log = deque(maxlen=500)       # décisions de zones (brain_zones._zlog), vidées par record_debug
         self._suspects: dict = {}                # origine -> (x, y, ux, uy, t) : s'est tu d'un coup en marchant
         self._probe = None                       # zone sans radio nouvelle : ["out" | "tell", point d'entrée, u, t0]
-        self._watch_until = -1
-        self._unclaimed: list = []               # positions des drones vus non annoncés (épaves possibles)                   # j'observe une épave possible (_detect_kills) : arrêt
+        self._watch_until = -1                   # j'observe une épave possible (_detect_kills) : arrêt jusqu'à ce pas
+        self._unclaimed: list = []               # positions des drones vus non annoncés (épaves possibles)
         self._wreck: list = []                   # pistes immobiles non annoncées : [début, dernière vue, position]
         self._trail = deque(maxlen=30)           # ma trace récente (t, x, y), publiée (amas suspects réglés pour tous)
         self._near_t: dict = {}                  # origine -> pas du dernier état d'un autre drone marqué dans world.near
@@ -108,7 +105,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
         self._pending_drop = None      # (clé de piste, échéance, instant de dépose)
-        self._nudge = 0
         self._n_free_wounded = 0
         self._hist: deque = deque(maxlen=7)            # (t, position) tous les 10 pas : détection d'absence de progrès
         self._recover_until = -1
@@ -116,14 +112,13 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._recover_theta = None      # porteur : cap visé pendant le dégagement (rotation bornée)
         self._n_recover = 0
         self._carry_since = 0
-        self.n_narrow = {"attend": 0, "recule": 0}   # pas passés à céder un passage (journal perf/record_debug.py)
         self._base_grid = None          # (pas, PlanGrid depuis le centre de secours) : coût d'opportunité
         self._yv3_pending = None       # cession prévue mais pas encore commencée (place, temps pour l'atteindre)
         self._prio_hist = {}           # drone prioritaire -> ses positions (tous les 10 pas) : avance-t-il ?
         self._pass, self._cross_cap = [], None   # croisements en cours (serrer à droite), ralentissement de côté
         self._keep_cap = None          # vitesse maximale du pas : quelqu'un devant moi sur ma route (brain_avoid)
         self._carry_follow_until = -1   # sans radio, un autre porteur devant : je ralentis jusqu'à ce pas (brain_avoid)
-        self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, until} (brain_avoid)
+        self._yv3 = None                # évitement v3 : cession en cours {key, path, t_plan, ap, sweep, va, clear} (brain_avoid)
         self._yield_v, self._yield_kind = 1.5, "esquive"   # vitesse et nom de la manœuvre de cession
         self._gp_carry = None           # paramètres de planification du porteur (brain_avoid._grid_params)
         self._home_grid_c = None        # (pas, PlanGrid depuis la zone de retour) : départ de fin de partie
@@ -396,7 +391,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self.mission, self.route, self.mission_src = mission, route, src
         self.follower.set_route(route)
         self._arrived_t = None
-        self._stuck = 0
         self._last_follow = t
         self._last_explore = t
         self.timing["n_plan"] += 1
@@ -519,7 +513,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         return self.p.v_carry if carrying else self.p.v_cruise
 
     def _replan(self, t, pose, f) -> None:
-        tic = time.perf_counter()
         self._last_plan = t
         p, w = self.p, self.world
         extra = self._agent_cost(t, pose, f.carrying)
@@ -537,7 +530,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
                     self.route = route
                     self.follower.set_route(route)
                     self._arrived_t = None
-                    self._stuck = 0
                     self.timing["n_plan"] += 1
                     return
         # porteur : le blessé dépasse du drone, on planifie avec plus de marge aux murs (repli si injoignable)
@@ -560,7 +552,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
                 self.route = route
                 self.follower.set_route(route)
                 self._arrived_t = None
-                self._stuck = 0
                 self.mission_src = "drop"
                 self.timing["n_plan"] += 1
                 return
@@ -620,7 +611,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self.route = route
         self.follower.set_route(route)
         self._arrived_t = None
-        self._stuck = 0
         self._last_follow = t
         self._last_explore = t
         self.timing["n_plan"] += 1

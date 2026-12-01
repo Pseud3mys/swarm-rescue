@@ -401,7 +401,6 @@ def main():
                    dead=len(S.get("dead", {})), dead_list=sorted(S.get("dead", {}).values()),
                    health_alive=round(float(np.mean([d.drone_health for d in the_map.drones if not d.is_dead]
                                                     or [0.0])), 1),
-                   narrow=[dict(getattr(getattr(d, "_brain", None), "n_narrow", {})) for d in the_map.drones],
                    legs=[int(getattr(getattr(d, "_brain", None), "n_legs", 0)) for d in the_map.drones],
                    score=official(int(gui._rescued_number), em.score() * 100.0,
                                   the_map.compute_score_health_returned() * 100.0, gui._full_rescue_timestep),

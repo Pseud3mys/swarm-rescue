@@ -5,6 +5,8 @@ import math
 
 import numpy as np
 
+from .schema import Route
+
 
 POS_CELL = 24.0          # px : grain des identités par position (portes, passages, régions, zones sans radio)
 

@@ -3,34 +3,11 @@
 Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'état du drone (self)."""
 from __future__ import annotations
 import math
-import os
-import time
 from collections import deque
-from dataclasses import replace
-from typing import Optional
 import numpy as np
-from .comms import Gossip, GossipConfig, extract_packets
-from . import tasks as tasks_mod
-from .network import articulation_points, build_network
-from .config import Params
-from .controller import PathFollower
-from . import fusion
-from .estimator import PoseEKF
-from .gridmap import FREE_THR, OCC_THR
-from .landmarks import LandmarkTracker
-from .missions import MissionPlanner
-from . import keypoints
-from . import traffic
 from . import zones
-from .pathing import PlanGrid, disc_mask, extra_cost_from_agents, kill_mask
-from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
-from .scanmatch import ScanMatcher
-from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Route, SensorFrame
-from .teamplan import TeamPlanner
-from .world import WorldModel
-from .monitoring import MissionMonitor
-from .tracker import DroneTracker
-from .geom import _truncate, _closest_on_polyline, _wrap_angle
+from .pathing import PlanGrid, disc_mask, kill_mask
+from .schema import Mission, MissionKind
 
 
 class ZonesMixin:
@@ -109,7 +86,9 @@ class ZonesMixin:
             age = t - a.t
             if age < p.lease:
                 fresh.add(a.origin)
-                self._suspects.pop(a.origin, None)
+                s = self._suspects.pop(a.origin, None)
+                if s is not None:
+                    self._zlog(t, "soupçon levé", o=a.origin, xy=(round(s[0]), round(s[1])), règle="il reparle")
                 continue
             v = np.asarray(a.vel, float)
             sp = float(np.linalg.norm(v))

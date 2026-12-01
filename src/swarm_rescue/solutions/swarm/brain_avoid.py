@@ -585,10 +585,8 @@ class AvoidMixin:
                     # pas encore : il me faut t_need pas pour rejoindre ma place, la collision est prévue dans k_hit pas.
                     # Je pars au dernier moment utile (sinon on se rangeait pour un drone encore à 180 px)
                     return self._pass_dir(pose, f)
-                st = self._yv3 = dict(key=key, path=pend["path"], t_plan=pend["t_plan"], until=t + p.yield_hold,
+                st = self._yv3 = dict(key=key, path=pend["path"], t_plan=pend["t_plan"],
                                       ap=np.array(ap, float), sweep=sweep, va=va)
-            else:
-                st["until"] = max(st["until"], t + p.yield_hold // 2)
             if st is not None:
                 st["clear"] = 0
         elif st is not None:

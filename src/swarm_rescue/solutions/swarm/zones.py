@@ -101,7 +101,7 @@ def zone_of(topo, zones: dict, xy):
 
 
 def count_drones(zones: dict, agents, t: int, lease: int, depth: float, dead=(), topo=None) -> dict:
-    """Remplit inside / heading de chaque zone à partir de l'état connu des autres drones (et du mien). Avec la
+    """Remplit inside / heading de chaque zone à partir de l'état connu des autres drones (pas le mien). Avec la
     topologie : en route = cible annoncée n'importe où dans la zone (pas seulement juste derrière une porte)."""
     for z in zones.values():
         z.inside, z.heading = set(), set()

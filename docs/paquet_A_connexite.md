@@ -41,6 +41,8 @@ Pour la lisibilité, il y a deux rôles, mais ils partagent la même fonction de
 
 **Ne pas lâcher sa route pour le premier blessé trouvé** (réactivé). L'explorateur continue et laisse le blessé à un drone mieux placé : un poste ou un drone qui revient. Cette option avait été rejetée sur les grandes cartes faute de connexité : le blessé trouvé restait inconnu des autres. Avec le reste du paquet, elle redevient pertinente.
 
+l'option search_idle  est donc remplacé par ce qui va etre fait là (le role search. code à neotyer).
+
 ## 3. Branches de la topologie (au lieu de réservations horaires)
 
 - **Pas de réservation jusqu'à une heure annoncée.** Contrairement à la dépose d'un blessé, on ne connaît pas la durée d'une exploration, et le drone peut mourir.
@@ -89,6 +91,8 @@ Ce qu'un drone isolé a vu n'est connu que de lui. Les autres estiment donc ce q
 | Risque de mort par pas `h_X` | taux observé dans l'essaim (morts par pas passé en zone inconnue), majoré par les zones mortelles connues dans sa branche et par sa santé au dernier contact |
 | Délai avant retour naturel | `R_X` : son retour annoncé ou son prochain passage prévu près du réseau, sinon le temps restant |
 
+quand je disais en fonctione de la carte je disias pas autant (ces mesure sont-elle fiable meme ? si c'est assez fibla après qlq 200 pas pk pas mais sinon c'est compliqué pr rien... autant avoir des valeur prerempli avec les map de test ou des trucs plus simple. je veux jute dire je veux pas de comportment codé en dure, lessaim dans son ensemble va s'adapter à la zone qu'il eplxore et tt mais c'est dejà fait avec les portes deocurete au fur et a meusre et tt. il faut effactivment une faonc de chiffer ca. lié au deplacement et perte potentiel de deplcment dejà fait peut etre). 
+
 ### Coût, en pas, si personne ne fait rien
 
 1. **Doublons :** `P_dup · U_X / r`. C'est le temps qu'un autre drone perdrait à revoir ce que X a déjà vu. `P_dup` est la probabilité qu'un autre entre dans sa branche : faible si elle est tenue, elle monte quand le silence de X dure (section 3).
@@ -117,7 +121,7 @@ Ce qu'un drone isolé a vu n'est connu que de lui. Les autres estiment donc ce q
 
 ## 5. Postes
 
-- Les drones libres attendent **aux portes des branches actives**, hors des passages (placement des relais repris du mode plan). Si aucune branche n'est active, ils se placent en anneau autour de la base.
+- Les drones libres attendent **aux portes des branches actives**, hors des passages (placement des relais repris du mode plan). Si aucune branche n'est active, ils se placent en anneau autour de la base. -> non l'anneau etait un tru codé par simplcité avec le mecanisme d'evitment (v2  voir 3 mtn des drones ranger et qui doivent plus trop se cogner on peut les ranger normlement comme un retour sur les postion ouverte de la zone de retour, le mecanims de l'anneau plu besoin il a ete amélioré).
 - Ils servent de relais passifs, de réserve proche des fronts, et prennent les sous-branches libérées à côté d'eux.
 - Le coût d'opportunité se calcule depuis les postes, ce qui rend la dépose des blessés rentable.
 - Ils évitent les drones inactifs en début de partie.
@@ -150,12 +154,49 @@ Deux lots, pour savoir ce qui marche. L'ancien test « toutes options » (82,3 c
 **Tests :**
 - carte 02 sans radio et sans GPS, graine 7 (référence : le nouvel évitement v3) ;
 - carte 01 sans radio, graine 7.
+sont dejà fini et analysé (normalent quand on commence se trvail c'est que l'vitmeent fonctionne bien et qu'il est actif.)
 
 **Mesures :**
 - groupes radio, temps passé hors du groupe de la base, plus long isolement ;
 - cases non transmises, part d'exploration en double ;
 - temps d'attente d'un blessé connu (entre sa découverte et sa prise en charge) ;
 - score.
+
+autre remarque: sur les points nevralige ou on garde des drones en attente les entré et sortie surotut de zone no comms osnt impotant (pour diffuser les info de ce ux qui rentret et sorte. exemple sur v3c en medium 2 de dorne qui font des double et tt et qui sont pas forcemnt informé que ca a dejà etait fait juste avant eux car le ore ui l'a fait est rerntré dans la zone no comm.. alors que si le posiotnnment icic existait il aurait transmis le msg).
+
+autre émliroration d'algo possible: compteer pr l'esaim (avec ise à jour et fusion intelignete) le nombre de dorne entré dnas chaque zone no comm. pour le limiter et eviter que 5 explorteur y aille d'affiler et sans trop se voir..
+ca presage aussi une gestion topooique des zones no comm (genre drone rentré dedans et ressorti ailluer ca veut dire que c'est la meme zone no comm). il doit y a voir une brique de logique qui fusion et partage ces infos de zone no comme topomlmoige (et ca aide pr les compte et pour les postes...).
+
+autre émiortion à faire rapide: la fusion de la zone de goutte d'eau autour d'une zone de mort. on l'a vu grndire alor qu'elle avait etre rendu plus petit par un precendent passage de drone (qui a commencé dedans). faut jsute relger un eut bug (les info devrit converger vers la plus petit zone vu qu'au moinsun drone à l'info). sans forvetn de test dedié (jsute bien otve rou eest le bug et si on est sur on corggie si c'est pas clair on pourra remettre va à plus tard). sur carte medium 2 v3c la zone rouge aoutr de la zone mortelle isprait carrement alorsqu'elle a etre trouvé (a cause du mort qui a ete vu) et validée... ca c'est porblématque.
+pariel pr la diffsion des zone type couloir porte et tt regarde qu'il y a pas un bug similaire qui fasse une mauviase oncvergence (c'est mieux mais je vois des regression sur la carte medium 2 de v3c..). aprèes la veritié est plus dur  àavoir parce que ca depende de l'obescvation de smurs.. voir ce qu'on peut faire..
+fait les modef de cette arti avant de lancer le rest eenfaite. c'est prioritaire s'il y a des bug evident.
+
+## 7 bis. Carte qui ne sort pas des zones sans radio (constat du 2026-12-01, en attente)
+
+Des drones repartent explorer, en fin de partie, ce qu'un autre a déjà vu. Rejeu de M02 jusqu'au pas 800 : sur 291 missions
+d'exploration vers de l'inconnu déjà connu d'un autre drone, 280 viennent d'un retard de carte. Le gros cas : le drone 4 entre
+dans la zone sans radio au pas 256 ; les autres ont 460 à 540 versions de retard sur sa couche, et le retard grandit tant
+qu'il y reste. Les cibles visées en boucle sont dans cette zone ou à son bord : les autres refont son travail.
+Pistes : un explorateur dans une zone sans radio ressort régulièrement annoncer sa carte ; plafond plus bas que 5 drones par
+zone sans radio ; postes aux entrées des zones sans radio (relais qui transmet ce que rapporte celui qui ressort).
+Outils : rejeu instrumenté (scratchpad share_why.py) ; à refaire en outil perf/ si on reprend ce point.
+doit etre corrigé par les poste de relais devntles no com zone (qui peuvent ussi compter le nbr de dorne quson rentré et pas ressorti ou jsp faut voir). maisjuste en trnmettant avec un peu de memeoire (physque car il reste devnt donc les autres le croise quoi). et mee si le 1er exploreur n'est pas sortir ce droene doit savoir ce qu'il visait donc ca pourra aiderà terme à dire au nouvelle exploreur viens pas.
+
+## 7 ter. Code existant à reprendre dans ce paquet (relevé du 2026-12-01)
+
+Deux mécanismes actuels touchent directement les postes et le partage des zones sans radio. Le paquet doit les remplacer, sans laisser l'ancienne règle en place à côté de la nouvelle.
+
+**Portes et passages des zones sans radio oubliés (mémoire limitée à 8).**
+- Chaque drone ne diffuse que ses 8 dernières portes (`_gates[-8:]`) et ses 8 derniers passages (`_links[-8:]`, `brain.step`, publication).
+- `world.nocom_gates()` est reconstruit à chaque fois à partir des seuls états diffusés, y compris pour moi. Au-delà de 8, les portes les plus anciennes disparaissent chez tout le monde, et rien ne les fusionne dans le temps.
+- Effets : zones sans radio qui perdent des portes, regroupement (`zones.group_gates`) et comptage des drones faux, surcoût d'entrée qui disparaît. C'est un candidat pour les régressions vues sur M02 (v3c).
+- À faire : une mémoire des portes et passages connus, fusionnée et qui ne fait que grandir (comme `kills`), sur laquelle s'appuient le comptage par zone et les postes aux entrées (section 7 bis).
+
+**Relais qui reste en place (relais émergent).**
+- Règle actuelle (`brain_tasks._tasks_assign`) : un drone sans tâche qui est un point d'articulation du réseau radio réellement entendu (`_real_cut`) reste où il est, tant qu'un drone entendu, n'importe lequel, travaille encore (exploration, va-chercher, porteur, dépose, suiveur). Sinon il rentre se garer.
+- `cut_penalty` / `comp_link` complètent cette règle : un point d'articulation qui partirait au-delà de `comp_link` paie un surcoût dans ses préférences.
+- Limites : le poste est l'endroit où le drone se trouvait, pas un endroit choisi ; « quelqu'un travaille » vaut pour tout l'essaim, pas pour un drone de l'autre côté de la coupure.
+- Les postes (section 5) remplacent ce mécanisme. Le jour où ils sont codés, il faut retirer `_task_cut`, le test `busy` et `cut_penalty` (`comp_link` reste : mode plan et `tasks._connectivity`), et mettre à jour MECANISMES (ligne « Point d'articulation du réseau radio ») et le graphe de l'agent.
 
 ## 8. Code : éviter les doublons
 
