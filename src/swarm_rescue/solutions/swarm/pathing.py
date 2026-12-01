@@ -289,6 +289,15 @@ class PlanGrid:
             return None
         gx, gy = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1), indexing="ij")
         pen = np.where(np.isfinite(win), win + 12.0 * np.hypot(gx - cx, gy - cy), np.inf)
+        # même côté des murs que le but : la case de remplacement doit se rejoindre depuis le but sans traverser un mur
+        # (avant : un blessé dans le couloir du haut de la carte 01 était visé depuis la case sous le mur, à 40 px, de
+        # l'autre côté ; le drone y restait bloqué). But dans un mur : comme avant
+        wall = self.closed[x0:x1, y0:y1] > 0
+        if not wall[cx - x0, cy - y0]:
+            _, lab = cv2.connectedComponents((~wall).astype(np.uint8), connectivity=4)
+            same = lab == lab[cx - x0, cy - y0]
+            if np.isfinite(np.where(same, pen, np.inf)).any():
+                pen = np.where(same, pen, np.inf)
         i = np.unravel_index(np.argmin(pen), pen.shape)
         return int(gx[i]), int(gy[i])
 
