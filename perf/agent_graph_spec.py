@@ -371,7 +371,7 @@ FLUX_NODES = [
                "brain_avoid._ahead", "brain_avoid._closing", "brain_avoid._track_heading",
                "geom.stop_speed", "geom._closest_on_polyline"],
          flags=["prio_explore_first", "yield_eta_tiebreak"],
-         params=["yield_horizon", "prudence", "yield_hold", "yield_search", "keep_dist"],
+         params=["yield_horizon", "prudence", "yield_hold", "yield_search", "keep_dist", "drop_queue_place"],
          markers=[{"kind": "ctl", "value": "droite"}, {"kind": "ctl", "value": "esquive"},
                   {"kind": "ctl", "value": "rangé"}, {"kind": "ctl", "value": "file"}]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
