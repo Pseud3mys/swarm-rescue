@@ -146,7 +146,7 @@ class Params:
     wall_cost: float = 6.0             # surcoût max (collé au mur)
     los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
     unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
-    frontier_min_cells: int = 3
+    frontier_min_cells: int = 3        # cases profondes (> frontier_wall_px des murs) au moins dans la région inconnue derrière
     frontier_wounded_clear: float = 52.0   # px : pas de frontière collée à un blessé connu (son ombre lidar)
     # amas suspects (pathing.frontiers) : petit tas « mur » isolé de la taille d'un blessé (diamètre 24 px = 3 cellules)
     blob_max_cells: int = 16           # cellules occupées au plus
@@ -221,7 +221,7 @@ class Params:
     lane_max: float = 22.0             # px : décalage maximal de la ligne de voie par rapport au milieu
     lane_wall_gap: float = 6.0         # px : marge au mur (en plus du rayon) de la ligne de voie
     alive_px: float = 30.0             # px : un drone vivant passé à moins de ça d'une épave possible la lève
-    frontier_wall_px: float = 16.0     # px : inconnu collé à un mur et déjà couvert (sémantique) : pas une frontière
+    frontier_wall_px: float = 16.0     # px : une région inconnue vaut d'être explorée si elle a des cases plus loin que ça de tout mur
     frontier_center_cells: float = 4.0 # cible de frontière : dégagement compté jusqu'à 4 cases
     frontier_center_gain: float = 2.0  # coût de chemin (cases) échangé contre une case de dégagement
     traffic_cost: float = 1.0          # voies : surcoût par case x écart à la ligne de voie (0 sur la voie, 4 au plus)

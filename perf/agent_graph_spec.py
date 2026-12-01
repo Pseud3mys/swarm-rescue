@@ -273,8 +273,9 @@ FLUX_NODES = [
               "traversable à coût élevé (planification optimiste). Voies de circulation tirées de la géométrie (couloirs "
               "et portes : ligne de voie à droite du milieu, arêtes orientées). Le coût autour des autres drones ne sert "
               "qu'à CHOISIR la tâche (grille de choix), pas à tracer la route (grille de route). Un Dijkstra donne le "
-              "coût de TOUTES les cibles ; frontières = libre au bord de l'inconnu (pas les bandes collées aux murs déjà "
-              "couvertes ; cible dégagée), plus les amas suspects pas encore approchés. Route simplifiée sans couper "
+              "coût de TOUTES les cibles ; frontières = libre au bord d'une région inconnue qui vaut d'être "
+              "explorée (au moins 3 cases à plus de 16 px des murs : pas une bande le long d'un mur ni un pixel isolé, "
+              "mais une ouverture étroite oui ; cible dégagée), plus les amas suspects pas encore approchés. Route simplifiée sans couper "
               "(Douglas-Peucker).",
          refs=["pathing.PlanGrid.__init__", "pathing.PlanGrid.solve", "pathing.PlanGrid.route_to",
                "pathing.PlanGrid.frontiers", "pathing.PlanGrid._simplify", "pathing.PlanGrid.cost_to",

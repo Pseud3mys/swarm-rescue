@@ -101,6 +101,7 @@ cohérence des plans entre drones, voies en double, sauvetages).
 | Blocage → manœuvre de dégagement | `brain._control`, `_start_recovery` | presque immobile 60 pas → recul à l'opposé de l'obstacle, ±40° alterné |
 | Route bloquée | `brain._route_blocked` | les 150 px suivants traversent un mur connu → replan |
 | Retour en fin de partie | `brain._time_to_go_home`, `_home_grid` (`home_window`, `home_margin`) | rentrer quand le temps restant ≈ trajet (vrai chemin depuis la zone de retour) + marge |
+| Frontières : région qui vaut d'être explorée | `pathing.frontiers` (`frontier_wall_px` 16 px, `frontier_min_cells` 3) | une frontière (libre, traversable, atteignable, au bord de l'inconnu non collé à un mur) compte si la région inconnue derrière a au moins 3 cases à plus de 16 px de tout mur : on juge la région, pas la largeur de la frontière. Une ouverture étroite (couloir de 40 px, 1 à 3 cases d'entrée) compte ; une bande le long d'un mur (rayons rasants) ou un pixel isolé, non. Remplace (01/12) la bande retirée le long des murs et le minimum de 3 cases de frontière (couloir du haut de la carte 01 jamais exploré) |
 | Amas suspects | `pathing.frontiers` (`blob_*`), `brain._mark_near` | petit tas « mur » de la taille d'un blessé = frontière tant qu'aucun drone n'est passé près |
 
 ## Estimation et carte

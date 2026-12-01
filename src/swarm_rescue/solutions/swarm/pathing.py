@@ -381,34 +381,27 @@ class PlanGrid:
 
     # ------------------------------------------------------------------ frontières
     def frontiers(self, min_cells: int) -> list[Frontier]:
+        """Frontières : cases libres, traversables et atteignables qui touchent une région inconnue qui VAUT d'être
+        explorée : elle contient au moins `min_cells` cases à plus de frontier_wall_px (16 px) de tout mur, un endroit où
+        tient un drone ou un blessé que personne n'a vu. On juge la région derrière la frontière, pas la largeur de la
+        frontière : une ouverture étroite (couloir de 40 px, 1 à 3 cases d'entrée) devant 400 cases inconnues compte ;
+        une bande le long d'un mur (rayons rasants) ou un pixel isolé n'ouvre sur rien et ne compte pas.
+        Avant (01/12) : bande le long des murs retirée et frontière d'au moins 3 cases : l'entrée d'un couloir étroit
+        tombait à 1 case et disparaissait (couloir du haut de la carte 01 jamais exploré)."""
         free = self.free
-        unk_core = self.unknown & ~(cv2.dilate(self.closed, np.ones((3, 3), np.uint8)) > 0)
-        near = getattr(self.world, "near", None)
-        if near is not None and near.shape == unk_core.shape and self.p.frontier_wall_px > 0:
-            # bande d'inconnu le long d'un mur (les rayons rasants ne la vident pas) déjà couverte par le capteur
-            # sémantique d'un drone : un blessé y aurait été vu, ce n'est pas une zone à explorer (les explorateurs
-            # longeaient les murs). Une vraie pièce inconnue garde son inconnu loin des murs.
-            k = int(math.ceil(self.p.frontier_wall_px / self.m.res))
-            ker = np.ones((2 * k + 1, 2 * k + 1), np.uint8)
-            sliver = cv2.dilate(self.closed, ker) > 0
-            # une bande ENTRE un mur et du libre connu (rayons rasants) ; un couloir étroit encore inconnu (tout à moins de
-            # 16 px d'un mur, mais loin de tout libre connu) reste à explorer (couloir du haut de la carte 01 jamais
-            # exploré : la couverture en disque traverse les murs)
-            sliver &= cv2.dilate(free.astype(np.uint8), ker) > 0
-            unk_core &= ~(sliver & near)
+        unk_core = self.unknown & ~(cv2.dilate(self.closed, np.ones((3, 3), np.uint8)) > 0)   # pas collé à un mur
         if self.p.unk_min_cells > 0:            # poche d'inconnu trop petite pour cacher quoi que ce soit : pas une zone
             n, lab, st, _ = cv2.connectedComponentsWithStats(self.unknown.astype(np.uint8), connectivity=8)
             small = np.zeros(n, bool)
             small[1:] = st[1:, cv2.CC_STAT_AREA] < self.p.unk_min_cells
             unk_core &= ~small[lab]
-        grow = unk_core.astype(np.uint8)
-        if near is not None and near.shape == unk_core.shape and self.p.frontier_wall_px > 0:
-            # l'inconnu gardé se prolonge à travers la bande retirée (au plus frontier_wall_px) : l'entrée d'un couloir
-            # inconnu reste une frontière
-            unk8 = self.unknown.astype(np.uint8)
-            for _ in range(int(math.ceil(self.p.frontier_wall_px / self.m.res))):
-                grow = cv2.dilate(grow, np.ones((3, 3), np.uint8)) & unk8 | grow
-        near_unk = cv2.dilate(grow, np.ones((3, 3), np.uint8)) > 0
+        # régions inconnues qui valent d'être explorées : assez de cases profondes (loin des murs)
+        n, lab = cv2.connectedComponents(self.unknown.astype(np.uint8), connectivity=8)
+        deep = self.unknown & (self.wall_d * self.m.res > self.p.frontier_wall_px)
+        worth = np.bincount(lab[deep], minlength=n) >= max(min_cells, 1)
+        worth[0] = False
+        unk_core &= worth[lab]
+        near_unk = cv2.dilate(unk_core.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         reach = np.isfinite(self._dist)
         front = free & near_unk & self.trav & reach
         if self.kill is not None:
@@ -460,8 +453,6 @@ class PlanGrid:
         starts = np.r_[0, np.nonzero(np.diff(lab))[0] + 1]
         out = []
         for s, e in zip(starts, np.r_[starts[1:], len(lab)]):
-            if e - s < min_cells:
-                continue
             d = self._dist[ix[s:e], iy[s:e]]
             # cible : la case la plus proche, mais dégagée (vers le milieu du passage plutôt que contre le mur)
             clear = np.minimum(self.wall_d[ix[s:e], iy[s:e]], self.p.frontier_center_cells)
