@@ -215,6 +215,15 @@ Une « entrée » n'est pas une porte de la carte topologique : c'est un endroit
 
 **Déjà en place, à garder** : le premier drone qui entre dans une zone nouvelle ressort l'annoncer ; quand il reparle, le soupçon créé par ses voisins est levé (règle « il reparle »). Le porteur ne fait pas ce demi-tour (il connaît son chemin de retour).
 
+**Par où commencer (état au 2026-12-01 au soir).**
+- Ce qui existe déjà et sert de base aux postes : les entrées de zone sans radio (`zones.entries_of` : centre, direction vers l'intérieur, ligne, largeur du couloir), les zones (`zones.group`, entrées reliées par les drones qui ressortent ailleurs) et le comptage dedans / en route (`zones.count_drones`). Un poste « devant une entrée » se place naturellement à quelques dizaines de px AVANT la ligne (`Entry.frame` : along < 0), hors du couloir si possible.
+- Pour voir ce qui se passe sans vidéo : `python perf/zone_trace.py <log>` (chronologie : passages, liens, demi-tours, soupçons, épaves), `--at 300,600,900 --drone 0 --png f.png` (évolution). Partie de départ : `debug_export/entrees_nocom_2026-12-01/log_m02_toutes_v2_seed7.json`.
+- Ce que cette partie montre déjà, et que les postes doivent régler :
+  - l'information circule lentement autour de la zone sans radio : la zone mortelle confirmée au pas 420 (D8) n'arrive aux autres qu'au pas 550, et à D9 (presque toujours dedans) qu'au pas 940 : un poste à l'entrée principale aurait transmis à chaque passage ;
+  - la limite du bas de la zone (y ≈ -40) est découverte par plusieurs drones à des endroits différents (13 passages de x = -461 à -249) : elle reste en deux zones tant que personne n'entre par l'une et ne ressort par l'autre ; c'est l'endroit où plusieurs explorateurs entrent l'un après l'autre (le plafond `nocom_cap` ne compte que par zone connue) ;
+  - un drone dedans n'est vu « dedans » que s'il s'est tu près d'une entrée ou si sa route y entrait : au-delà, il est seulement silencieux (comptage à vérifier avec `perf/nocom_offline.py` sur la boîte noire `bb_m02_toutes_v2_seed7.npz`, qui compare au vrai nombre de drones sans radio).
+- Premier pas proposé : mesurer avec `perf/nocom_offline.py` et le journal le retard d'information (pas entre un fait et sa connaissance par chaque drone), puis placer UN poste à l'entrée la plus passée et mesurer le même retard.
+
 **Relais qui reste en place (relais émergent).**
 - Règle actuelle (`brain_tasks._tasks_assign`) : un drone sans tâche qui est un point d'articulation du réseau radio réellement entendu (`_real_cut`) reste où il est, tant qu'un drone entendu, n'importe lequel, travaille encore (exploration, va-chercher, porteur, dépose, suiveur). Sinon il rentre se garer.
 - `cut_penalty` / `comp_link` complètent cette règle : un point d'articulation qui partirait au-delà de `comp_link` paie un surcoût dans ses préférences.

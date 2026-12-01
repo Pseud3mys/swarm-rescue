@@ -41,6 +41,12 @@ alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KI
 - MapMedium02NoComWest (radio coupée sauf la bande de la base) : 6/6, 0 fausse zone (une version intermédiaire prenait
   les drones vivants dans la zone pour des épaves : 3/6).
 
+- MapMedium02 toutes zones, graine 7, 1200 pas (2026-12-01, entrées / sorties, e242ed2, contre 5ce4bb7) : score 52,86
+  contre 49,9 ; 1 mort contre 2 (le vérificateur ne meurt plus : poste hors du disque kill_radius) ; exploration 99,3
+  contre 95,0 ; 1 contact contre 3 ; santé ramenée 40,0 contre 29,5. Tous les drones vivants finissent avec les mêmes
+  zones sans radio (2 zones, 5 entrées, 8 liens) et la même zone mortelle (416-419 cases). Une seule graine : à
+  confirmer. Dossier `debug_export/entrees_nocom_2026-12-01` ; `perf/zone_trace.py` pour tout relire.
+
 ## À faire
 1. Intention annoncée AVANT d'entrer dans une zone sans radio connue (tâche, retour prévu, point de sortie) : les
    voisins savent qu'il va se taire et quand le revoir ; `_watch_silences` / la vérification en tiennent compte.

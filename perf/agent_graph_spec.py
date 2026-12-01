@@ -205,21 +205,29 @@ FLUX_NODES = [
          when="chaque pas, avec ma radio",
          text="Piste du tracker que personne n'annonce, immobile pendant kill_confirm pas alors qu'un drone s'est tu "
               "→ épave → zone (goutte d'eau depuis l'épave, arrêtée aux murs et aux endroits sûrs). Provisoire : "
-              "disque devant un suspect ou une épave possible ; levé par une preuve de vie sur place (trace d'un drone "
-              "vivant) ou devant une entrée sans radio connue. Écrit world.kill_mask, bloqué par la planification.",
+              "disque kill_radius devant un suspect ou sur une épave possible ; levé par une preuve de vie sur place "
+              "(trace d'un drone vivant) ou dans la région d'une entrée sans radio connue (zones.in_entry). Passages sûrs "
+              "diffusés (safe) : la zone converge chez tous vers la plus petite. Écrit world.kill_mask, bloqué par la "
+              "planification.",
          refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask",
                "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._in_nocom_entry", "brain_zones.ZonesMixin._zlog", "brain_zones.ZonesMixin._zlog_shape"],
          flags=["kill_detect"], params=["kill_confirm", "kill_radius"]),
-    dict(id="nocom", lane="veille", kind="watch", title="Zones sans radio", sub="entrées (gates), demi-tour",
-         when="chaque pas ; changement de comm_ok",
-         text="Ma radio coupe : entrée = dernière position avec radio, orientée dans mon sens de marche (publiée). "
-              "Zone nouvelle (aucune entrée connue à 150 px) : demi-tour (« out ») jusqu'à retrouver la radio, puis "
-              "« tell » : aller vers un voisin pour transmettre l'entrée.",
-         refs=["brain.Brain._nocom_watch"], flags=["nocom_probe"], params=["nocom_probe_max"]),
+    dict(id="nocom", lane="veille", kind="watch", title="Zones sans radio", sub="passages, entrées, zones, demi-tour",
+         when="chaque pas ; changement de comm_ok ; zones tous les 10 pas",
+         text="Ma radio coupe / revient : passage = dernière position avec radio, orienté vers l'intérieur (réutilisé "
+              "à moins de 30 px) ; sortie ailleurs : lien entrée -> sortie. Passages et liens : mémoire fusionnée, "
+              "republiée en entier. Entrées (passages de proche en proche), zones (entrées reliées par un lien), région "
+              "d'une entrée (bulle + rectangle derrière la ligne, centré sur le couloir), drones dedans / en route. "
+              "Hors de la région d'une entrée connue : demi-tour (« out ») jusqu'à retrouver la radio, puis « tell ».",
+         refs=["brain.Brain._nocom_watch", "zones.entries_of", "zones.group", "zones.in_entry", "zones.route_enters",
+               "zones.count_drones", "zones.zone_at", "zones.describe"],
+         flags=["nocom_probe"], params=["nocom_probe_max", "nocom_merge_px", "nocom_bubble_r", "nocom_front",
+                                        "nocom_depth", "nocom_margin", "nocom_room", "nocom_cap"]),
     dict(id="silences", lane="veille", kind="watch", title="Voisins qui se taisent", sub="suspects → vérification",
          when="tous les 5 pas",
-         text="Un voisin proche (< 200 px) qui marchait se tait d'un coup, loin de toute entrée sans radio connue → "
-              "suspect. Après verify_delay pas : tâche de vérification. Il reparle → levé.",
+         text="Un voisin proche (< 200 px) qui marchait se tait d'un coup, hors de la région d'une entrée sans radio "
+              "connue → suspect (zone provisoire kill_radius). Après verify_delay pas : tâche de vérification, poste "
+              "hors de ce disque (verify_back). Il reparle → levé.",
          refs=["brain.Brain._watch_silences"], params=["verify_delay"]),
     dict(id="chokes", lane="veille", kind="watch", title="Passages", sub="un · deux · large",
          when="tous les 20 pas",
