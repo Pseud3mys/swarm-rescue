@@ -20,6 +20,7 @@ import sys
 from collections import Counter
 from typing import List, Optional
 
+import math
 import numpy as np
 
 from .swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
@@ -161,6 +162,9 @@ class _Panel:
         self.targets = pg.ScatterPlotItem(size=14 if big else 10, symbol="x")
         self.truth = pg.ScatterPlotItem(size=6, pen=None, brush=pg.mkBrush(70, 70, 70, 200))
         self.est = pg.ScatterPlotItem(size=16 if big else 12, brush=None)
+        # corps réel des drones (vérité terrain) : carré orienté de 24 px (taille de l'image du drone), à la vraie position
+        # et au vrai cap ; l'écart avec le cercle de la position estimée se voit, et les contacts aussi
+        self.bodies = plot.plot([], [], pen=pg.mkPen((40, 40, 40), width=1.5), connect="pairs") if big else None
         plot.addItem(self.routes)
         for it in (self.true_wounded, self.slots, self.objects, self.truth, self.targets, self.est):
             if it is not None:
@@ -465,6 +469,15 @@ class SwarmDebugView:
         big.targets.setData(tgts)
         truth = np.array([d.true_position() for d in alive]).reshape(-1, 2)
         big.truth.setData(pos=truth)
+        bx, by = [], []
+        for d in alive:
+            c, th = np.asarray(d.true_position(), float), float(d.true_angle())
+            R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+            q = c + (R @ (12.0 * np.array([[1, 1], [-1, 1], [-1, -1], [1, -1]]).T)).T
+            for i in range(4):
+                bx += [q[i, 0], q[(i + 1) % 4, 0]]
+                by += [q[i, 1], q[(i + 1) % 4, 1]]
+        big.bodies.setData(bx, by)
         big.objects.setData(self._swarm_belief(drones))
         big.true_wounded.setData(pos=self._true_wounded(drones))
 

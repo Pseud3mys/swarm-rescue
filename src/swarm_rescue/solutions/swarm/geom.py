@@ -51,3 +51,10 @@ def _closest_on_polyline(P: np.ndarray, x: np.ndarray):
 
 def _wrap_angle(a: float) -> float:
     return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+def stop_speed(room: float, tau: float, a: float) -> float:
+    """Vitesse maximale (px/pas) pour pouvoir s'arrêter dans `room` px : temps de réaction `tau` (pas) puis freinage à
+    `a` px/pas² (énergie cinétique : distance de freinage v² / 2a). Solution de tau v + v² / 2a = room."""
+    room = max(float(room), 0.0)
+    return a * (-tau + math.sqrt(tau * tau + 2.0 * room / a))

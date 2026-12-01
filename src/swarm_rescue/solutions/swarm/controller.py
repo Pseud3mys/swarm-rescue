@@ -13,6 +13,8 @@ from typing import Optional
 
 import numpy as np
 
+from .geom import stop_speed
+
 from .config import Params
 from .schema import Command, Pose, Route
 
@@ -177,7 +179,8 @@ class PathFollower:
 
     def _brake_guard(self, pose, ranges, angles, v, a_b: float) -> np.ndarray:
         """Contrainte de freinage vers chaque obstacle vu au lidar (mur, autre drone) à moins de brake_look px : la
-        vitesse qui s'en APPROCHE est limitée à ce qui permet encore de s'arrêter à guard_dist px (sqrt(2 a d)). Un drone
+        vitesse qui s'en APPROCHE est limitée à ce qui permet encore de s'arrêter à guard_dist px (retard de la boucle de
+        vitesse ctl_lag, puis freinage v² / 2a : un porteur, trois fois plus lourd, freine trois fois plus long). Un drone
         qui longe un mur n'est pas poussé (il ne s'en approche pas : il garde sa voie) ; un drone qui fonce vers un
         obstacle freine à temps, selon la distance. Déjà plus près que guard_dist : léger recul (guard_push).
         Remplace la répulsion (poussée dans toutes les directions jusqu'à 28 px, qui recentrait tout le monde dans les
@@ -188,7 +191,7 @@ class PathFollower:
         for a, ri in zip(np.asarray(angles)[near] + pose.theta, r[near]):
             n = np.array((math.cos(a), math.sin(a)))
             room = float(ri) - p.guard_dist
-            allowed = math.sqrt(2.0 * a_b * room) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
+            allowed = stop_speed(room, p.ctl_lag, a_b * p.brake_use) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
             toward = float(v @ n)
             if toward > allowed:
                 v = v - (toward - allowed) * n

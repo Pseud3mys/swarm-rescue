@@ -180,10 +180,13 @@ class Params:
     park_speed: float = 1.5            # px/pas : vitesse pour se garer / s'écarter (près de sa place)
     # ---- évitement v3 (brain_avoid.py) : un seul drone cède par conflit, vers une place libre ; garde-fou des murs
     wall_guard: bool = True            # contrôleur : aucune commande vers un obstacle trop proche (esquives comprises)
-    guard_dist: float = 16.0           # px (lidar, depuis le centre) : en dessous, on retire la vitesse vers l'obstacle
+    guard_dist: float = 20.0           # px (lidar, depuis le centre) : on freine pour s'arrêter à cette distance (corps : 12-17 px)
     yield_v3: bool = True              # qui cède (collision prévue, priorité) et où il se range (remplace narrow_yield et _yield_dir)
     yield_horizon: int = 40            # pas : prévision des positions (routes annoncées, sinon vitesse vue)
-    yield_sep: float = 26.0            # px : distance minimale prévue sous laquelle il y a conflit (2 rayons + marge)
+    prudence: float = 0.5              # CURSEUR GLOBAL : 0 = partie rapide (des chocs), 1 = partie lente (sans perte de vie).
+                                       # Toutes les marges en dérivent (safety_tau, brake_use, lat_margin, ctl_lag), via la
+                                       # vitesse (réaction) et l'énergie cinétique (freinage v² / 2a)
+    pred_growth: float = 0.2           # px par pas d'horizon : incertitude de la prévision
     yield_sep_carry: float = 18.0      # px : en plus si l'un des deux porte (le blessé traîné)
     yield_hold: int = 20               # pas : une décision de céder tient au moins ça (pas de bascules)
     anon_one_yields: bool = False      # sans radio : un seul cède (porteur vu, sinon départage par les positions) ; non :
@@ -196,15 +199,12 @@ class Params:
     carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)
     anon_carrier_follow: bool = True   # sans radio, deux porteurs : le plus loin du centre de secours ralentit et suit
     carry_follow_speed: float = 1.0    # px/pas
+    mouth_px: float = 40.0             # px : pas de place pour attendre à moins de ça de l'entrée d'un passage
     yield_sweep_len: float = 150.0     # px : chemin restant d'un drone prioritaire pris en compte
-    yield_react_margin: float = 10.0   # pas : on part se ranger quand la collision prévue arrive avant le temps pour
-                                       # rejoindre sa place + cette marge (au dernier moment utile)
     prio_stuck_px: float = 15.0        # un prioritaire qui avance de moins de ça en prio_stuck_steps pas, à plus de
     prio_stuck_steps: int = 60         # prio_near px de moi, est bloqué ailleurs : on ne l'attend pas
     prio_near: float = 60.0
     keep_dist: float = 80.0            # px : régulateur de distance, drones devant moi sur ma route jusqu'à cette distance
-    keep_gap: float = 32.0             # px : écart gardé (centre à centre ; contact vers 20)
-    keep_time: float = 10.0            # pas : temps pour refermer l'écart en trop
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
@@ -327,7 +327,8 @@ class Params:
     accel_per_cmd_carry: float = 0.18  # en portant : blessé de 100 kg accroché au drone de 50 kg -> masse x3
     drag: float = 0.95                 # SPACE_DAMPING par seconde de physique = par pas
     ang_per_cmd: float = 0.176         # rad/pas pour rotation = 1 (ANGULAR_VELOCITY * ANGULAR_SPEED_RATIO * 1 s)
-    robot_radius: float = 10.0
+    robot_radius: float = 14.0         # px : corps du drone = enveloppe de son image 24 x 24 (12 px côtés, 17 px coins) ; contacts
+                                       # mesurés entre 26 et 33 px de centre à centre (10 sous-estimait : chocs malgré le garde-fou)
     # ---- bruit des capteurs (drone_sensors.py) -------------------------------------------------------------------
     gps_phi: float = 0.98
     gps_sigma: float = 5.0
@@ -338,3 +339,24 @@ class Params:
     odom_sigma_theta: float = math.radians(1.0)
     lidar_sigma: float = 2.5           # drone_lidar.py : N(0, 2.5) sur TOUS les rayons (y compris sans impact : 300 + bruit)
     lidar_max_range: float = 300.0
+
+    # ---- réglages dérivés du curseur `prudence` (pas des champs : un seul réglage à toucher)
+    @property
+    def safety_tau(self) -> float:
+        """Temps de réaction gardé (pas) : suivre un drone, partir se ranger. 1 (rapide) à 6 (prudent)."""
+        return 1.0 + 5.0 * self.prudence
+
+    @property
+    def brake_use(self) -> float:
+        """Part du freinage maximal sur laquelle on compte : 1 (rapide) à 0,5 (prudent : distance de freinage doublée)."""
+        return 1.0 - 0.5 * self.prudence
+
+    @property
+    def lat_margin(self) -> float:
+        """Marge de croisement au-delà du contact (px) : 2 (rapide) à 8 (prudent)."""
+        return 2.0 + 6.0 * self.prudence
+
+    @property
+    def ctl_lag(self) -> float:
+        """Retard compté pour la boucle de vitesse devant un obstacle (pas) : 1 (rapide) à 3 (prudent)."""
+        return 1.0 + 2.0 * self.prudence

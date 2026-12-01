@@ -354,7 +354,7 @@ FLUX_NODES = [
                "brain.Brain._narrow_yield", "brain.Brain._yield_dir", "brain.Brain._anonymous_yield",
                "brain.Brain._prio", "brain.Brain._my_dir", "brain._closest_on_polyline"],
          flags=["yield_v3", "narrow_yield", "prio_explore_first", "yield_eta_tiebreak", "anon_one_yields"],
-         params=["yield_horizon", "yield_sep", "yield_hold", "yield_search", "queue_max_wait", "narrow_max_wait"]),
+         params=["yield_horizon", "prudence", "yield_hold", "yield_search"]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
          text="On devrait avancer mais on a bougé de moins de 10 px en 60 pas : recul à l'opposé de l'obstacle le "
               "plus proche, ±40° alterné, pendant recover_steps pas ; zone d'exploration bannie 400 pas ; "
