@@ -341,6 +341,11 @@ class MotionMixin:
         # place de remplacement DANS la boîte des positions de départ (sûrement dans la zone de retour, qui les contient
         # toutes). Hors de la boîte seulement si rien n'est libre dedans, et pas en fin de partie
         box = self.planner.return_box(margin=0.0)
+        # déjà écarté sur une place libre (dans la zone, hors des routes des porteurs) : j'y reste tant que des porteurs
+        # passent (sinon je basculais entre trois places toutes les 30 pas, au milieu des porteurs : F01)
+        cur = self.mission.target if self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) else None
+        if cur is not None and box is not None and math.dist(cur, goal) < radii[-1]                 and np.all(np.asarray(cur) >= box[0]) and np.all(np.asarray(cur) <= box[1])                 and self._route_gap(cur, routes) >= p.park_clear + 10.0 and grid.trav[grid.cell(cur)]:
+            return np.asarray(cur, float)
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
                    and a.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
@@ -356,6 +361,10 @@ class MotionMixin:
                         continue
                     if in_box and box is not None and not (np.all(q >= box[0]) and np.all(q <= box[1])):
                         continue
+                    cx, cy = grid.cell(q)
+                    if not grid.trav[cx, cy]:
+                        continue                    # dans un mur (gonflé) : cost_to se rabat sur la case libre voisine,
+                                                    # la place visée restait dans le mur (relais F01 contre le mur)
                     c = grid.cost_to(q)
                     if math.isfinite(c) and c < bc:
                         best, bc = q, c
