@@ -189,15 +189,37 @@ class PathFollower:
         qui longe un mur n'est pas poussé (il ne s'en approche pas : il garde sa voie) ; un drone qui fonce vers un
         obstacle freine à temps, selon la distance. Déjà plus près que guard_dist : léger recul (guard_push).
         Remplace la répulsion (poussée dans toutes les directions jusqu'à 28 px, qui recentrait tout le monde dans les
-        couloirs) et le garde-fou à seuil fixe. Un contact coûte un point de vie, même lentement."""
+        couloirs) et le garde-fou à seuil fixe. Un contact coûte un point de vie, même lentement.
+        Glisser : si la contrainte enlève presque toute la vitesse voulue (je vise un mur : coin, point visé mal placé,
+        erreur de position ou de cap), la même vitesse est réorientée LE LONG de l'obstacle, du côté le plus proche de la
+        direction voulue, puis contrainte à nouveau (au lieu de rester figé contre le mur : porteurs bloqués 50 à 130 pas
+        dans les coins). Tout est lu au lidar, dans le repère du drone : robuste à une erreur de position."""
         p = self.p
         r = np.asarray(ranges, float)
         near = np.isfinite(r) & (r < p.brake_look)
-        for a, ri in zip(np.asarray(angles)[near] + pose.theta, r[near]):
-            n = np.array((math.cos(a), math.sin(a)))
-            room = float(ri) - p.guard_dist
-            allowed = stop_speed(room, p.ctl_lag, a_b * p.brake_use) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
-            toward = float(v @ n)
-            if toward > allowed:
-                v = v - (toward - allowed) * n
+        rays = [(np.array((math.cos(a), math.sin(a))), float(ri)) for a, ri in zip(np.asarray(angles)[near] + pose.theta, r[near])]
+
+        def constrain(v):
+            for n, ri in rays:
+                room = ri - p.guard_dist
+                allowed = stop_speed(room, p.ctl_lag, a_b * p.brake_use) if room > 0.0 else -p.guard_push * (-room) / p.guard_dist
+                toward = float(v @ n)
+                if toward > allowed:
+                    v = v - (toward - allowed) * n
+            return v
+
+        v0 = np.asarray(v, float)
+        s0 = float(np.linalg.norm(v0))
+        v = constrain(v0)
+        if s0 > 0.5 and float(np.linalg.norm(v)) < p.slide_frac * s0 and rays:
+            # normale moyenne des obstacles proches (pondérée par la proximité) ; tangente du côté de la vitesse voulue
+            w = [(max(p.brake_look - ri, 0.0), n) for n, ri in rays]
+            nm = sum(k * n for k, n in w)
+            nn = float(np.linalg.norm(nm))
+            if nn > 1e-6:
+                nm = nm / nn
+                tg = np.array((-nm[1], nm[0]))
+                if float(tg @ v0) < 0.0:
+                    tg = -tg
+                v = constrain(tg * s0)
         return v

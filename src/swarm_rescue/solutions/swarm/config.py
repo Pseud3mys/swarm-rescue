@@ -41,7 +41,7 @@ class Params:
                                        # annonce du point d'entrée orienté (champ gates de l'état publié)
     nocom_probe_max: int = 100         # pas : abandon du demi-tour
     nocom_cost: float = 300.0          # px : (mode tasks) préférence ajoutée à une zone devant une entrée connue
-    nocom_cap: int = 3                 # plafond : au plus ça de drones dans une même zone sans radio (dedans ou en route) ;
+    nocom_cap: int = 5                 # plafond : au plus ça de drones dans une même zone sans radio (dedans ou en route) ;
                                        # au-delà, ses zones à explorer ne sont plus proposées (sauf à ceux déjà dedans). 0 = aucun
     nocom_count: bool = True          # surcoût x (1 + drones déjà dans la zone sans radio ou en route vers elle) (zones.py)
     nocom_range: float = 300.0         # px : portée de cette pénalité devant l'entrée
@@ -163,6 +163,7 @@ class Params:
     lookahead_time: float = 8.0        # pas : point visé = vitesse prévue x ce temps
     wall_margin: float = 14.0
     brake_look: float = 60.0           # px : obstacles pris en compte par la contrainte de freinage (controller)
+    slide_frac: float = 0.3            # freinage qui enlève plus de 70 % de la vitesse voulue : glisser le long de l'obstacle
     guard_push: float = 1.0            # px/pas : recul quand un obstacle est plus près que guard_dist
     vel_time_const: float = 6.0        # pas : constante de temps de l'asservissement de vitesse
     rot_gain: float = 3.0              # rotation = gain x erreur de cap (0,176 rad/pas pour 1 : gain 3 -> ~50 % par pas)
