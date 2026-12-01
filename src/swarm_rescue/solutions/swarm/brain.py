@@ -344,7 +344,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
                        tuple((o,) + v for o, v in self._suspects.items()),
                        tuple((round(float(e[2][0]), 1), round(float(e[2][1]), 1), e[1]) for e in self._wreck
                              if e[1] - e[0] >= 20 and self._still(e)),
-                       tuple(self._links[-8:]))
+                       tuple(self._links[-8:]), tuple(sorted(w.kill_safe)))
         self._packet = self.gossip.build_packet(t)
         lap("radio_out")
         self.monitor.observe(self, t)

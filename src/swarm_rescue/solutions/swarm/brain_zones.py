@@ -260,13 +260,24 @@ class ZonesMixin:
 
                 self._wreck.remove(e)
         known = dict(self._kills)
+        dead_ids = set(self._kills)                            # drones morts annoncés (toutes clés, même écartées)
         for a in self.world.others():                          # zones annoncées par les autres
             for z in a.kills:
-                known.setdefault(z[0], tuple(z[1:]))
+                k, d = z[0], tuple(z[1:])
+                dead_ids.add(k)
+                if k in known:
+                    continue
+                # même épave confirmée sous une autre clé (deux drones l'ont confirmée avant de se l'être transmise :
+                # l'un connaît le drone mort, l'autre non) : un seul disque, sinon deux départs décalés agrandissent la
+                # zone. Les départs au point de coupure (clé <= -10**6) ne sont pas des épaves : gardés à part.
+                if k > -(10 ** 6) and any(kk > -(10 ** 6) and math.hypot(d[0] - v[0], d[1] - v[1]) < 30.0
+                                          for kk, v in known.items()):
+                    continue
+                known[k] = d
         # suspect non résolu : interdit provisoirement devant son dernier point (au plus UN mort par zone mortelle ; le
         # poste d'observation de la vérification, verify_back en retrait, reste dehors). Il reparle : levé.
         prov = [(round(x + 50.0 * ux, 1), round(y + 50.0 * uy, 1), 55.0)
-                for o, (x, y, ux, uy) in getattr(self.world, "suspects", {}).items() if o not in known]
+                for o, (x, y, ux, uy) in getattr(self.world, "suspects", {}).items() if o not in dead_ids]
         # épave possible vue depuis 10 pas (pas encore confirmée) : prudence immédiate, je n'y vais pas (le témoin qui
         # s'approche mourait avant la confirmation). Un drone vivant passé là depuis (souvent elle-même : un drone garé
         # sans radio ressemble à une épave) : ce n'en est pas une, je l'oublie (et ne la diffuse plus)
@@ -287,14 +298,15 @@ class ZonesMixin:
                  and not self._alive_at(x, y, p.alive_px, tl - 20, tl) and not self._at_nocom_gate((x, y))]
         discs = sorted(set(known.values()) | set(prov))
         if discs != getattr(self.world, "blocked_discs", None) or (discs and t % 25 == 0):
-            # endroits sûrs : là où un drone était VIVANT (positions annoncées, traces, la mienne) ; la zone s'y arrête
             # endroits sûrs : les TRAJETS des drones (trace publiée + position) ; ils y étaient vivants. Y compris le
             # drone mort jusqu'à son dernier point entendu (limite de la zone). Seul ce qui passe DANS la zone rouge la
-            # rogne ; gardé en mémoire (la trace publiée ne garde que ~300 pas) : la zone ne fait que rétrécir.
+            # rogne ; gardé en mémoire (la trace publiée ne garde que ~300 pas) et DIFFUSÉ (état publié : safe), en ajout
+            # seulement : chacun rogne avec les passages vus par tous, la zone converge vers la plus petite et ne fait
+            # que rétrécir (avant : mémoire propre à chaque drone, un drone informé plus tard gardait la zone entière).
             paths = [[(x, y) for _, x, y in self._trail] + [tuple(pose.pos)]]
             for a in self.world.others():
                 P = [(x, y) for _, x, y in a.trail] + [tuple(a.pos)]
-                if a.origin in known and len(P) >= 2:
+                if a.origin in dead_ids and len(P) >= 2:
                     # drone mort : son trajet sûr s'arrête un peu AVANT son dernier point entendu (marge de 15 px) ;
                     # sinon le couloir sûr (30 px de large) mordait sur le début de la zone mortelle
                     q0, q1 = np.asarray(P[-2], float), np.asarray(P[-1], float)
@@ -302,13 +314,15 @@ class ZonesMixin:
                     P[-1] = tuple(q1 - (q1 - q0) * min(15.0 / L, 1.0)) if L > 1e-6 else P[-1]
                 paths.append(P)
             mem, m = self.world.kill_safe, self.world.map
-            prev = getattr(self.world, "kill_mask_conf", None)
-            if prev is None:
-                prev = kill_mask(m, sorted(set(known.values())), ())
+            for a in self.world.others():                      # passages sûrs diffusés par les autres (et relayés)
+                mem.update(a.safe)
+            # « dans la zone » : la goutte d'eau ENTIÈRE (sans passages sûrs), pas la zone déjà rognée : quand la zone
+            # s'agrandit (départ reçu d'un autre drone), un passage déjà fait dans la partie ajoutée compte aussi
+            full = kill_mask(m, sorted(set(known.values())), ())
 
             def inside(q):
                 ix, iy = m.world_to_cell(np.asarray(q, float))
-                return prev is not None and bool(prev[int(ix[0]), int(iy[0])])
+                return full is not None and bool(full[int(ix[0]), int(iy[0])])
 
             r8 = lambda q: (round(float(q[0]) / 8.0) * 8.0, round(float(q[1]) / 8.0) * 8.0)
             for P in paths:
