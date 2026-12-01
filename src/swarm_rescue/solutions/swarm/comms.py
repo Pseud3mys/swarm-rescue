@@ -106,6 +106,7 @@ class Gossip:
         key = K * 64 + (63 - ida)[:, None]
         key_me = mine * 64 + (63 - me)
         lagging: dict[int, list] = {}
+        linked: dict[int, list] = {}
         for r, P in enumerate(ids):
             kP = K[r]
             behind = kP < mine
@@ -123,18 +124,23 @@ class Gossip:
             stalled = t - prog[1] > cfg.stall
             for o in np.nonzero(behind & ((best_id == me) | stalled))[0].tolist():
                 lagging.setdefault(o, []).append(int(kP[o]))
+                linked.setdefault(o, []).append(P in self.heard)
         out = []
         for o, lag in lagging.items():
             m = int(mine[o])
             base = min(lag)
-            # continuer une plage déjà partie (par moi, ou entendue chez un voisin) au lieu de la renvoyer
+            # continuer une plage déjà partie (par moi, ou entendue chez un voisin) au lieu de la renvoyer, SEULEMENT si
+            # les voisins en retard m'ont été entendus au dernier pas : lien établi, la suite leur parvient. Sinon (lien
+            # qui clignote au bord de la portée) je repars de leur version : avant, le curseur avançait à chaque pas sur
+            # des paquets perdus, chaque plage reçue commençait au-delà de ce qu'ils avaient et rien ne passait jamais
             cont = base
-            cur = self._cursor.get((stream, o))
-            if cur is not None and t - cur[1] < cfg.cooldown:
-                cont = max(cont, cur[0])
-            oh = self._overheard.get((stream, o))
-            if oh is not None and t - oh[2] < cfg.cooldown and oh[0] <= base:
-                cont = max(cont, oh[1])
+            if all(linked[o]):
+                cur = self._cursor.get((stream, o))
+                if cur is not None and t - cur[1] < cfg.cooldown:
+                    cont = max(cont, cur[0])
+                oh = self._overheard.get((stream, o))
+                if oh is not None and t - oh[2] < cfg.cooldown and oh[0] <= base:
+                    cont = max(cont, oh[1])
             if cont > base:
                 if cont >= m:
                     continue                                   # tout est parti : on attend l'accusé
@@ -169,7 +175,10 @@ class Gossip:
                     obj_ranges.append((o, base, hi))
                     self._cursor[("obj", o)] = (hi, t)
             # ---- tuiles : budget partagé équitablement entre origines (remplissage par niveau)
-            lag = self._lagging("map", w.map.known, {s: d.map_known for s, d in fresh.items()}, t)
+            # « ce que j'ai » = ma version OU la pièce la plus récente que je détiens (reçue hors séquence, avant que sa
+            # plage soit complète) : sinon, à versions égales, personne ne l'envoyait et elle ne se propageait jamais
+            held = np.maximum(w.map.known, w.map.rev.reshape(w.map.rev.shape[0], -1).max(axis=1))
+            lag = self._lagging("map", held, {s: d.map_known for s, d in fresh.items()}, t)
             cands = [(o, base, w.map.tiles_after(o, base)) for _, o, base in lag]
             cands = [c for c in cands if c[2]]
             quota = self._fair_share([len(c[2]) for c in cands], cfg.max_patches)
@@ -181,7 +190,9 @@ class Gossip:
                 hi = min(sel[-1][0], int(w.map.known[o]))
                 if hi > base:
                     map_ranges.append((o, base, hi))
-                    self._cursor[("map", o)] = (hi, t)
+                # curseur sur la dernière pièce envoyée (au-delà de ma version : pas de plage déclarée, mais pas renvoyée
+                # à chaque pas pendant l'accusé)
+                self._cursor[("map", o)] = (int(sel[-1][0]), t)
         self.stats["sent_patches"] += len(patches)
         self.stats["sent_objects"] += len(objects)
         return Packet(w.me, t, w.digest(t), tuple(agents), tuple(objects), tuple(patches),
