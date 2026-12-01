@@ -73,6 +73,16 @@ def _ahead(P0, P: np.ndarray, length: float) -> np.ndarray:
     return np.array(pts)
 
 
+def _track_heading(tr) -> Optional[np.ndarray]:
+    """Direction voulue d'un drone vu sans message : sa vitesse s'il avance, sinon sa dernière direction de marche
+    (sa trace) ; None s'il n'a pas bougé (garé)."""
+    v = np.asarray(tr.vel, float)
+    if float(np.linalg.norm(v)) > 0.3:
+        return v
+    old = [q for q in (tr.trail or ()) if float(np.hypot(q[1] - tr.pos[0], q[2] - tr.pos[1])) > 8.0]
+    return (np.asarray(tr.pos, float) - np.array(old[-1][1:3], float)) if old else None
+
+
 def _closing(d, p) -> bool:
     """On se rapproche-t-il vraiment ? d = distances prévues (pas 0, 4, 8, ...). Non si la plus courte distance à venir
     n'est pas nettement plus courte qu'aujourd'hui : on s'éloigne (sens opposés, déjà croisés), ou je suis devant et
@@ -201,7 +211,8 @@ class AvoidMixin:
                 continue                                       # il me bloque : je dégage ma route pour qu'il passe
             path = self._their_path(a)
             if path is None:
-                continue                                       # garé / en attente : un obstacle (_keep_distance)
+                self._around(pose, my_dir, mine, ap, sep)      # garé : je le contourne par la droite (pas un obstacle à
+                continue                                       # attendre ; s'il est moins prioritaire, il se pousse aussi)
             if not self._progressing(a.origin, ap, t, float(np.linalg.norm(ap - pose.pos))):
                 continue                                       # bloqué ailleurs : l'attendre ne sert à rien
             va = p.v_carry if a_carry else p.v_cruise
@@ -243,7 +254,8 @@ class AvoidMixin:
                 i_lower = not f.carrying
             else:
                 if tr.moved_speed(t) < p.yield_min_speed:
-                    continue                                   # immobile : un obstacle (_keep_distance)
+                    self._around(pose, my_dir, mine, np.array(tr.pos, float), sep)   # immobile : je le contourne
+                    continue
                 v = np.asarray(tr.vel, float)
                 va = float(np.linalg.norm(v))
                 sweep = np.array([tr.pos + v * k for k in ks])
@@ -260,6 +272,15 @@ class AvoidMixin:
             meet(key, np.array(tr.pos, float), their_dir, d, k_hit, sep, va, sweep, i_lower, f.carrying and his_carry)
         return out
 
+    def _around(self, pose, md, mine, ap, sep) -> None:
+        """Drone sans direction (garé, immobile) devant moi sur ma route, à moins de keep_dist : je le contourne par la
+        droite en continuant (self._pass), comme un croisement."""
+        if md is None:
+            return
+        gap = float((ap - pose.pos) @ md)
+        if 0.0 < gap < self.p.keep_dist and float(_dist_to_polyline(ap[None, :], mine)[0]) < sep:
+            self._pass.append((0, ap, 0.0, True))
+
     def _side_room(self, pose, f, u) -> float:
         """Distance libre (px, du centre) dans la direction u, d'après le lidar (rayons à moins de 25° de u, projetés)."""
         if f.lidar is None or f.angles is None:
@@ -270,13 +291,26 @@ class AvoidMixin:
         m = np.isfinite(r) & (c > math.cos(math.radians(25.0)))
         return float((r[m] * c[m]).min()) if m.any() else 300.0
 
+    def _wall_room(self, xy, u, max_px: float = 150.0) -> float:
+        """Distance (px) de xy au premier mur de la carte dans la direction u (pas de 4 px) : les murs seulement, pas les
+        autres drones."""
+        m = self.world.map
+        view = m.view()
+        for s in np.arange(4.0, max_px, 4.0):
+            ix, iy = m.world_to_cell(np.asarray(xy, float) + s * u)
+            if view[int(ix[0]), int(iy[0])] >= OCC_THR:
+                return float(s)
+        return max_px
+
     def _can_pass(self, pose, f, md, sep) -> bool:
-        """Peut-on se croiser ici ? Largeur libre de part et d'autre de ma route (lidar) : les deux drones contre leur mur
-        (centre à guard_dist du mur) laissent un écart de largeur - 2 guard_dist, qui doit dépasser `sep`."""
+        """Peut-on se croiser ici ? Largeur entre les murs (carte) de part et d'autre de ma route : les deux drones contre
+        leur mur (centre à guard_dist du mur) laissent un écart de largeur - 2 guard_dist, qui doit dépasser `sep`.
+        Sur la carte et non au lidar : à l'embouchure d'un couloir, les drones autour comptaient comme des murs, le
+        croisement semblait impossible et l'on revenait aux places et aux files."""
         if md is None:
             return True
         right = np.array((md[1], -md[0]))
-        width = self._side_room(pose, f, right) + self._side_room(pose, f, -right)
+        width = self._wall_room(pose.pos, right) + self._wall_room(pose.pos, -right) + 2.0 * self.p.map_wall_bias
         return width - 2.0 * self.p.guard_dist >= sep
 
     def _right_dir(self, pose, f, md, i_lower) -> np.ndarray:
@@ -331,8 +365,11 @@ class AvoidMixin:
         """Deuxième question : quelqu'un devant moi sur ma route ? Je règle ma vitesse sur lui (comme un régulateur de
         distance), quel que soit son rôle : sa vitesse dans mon sens, plus la vitesse à laquelle je peux encore m'arrêter
         avant le contact (réaction safety_tau + freinage : énergie cinétique, plus long en portant).
-        Remplace la file d'attente et l'arrivée à pleine vitesse sur un drone arrêté. S'il est moins prioritaire et me
-        bloque, c'est lui qui cède (première question, de son côté). Retour : vitesse maximale, None = personne."""
+        Seulement une vraie FILE : un drone qui veut aller dans mon sens (sa direction VOULUE : sa route annoncée, sinon
+        sa trace ; pas sa vitesse du moment). Un drone vivant n'est jamais un obstacle à attendre : en face, ou sans
+        direction connue (garé), c'est un croisement (serrer à droite, _conflicts). Avant : un drone presque arrêté en
+        face était pris pour un obstacle, les deux freinaient jusqu'à 0 et s'attendaient (sortie du couloir sans radio).
+        Retour : vitesse maximale, None = personne."""
         p = self.p
         md = self._my_dir(pose)
         if md is None:
@@ -340,23 +377,30 @@ class AvoidMixin:
         ks = list(range(0, 21, 4))
         mine = self._my_future(t, pose, f, ks)
         lane = 2 * p.robot_radius + 6.0
-        # (position, vitesse, porte-t-il ?) : un porteur devant moi traîne son blessé derrière lui, vers moi
-        others = [(np.array(a.pos, float), np.array(a.vel, float), a.mission.kind in (MissionKind.CARRY, MissionKind.DROP))
-                  for a in self.world.others() if t - a.t <= 3 and a.health > 0]
+        # (position, vitesse, porte-t-il ?, direction voulue) : un porteur devant moi traîne son blessé vers moi
+        others = []
+        for a in self.world.others():
+            if t - a.t <= 3 and a.health > 0:
+                path = self._their_path(a)
+                w = (path[1] - path[0]) if path is not None and len(path) > 1 else np.asarray(a.vel, float)
+                others.append((np.array(a.pos, float), np.array(a.vel, float),
+                               a.mission.kind in (MissionKind.CARRY, MissionKind.DROP), w))
         carried = [pose.pos + (d.distance + 12.0) * np.array((math.cos(pose.theta + d.angle), math.sin(pose.theta + d.angle)))
                    for d in f.semantic if d.kind == "wounded" and getattr(d, "grasped", False)]
-        others += [(np.array(tr.pos, float), np.array(tr.vel, float),
-                    any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried)) for tr in self.tracker.visible(t)
-                   if not any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q, _, _ in others)]
+        for tr in self.tracker.visible(t):
+            if any(float(np.linalg.norm(tr.pos - q[0])) < 40.0 for q in others):
+                continue
+            others.append((np.array(tr.pos, float), np.array(tr.vel, float),
+                           any(float(np.linalg.norm(tr.pos - q)) < 40.0 for q in carried), _track_heading(tr)))
         cap = None
-        for q, v, his_carry in others:
+        for q, v, his_carry, w in others:
             rel = q - pose.pos
             gap = float(rel @ md)
             if gap <= 0.0 or gap > p.keep_dist:
                 continue                                       # derrière moi, ou loin
-            if float(v @ md) < -0.3 * max(float(np.linalg.norm(v)), 1e-6) and float(np.linalg.norm(v)) > p.yield_min_speed:
-                continue                                       # il arrive EN FACE : pas une file. Qui laisse la place :
-                                                               # _conflicts ; dernier recours : freinage du contrôleur
+            nw = float(np.linalg.norm(w)) if w is not None else 0.0
+            if nw < 1e-6 or float(md @ w) < 0.3 * nw:
+                continue                                       # pas dans mon sens (en face, de côté, garé) : pas une file
             if float(_dist_to_polyline(q[None, :], mine)[0]) > lane:
                 continue                                       # pas sur ma route
             room = gap - self._contact_dist(False) - (p.carry_tail if his_carry else 0.0)

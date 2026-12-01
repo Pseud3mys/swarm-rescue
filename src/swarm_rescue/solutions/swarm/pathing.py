@@ -192,7 +192,8 @@ class PlanGrid:
         mask = free & (hw * res <= params.lane_hw_max) & (gn > 0.3)
         if not mask.any():
             return None
-        o = np.clip(hw * res - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
+        # demi-largeur réelle : la carte épaissit les murs d'environ une demi-case de chaque côté (map_wall_bias)
+        o = np.clip(hw * res + params.map_wall_bias - params.robot_radius - params.lane_wall_gap, 0.0, params.lane_max)
         mpx = np.maximum(hw - d, 0.0) * res
         return (mask, np.where(mask, gx / np.maximum(gn, 1e-6), 0.0), np.where(mask, gy / np.maximum(gn, 1e-6), 0.0),
                 mpx, o)

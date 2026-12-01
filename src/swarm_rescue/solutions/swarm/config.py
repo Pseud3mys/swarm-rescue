@@ -222,6 +222,8 @@ class Params:
     traffic_rule: bool = True          # sens de circulation : dans les couloirs et passages « deux » / larges, chacun roule
                                        # sur la moitié DROITE de son sens de marche (coût de route orienté, même règle partout)
     route_simplify_px: float = 6.0     # px : simplification des routes (Douglas-Peucker), écart maximal au chemin calculé
+    map_wall_bias: float = 4.0         # px : la grille (8 px) épaissit chaque mur d'environ une demi-case (couloir de 88 px
+                                       # vu à 80) ; ajouté par côté aux largeurs lues sur la carte (voies, croisement possible)
     lane_hw_max: float = 60.0          # px : voies de circulation là où la demi-largeur locale est au plus ça
     lane_max: float = 22.0             # px : décalage maximal de la ligne de voie par rapport au milieu
     lane_wall_gap: float = 6.0         # px : marge au mur (en plus du rayon) de la ligne de voie
