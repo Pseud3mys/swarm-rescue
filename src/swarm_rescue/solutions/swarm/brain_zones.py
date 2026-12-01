@@ -244,7 +244,12 @@ class ZonesMixin:
                         v = np.asarray(e[2], float) - lp
                     u = v / max(float(np.linalg.norm(v)), 1e-6)
                     sp_ = lp + 50.0 * u                         # départ : là où était la bulle de soupçon (orange)
-                    self._kills[-(10 ** 6) - best.origin] = (round(float(sp_[0]), 1), round(float(sp_[1]), 1), round(r, 1))
+                    # seulement si ce point est sur la lancée de l'épave (elle glisse jusqu'à ~100 px) : sinon son dernier
+                    # point entendu est périmé (entendu loin d'ici, longtemps avant) et le disque tombait ailleurs
+                    # (fausse zone rouge à 170 px de l'épave, M02 nuit du 01/12)
+                    if math.dist(sp_, e[2]) <= 120.0:
+                        self._kills[-(10 ** 6) - best.origin] = (round(float(sp_[0]), 1), round(float(sp_[1]), 1),
+                                                                 round(r, 1))
 
                 self._wreck.remove(e)
         known = dict(self._kills)

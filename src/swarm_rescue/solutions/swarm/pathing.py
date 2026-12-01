@@ -62,7 +62,10 @@ def kill_mask(m, discs, safe=()) -> Optional[np.ndarray]:
         x0, x1 = max(cx - rr, 0), min(cx + rr + 1, view.shape[0])
         y0, y1 = max(cy - rr, 0), min(cy + rr + 1, view.shape[1])
         gx, gy = np.ogrid[x0:x1, y0:y1]
-        ok = ((((gx - cx) ** 2 + (gy - cy) ** 2) <= rr * rr) & ~stop[x0:x1, y0:y1]).astype(np.uint8)
+        d2 = (gx - cx) ** 2 + (gy - cy) ** 2
+        # l'épave elle-même est un obstacle vu au lidar, peu à peu gravé comme mur : autour d'elle (20 px) on part
+        # quand même (sinon le départ se retrouvait emmuré et toute la zone disparaissait, M02 nuit du 01/12)
+        ok = ((d2 <= rr * rr) & (~stop[x0:x1, y0:y1] | (d2 <= (20.0 / m.res + 1) ** 2))).astype(np.uint8)
         reg = np.zeros(ok.shape, np.uint8)
         reg[cx - x0, cy - y0] = 1                       # l'épave elle-même (même si un mur épaissi la touche)
         for _ in range(2 * rr):
@@ -386,14 +389,26 @@ class PlanGrid:
             # sémantique d'un drone : un blessé y aurait été vu, ce n'est pas une zone à explorer (les explorateurs
             # longeaient les murs). Une vraie pièce inconnue garde son inconnu loin des murs.
             k = int(math.ceil(self.p.frontier_wall_px / self.m.res))
-            sliver = cv2.dilate(self.closed, np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
+            ker = np.ones((2 * k + 1, 2 * k + 1), np.uint8)
+            sliver = cv2.dilate(self.closed, ker) > 0
+            # une bande ENTRE un mur et du libre connu (rayons rasants) ; un couloir étroit encore inconnu (tout à moins de
+            # 16 px d'un mur, mais loin de tout libre connu) reste à explorer (couloir du haut de la carte 01 jamais
+            # exploré : la couverture en disque traverse les murs)
+            sliver &= cv2.dilate(free.astype(np.uint8), ker) > 0
             unk_core &= ~(sliver & near)
         if self.p.unk_min_cells > 0:            # poche d'inconnu trop petite pour cacher quoi que ce soit : pas une zone
             n, lab, st, _ = cv2.connectedComponentsWithStats(self.unknown.astype(np.uint8), connectivity=8)
             small = np.zeros(n, bool)
             small[1:] = st[1:, cv2.CC_STAT_AREA] < self.p.unk_min_cells
             unk_core &= ~small[lab]
-        near_unk = cv2.dilate(unk_core.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        grow = unk_core.astype(np.uint8)
+        if near is not None and near.shape == unk_core.shape and self.p.frontier_wall_px > 0:
+            # l'inconnu gardé se prolonge à travers la bande retirée (au plus frontier_wall_px) : l'entrée d'un couloir
+            # inconnu reste une frontière
+            unk8 = self.unknown.astype(np.uint8)
+            for _ in range(int(math.ceil(self.p.frontier_wall_px / self.m.res))):
+                grow = cv2.dilate(grow, np.ones((3, 3), np.uint8)) & unk8 | grow
+        near_unk = cv2.dilate(grow, np.ones((3, 3), np.uint8)) > 0
         reach = np.isfinite(self._dist)
         front = free & near_unk & self.trav & reach
         if self.kill is not None:
