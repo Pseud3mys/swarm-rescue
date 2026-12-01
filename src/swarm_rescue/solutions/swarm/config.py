@@ -152,7 +152,12 @@ class Params:
     blob_max_cells: int = 16           # cellules occupées au plus
     blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
     check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
-    semantic_cover: bool = False       # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas suspects collés aux obstacles restaient non couverts -> revisites
+    track_precise: bool = False        # suivi des drones vus sans radio (tracker) : direction prise au lidar (2°, pas la
+                                       # direction sémantique à ~10°), filtre 0,4 / 0,1 (au lieu de 0,6 / 0,3), centre à
+                                       # 8 px de la surface vue. Mesuré hors ligne (carte de bouchon, 700 pas) : erreur de
+                                       # côté p90 9,6 -> 6,9 px, de vitesse p90 3,2 -> 1,5 px/pas. Touche l'évitement sans
+                                       # radio et la détection des épaves (_detect_kills) : à vérifier (M02, F01)
+    semantic_cover: bool = False      # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas suspects collés aux obstacles restaient non couverts -> revisites
                                        # 200 px, 35 rayons : un blessé y est vu à coup sûr)
 
     # ================================================================================== CONTRÔLE (controller.py, brain)
@@ -200,8 +205,9 @@ class Params:
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
-    drop_queue_place: bool = False     # file de dépose : deux porteurs à moins de 150 px du centre de secours, le second
-                                       # attend à une place (False : il ralentit ou suit, comme partout)
+    drop_queue_place: bool = True      # file de dépose : deux porteurs à moins de 150 px du centre de secours, le second
+                                       # attend à une place (False : il ralentit ou suit, comme partout). Carte de bouchon
+                                       # p0,5 : places 90,65 / 7 contacts, sans 90,55 / 13 contacts
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
     prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé

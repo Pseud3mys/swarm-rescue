@@ -80,7 +80,10 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
-        self.tracker = DroneTracker(radius=self.p.robot_radius)   # drones voisins vus (sémantique + lidar), sans radio
+        # drones voisins vus (sémantique + lidar), sans radio ; track_precise : direction au lidar, filtre plus doux
+        tp = self.p.track_precise
+        self.tracker = DroneTracker(radius=self.p.robot_radius, alpha=0.4 if tp else 0.6, beta=0.1 if tp else 0.3,
+                                    lidar_bearing=tp, offset=8.0 if tp else None)
         self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
         self._t_now = 0
         self._kills: dict = {}                   # origine du drone disparu -> (x, y, r) zone mortelle probable

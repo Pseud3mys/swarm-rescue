@@ -153,7 +153,7 @@ class AvoidMixin:
             (self._cross_cap), sans quitter sa route ;
           - DEVANT moi dans mon sens : pas ici (_keep_distance : je règle ma vitesse sur lui).
         Dépose (porteurs qui convergent vers le centre de secours) : même règle ; le second ralentit (de côté) ou suit
-        (même sens, _keep_distance) ; pas de place. Variante drop_queue_place : à moins de 150 px du centre, le second
+        (même sens, _keep_distance) ; ou, avec drop_queue_place (par défaut), à moins de 150 px du centre, le second
         porteur attend son tour à une place.
         Retour : places à rejoindre [(urgence en pas, clé, son chemin, écartement, sa pos, sa vitesse normale)]."""
         p = self.p

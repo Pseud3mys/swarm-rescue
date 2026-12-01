@@ -33,10 +33,28 @@ class Track:
 
 
 class DroneTracker:
-    def __init__(self, radius: float = 10.0, gate: float = 30.0, keep: int = 5, alpha: float = 0.6, beta: float = 0.3):
+    def __init__(self, radius: float = 10.0, gate: float = 30.0, keep: int = 5, alpha: float = 0.6, beta: float = 0.3,
+                 lidar_bearing: bool = False, offset: float | None = None):
+        """lidar_bearing : direction de chaque détection prise au CENTRE des rayons lidar qui touchent le drone (2° entre
+        rayons) au lieu de la direction sémantique (35 rayons, ~10° : +-9 px de côté à 100 px). offset : distance de la
+        surface vue au centre du drone (px ; None = radius)."""
         self.radius, self.gate, self.keep, self.alpha, self.beta = radius, gate, keep, alpha, beta
+        self.lidar_bearing = lidar_bearing
+        self.offset = radius if offset is None else offset
         self.tracks: list[Track] = []
         self._t = None
+
+    def _bearing(self, a_sem: float, r: float, lidar, A) -> float:
+        """Direction affinée au lidar : moyenne des directions des rayons, à moins de 9° de la direction sémantique, dont
+        la distance est celle du drone (à 12 px près). Si ces rayons couvrent plus large qu'un drone (drone collé à un
+        mur, deux drones côte à côte), on garde la direction sémantique."""
+        rel = (A - a_sem + math.pi) % (2 * math.pi) - math.pi
+        hit = (np.abs(rel) < math.radians(9.0)) & np.isfinite(lidar) & (np.abs(lidar - r) < 12.0)
+        if not hit.any():
+            return a_sem
+        aa = rel[hit]
+        half = math.atan2(self.radius, max(r, 1.0)) + math.radians(2.0)
+        return a_sem + float(aa.mean()) if float(aa.max() - aa.min()) <= 2.0 * half else a_sem
 
     def update(self, t: int, pose, semantic, lidar=None, angles=None) -> None:
         dt = 1 if self._t is None else max(t - self._t, 1)
@@ -51,12 +69,15 @@ class DroneTracker:
         px0, py0 = float(pose.pos[0]), float(pose.pos[1])
         for k, det in enumerate(seen):
             r = det.distance
+            a_det = det.angle
             if near is not None:
                 i = int(near[k])
                 if np.isfinite(lidar[i]) and abs(lidar[i] - r) < 15.0:
                     r = 0.5 * (r + float(lidar[i]))           # recalage lidar (même surface vue)
-            a = pose.theta + det.angle
-            sr = r + self.radius
+                if self.lidar_bearing:
+                    a_det = self._bearing(det.angle, r, np.asarray(lidar, float), A)
+            a = pose.theta + a_det
+            sr = r + self.offset
             dets.append((px0 + sr * math.cos(a), py0 + sr * math.sin(a)))
         # un drone renvoie souvent plusieurs rayons sémantiques (directions voisines) : une détection par drone, sinon
         # des pistes fantômes décalées de 20-50 px (prises pour des drones muets : fausses épaves, faux évitements).
