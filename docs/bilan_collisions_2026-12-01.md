@@ -1,8 +1,8 @@
 # Bilan du travail sur les collisions (30/11 10 h → 01/12 4 h)
 
 Jalons git :
-- `jalon-avant-collisions` = `a08cfdb` (29/11, 21 h 40), le code de la nuit du 29/11 ;
-- `jalon-apres-collisions`, le code de la série de nuit du 01/12.
+- `etape-4-passages-zones-mortelles` = `a08cfdb` (29/11, 21 h 40), le code de la nuit du 29/11 (AVANT) ;
+- `etape-5-maj-collisions`, le code final de la mise à jour collisions (APRÈS) ; historique complet par étape et thème : `docs/HISTORIQUE.md`.
 
 Entre les deux : 39 commits, `src/` +3 400 / −1 400 lignes, environ 70 paramètres ajoutés (une partie déjà retirée).
 

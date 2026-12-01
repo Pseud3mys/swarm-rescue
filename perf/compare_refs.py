@@ -9,7 +9,7 @@ import os
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "debug_export")
 AVANT = ["ref_avant_collision__nuit_2026-11-29_finales", "ref_avant_collision__boite_noire_2026-11-30"]
-APRES = "ref_apres_collision__nuit_2026-12-01"
+APRES = "ref_apres_collision__final_2026-12-01"
 # (étiquette après, étiquettes avant possibles)
 PAIRES = [("M02_toutes_zones_s7_seed7", []), ("F01_sans_radio_s11_seed11", ["F01_nocom_seed11"]),
           ("F01_sans_radio_s7_seed7", ["F01_nocom_seed7"]), ("F01_aucune_s7_seed7", ["F01_none_seed7"]),

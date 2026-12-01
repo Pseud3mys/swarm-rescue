@@ -382,7 +382,7 @@ FLUX_NODES = [
                "brain_avoid._ahead", "brain_avoid._closing", "brain_avoid._track_heading",
                "geom.stop_speed", "geom._closest_on_polyline"],
          flags=["prio_explore_first", "yield_eta_tiebreak"],
-         params=["yield_horizon", "prudence", "yield_search", "keep_dist", "drop_queue_place"],
+         params=["yield_horizon", "prudence", "yield_search", "keep_dist", "drop_off", "drop_gap"],
          markers=[{"kind": "ctl", "value": "droite"}, {"kind": "ctl", "value": "esquive"},
                   {"kind": "ctl", "value": "rangé"}, {"kind": "ctl", "value": "file"}]),
     dict(id="ctl_recover", lane="manoeuvres", kind="control", title="Blocage → dégagement", sub="immobile 60 pas",
@@ -401,7 +401,9 @@ FLUX_NODES = [
          text="Point visé sur la route à (vitesse prévue x lookahead_time), entre lookahead_min et lookahead px. Vitesse "
               "limitée par la distance de freinage (fin de route, virages, obstacle dans le couloir du drone). Vers chaque "
               "obstacle vu au lidar : vitesse d'approche limitée pour s'arrêter à guard_dist (v² / 2a) ; si presque tout "
-              "est retiré, glisser le long de l'obstacle. En portant : déplacement surtout dans l'axe du blessé.",
+              "est retiré, glisser le long de l'obstacle. Un mur longé (points parallèles à la marche, hors de la bande balayée) "
+              "ne freine pas la marche, seulement le déplacement de côté ; passage étroit : garde réduite à la marge réelle. "
+              "En portant : déplacement surtout dans l'axe du blessé.",
          refs=["controller.PathFollower.command", "controller.PathFollower._carrot", "controller.PathFollower._project",
                "controller.PathFollower._clearance_cap", "controller.PathFollower._brake_guard",
                "controller.PathFollower.remaining", "controller.PathFollower.set_route"],
@@ -537,9 +539,12 @@ DEC_NODES = [
          text="Toute l'allocation passe par la liste de tâches.", flags=["alloc_mode==tasks"],
          refs=["brain.Brain._tasks_assign"]),
     dict(id="b_carry", lane="branches", kind="decide", title="En portant", sub="missions.candidates",
-         text="CARRY vers le centre de secours (sinon la zone de retour, sinon EXPLORE pour le trouver). Gonflage "
-              "porteur, puis normal, puis serré.",
-         refs=["missions.MissionPlanner.candidates"], params=["inflate_cells_carry", "inflate_cells_tight"],
+         text="CARRY vers MA PLACE DE DÉPOSE (brain_drop : places le long des faces du centre vues au capteur "
+              "sémantique, réservées par radio ; toutes prises : j'attends à distance), sinon vers le centre de secours "
+              "(sinon la zone de retour, sinon EXPLORE pour le trouver). Gonflage porteur, puis normal, puis serré.",
+         refs=["missions.MissionPlanner.candidates", "brain_drop.DropMixin._drop_slot", "brain_drop.DropMixin._drop_taken",
+               "brain_drop.DropMixin._drop_slots_update", "brain_drop.DropMixin._drop_observe", "brain_drop.DropMixin._drop_face"],
+         params=["inflate_cells_carry", "inflate_cells_tight", "drop_off", "drop_gap", "drop_reach", "drop_wait"],
          markers=[{"kind": "src", "value": "carry"}]),
     dict(id="b_plan", lane="branches", kind="off", title="Mode plan", sub="team.plan + repli individuel",
          text="Plan d'équipe, puis candidats individuels si la ligne du plan n'a pas de route.",
