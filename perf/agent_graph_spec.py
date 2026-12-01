@@ -265,7 +265,7 @@ FLUX_NODES = [
          refs=["brain.Brain._tasks_assign", "brain_tasks.TasksMixin._search", "brain_avoid.AvoidMixin._lane_cost",
                "brain_avoid.AvoidMixin._grid_params", "tasks.build", "tasks.wounded_id", "tasks.zone_id",
                "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
-               "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
+               "brain.Brain._park_spot", "brain_motion.MotionMixin._arrival_axes", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
          flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
                                               "frontier_size_cap", "nocom_cost", "nocom_cap"], goto="decision"),
     dict(id="plangrid", lane="decision", kind="decide", title="Coûts + Dijkstra", sub="PlanGrid sur la carte fusionnée",
@@ -349,8 +349,8 @@ FLUX_NODES = [
          text="brain_avoid : rencontre si les trajectoires prévues (son chemin restant à sa vitesse normale ; sans radio "
               "sa trace) passent à moins du contact réel + marge (prudence). En face, ou un plus prioritaire me rattrape : "
               "les DEUX serrent à droite en continuant vers leur cible (le moins prioritaire ralentit un peu plus). Place "
-              "à rejoindre seulement si le croisement est impossible (largeur entre les murs lue sur la carte) ou en file "
-              "de dépose. De côté : le moins prioritaire ralentit pour passer après. Drone garé ou immobile sur mon "
+              "à rejoindre seulement si le croisement est impossible (largeur entre les murs lue sur la carte). Dépose : "
+              "ordre de passage par la priorité (radio), le second ralentit. De côté : le moins prioritaire ralentit pour passer après. Drone garé ou immobile sur mon "
               "chemin : contourné par la droite (un drone vivant n'est jamais un obstacle à attendre). Priorité : "
               "porteur > dépose > explorateur > va-chercher > relais, puis le plus près de son but, puis l'identifiant.",
          refs=["brain_avoid.AvoidMixin._yield_v3", "brain_avoid.AvoidMixin._conflicts",

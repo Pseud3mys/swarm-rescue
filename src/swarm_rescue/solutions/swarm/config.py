@@ -100,7 +100,9 @@ class Params:
     grasp_clear_radius: float = 80.0   # px : à la saisie, les blessés connus non vus autour du saisi sont des doublons
     carry_track_period: int = 15       # pas : la piste du blessé porté suit le porteur
     carry_heading_gain: float = 0.3    # porteur : le cap suit la direction de marche en continu (lissage par pas)
-    tow_lat_ratio: float = 0.5         # porteur : déplacement de côté au plus 0,5 x celui dans l'axe du blessé (~27°)
+    tow_lat_ratio: float = 1.7         # porteur : déplacement de côté au plus 1,7 x celui dans l'axe du blessé (~60°)
+    tow_max_err: float = 60.0          # deg : contrainte d'axe seulement si le cap est à moins de ça de la direction voulue
+                                       # (sinon, départ ou grand virage : on avance en tournant)
     rescue_approach_dist: float = 120.0  # centre de secours vu plus près : on fonce dessus à vue (le blessé est sauvé au contact)
     rescue_approach_speed: float = 1.2
     rescue_spin_dist: float = 30.0     # centre plus près que ça ...
@@ -169,6 +171,7 @@ class Params:
     narrow_px: float = 25.0            # px : cellule « un drone » = libre à moins de ça d'un mur connu
     wide_px: float = 35.0              # px : demi-largeur sous laquelle un porteur ne croise pas un autre drone (keypoints)
     park_make_way: bool = True         # drones garés (zone de retour, collée au centre de secours) : laisser passer les porteurs
+    arrival_px: float = 400.0          # px : entrées de passage prises comme axes d'arrivée des porteurs (stationnement)
     park_clear: float = 50.0           # px : un drone garé s'écarte si la route annoncée d'un porteur passe plus près
     park_horizon: int = 200            # pas : seuls les porteurs qui arrivent bientôt font s'écarter
     park_gap: float = 45.0             # px : une place d'écart loin des autres drones ET des places qu'ils visent

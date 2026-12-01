@@ -233,7 +233,9 @@ class MotionMixin:
                                     repulse=repulse,
                                     accel=p.accel_per_cmd_carry if f.carrying else p.accel_per_cmd,
                                     tow_axis=self._carry_bearing if (f.carrying and not spin and repulse
-                                                                     and t >= self._recover_until) else None)
+                                                                     and t >= self._recover_until
+                                                                     and abs(_wrap_angle(self.theta_ref - pose.theta))
+                                                                     < math.radians(p.tow_max_err)) else None)
         if spin:
             cmd = Command(cmd.forward, cmd.lateral, 1.0, cmd.grasper)
             self.theta_ref = pose.theta            # on garde le cap atteint une fois la manœuvre faite
@@ -331,6 +333,12 @@ class MotionMixin:
         porteurs et pas sur un autre drone) ; je reprends ma place quand plus aucun porteur n'y passe (replan suivant)."""
         p = self.p
         routes = self._carrier_routes(t) if p.park_make_way else []
+        # axes d'arrivée des porteurs (fixes : entrées des passages proches -> centre de secours) : on ne s'y gare pas,
+        # même sans porteur en vue (avant : on ne s'écartait qu'au dernier moment, à plusieurs, de façon désordonnée)
+        if not self._homing:
+            # (pendant la partie seulement : en fin de partie la place doit rester DANS la zone de retour, collée au
+            # centre de secours et traversée par ces axes ; deux drones finissaient juste au bord, hors zone)
+            routes = routes + self._arrival_axes(t)
         if not routes or self._route_gap(goal, routes) >= p.park_clear:
             return goal
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
@@ -349,6 +357,25 @@ class MotionMixin:
             if math.isfinite(bc):
                 break
         return best
+
+    def _arrival_axes(self, t) -> list:
+        """Axes d'arrivée des porteurs à la base : segments (entrée d'un passage à moins de arrival_px du centre de
+        secours -> centre de secours). Fixes (carte topologique, passages) : les places de stationnement les évitent
+        d'avance. Recalculés tous les 100 pas."""
+        p = self.p
+        if self._axes is not None and t - self._axes[0] < 100:
+            return self._axes[1]
+        rp = self.planner.rescue_point()
+        out = []
+        if rp is not None and p.park_make_way:
+            rp = np.asarray(rp, float)
+            for c in getattr(self.world, "chokes", None) or ():
+                for e in c.entrances:
+                    e = np.asarray(e, float)
+                    if 30.0 < float(np.linalg.norm(e - rp)) < p.arrival_px:
+                        out.append(np.array([e, rp]))
+        self._axes = (t, out)
+        return out
 
     def _park_blocking(self, t, pose) -> bool:
         """Garé (sans tâche) et un porteur va passer sur moi ou sur ma place : il faut se pousser."""

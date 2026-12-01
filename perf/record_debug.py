@@ -147,7 +147,10 @@ def main():
     for kv in a.set:
         k, v = kv.split("=", 1)
         cur = getattr(Params(), k)
-        ov[k] = v if isinstance(cur, str) else type(cur)(float(v))
+        if isinstance(cur, bool):                      # True / False / 1 / 0
+            ov[k] = v.strip().lower() in ("1", "true", "vrai", "oui", "yes")
+        else:
+            ov[k] = v if isinstance(cur, str) else type(cur)(float(v))
     drone_mod.Params = functools.partial(Params, **ov)
     from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
