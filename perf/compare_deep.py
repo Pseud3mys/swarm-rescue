@@ -14,8 +14,8 @@ import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "debug_export")
 VERSIONS = [("nuit", "ref_avant_collision__nuit_2026-11-29_finales"),
-            ("routes", "ref_apres_collision__routes_stables_2026-11-30"),
-            ("correctifs", "ref_apres_collision__correctifs_2026-11-30")]
+            ("correctifs", "etapes_collisions_2026-11-30/correctifs_2026-11-30"),
+            ("après", "ref_apres_collision__nuit_2026-12-01")]
 # partie : étiquette dans chaque version (nuit, après)
 PARTIES = [("F01 sans radio g11", "F01_nocom_seed11", "F01_sans_radio_s11_seed11"),
            ("F01 sans radio g7", "F01_nocom_seed7", "F01_sans_radio_s7_seed7"),

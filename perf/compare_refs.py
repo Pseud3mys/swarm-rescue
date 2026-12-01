@@ -9,13 +9,16 @@ import os
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "debug_export")
 AVANT = ["ref_avant_collision__nuit_2026-11-29_finales", "ref_avant_collision__boite_noire_2026-11-30"]
-APRES = "ref_apres_collision__routes_stables_2026-11-30"
+APRES = "ref_apres_collision__nuit_2026-12-01"
 # (étiquette après, étiquettes avant possibles)
 PAIRES = [("M02_toutes_zones_s7_seed7", []), ("F01_sans_radio_s11_seed11", ["F01_nocom_seed11"]),
           ("F01_sans_radio_s7_seed7", ["F01_nocom_seed7"]), ("F01_aucune_s7_seed7", ["F01_none_seed7"]),
           ("F01_aucune_s11_seed11", ["F01_none_seed11"]), ("F02_toutes_zones_s7_seed7", ["F02_full_seed7"]),
           ("F02_toutes_zones_s11_seed11", ["F02_full_seed11"]), ("F02_aucune_s7_seed7", ["F02_none_seed7"]),
-          ("F03_toutes_zones_s7_seed7", ["F03_full_seed7"]), ("F03_toutes_zones_s11_seed11", ["F03_full_seed11"])]
+          ("F03_toutes_zones_s7_seed7", ["F03_full_seed7"]), ("F03_toutes_zones_s11_seed11", ["F03_full_seed11"]),
+          # variantes de la nuit du 2026-12-01 (même partie que la base)
+          ("M02_toutes_zones_suivi_s7_seed7", []), ("F01_sans_radio_suivi_nouvfile_s11_seed11", ["F01_nocom_seed11"]),
+          ("F02_toutes_zones_explo_s7_seed7", ["F02_full_opts_seed7", "F02_full_seed7"])]
 
 
 def resume(path):
