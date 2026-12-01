@@ -172,7 +172,8 @@ FLUX_NODES = [
          when="chaque pas",
          text="Détections « drone » fusionnées (une par drone), distance recalée au lidar, association au plus "
               "proche, filtre alpha-bêta. Sert à l'évitement sans radio et à la détection des épaves.",
-         refs=["tracker.DroneTracker.update", "tracker.DroneTracker.visible"]),
+         refs=["tracker.DroneTracker.update", "tracker.DroneTracker.visible", "tracker.DroneTracker._bearing"],
+         params=["track_precise"]),
     dict(id="near", lane="percep", kind="percep", title="Zones approchées", sub="world.near",
          when="un pas sur deux",
          text="Cases passées à moins de check_near d'un drone : moi (si σ < max), et positions et traces annoncées "
