@@ -172,8 +172,7 @@ class AvoidMixin:
             (self._cross_cap), sans quitter sa route ;
           - DEVANT moi dans mon sens : pas ici (_keep_distance : je règle ma vitesse sur lui).
         Dépose (porteurs qui convergent vers le centre de secours) : même règle ; le second ralentit (de côté) ou suit
-        (même sens, _keep_distance) ; ou, avec drop_queue_place (par défaut), à moins de 150 px du centre, le second
-        porteur attend son tour à une place.
+        (même sens, _keep_distance) ; chacun a sa propre place de dépose (brain_drop), ils ne convergent plus sur un point.
         Retour : places à rejoindre [(urgence en pas, clé, son chemin, écartement, sa pos, sa vitesse normale)]."""
         p = self.p
         ks = list(range(0, p.yield_horizon + 1, 4))
@@ -198,19 +197,12 @@ class AvoidMixin:
         def nominal(P, v):
             return np.array([_point_at(P, v * k) for k in ks])
 
-        def meet(key, ap, their_dir, k_hit, sep, va, sweep, i_lower, both_carry):
+        def meet(key, ap, their_dir, k_hit, sep, va, sweep, i_lower):
             """Une rencontre prévue (k_hit : pas de la rencontre) -> serrer, place ou ralentir."""
             rel = ap - pose.pos
             head_on = my_dir is not None and their_dir is not None and float(my_dir @ their_dir) < -0.5
             from_behind = my_dir is not None and their_dir is not None and float(my_dir @ their_dir) > 0.5 \
                 and float(rel @ my_dir) < 0.0
-            if p.drop_queue_place and both_carry and rp is not None \
-                    and float(np.linalg.norm(pose.pos - np.asarray(rp, float))) < 150.0:
-                # file de dépose, variante « place » : deux porteurs près du centre de secours, le moins prioritaire
-                # attend son tour à une place (sinon : même règle que partout, le second ralentit ou suit)
-                if i_lower:
-                    out.append((k_hit, key, sweep, sep, ap, va))
-                return
             if head_on or (from_behind and i_lower):
                 if self._can_pass(pose, f, my_dir, sep):
                     self._pass.append((k_hit, ap, va, i_lower))  # on se croise : les deux serrent à droite
@@ -221,7 +213,7 @@ class AvoidMixin:
                 return
             # de côté : je ralentis pour arriver au croisement après lui (il le dégage en k_hit + sep / va pas). Dont deux
             # porteurs qui convergent vers le centre de secours : ordre de passage = la priorité (radio), le plus près de
-            # son but d'abord ; le second ralentit sans aller attendre à une place (drop_queue_place : variante avec place)
+            # son but d'abord ; le second ralentit sans aller attendre à une place
             D = my_v * k_hit
             v_cap = D / (k_hit + sep / max(va, 0.5) + p.safety_tau)
             self._cross_cap = v_cap if self._cross_cap is None else min(self._cross_cap, v_cap)
@@ -255,7 +247,7 @@ class AvoidMixin:
             i_lower = self._rank_first(my_prio, my_eta, self._prio(a.mission.kind), a_eta, a.origin)
             seg = path[1] - path[0] if len(path) > 1 else np.zeros(2)
             their_dir = seg / float(np.linalg.norm(seg)) if float(np.linalg.norm(seg)) > 1e-6 else None
-            meet(a.origin, ap, their_dir, k_hit, sep, va, path, i_lower, f.carrying and a_carry)
+            meet(a.origin, ap, their_dir, k_hit, sep, va, path, i_lower)
         if f.carrying and (p.anon_carrier_follow or blocked):
             self._anon_carriers(t, pose, f, fresh, mine, blocked, out)
         # ---- drones vus sans message (zone sans radio)
@@ -292,7 +284,7 @@ class AvoidMixin:
             k_hit = self._hit_step(d, ks, sep)
             if k_hit is None or not _closing(d, p):
                 continue
-            meet(key, np.array(tr.pos, float), their_dir, k_hit, sep, va, sweep, i_lower, f.carrying and his_carry)
+            meet(key, np.array(tr.pos, float), their_dir, k_hit, sep, va, sweep, i_lower)
         return out
 
     def _around(self, pose, md, mine, ap, sep) -> None:

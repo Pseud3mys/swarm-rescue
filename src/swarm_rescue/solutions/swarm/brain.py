@@ -41,10 +41,11 @@ from .brain_motion import MotionMixin
 from .brain_plan import PlanModeMixin
 from .brain_debug import DebugMixin
 from .brain_avoid import AvoidMixin
+from .brain_drop import DropMixin
 from .geom import _truncate
 
 
-class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanModeMixin, DebugMixin):
+class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMixin, PlanModeMixin, DebugMixin):
     def __init__(self, me: int, size_area, params: Optional[Params] = None, t_limit: Optional[int] = None):
         self.p = p = params or Params()
         self.me = me
@@ -77,6 +78,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         self._sighting_t = -10 ** 9
         self._arrived_t: Optional[int] = None
         self._home_set = False
+        self._rc_pts, self._slots, self._slots_t, self._slot = {}, [], None, None   # places de dépose
+        self._rc_cand = {}
         self.tracker = DroneTracker(radius=self.p.robot_radius)   # drones voisins vus (sémantique + lidar), sans radio
         self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
         self._t_now = 0
@@ -182,6 +185,9 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
         lap("amers")
         pose = self.ekf.pose()
         self.tracker.update(t, pose, f.semantic, f.lidar, f.angles)
+        self._drop_observe(pose, f)                  # places de dépose : le centre de secours tel que le voit le capteur
+        if not f.carrying:
+            self._slot = None
         lap("suivi_drones")
         if p.kill_detect:                            # à chaque pas : une épave doit être reconnue avant qu'on y arrive
             self._detect_kills(t, pose, f)
@@ -584,6 +590,10 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, PlanMod
             grid.solve()
             cands = [team_mission] if team_mission is not None and k is None else []
             cands += self.planner.candidates(t, pose, grid, f.carrying, self.mission, taken)   # repli individuel
+            if f.carrying:                                 # ma place de dépose plutôt que le milieu du centre
+                slot = self._drop_slot(t, pose, grid)
+                if slot is not None:
+                    cands.insert(0, Mission(MissionKind.CARRY, (float(slot[0]), float(slot[1])), t))
             for cand in cands:
                 if cand.target is None:
                     if cand.kind == MissionKind.IDLE:

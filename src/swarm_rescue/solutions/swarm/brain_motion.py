@@ -70,6 +70,13 @@ class MotionMixin:
             # dessus à vue. Le lidar voit le centre comme un mur : sans ça, marge et répulsion nous arrêtent avant.
             self._grasp = 1
             near = [(pos, d) for pos, d in seen["rescue"] if d < p.rescue_approach_dist]
+            if self._slots:
+                # places de dépose : je ne fonce qu'arrivé à MA place, droit sur la face d'en face
+                face = self._drop_face()
+                if face is None or math.dist(pose.pos, self._slot) > p.drop_reach:
+                    near = []
+                else:
+                    near = [(face, float(np.linalg.norm(face - pose.pos)))]
             if near:
                 pos, d = min(near, key=lambda x: x[1])
                 to = pos - pose.pos
@@ -131,6 +138,15 @@ class MotionMixin:
                 self.planner.ban(self.mission.target, t + 400)
             override_dir, override_speed = self._recover_dir, 1.0
 
+        if f.carrying and self._slots:
+            rc = self.planner.rescue_point()
+            if self._slot is None and rc is not None and math.dist(pose.pos, rc) < p.drop_wait:
+                hold, override_dir = True, None            # toutes les places prises : j'attends à distance
+                self.ctl_mode = "attente-dépose"
+                self._hist.clear()
+            if t % 10 == self.me % 10 and (self._slot is None
+                                           or self._drop_taken(t, self._slot, math.dist(pose.pos, self._slot))):
+                self._plan_reason = self._plan_reason or "carry-change"
         if t < self._watch_until and not f.carrying:   # épave possible en vue : je m'arrête pour la confirmer
             hold, override_dir = True, None
             self._hist.clear()

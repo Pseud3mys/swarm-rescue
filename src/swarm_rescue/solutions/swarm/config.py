@@ -213,9 +213,12 @@ class Params:
     yield_min_speed: float = 0.5       # px/pas : on ne cède qu'à un drone qui bouge (deux drones à l'arrêt s'attendaient)
     yield_search: float = 100.0        # px : rayon de recherche d'une place où se ranger
     yield_speed_v3: float = 2.0        # px/pas : vitesse pour aller se ranger
-    drop_queue_place: bool = True      # file de dépose : deux porteurs à moins de 150 px du centre de secours, le second
-                                       # attend à une place (False : il ralentit ou suit, comme partout). Carte de bouchon
-                                       # p0,5 : places 90,65 / 7 contacts, sans 90,55 / 13 contacts
+    # places de dépose (brain_drop) : plusieurs porteurs déposent en même temps, chacun à sa place le long des faces du
+    # centre de secours que voit le capteur sémantique ; réservées par radio ; attente à distance si toutes sont prises
+    drop_off: float = 34.0             # px : distance de la place à la surface vue du centre (sur le rayon qui l'a vue)
+    drop_gap: float = 100.0            # px : écart entre deux places
+    drop_reach: float = 22.0           # px : arrivé à ma place à moins de ça, je fonce sur la face
+    drop_wait: float = 170.0           # px du centre : sans place, j'attends à cette distance
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
     prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé
