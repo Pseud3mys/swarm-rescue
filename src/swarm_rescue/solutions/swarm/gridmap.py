@@ -180,19 +180,22 @@ class ChunkedMap:
         return self._view
 
 
-    def contested(self, wall: int, k: float) -> np.ndarray:
+    def contested(self, wall: int, k: float, sure: int = 12, n: int = 2) -> np.ndarray:
         """Murs disputés : cases que la vue fusionnée (somme) ne donne pas occupées, alors qu'une couche y voit un mur
         (>= wall) et que les preuves de vide restent < k x les preuves de mur. Un mur fin vu par des drones décalés de
-        quelques px reçoit du vide de l'un et du mur de l'autre : la somme peut le trouer."""
+        quelques px reçoit du vide de l'un et du mur de l'autre : la somme peut le trouer.
+        Aussi : un mur certain (>= sure) pour au moins n couches, quel que soit le vide écrit par les autres."""
         v = self.view()
         top = np.zeros(v.shape, np.int16)
         pos = np.zeros(v.shape, np.int16)
         tot = np.zeros(v.shape, np.int16)
+        cnt = np.zeros(v.shape, np.int16)
         for L in self.layers.values():
             np.maximum(top, L, out=top)
             pos += np.maximum(L, 0)
             tot += L
-        return (v < OCC_THR) & (top >= wall) & (pos - tot < k * pos)
+            cnt += L >= sure
+        return (v < OCC_THR) & (((top >= wall) & (pos - tot < k * pos)) | (cnt >= n))
 
     def free(self) -> np.ndarray:
         return self.view() <= FREE_THR

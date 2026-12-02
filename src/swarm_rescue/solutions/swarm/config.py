@@ -164,6 +164,9 @@ class Params:
     contested_wall: int = 8            # (frontières seulement) mur disputé : une couche y voit un mur au moins aussi sûr ...
     contested_k: float = 2.0           # ... et les preuves de vide de toutes < k x les preuves de mur : barrière pour juger
                                        # ce qui reste à explorer, même si la somme l'a troué (0 = désactivé). Routes : non
+    contested_sure: int = 12           # ... ou bien : au moins contested_n couches y voient un mur CERTAIN (>= map_lock), quelle
+    contested_n: int = 2               # que soit la quantité de vide écrite (le seuil k seul basculait pour 1 point d'écart
+                                       # entre deux cartes : un explorateur perdait sa zone, un autre la prenait)
     unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
     frontier_min_cells: int = 3        # cases profondes (> frontier_wall_px des murs) au moins dans la région inconnue derrière
     frontier_wounded_clear: float = 52.0   # px : pas de frontière collée à un blessé connu (son ombre lidar)

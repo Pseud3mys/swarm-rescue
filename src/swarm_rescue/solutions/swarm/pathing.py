@@ -415,7 +415,7 @@ class PlanGrid:
         if self.p.contested_k > 0.0:
             # murs disputés (gridmap.contested) : barrière ici seulement. Un mur troué par la somme des couches ouvrait
             # sur l'intérieur inconnu d'un bloc : drones garés repartis explorer en fin de partie (F02)
-            cw = self.m.contested(self.p.contested_wall, self.p.contested_k) & self.arena
+            cw = self.m.contested(self.p.contested_wall, self.p.contested_k, self.p.contested_sure, self.p.contested_n) & self.arena
             sx, sy = self.start
             cw[max(sx - 2, 0):sx + 3, max(sy - 2, 0):sy + 3] = False
             if cw.any():
