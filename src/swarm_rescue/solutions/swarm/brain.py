@@ -43,7 +43,6 @@ from .brain_debug import DebugMixin
 from .brain_avoid import AvoidMixin
 from .brain_drop import DropMixin
 from .brain_shift import ShiftMixin
-from .geom import _truncate
 
 
 class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMixin, ShiftMixin, PlanModeMixin, DebugMixin):
@@ -137,7 +136,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self._wounded_bearing = None    # relèvement (repère drone) du blessé visé pendant l'approche
         self._carry_bearing = math.pi   # relèvement du blessé porté (repère drone)
         self._rc_close_since = None
-        self._last_follow = -10 ** 9
         self._cleared: set = set()      # blessés dont les impacts lidar ont été effacés de ma couche
         self._drop_release = False      # le lâcher en cours est une dépose volontaire devant une porte
         self._take_full = False         # DROP pris par le meneur sur un blessé proche : après la saisie, sauvetage complet
@@ -150,7 +148,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self.n_shifts = 0
         self._dropped = None            # (position, instant) de ma dernière dépose devant une porte, annoncée (mission.dest)
         self.mission_src = "start"
-        self._no_follow: dict = {}      # meneur -> pas jusqu'auquel je ne le suis plus (un autre suiveur est mieux placé)
         self._vanish: dict = {}         # blessé connu (clé de groupe) -> constats d'absence consécutifs
         self.timing = {"est": 0.0, "map": 0.0, "plan": 0.0, "ctl": 0.0, "n_plan": 0}
 
@@ -321,8 +318,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         if reason:
             self.last_reason = reason
             self._replan(t, pose, f)
-        elif self.mission.kind == MissionKind.FOLLOW and t - self._last_follow >= p.follow_replan:
-            self._refresh_follow(t, pose, f)
         elif self.mission.kind == MissionKind.EXPLORE and not f.carrying and t - self._last_explore >= p.explore_refresh:
             if p.alloc_mode == "tasks":                  # la frontière recule : réévaluer MA liste (le tenant garde sa marge)
                 self._tasks_assign(t, pose, recompute=True)
@@ -410,7 +405,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self.mission, self.route, self.mission_src = mission, route, src
         self.follower.set_route(route)
         self._arrived_t = None
-        self._last_follow = t
         self._last_explore = t
         self.timing["n_plan"] += 1
 
@@ -451,10 +445,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
             return "homing"
         if self.route is None and t - self._last_plan >= 10:
             return "no-route"
-        if self.mission.kind == MissionKind.FOLLOW and self.mission.peer >= 0 and t % 3 == 0:
-            lead = self.world.agents.get(self.mission.peer)
-            if lead is not None and t - lead.t < 10 and lead.mission.kind != MissionKind.EXPLORE:
-                return "leader-changed"                  # le meneur prend un blessé : je reprends la voie
         if t - self._last_plan >= p.replan_period:
             return "period"
         if t % 5 == 0:                                   # un blessé apparaît / disparaît : l'équipe se réorganise
@@ -592,9 +582,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
             plan = self.team.plan(t, pose, self.mission)
             team_mission = plan.missions.get(self.me) if plan is not None else None
             taken = plan.taken_by_others(self.me) if plan is not None else []
-            if team_mission is not None and team_mission.kind == MissionKind.FOLLOW \
-                    and self._no_follow.get(team_mission.peer, -1) > t:
-                team_mission = None             # un autre suiveur est plus près de ce meneur : je laisse
             if team_mission is not None and team_mission.target is not None \
                     and team_mission.kind in (MissionKind.EXPLORE, MissionKind.GOTO_WOUNDED, MissionKind.DROP) \
                     and self.planner._banned(np.array(team_mission.target), t):
@@ -650,16 +637,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self.route = route
         self.follower.set_route(route)
         self._arrived_t = None
-        self._last_follow = t
         self._last_explore = t
         self.timing["n_plan"] += 1
 
     def _route_for(self, grid, cand, t, pose, carrying) -> Optional[Route]:
-        if cand.kind != MissionKind.FOLLOW:
-            return grid.route_to(cand.target, t, self._speed(carrying))
-        peer = self.world.agents.get(cand.peer)
-        if peer is None or t - peer.t > 30:
-            return None                                       # meneur / porteur perdu : candidat suivant
-        r = grid.route_to(peer.pos, t, self._speed(carrying))
-        back = self.p.follow_dist if cand.kind == MissionKind.FOLLOW else 25.0
-        return None if r is None else _truncate(r, back, pose.pos)
+        return grid.route_to(cand.target, t, self._speed(carrying))

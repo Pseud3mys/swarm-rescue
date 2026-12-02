@@ -96,12 +96,12 @@ def main():
     print("\n## Par étape (tranches de 500 pas) : drones en moyenne par mission, changements, sauvetages\n")
     for p_ in sys.argv[1:]:
         print(f"**{os.path.basename(p_)[4:-5]}**\n")
-        print("| pas | EXPLORE | GOTO+CARRY+DROP | FOLLOW | RELAY/base | changements | sauvés |")
+        print("| pas | EXPLORE | GOTO+CARRY+DROP | VERIFY | attente | changements | sauvés |")
         print("|---|---|---|---|---|---|---|")
         for w0, w1, occ, ch, resc in windows(p_):
             busy = round(occ.get("GOTO_WOUNDED", 0) + occ.get("CARRY", 0) + occ.get("DROP", 0), 1)
             wait = round(occ.get("RELAY", 0) + occ.get("IDLE", 0), 1)
-            print(f"| {w0}-{w1} | {occ.get('EXPLORE', 0)} | {busy} | {occ.get('FOLLOW', 0)} | {wait} | {ch} | {resc} |")
+            print(f"| {w0}-{w1} | {occ.get('EXPLORE', 0)} | {busy} | {occ.get('VERIFY', 0)} | {wait} | {ch} | {resc} |")
         print()
     print("\n## Par drone : changements / % exploration / % attente (relais, base, sans tâche) / % blessés\n")
     ids = sorted({d for r in runs for d in r["per_drone"]})

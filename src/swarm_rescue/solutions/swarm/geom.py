@@ -5,7 +5,7 @@ import math
 
 import numpy as np
 
-from .schema import Route
+
 
 
 POS_CELL = 24.0          # px : grain des identités par position (portes, passages, régions, zones sans radio)
@@ -15,26 +15,6 @@ def pos_key(xy) -> tuple:
     """Identité d'un lieu = sa position arrondie à POS_CELL : deux drones qui l'observent à quelques px près (cartes
     un peu différentes) la désignent pareil, sans rien diffuser de plus que la carte."""
     return ("g", int(round(float(xy[0]) / POS_CELL)), int(round(float(xy[1]) / POS_CELL)))
-
-
-def _truncate(r: Route, back: float, here) -> Route:
-    """Raccourcit la route de `back` px depuis sa fin (le suiveur s'arrête derrière le meneur).
-    Si elle est plus courte que ça, route réduite au point courant : on attend sur place."""
-    P, E = r.pts, r.eta
-    seg = np.linalg.norm(np.diff(P, axis=0), axis=1)
-    left = back
-    i = len(P) - 1
-    while i > 0 and seg[i - 1] <= left:
-        left -= seg[i - 1]
-        i -= 1
-    if i == 0:
-        p0 = np.asarray(here, float)
-        return Route(np.array([p0, p0]), np.array([r.t0, r.t0]), (float(p0[0]), float(p0[1])), r.t0)
-    a, b = P[i - 1], P[i]
-    end = b + (a - b) * (left / max(seg[i - 1], 1e-9))
-    pts = np.vstack([P[:i], end[None, :]])
-    eta = np.r_[E[:i], E[i]]
-    return Route(pts, eta, (float(end[0]), float(end[1])), r.t0)
 
 
 def _closest_on_polyline(P: np.ndarray, x: np.ndarray):

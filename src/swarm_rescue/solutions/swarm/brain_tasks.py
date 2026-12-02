@@ -6,7 +6,6 @@ import math
 from dataclasses import replace
 import numpy as np
 from . import tasks as tasks_mod
-from .network import build_network
 from .gridmap import FREE_THR
 from .pathing import PlanGrid
 from .schema import Mission, MissionKind
@@ -34,9 +33,8 @@ class TasksMixin:
             else:
                 rgrid = PlanGrid(w, p, pose.pos, extra_cost=rextra)
                 rgrid.solve()
-            net = build_network(w, t, fresh=p.lease, link_range=0.0)      # graphe radio réellement entendu
             lst = tasks_mod.build(w, grid, p, self.planner._banned, t,
-                                  tasks_mod.claims(w.others(), self.me, t, p.lease), net, self.me)
+                                  tasks_mod.claims(w.others(), self.me, t, p.lease), self.me)
             cut = p.relay_hold and self.me in self._real_cut(t)
             links = max(len(self.gossip.heard), 1)
             # coût d'opportunité (même unité que l'enchère : px de chemin) : aller chercher un blessé, c'est aussi
@@ -111,8 +109,7 @@ class TasksMixin:
         # poste de relais (je relie deux parties du réseau radio) seulement si quelqu'un travaille encore dehors : un drone
         # entendu en mission (exploration, va-chercher, porteur, dépose, suiveur). Sinon (tout est fini, personne en
         # route ni qui arrive) je rentre me garer : un relais resté dehors empêchait la fin de partie (M02 : 3 400 pas)
-        busy = any(a.mission.kind in (MissionKind.EXPLORE, MissionKind.GOTO_WOUNDED, MissionKind.CARRY, MissionKind.DROP,
-                                      MissionKind.FOLLOW) for a in self.world.others() if t - a.t <= p.lease)
+        busy = any(a.mission.kind in (MissionKind.EXPLORE, MissionKind.GOTO_WOUNDED, MissionKind.CARRY, MissionKind.DROP) for a in self.world.others() if t - a.t <= p.lease)
         goal = pose.pos if ((self._task_cut and busy) or home is None) else home
         goal = self._park_spot(t, np.asarray(goal, float), grid)   # pas sur le chemin d'un porteur qui arrive
         r = grid.route_to(goal, t, self._speed(False))
@@ -139,10 +136,7 @@ class TasksMixin:
             self._lost_t = None
             self._tasks_assign(t, pose, recompute=False)
             return
-        if m.kind == MissionKind.FOLLOW:
-            self._no_follow[m.peer] = t + 60
-        else:
-            self.planner.ban(np.array(m.target), t + 60)
+        self.planner.ban(np.array(m.target), t + 60)
         self._grasp = 0
         self.mission = Mission(MissionKind.IDLE)
         self._plan_reason = "conflict"
@@ -283,7 +277,7 @@ class TasksMixin:
         g_me = PlanGrid(w, p, pose.pos)
         g_me.solve()
         fresh = tasks_mod.build(w, g_me, p, self.planner._banned, t,
-                                tasks_mod.claims(w.others(), self.me, t, p.lease), None, self.me)
+                                tasks_mod.claims(w.others(), self.me, t, p.lease), self.me)
         T = self._my_work(t, fresh)
         if T is None:
             return                                         # rien d'autre à faire : je finis le portage

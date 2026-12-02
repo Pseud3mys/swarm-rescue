@@ -293,7 +293,7 @@ FLUX_NODES = [
          text="Plan d'équipe recalculé par chaque drone (voies, binômes, réserve, dépose devant les portes). Actif "
               "seulement avec alloc_mode = \"plan\".",
          refs=["teamplan.TeamPlanner.plan", "brain.Brain._refresh_explore", "brain.Brain._take_nearby_wounded",
-               "brain.Brain._wounded_near", "brain.Brain._refresh_follow"],
+               "brain.Brain._wounded_near"],
          flags=["alloc_mode==plan"]),
     dict(id="trial", lane="decision", kind="off", title="Options en essai", sub="désactivées par défaut",
          text="Transport par tronçons (_leg_drop), coût d'opportunité, "
@@ -322,19 +322,18 @@ FLUX_NODES = [
                "brain_shift.ShiftMixin._ahead"],
          params=["wounded_shift", "shift_detour", "shift_far", "shift_max", "shift_wait"],
          markers=[{"kind": "mission", "value": "DROP"}]),
-    dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="vérifier · transmettre",
-         text="Un poste choisi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
+    dict(id="m_verify", lane="missions", kind="mission", title="VERIFY", sub="vérifier un voisin tu",
+         text="Modes tasks et plan : un voisin s'est tu d'un coup. UN drone va voir depuis l'extérieur (poste : "
+              "tasks.verify_spot, hors du disque kill_radius), s'il est mort (épave immobile) ou s'il reparle.",
+         refs=["tasks.verify_spot"], params=["verify_bonus", "verify_delay", "verify_back"],
+         markers=[{"kind": "mission", "value": "VERIFY"}]),
+    dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="transmettre (tell)",
+         text="« tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
          markers=[{"kind": "mission", "value": "RELAY"}]),
     dict(id="m_return", lane="missions", kind="mission", title="RETURN", sub="fin de partie",
          text="Quand le temps restant approche la durée du trajet plus une marge : retour à ma place dans la zone de "
               "retour (seuls les drones dedans comptent).",
          markers=[{"kind": "mission", "value": "RETURN"}], params=["home_window", "home_margin"]),
-    dict(id="m_follow", lane="missions", kind="off", title="FOLLOW", sub="binôme (inactif)",
-         text="Suivre un meneur à distance radio (mode plan, ou tâche de connectivité conn_tasks). Inactif avec la "
-              "configuration par défaut.",
-         refs=["brain._truncate"],
-         markers=[{"kind": "mission", "value": "FOLLOW"}],
-         flags=["conn_tasks", "alloc_mode==plan"]),
     dict(id="m_idle", lane="missions", kind="mission", title="IDLE", sub="sans tâche : garé",
          text="Sans tâche : garé à ma place de départ, je m'écarte devant les porteurs. Aussi : état de départ, ou après "
               "une tâche abandonnée (sans cible), jusqu'à la prochaine replanification.",
@@ -458,11 +457,11 @@ FLUX_EDGES = [
     ("replan", "tasks", "sans blessé"), ("w_map", "plangrid", "vue fusionnée"),
     ("w_agents", "plangrid", "routes annoncées"), ("plangrid", "tasks", "coûts, frontières"),
     ("plangrid", "replan", "routes"), ("w_obj", "tasks", "blessés libres"),
-    ("tasks", "m_explore", "zone"), ("tasks", "m_goto", "blessé"), ("tasks", "m_relay", "rien / vérif."),
+    ("tasks", "m_explore", "zone"), ("tasks", "m_goto", "blessé"), ("tasks", "m_verify", "vérif."), ("m_verify", "arb", "route"), ("tasks", "m_idle", "rien"),
     ("replan", "m_carry", "en portant"), ("replan", "m_return", "fin de partie"), ("replan", "m_drop", "dépose"),
-    ("replan", "m_idle", "abandon"), ("planmode", "m_follow", ""), ("trial", "m_drop", "tronçon"),
+    ("replan", "m_idle", "abandon"), ("trial", "m_drop", "tronçon"),
     ("m_explore", "arb", "route"), ("m_goto", "arb", "route"), ("m_carry", "arb", "route"), ("m_drop", "arb", "route"),
-    ("m_relay", "arb", "route"), ("m_return", "arb", "route"), ("m_follow", "arb", "route"), ("m_idle", "arb", ""),
+    ("m_relay", "arb", "route"), ("m_return", "arb", "route"), ("m_idle", "arb", ""),
     ("semobs", "arb", "seen : visible à ce pas"), ("pose", "arb", "pose"),
     ("arb", "ctl_target", "GOTO / DROP"), ("arb", "ctl_rescue", "en portant"), ("arb", "ctl_yield", "toujours"),
     ("arb", "ctl_recover", "pas de progrès"), ("arb", "ctl_caution", "toujours"),
@@ -518,7 +517,6 @@ DEC_NODES = [
             "En mode tasks la grille d'équipe n'est pas calculée : le trajet est estimé à 1,5 × la distance à vol "
             "d'oiseau.", 3),
     _reason("no-route", "no-route", "pas de route depuis 10 pas", "Route absente depuis au moins 10 pas.", 4),
-    _reason("leader-changed", "leader-changed", "suiveur", "FOLLOW : mon meneur n'explore plus.", 5),
     _reason("period", "period", "toutes les replan_period", "Dernière replanification il y a replan_period pas.", 6),
     _reason("wounded-change", "wounded-change", "nombre de blessés libres changé", "Contrôlé tous les 5 pas.", 7),
     _reason("blocked", "blocked", "route coupée", "Tous les 6 pas : les 150 px suivants traversent un mur connu ou "
@@ -547,14 +545,14 @@ DEC_NODES = [
          markers=[{"kind": "src", "value": "carry"}]),
     dict(id="b_plan", lane="branches", kind="off", title="Mode plan", sub="team.plan + repli individuel",
          text="Mode plan (référence, alloc_mode=plan) : voies, blessés au moindre coût (avant les voies si plan_wounded_first) ; relais "
-              "désactivés (plan_relays) ; suiveurs supprimés ; le reste IDLE, garé comme en mode tasks.",
+              "et suiveurs supprimés ; vérification d'un voisin tu en premier ; le reste IDLE, garé comme en mode tasks.",
          refs=["teamplan.TeamPlanner.plan"], flags=["alloc_mode==plan"]),
 
     dict(id="a_build", lane="alloc", kind="decide", title="Construire ma liste", sub="tasks.build",
          text="Blessés libres (préférence −wounded_bonus), vérifications (−verify_bonus), zones = frontières "
               "regroupées à moins de frontier_spacing, bonus de taille plafonné, plafond par zone sans radio (nocom_cap). "
               "Coût = longueur de MON chemin (Dijkstra) : c'est l'enchère.",
-         refs=["tasks.build", "tasks._connectivity"], params=["wounded_bonus", "verify_bonus", "frontier_spacing",
+         refs=["tasks.build", "tasks.verify_spot"], params=["wounded_bonus", "verify_bonus", "frontier_spacing",
                                                              "frontier_size_cap", "nocom_cap"]),
     dict(id="a_pref", lane="alloc", kind="decide", title="Préférences à moi", sub="ne changent pas l'enchère",
          text="Point d'articulation du réseau qui partirait loin : +cut_penalty / nombre de liens (seulement relay_hold, désactivé). Ma tâche actuelle : "
@@ -578,7 +576,9 @@ DEC_NODES = [
     dict(id="o_explore", lane="res", kind="mission", title="EXPLORE", markers=[{"kind": "mission", "value": "EXPLORE"}]),
     dict(id="o_goto", lane="res", kind="mission", title="GOTO_WOUNDED",
          markers=[{"kind": "mission", "value": "GOTO_WOUNDED"}]),
-    dict(id="o_relay", lane="res", kind="mission", title="RELAY", sub="vérif. · tell",
+    dict(id="o_verify", lane="res", kind="mission", title="VERIFY", sub="voisin tu",
+         markers=[{"kind": "mission", "value": "VERIFY"}]),
+    dict(id="o_relay", lane="res", kind="mission", title="RELAY", sub="tell",
          markers=[{"kind": "mission", "value": "RELAY"}]),
     dict(id="o_carry", lane="res", kind="mission", title="CARRY", markers=[{"kind": "mission", "value": "CARRY"}]),
     dict(id="o_return", lane="res", kind="mission", title="RETURN", markers=[{"kind": "mission", "value": "RETURN"}]),
@@ -592,12 +592,11 @@ DEC_EDGES = [
     ("s_conflict", "r_(drapeau : carry-change / stuck / conflict / suspect)", "conflict"),
     ("s_suspect", "r_(drapeau : carry-change / stuck / conflict / suspect)", "suspect"),
     ("s_tick", "r_make-way", ""), ("s_tick", "r_homing", ""), ("s_tick", "r_no-route", ""),
-    ("s_tick", "r_leader-changed", ""), ("s_tick", "r_period", ""), ("s_tick", "r_wounded-change", ""),
+    ("s_tick", "r_period", ""), ("s_tick", "r_wounded-change", ""),
     ("s_tick", "r_blocked", ""), ("s_tick", "r_arrived", ""),
     ("r_homing", "b_homing", "_homing = True"),
     ("r_period", "b_tasks", ""), ("r_no-route", "b_tasks", ""), ("r_wounded-change", "b_tasks", ""),
     ("r_blocked", "b_tasks", ""), ("r_arrived", "b_tasks", ""), ("r_make-way", "b_tasks", ""),
-    ("r_leader-changed", "b_plan", ""),
     ("r_(drapeau : carry-change / stuck / conflict / suspect)", "b_drop", ""),
     ("r_(drapeau : carry-change / stuck / conflict / suspect)", "b_tasks", ""),
     ("r_(drapeau : carry-change / stuck / conflict / suspect)", "b_carry", "en portant"),
@@ -605,7 +604,7 @@ DEC_EDGES = [
     ("b_carry", "o_carry", ""),
     ("b_tasks", "a_build", ""), ("a_build", "a_pref", ""), ("a_pref", "a_rule", "liste triée"),
     ("a_conflict", "a_rule", "liste gardée"), ("a_refresh", "a_build", "recalcul"),
-    ("a_rule", "o_explore", "zone"), ("a_rule", "o_goto", "blessé"), ("a_rule", "o_relay", "vérification"),
+    ("a_rule", "o_explore", "zone"), ("a_rule", "o_goto", "blessé"), ("a_rule", "o_verify", "vérification"),
     ("a_rule", "a_idle", "aucune"), ("a_idle", "o_idle", "garé"),
     ("b_plan", "o_explore", ""), ("b_plan", "o_goto", ""),
 ]
@@ -632,8 +631,6 @@ CTL_NODES = [
     dict(id="c_rescue", lane="blesse", kind="control", title="Fonce sur le centre", sub="en portant",
          text="Centre vu < rescue_approach_dist : direction imposée, freinage coupé ; collé trop longtemps → spin.",
          params=["rescue_approach_dist", "rescue_spin_after"]),
-    dict(id="c_leader", lane="coord", kind="control", title="Meneur attend son suiveur", sub="EXPLORE",
-         text="Un suiveur annoncé plus loin que pair_max → hold.", params=["pair_max"]),
     dict(id="c_yield", lane="coord", kind="control", title="Serrer à droite / place / file", sub="droite · esquive · rangé · file",
          text="Rencontre en face : les deux serrent à droite. Croisement impossible : le moins prioritaire rejoint une "
               "place et attend (fin 3 pas après le conflit). Drone dans mon sens devant moi : je règle ma vitesse sur lui.",
@@ -666,11 +663,11 @@ CTL_NODES = [
 CTL_EDGES = [
     ("c_verdict", "c_approach", "puis"), ("c_approach", "c_dropdoor", "puis"),
     ("c_dropdoor", "c_rescue", "sinon, en portant"),
-    ("c_rescue", "c_leader", "puis"), ("c_leader", "c_yield", "puis"),
+    ("c_rescue", "c_yield", "puis"),
     ("c_yield", "c_recover", "puis"), ("c_recover", "c_watch", "puis"), ("c_watch", "c_probe", "puis"),
     ("c_probe", "c_heading", "puis"), ("c_heading", "c_caution", "puis"), ("c_caution", "c_follow", "vitesse"),
     ("c_approach", "c_follow", "direction imposée"), ("c_rescue", "c_follow", "direction, freinage coupé"),
-    ("c_leader", "c_follow", "hold"), ("c_yield", "c_follow", "serrer à droite / place / vitesse"),
+    ("c_yield", "c_follow", "serrer à droite / place / vitesse"),
     ("c_recover", "c_follow", "recul"), ("c_watch", "c_follow", "hold"), ("c_probe", "c_follow", "direction"),
     ("c_heading", "c_follow", "theta_ref"),
     ("c_follow", "c_spin", ""), ("c_follow", "c_cmd", ""), ("c_spin", "c_cmd", "rotation = 1"),

@@ -21,7 +21,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-ROLE = {"EXPLORE": "exploration", "FOLLOW": "exploration", "GOTO_WOUNDED": "aller chercher", "DROP": "portage",
+ROLE = {"EXPLORE": "exploration", "VERIFY": "attente (relais, base, vérif.)", "GOTO_WOUNDED": "aller chercher", "DROP": "portage",
         "CARRY": "portage", "RELAY": "attente (relais, base, vérif.)", "IDLE": "attente (relais, base, vérif.)",
         "RETURN": "retour fin de partie"}
 

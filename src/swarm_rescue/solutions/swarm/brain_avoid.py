@@ -224,8 +224,6 @@ class AvoidMixin:
             ap = np.array(a.pos, float)
             if float(np.linalg.norm(ap - pose.pos)) > 2 * p.yield_horizon * p.v_cruise:
                 continue
-            if self.mission.kind == MissionKind.FOLLOW and a.origin == self.mission.peer:
-                continue                                       # on ne fuit pas celui qu'on rejoint
             a_carry = a.mission.kind in (MissionKind.CARRY, MissionKind.DROP)
             sep = self._contact_dist(f.carrying or a_carry) + p.lat_margin
             if blocked and my_dir is not None and float(np.linalg.norm(ap - pose.pos)) < 50.0 \

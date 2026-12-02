@@ -14,10 +14,9 @@ Ordre de décision (chaque étape prend ses drones dans ce qui reste) :
      un autre drone le ramènera à la base ;
   2. meneurs : une voie d'exploration par frontière, prise par le drone le PLUS PROCHE (glouton sur le coût de
      chemin), en profondeur : bonus pour finir la pièce où l'on est et garder sa voie ; environ la moitié des drones ;
-  3. relais (désactivés par défaut, plan_relays) : chaîne base -> meneur tous les relay_spacing px, jamais au-delà du meneur, décalée hors des passages
-     et des routes des explorateurs (la radio traverse les murs) ; une voie qu'on ne peut pas relier explore seule ;
+  0. avant tout : vérifier un voisin qui s'est tu (VERIFY), par le drone libre le plus proche ;
   4. (suiveurs : supprimés) les drones en trop explorent ;
-  5. blessés (puis relais) : méthode hongroise sur les drones restants ; les autres sont IDLE (stationnement : brain._replan).
+  5. blessés : méthode hongroise sur les drones restants ; les autres sont IDLE (stationnement : brain._replan).
 """
 from __future__ import annotations
 
@@ -25,13 +24,13 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional
 
-import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from .config import Params
 from .network import build_network
 from .pathing import PlanGrid
+from .tasks import verify_spot
 from .schema import Mission, MissionKind, ObjKind, ObjState, Pose
 from .topo import CORRIDOR, TopoMap
 from .world import WorldModel
@@ -41,12 +40,12 @@ _BUSY = (MissionKind.CARRY, MissionKind.DROP)
 
 # type de créneau -> type de mission annoncée
 _SLOT_MISSION = {"wounded": MissionKind.GOTO_WOUNDED, "leader": MissionKind.EXPLORE, 
-                 "relay": MissionKind.RELAY, "base": MissionKind.IDLE, "drop": MissionKind.DROP}
+                 "verify": MissionKind.VERIFY, "base": MissionKind.IDLE, "drop": MissionKind.DROP}
 
 
 @dataclass
 class Slot:
-    kind: str                 # wounded | leader | relay | base | drop
+    kind: str                 # wounded | leader | verify | base | drop
     xy: np.ndarray
     cell: tuple
     dest: Optional[np.ndarray] = None   # drop : point de dépose
@@ -77,7 +76,6 @@ class TeamPlanner:
         self._topo: Optional[TopoMap] = None
         self._topo_epoch = None
         self._axis = None
-        self._D = None
         self.grid: Optional[PlanGrid] = None
 
     # ------------------------------------------------------------------ réseau
@@ -127,7 +125,7 @@ class TeamPlanner:
         m = G.m
         root_cell = G.start
         root_xy = m.cell_to_world(np.array([root_cell[0]]), np.array([root_cell[1]]))[0]
-        dist_root, pred_root = G._dist, G._pred
+        dist_root = G._dist
         frontiers = G.frontiers(p.frontier_min_cells)
         epoch = t // p.topo_period                           # même instant de recalcul pour tous les drones
         if self._topo is None or epoch != self._topo_epoch:
@@ -136,7 +134,6 @@ class TeamPlanner:
             self._axis = self._topo.axis_mask()
         topo = self._topo
         topo.attach_frontiers(frontiers)
-        self._D = topo.D
         plan = TeamPlan(t, root_xy, topo=topo, component=comp)
 
         # distances depuis chaque drone (un Dijkstra multi-sources)
@@ -153,6 +150,25 @@ class TeamPlanner:
             slots.append(slot)
             assign[i] = len(slots) - 1
             pool.remove(i)
+
+        # ---- 0. vérification d'un voisin tu (brain_zones) : un drone libre, le plus proche, avant tout le reste (poste
+        # commun avec le mode tasks : tasks.verify_spot)
+        for o, sus in sorted(getattr(w, "verify", {}).items()):
+            v = verify_spot(G, sus, p)
+            if v is None or not pool:
+                continue
+            q, cell = v[0], G.cell(v[0])
+
+            def vcost(i):
+                c = PlanGrid.lookup(dm[i], cell, radius=2)
+                mis = agents[i][2]
+                if mis.kind == MissionKind.VERIFY and mis.target is not None \
+                        and math.hypot(mis.target[0] - q[0], mis.target[1] - q[1]) < p.sticky_radius:
+                    c = c * p.sticky_gain - p.sticky_bonus          # je garde ma vérification
+                return c
+            i = min(pool, key=vcost)
+            if math.isfinite(vcost(i)):
+                take(i, Slot("verify", q, cell))
 
         # ---- 1. dépose à la porte (explorateur dans une pièce finie qui contient un blessé)
         wounded = self._wounded(t, G, outside)
@@ -262,34 +278,10 @@ class TeamPlanner:
             for i, j in leaders:
                 take(i, Slot("leader", fr[j]["xy"], fr[j]["cell"]))
 
-        # ---- 3. relais : chaîne base -> meneur, derrière lui, hors des passages
-        # Explorateur prioritaire sur relais : les relais ne se prennent que parmi les drones qui n'explorent pas. Avant,
-        # la chaîne s'allongeait à mesure que les meneurs avançaient et consommait les explorateurs non reconduits
-        # meneurs à ce plan (frontières trop proches) : ils devenaient relais, puis suiveurs, puis meneurs ... Une chaîne
-        # qu'on ne peut pas pourvoir n'est pas posée : la liaison avec ce meneur devient intermittente.
-        relay_budget = max(sum(1 for i in pool if agents[i][2].kind != MissionKind.EXPLORE) - n_base - reserve_w, 0)
-        lane_paths = []
-        for i, j in leaders:
-            path = G.path_cells(fr[j]["cell"], pred_root, root_cell)
-            lane_paths.append(path)
-        on_path = np.zeros((G.W, G.H), np.uint8)
-        for path in lane_paths:
-            if path:
-                a = np.array(path)
-                on_path[a[:, 0], a[:, 1]] = 1
-        on_path = cv2.dilate(on_path, np.ones((5, 5), np.uint8)) > 0
-        relays: list = []
-        for (i, j), path in zip(leaders, lane_paths):
-            if path is None or not p.plan_relays:            # chaîne radio : désactivée (aucun rôle hors de la tenir)
-                continue
-            lead_d = float(PlanGrid.lookup(dist_root, acells[i], radius=2))
-            new = self._relays_for(G, path, root_xy, relays, lead_d, dist_root, on_path)
-            if new is not None and len(new) <= relay_budget - len(relays):
-                relays += new
         # (étape 4, suiveurs : supprimée. Le binôme servait à repérer les zones dangereuses, c'est fait autrement :
         # brain_zones ; les drones en trop explorent)
         # ---- drones en trop (relais servis) : ils explorent au lieu d'attendre à la base
-        extra = len(pool) - reserve_w - n_base - len(relays)
+        extra = len(pool) - reserve_w - n_base
         if extra > 0 and leaders:
             cost[[i for i in range(n) if i not in pool], :] = np.inf
             while extra > 0:
@@ -318,7 +310,6 @@ class TeamPlanner:
                 take(i, Slot("leader", fr[j]["xy"], fr[j]["cell"]))
         # ---- 5. blessés, relais, base : hongrois sur les drones restants
         rest_slots = [Slot("wounded", wp, c) for wp in free_wounded if (c := G.nearest_reachable(wp)) is not None]
-        rest_slots += [Slot("relay", r, G.cell(r)) for r in relays]
         # les drones sans blessé ni relais n'ont pas de poste : mission IDLE, chacun se gare à SA place de départ et s'écarte
         # devant les porteurs, comme en mode tasks (brain._replan)
         if pool and rest_slots:
@@ -359,7 +350,7 @@ class TeamPlanner:
             plan.missions[agents[i][0]] = Mission(kind, (float(s.xy[0]), float(s.xy[1])), t, peer, dest)
             plan.roles[agents[i][0]] = s.kind
         plan.slots = slots
-        plan.stats.update({"n": n, "lanes": len(leaders), "relays": len(relays), "outside": len(outside)})
+        plan.stats.update({"n": n, "lanes": len(leaders), "outside": len(outside)})
         self.last = plan
         return plan
 
@@ -418,7 +409,7 @@ class TeamPlanner:
         p, m = self.p, G.m
         claims = []
         for a in outside:
-            if a.mission.kind in (MissionKind.EXPLORE, MissionKind.FOLLOW) and a.mission.target is not None:
+            if a.mission.kind == MissionKind.EXPLORE and a.mission.target is not None:
                 claims.append(np.array(a.mission.target))
             claims.append(np.array(a.pos))
         out = []
@@ -437,47 +428,6 @@ class TeamPlanner:
         return out
 
     # ------------------------------------------------------------------ relais
-    def _relays_for(self, G: PlanGrid, path, root_xy, existing, lead_d, dist_root, on_path) -> Optional[list]:
-        """Maillons à ajouter le long du chemin base -> frontière pour que deux maillons consécutifs restent à moins
-        de relay_link_max (distance euclidienne : la radio traverse les murs), seulement là où le meneur est déjà passé
-        (jamais devant lui). Réutilise un maillon prévu s'il est proche (tronc commun)."""
-        p = self.p
-        L = p.relay_spacing
-        a = np.array(path)
-        pts = G.m.cell_to_world(a[:, 0], a[:, 1])
-        new, last = [], root_xy
-        for q, qc in zip(pts, a):
-            if dist_root[qc[0], qc[1]] > lead_d - 0.5 * L:
-                break                                         # au-delà : le meneur (et son suiveur) font le lien
-            if np.linalg.norm(q - last) > L:
-                reuse = [r for r in list(existing) + new if np.linalg.norm(r - q) < 0.4 * L
-                         and np.linalg.norm(r - last) < p.relay_link_max]
-                if reuse:
-                    last = min(reuse, key=lambda r: np.linalg.norm(r - q))
-                else:
-                    last = self._snap_relay(G, tuple(qc), last, on_path)
-                    new.append(last)
-        return new
-
-    def _snap_relay(self, G: PlanGrid, cell, prev_xy, on_path) -> np.ndarray:
-        """Poste de relais : jusqu'à relay_snap_cells du chemin, hors des axes de passage et des routes des
-        explorateurs, vers l'endroit le plus dégagé, à portée radio du maillon précédent."""
-        p, m = self.p, G.m
-        r = p.relay_snap_cells
-        W, H = self._axis.shape
-        x0, x1 = max(cell[0] - r, 0), min(cell[0] + r + 1, W)
-        y0, y1 = max(cell[1] - r, 0), min(cell[1] + r + 1, H)
-        gx, gy = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1), indexing="ij")
-        wxy = m.cell_to_world(gx, gy)
-        in_range = np.hypot(wxy[..., 0] - prev_xy[0], wxy[..., 1] - prev_xy[1]) <= p.relay_link_max
-        ok = (~self._axis[x0:x1, y0:y1]) & (~on_path[x0:x1, y0:y1]) & G.trav[x0:x1, y0:y1] \
-            & np.isfinite(G._dist[x0:x1, y0:y1]) & (np.hypot(gx - cell[0], gy - cell[1]) <= r) & in_range
-        if ok.any():
-            score = np.where(ok, self._D[x0:x1, y0:y1] - 0.3 * np.hypot(gx - cell[0], gy - cell[1]), -np.inf)
-            k = np.unravel_index(int(np.argmax(score)), score.shape)
-            cell = (int(gx[k]), int(gy[k]))
-        return m.cell_to_world(np.array([cell[0]]), np.array([cell[1]]))[0]
-
     def _at_door(self) -> float:
         """Distance à la porte en deçà de laquelle un blessé y est déjà déposé : décalage de dépose + blessé pendu au
         drone (25 px) + marge. À 50 px, un blessé tout juste déposé (~65 px) était « encore dans la pièce » : le

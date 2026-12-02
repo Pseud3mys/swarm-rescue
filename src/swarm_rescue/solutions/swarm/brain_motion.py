@@ -92,13 +92,6 @@ class MotionMixin:
                 else:
                     self._rc_close_since = None
 
-        # meneur d'un binôme : il attend son suiveur s'il le distance (la radio doit passer entre eux)
-        if self.mission.kind == MissionKind.EXPLORE and not f.carrying:
-            fol = [a for a in self.world.others() if a.mission.kind == MissionKind.FOLLOW
-                   and a.mission.peer == self.me and t - a.t < 30]
-            if fol and min(np.linalg.norm(np.array(a.pos) - pose.pos) for a in fol) > p.pair_max:
-                hold = True
-
         # ---- blocage : on devrait avancer mais on n'a presque pas bougé depuis 60 pas -> manœuvre de dégagement
         if t % 10 == 0:
             self._hist.append((t, pose.pos.copy()))
@@ -197,7 +190,7 @@ class MotionMixin:
             speed = min(speed, self._keep_cap)          # quelqu'un devant moi sur ma route : je règle ma vitesse sur lui
         if t < self._carry_follow_until:
             speed = min(speed, p.carry_follow_speed)    # sans radio, un autre porteur devant moi : je le suis
-        if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.RETURN) \
+        if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.VERIFY, MissionKind.RETURN) \
                 and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
             speed = min(speed, p.park_speed)          # se garer / s'écarter au pas : on était dans les voisins
         u = pose.vel / float(np.linalg.norm(pose.vel)) if float(np.linalg.norm(pose.vel)) > 0.5 else self._my_dir(pose)
@@ -231,7 +224,7 @@ class MotionMixin:
                             self._plan_reason = self._plan_reason or "stuck"   # nouvelle route une fois dehors
                         break
         end_stop = self.mission.kind in (MissionKind.EXPLORE, MissionKind.CARRY, MissionKind.GOTO_WOUNDED, MissionKind.DROP,
-                                         MissionKind.RETURN, MissionKind.IDLE, MissionKind.RELAY, MissionKind.FOLLOW)
+                                         MissionKind.RETURN, MissionKind.IDLE, MissionKind.RELAY, MissionKind.VERIFY)
         cmd = self.follower.command(pose, v_est, lidar, f.angles, self.theta_ref, speed,
                                     grasp=self._grasp, hold=hold or self.route is None,
                                     override_dir=override_dir, override_speed=override_speed, end_stop=end_stop,
@@ -286,7 +279,7 @@ class MotionMixin:
         qu'aux porteurs mais les autres le voyaient au plus bas : de côté, personne ne ralentissait)."""
         explore, goto = (3, 2) if self.p.prio_explore_first else (2, 3)
         return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.RETURN: 3.5, MissionKind.GOTO_WOUNDED: goto,
-                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RELAY: 1, MissionKind.IDLE: 1}.get(kind, 0)
+                MissionKind.EXPLORE: explore, MissionKind.VERIFY: 1, MissionKind.RELAY: 1, MissionKind.IDLE: 1}.get(kind, 0)
 
     def _narrow_mask(self, t) -> np.ndarray:
         """Cases étroites (keypoints : deux drones ne s'y croisent pas), recalculées tous les 20 pas ; les goulots et
@@ -348,7 +341,7 @@ class MotionMixin:
         box = self.planner.return_box(margin=0.0)
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
-                   and a.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
+                   and a.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.VERIFY, MissionKind.RETURN) and a.mission.target is not None]
 
         def search(in_box):
             best, bc = None, float("inf")

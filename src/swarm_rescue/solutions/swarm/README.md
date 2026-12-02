@@ -27,7 +27,7 @@ Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3
 | `comms.py` | gossip à vecteurs de versions (plages complètes, résumé de taille fixe) : ne dépend que de `WorldModel` | paquets | paquet sortant |
 | `pathing.py` | grille gonflée, Dijkstra scipy (coût de tous les buts en une passe), frontières | `WorldModel` | `Route` |
 | `missions.py` | QUOI faire : porter, blessé libre, frontière, retour ; coordination par missions annoncées | coûts de `PlanGrid` | `Mission` |
-| `teamplan.py` | allocation par réseau connexe : dépose, meneurs (le plus proche, en profondeur), relais (désactivés : `plan_relays`), blessés (hongrois), le reste garé en `IDLE` | `PlanGrid`, `WorldModel` | `Mission` par drone |
+| `teamplan.py` | allocation par réseau connexe : dépose, meneurs (le plus proche, en profondeur), vérification d'un voisin tu, blessés (hongrois), le reste garé en `IDLE` | `PlanGrid`, `WorldModel` | `Mission` par drone |
 | `topo.py` | carte topologique : pièces / portes / couloirs (ouverture morphologique), arbre depuis la base, axes de passage | `PlanGrid` | `TopoMap` |
 | `network.py` | image du réseau radio (liens entendus / prévus, composantes) | `WorldModel` | |
 | `controller.py` | asservissement en vitesse, freinage, évitement | `Pose`, `Route`, lidar | `Command` |
@@ -222,10 +222,9 @@ positions dans le réseau : 3 pas d'âge médian, 7-10 au 90e centile ; hors ré
    parente, hors de l'axe ; un autre drone (relais, base, libre) le ramène à la base (`brain._refresh_explore`) ;
 2. meneurs : glouton « le plus proche d'abord » sur le coût de chemin, bonus pour finir sa pièce et garder sa voie,
    frontières réservées par les drones d'autres réseaux pénalisées ; `lane_share` = 50 % des drones libres ;
-3. relais : chaîne base -> meneur tous les 200 px, JAMAIS au-delà du meneur, décalés jusqu'à 64 px hors des passages
-   et des routes (la radio traverse les murs) ;
+3. (relais en chaîne : supprimés) ; avant tout le reste, un drone libre vérifie un voisin qui s'est tu (`VERIFY`).
 4. (suiveurs : supprimés) drones en trop -> meneurs supplémentaires ;
-5. blessés (et relais si `plan_relays`) : hongrois sur les drones restants ; les autres sont `IDLE`, garés comme en mode tasks.
+5. blessés : hongrois sur les drones restants ; les autres sont `IDLE`, garés comme en mode tasks.
 Grille d'équipe commune (depuis la base, sans surcoût autour des drones), pas de liste noire dans le plan (un drone
 qui a échoué sur une cible y renonce lui-même), topologie recalculée à `t // topo_period`.
 Exploration : un meneur recible toutes les 10 pas le bord ouvert le plus proche de lui (il suit l'ouvert au lieu de viser

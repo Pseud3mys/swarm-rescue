@@ -1,10 +1,10 @@
 """Pourquoi les drones changent de rôle : trace de chaque replanification (sans fenêtre).
 
     python perf/trace_replans.py --steps 600 --seed 7
-    python perf/trace_replans.py --steps 600 --only FOLLOW RELAY      # transitions entre ces rôles seulement
+    python perf/trace_replans.py --steps 600 --only VERIFY IDLE      # transitions entre ces rôles seulement
 
 Par changement de mission (type ou cible > 40 px) : pas, drone, raison du replan (period, wounded-change, stuck,
-blocked, leader-changed, conflict ...), source (team = plan d'équipe, fallback = choix individuel), ancien -> nouveau,
+blocked, conflict ...), source (team = plan d'équipe, fallback = choix individuel), ancien -> nouveau,
 et composition du plan d'équipe de CE drone (nb meneurs / relais / suiveurs / blessés / base, taille du réseau).
 Résumé final : changements par raison et par transition.
 """

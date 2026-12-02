@@ -56,7 +56,7 @@ def main():
                     break
                 k += 1
             delays.append(k)
-        if rc is not None and role in ("IDLE", "RELAY", "RETURN") and float(np.hypot(X[i] - rc[0], Y[i] - rc[1])) < 150:
+        if rc is not None and role in ("IDLE", "RELAY", "VERIFY", "RETURN") and float(np.hypot(X[i] - rc[0], Y[i] - rc[1])) < 150:
             base_hits[c] += 1
     n = sum(cls.values())
     print(f"{os.path.basename(lp)} : {n} chocs")

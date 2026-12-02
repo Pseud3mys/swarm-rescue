@@ -142,7 +142,7 @@ class ZonesMixin:
         self.world.suspects = merged
         verify = {o: merged[o] for o in merged         # à vérifier : silence plus long qu'un demi-tour
                   if t - min(s[4] for oo, s in self._all_sus if oo == o) >= p.verify_delay}
-        if p.alloc_mode == "tasks" and set(verify) != set(getattr(self.world, "verify", {})):
+        if set(verify) != set(getattr(self.world, "verify", {})):
             self._plan_reason = "suspect"              # tâche de vérification apparue / résolue : je réévalue
         self.world.verify = verify
         self.world.suspect_gates = sorted(merged.values())

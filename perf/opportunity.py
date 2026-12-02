@@ -22,7 +22,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-MOVING = {"EXPLORE", "GOTO_WOUNDED", "CARRY", "DROP", "FOLLOW", "RETURN"}
+MOVING = {"EXPLORE", "GOTO_WOUNDED", "CARRY", "DROP", "VERIFY", "RETURN"}
 
 
 def truth_clearance(map_name):
@@ -88,7 +88,7 @@ def analyse(path, clear, shape, base):
                         if math.dist(w, tg) < 60:
                             empty[k] += math.dist((px, py), (x, y))
                 # occasion : passé près d'un blessé libre connu, puis se rapproche de la base, sans le porter
-                if not carry and kind in ("EXPLORE", "IDLE", "RELAY", "FOLLOW", "RETURN") and math.dist((x, y), base) < \
+                if not carry and kind in ("EXPLORE", "IDLE", "RELAY", "VERIFY", "RETURN") and math.dist((x, y), base) < \
                         math.dist((px, py), base) - 5:
                     for k, (t0, w) in first.items():
                         if t0 <= t <= last[k] and math.dist((px, py), w) < 150:

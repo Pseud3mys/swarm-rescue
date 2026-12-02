@@ -17,7 +17,7 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RANGE = 250.0
-LETTER = {"EXPLORE": "M", "FOLLOW": "S", "RELAY": "R", "GOTO_WOUNDED": "B", "CARRY": "P", "DROP": "D", "RETURN": "H",
+LETTER = {"EXPLORE": "M", "FOLLOW": "S", "VERIFY": "V", "RELAY": "R", "GOTO_WOUNDED": "B", "CARRY": "P", "DROP": "D", "RETURN": "H",
           "IDLE": "I", "RECEIVE": "T"}
 
 

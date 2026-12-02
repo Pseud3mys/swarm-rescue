@@ -17,7 +17,7 @@ import math
 import os
 import sys
 
-MOVING = {"EXPLORE", "GOTO_WOUNDED", "CARRY", "DROP", "FOLLOW", "RECEIVE", "RETURN"}
+MOVING = {"EXPLORE", "GOTO_WOUNDED", "CARRY", "DROP", "VERIFY", "RECEIVE", "RETURN"}
 
 
 def analyse(path, until=None):

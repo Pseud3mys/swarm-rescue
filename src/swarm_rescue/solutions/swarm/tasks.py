@@ -11,8 +11,7 @@ Identité (pas de rayon) :
     déterministe : mêmes pistes -> même identifiant chez tous) ;
   - zone à explorer : une frontière CONNEXE (PlanGrid.frontiers) ; ("z", i, j) = case de `zone_size` px de sa plus
     petite cellule (même identité chez tous les drones qui ont la même carte ; deux frontières = deux explorateurs) ;
-  - meneur suivi (mode plan) : ("f", meneur) ; tâches de connectivité (mode tasks, `conn_tasks`) : ("k", meneur)
-    garder connecté un meneur isolé, ("b", groupe, groupe) pont entre deux groupes radio.
+  - vérification d'un voisin tu : ("v", drone).
 
 Règle (la même pour tous, sur la même grandeur) : enchère = coût de MON chemin jusqu'à CETTE tâche (px, carte et
 murs compris). Une tâche revient à la plus petite enchère, puis au plus petit identifiant. Le tenant la garde tant
@@ -41,8 +40,6 @@ def zone_id(xy, size: float) -> tuple:
 
 def task_of(m: Mission, world, size: float) -> tuple:
     """Identité de la tâche d'une mission (vide : tâche non exclusive : relais, base, porter, retour ...)."""
-    if m.kind == MissionKind.FOLLOW and m.peer >= 0:
-        return ("f", m.peer)
     if m.kind == MissionKind.EXPLORE and m.target is not None:
         return zone_id(m.target, size)
     if m.kind in (MissionKind.GOTO_WOUNDED, MissionKind.DROP) and m.target is not None:
@@ -84,41 +81,22 @@ def mine(tid: tuple, my_cost: float, me: int, holder: Optional[AgentState], hold
     return my_cost < holder.bid - margin
 
 
-def _connectivity(world, grid, p, t, book, net, me) -> list:
-    """Tâches de connectivité, déduites du graphe radio RÉELLEMENT entendu (`net` : liens heard des états < lease) :
-      - ("k", meneur) : garder connecté un meneur qui tient une zone et n'a pas plus d'un lien réel (binôme de sécurité :
-        il voit s'il entre dans une zone mortelle ou sans radio) ; inutile en région dense ;
-      - ("b", a, b) : pont entre mon groupe et un autre groupe connu, à tâches actives, quand un seul drone suffit
-        (les deux drones les plus proches de chaque groupe à moins de 2 portées) : point milieu.
-    Elles disparaissent d'elles-mêmes quand le graphe se reconnecte (mule de données, autre drone)."""
-    res = grid.m.res
-    out = []
-    deg = {n: len(net.neighbors(n)) for n in net.nodes}
-    for tid, a in book.items():
-        if tid[0] == "z" and deg.get(a.origin, 0) <= 1:
-            c = grid.cost_to(np.array(a.pos))
-            if math.isfinite(c):
-                out.append((c * res + p.conn_pref, c * res, ("k", a.origin),
-                            Mission(MissionKind.FOLLOW, (float(a.pos[0]), float(a.pos[1])), t, a.origin)))
-    comps = net.components()
-    mine = next((c for c in comps if me in c), {me})
-    busy = {a.origin for a in book.values()}
-    for other in comps:
-        if other is mine or not (other & busy):
-            continue
-        pa = min(((x, y) for x in mine for y in other if x in net.nodes and y in net.nodes),
-                 key=lambda q: math.dist(net.nodes[q[0]], net.nodes[q[1]]), default=None)
-        if pa is None or math.dist(net.nodes[pa[0]], net.nodes[pa[1]]) > 2 * p.comp_link:
-            continue
-        mid = (np.array(net.nodes[pa[0]]) + np.array(net.nodes[pa[1]])) / 2.0
-        c = grid.cost_to(mid)
+def verify_spot(grid, suspect, p):
+    """Où se poster pour vérifier un voisin tu d'un coup (x, y, sens de marche) : (point, coût de chemin en cases) ou None.
+    En retrait, HORS du disque kill_radius autour du point de coupure (la zone provisoire, que les routes évitent) : au
+    plus un mort par zone mortelle (avant : 60 px derrière son dernier point, le vérificateur M02 est mort au bord de la
+    zone). Même calcul en mode tasks (build) et en mode plan (teamplan)."""
+    x, y, ux, uy = suspect
+    cx, cy = x + p.nocom_bubble_ahead * ux, y + p.nocom_bubble_ahead * uy
+    for back in (p.kill_radius + p.verify_back, p.kill_radius + 3 * p.verify_back, p.kill_radius + 6 * p.verify_back):
+        q = np.array((cx - back * ux, cy - back * uy))
+        c = grid.cost_to(q)
         if math.isfinite(c):
-            out.append((c * res + p.conn_pref, c * res, ("b", min(mine), min(other)),
-                        Mission(MissionKind.RELAY, (float(mid[0]), float(mid[1])), t)))
-    return out
+            return q, c
+    return None
 
 
-def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int = -1) -> list:
+def build(world, grid, p, banned, t: int, book: dict = None, me: int = -1) -> list:
     """Tâches visibles d'ici : [(préférence, coût, tid, mission)]. `coût` = longueur pondérée de MON chemin (px) : la
     grandeur ARBITRÉE entre drones (enchère). `préférence` = coût moins les bonus (blessé prioritaire, grande frontière) :
     seulement l'ordre de MES choix, jamais comparée à l'enchère d'un autre (un bonus rendait les coûts négatifs :
@@ -133,18 +111,12 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             out.append(((c - p.wounded_bonus) * res, c * res, wounded_id(o),
                         Mission(MissionKind.GOTO_WOUNDED, tuple(o.pos), t)))
     # vérification : un voisin s'est tu d'un coup (brain._watch_silences) -> UN drone va voir, depuis l'extérieur, si
-    # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît. Poste en retrait,
-    # HORS du disque kill_radius autour du point de coupure (la zone provisoire, que les routes évitent) : au plus un mort
-    # par zone mortelle (avant : 60 px derrière son dernier point, le vérificateur M02 est mort au bord de la zone)
-    for o, (x, y, ux, uy) in getattr(world, "verify", {}).items():
-        cx, cy = x + p.nocom_bubble_ahead * ux, y + p.nocom_bubble_ahead * uy
-        for back in (p.kill_radius + p.verify_back, p.kill_radius + 3 * p.verify_back, p.kill_radius + 6 * p.verify_back):
-            q = np.array((cx - back * ux, cy - back * uy))
-            c = grid.cost_to(q)
-            if math.isfinite(c):
-                out.append(((c - p.verify_bonus) * res, c * res, ("v", o),
-                            Mission(MissionKind.RELAY, (float(q[0]), float(q[1])), t)))
-                break
+    # son épave est là, immobile (zone mortelle) ; il reparle -> zone sans radio, la tâche disparaît (poste : verify_spot)
+    for o, sus in getattr(world, "verify", {}).items():
+        v = verify_spot(grid, sus, p)
+        if v is not None:
+            q, c = v
+            out.append(((c - p.verify_bonus) * res, c * res, ("v", o), Mission(MissionKind.VERIFY, (float(q[0]), float(q[1])), t)))
     # zones : morceaux de frontière regroupés à moins de `frontier_spacing` (lien simple) = UNE zone, un explorateur
     # (comme l'espacement des voies du plan d'équipe) ; identité = case de la plus petite cellule de la zone
     frs = [fx for fx in grid.frontiers(p.frontier_min_cells)]
@@ -197,7 +169,5 @@ def build(world, grid, p, banned, t: int, book: dict = None, net=None, me: int =
             gain = sum(max(0.0, 1.0 - math.dist(z[3].target, q) / p.burgard_range) for q, _ in held)
             zones[tid] = (z[0] + p.burgard_gain * gain,) + z[1:]
     out += list(zones.values())
-    if p.conn_tasks and net is not None:
-        out += _connectivity(world, grid, p, t, book, net, me)
     out.sort(key=lambda x: (x[0], x[2]))
     return out

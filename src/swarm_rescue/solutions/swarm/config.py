@@ -65,8 +65,6 @@ class Params:
                                        # avec cette marge (puis plus loin si injoignable) : au plus un mort par zone
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
-    conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes
-    conn_pref: float = 1000.0          # px : elles passent après les zones libres et les blessés
     relay_hold: bool = False           # relais émergent (point d'articulation du réseau radio : je reste sur place, et
                                        # cut_penalty pour en partir) : désactivé, remplacé plus tard par un vrai rôle relais
     cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
@@ -92,15 +90,6 @@ class Params:
     sticky_gain: float = 0.6           # hystérésis : coût de la tâche déjà annoncée x 0.6 ...
     sticky_bonus: float = 20.0         # ... moins ce bonus (5 : les relais et la base tournaient à chaque plan)
     explore_refresh: int = 10          # pas : un meneur recible la frontière ouverte la plus proche de lui
-    plan_relays: bool = False          # (mode plan) relais en chaîne base -> meneur. Désactivés : ils ne font que tenir la radio
-                                       # (utiles seulement à portée normale ; un vrai rôle relais viendra)
-    relay_snap_cells: int = 8          # un relais peut être décalé de 8 cellules (64 px) pour sortir des passages :
-                                       # la radio traverse les murs, il n'a pas besoin d'être sur le chemin
-    relay_spacing: float = 200.0       # px : écart entre maillons de la chaîne (avant décalage) ...
-    relay_link_max: float = 235.0      # ... et écart max après décalage (radio 250 px)
-    follow_dist: float = 70.0          # px : le suiveur se tient à cette distance derrière le meneur
-    pair_max: float = 160.0            # px : au-delà, le meneur attend son suiveur
-    follow_replan: int = 12            # pas : rafraîchissement de la route du suiveur
     drop_offset: float = 40.0          # px : dépose du blessé derrière la porte, côté pièce parente
     small_net: int = 3                 # réseau de moins de N drones libres (isolé, binôme) ...
     small_net_wounded_cost: float = 50.0   # ... : il ne quitte sa voie que pour un blessé à moins de ce coût (~400 px)

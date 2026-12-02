@@ -42,8 +42,8 @@ class MissionKind(IntEnum):
     GOTO_WOUNDED = 2
     CARRY = 3
     RETURN = 4
-    RELAY = 5  # poste choisi : vérifier un voisin tu, transmettre une entrée (tell), pont, mode plan
-    FOLLOW = 6  # suivre un meneur d'exploration à distance radio (binôme)
+    RELAY = 5  # porter une entrée de zone sans radio jusqu'à être entendu (« tell ») ; libre pour le futur rôle relais
+    VERIFY = 7  # aller voir, depuis l'extérieur, si un voisin qui s'est tu est mort (modes tasks et plan)
     DROP = 8     # explorateur : prendre le blessé de sa pièce (target) et le déposer à la porte (dest), puis reprendre
 
 
@@ -78,7 +78,7 @@ class Mission:
     kind: MissionKind = MissionKind.IDLE
     target: Optional[Vec] = None
     started: int = 0
-    peer: int = -1      # FOLLOW : meneur suivi ; CARRY : -1
+    peer: int = -1      # inutilisé (-1)
     dest: Optional[Vec] = None   # DROP : point de dépose (devant la porte de la pièce, hors de l'axe de passage)
                                  # EXPLORE : ma dernière dépose devant une porte (le plan ne me la redonne pas)
 

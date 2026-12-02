@@ -106,17 +106,3 @@ class PlanModeMixin:
         self._take_full = True
         self._plan_reason = "stuck"                           # route vers le blessé au pas suivant (cf. _replan)
         return True
-
-    def _refresh_follow(self, t, pose, f) -> None:
-        """Suiveur : la route vers le meneur est recalculée souvent, sans refaire l'allocation d'équipe."""
-        self._last_follow = t
-        w = self.world
-        grid = PlanGrid(w, self.p, pose.pos, extra_cost=self._agent_cost(t, pose))
-        grid.solve()
-        r = self._route_for(grid, self.mission, t, pose, f.carrying)
-        if r is None:
-            self._plan_reason = "stuck"                       # meneur perdu ou injoignable : nouvelle allocation
-            return
-        self.route = r
-        self.follower.set_route(r)
-
