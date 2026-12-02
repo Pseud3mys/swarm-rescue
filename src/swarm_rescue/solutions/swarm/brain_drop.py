@@ -69,13 +69,20 @@ class DropMixin:
         return not len(Q) or bool((np.sqrt(((Q[:, None] - S[None]) ** 2).sum(-1)).min(axis=1) < 12.0).all())
 
     def _drop_watch(self, t, pose) -> None:
-        """Près de ma place depuis drop_give_up pas sans sauvetage : elle ne marche pas, j'en change."""
+        """Près de ma place depuis drop_give_up pas sans sauvetage : elle ne marche pas. TOUJOURS déclenché :
+          - une autre place jamais ratée existe : j'en change ;
+          - sinon (une seule connue, ou toutes ratées) : j'oublie ce que j'ai retenu du centre (surface, places, échecs) et
+            je repars de ce que le capteur voit maintenant, en fonçant à vue en attendant. Un point de surface retenu avec
+            une mauvaise pose restait pour toujours (M02 : face mémorisée 27 px trop près, porteur bloqué 3 500 pas)."""
         if self._slot is None or math.dist(pose.pos, self._slot) > 60.0:
             return
         self._slot_n += 1
-        if self._slot_n > self.p.drop_give_up and len(self._slots) > 1:
+        if self._slot_n > self.p.drop_give_up:
             k = min(range(len(self._slots)), key=lambda i: math.dist(self._slots[i], self._slot))
             self._slot_bad[k] = t
+            if all(i in self._slot_bad for i in range(len(self._slots))):
+                self._rc_pts, self._rc_cand, self._slots, self._slots_t, self._slot_bad = {}, {}, [], None, {}
+                self.n_drop_reset = getattr(self, "n_drop_reset", 0) + 1
             self._slot, self._slot_n = None, 0
             self._plan_reason = self._plan_reason or "carry-change"
 
