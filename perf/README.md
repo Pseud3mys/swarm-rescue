@@ -21,6 +21,8 @@ les réglages se changent en ligne de commande (`--set champ=valeur`, champs de 
 | `explo_fin.py "<dossier>/bb_*.npz"` | explorations de fin de partie, reprises de zones | sans simulation |
 | `fusion_offline.py <bb> <carte>` | réglages des murs disputés, d'après le lidar enregistré | ~10 min, puis cache |
 | `inatteignables.py <bb>` | blessés et frontières que le choix des tâches ne voit pas au gonflage normal (`--bb-maps-all`) | sans simulation |
+| `reference.py <Carte> [--zones] [--speed bonne mesuree] [--k 2 3 4 6] [--log partie.json]` | référence presque optimale d'une carte, sans simulateur : transport seul (borne), puis explorer et ramener avec des règles à comparer (`POLICIES`) | ~10 min pour 4 cartes |
+| `modele_essaim.py compare / cherche / video / transport [cartes]` | essaim sans simulateur : radio 250 px, carte propre à chaque drone, rôles adaptatifs ; compare des règles, cherche un réglage commun, vidéos aux couleurs du debug (`debug_export/modele_optimal/`) | sans simulation |
 | `options.py` | contrôle `docs/OPTIONS.md` contre le code | instantané |
 | `report_run.py`, `analyze_run.py` | rapport d'une ou plusieurs parties : missions, hésitations, embouteillages, blessés orphelins ; tranches sans les drones morts | instantané |
 | `batch.py` | série d'expériences enchaînées une à la fois, rapport Markdown (sauvés, morts, santé des vivants, chocs) | heures |

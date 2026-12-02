@@ -17,7 +17,7 @@ Mis à jour le 2026-12-02. 241 paramètres, dont 12 interrupteurs vrai / faux. L
 | `alloc_mode` | `"tasks"` | `"plan"` = plan d'équipe, gardé comme référence | Garder pour l'instant |
 | `plan_wounded_first` | faux | (mode plan) blessés attribués avant les voies d'exploration | Essai |
 | `nocom_cap` | 5 | plafond de drones par zone sans radio (0 = aucun) | Garder ; comptage à refaire avec les postes (paquet A) |
-| `opp_cost` | faux | coût d'opportunité d'un blessé (retour à ma zone) | Essai : radio infinie, F02, 2 graines : -37 à -42 % d'exploration, débuts plus lents, fins plus rapides, un blessé jamais pris sur g11 |
+| `opp_cost` | faux | coût d'opportunité d'un blessé (retour à ma zone) | Essai : radio infinie, F02, 2 graines : -37 à -42 % d'exploration, débuts plus lents, fins plus rapides, un blessé jamais pris sur g11 ; correction proposée (`docs/paquet_A.md`, § 4.3) |
 | `info_cost` | faux | préférence pour revenir à portée radio selon les cases non transmises | À refaire : seulement en zone sans radio (paquet A) |
 | `leg_drop` | faux | dépose par tronçons à l'entrée d'un passage | À décider avec les postes |
 | `search_idle` | faux | sans tâche, revoir les blocs vus il y a longtemps | Retirer quand le rôle « chercheur » existe |
