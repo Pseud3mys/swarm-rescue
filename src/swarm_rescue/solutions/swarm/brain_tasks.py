@@ -20,7 +20,7 @@ class TasksMixin:
         par MON coût de chemin, calculée à la replanification (un Dijkstra) ; je prends la première que la règle unique
         de tasks.py me donne. Tâche perdue (étape de consensus, _resolve_conflicts) : la suivante de la liste, sans
         rien recalculer. Ma tâche actuelle a `claim_margin` d'avance sur les autres de MA liste (pas de clignotement).
-        Rien à prendre : je reste en place si je relie deux parties du réseau radio (relais émergent), sinon base."""
+        Rien à prendre : mission IDLE, garé à ma place (relais émergent : seulement si relay_hold)."""
         p, w = self.p, self.world
         if recompute or self._task_list is None:
             # deux grilles : le CHOIX de la tâche (enchère) compte les autres drones ; la ROUTE vers elle, non (guide
@@ -37,7 +37,7 @@ class TasksMixin:
             net = build_network(w, t, fresh=p.lease, link_range=0.0)      # graphe radio réellement entendu
             lst = tasks_mod.build(w, grid, p, self.planner._banned, t,
                                   tasks_mod.claims(w.others(), self.me, t, p.lease), net, self.me)
-            cut = self.me in self._real_cut(t)
+            cut = p.relay_hold and self.me in self._real_cut(t)
             links = max(len(self.gossip.heard), 1)
             # coût d'opportunité (même unité que l'enchère : px de chemin) : aller chercher un blessé, c'est aussi
             # revenir de la base à mon travail (zone à explorer). Un drone libre n'a rien à perdre : il passe devant un
@@ -110,7 +110,7 @@ class TasksMixin:
         goal = pose.pos if ((self._task_cut and busy) or home is None) else home
         goal = self._park_spot(t, np.asarray(goal, float), grid)   # pas sur le chemin d'un porteur qui arrive
         r = grid.route_to(goal, t, self._speed(False))
-        self._set_route(t, Mission(MissionKind.RELAY, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")
+        self._set_route(t, Mission(MissionKind.IDLE, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")
 
     def _resolve_conflicts(self, t, pose) -> None:
         """Étape de consensus : ma tâche exclusive (blessé, dépose, meneur suivi ; zone en mode "tasks") est tenue mieux

@@ -67,6 +67,8 @@ class Params:
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
     conn_tasks: bool = False           # (mode tasks) tâches de connectivité : meneur isolé à garder, pont entre groupes
     conn_pref: float = 1000.0          # px : elles passent après les zones libres et les blessés
+    relay_hold: bool = False           # relais émergent (point d'articulation du réseau radio : je reste sur place, et
+                                       # cut_penalty pour en partir) : désactivé, remplacé plus tard par un vrai rôle relais
     cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
 
     # ---- plan d'équipe (teamplan.py) : réseau, voies d'exploration, relais, base ---------------------------------
@@ -159,6 +161,9 @@ class Params:
     wall_cost_cells_carry: float = 6.0 # porteur : 48 px (le blessé suit derrière, virages plus larges)
     wall_cost: float = 6.0             # surcoût max (collé au mur)
     los_wall_cells: float = 3.0        # les raccourcis en ligne droite ne passent pas à moins de 3 cellules d'un mur
+    contested_wall: int = 8            # (frontières seulement) mur disputé : une couche y voit un mur au moins aussi sûr ...
+    contested_k: float = 2.0           # ... et les preuves de vide de toutes < k x les preuves de mur : barrière pour juger
+                                       # ce qui reste à explorer, même si la somme l'a troué (0 = désactivé). Routes : non
     unknown_cost: float = 2.5          # coût d'un pas en terrain inconnu (planification optimiste)
     frontier_min_cells: int = 3        # cases profondes (> frontier_wall_px des murs) au moins dans la région inconnue derrière
     frontier_wounded_clear: float = 52.0   # px : pas de frontière collée à un blessé connu (son ombre lidar)
@@ -218,6 +223,8 @@ class Params:
     drop_off: float = 34.0             # px : distance de la place à la surface vue du centre (sur le rayon qui l'a vue)
     drop_gap: float = 100.0            # px : écart entre deux places
     drop_reach: float = 22.0           # px : arrivé à ma place à moins de ça, je fonce sur la face
+    drop_half: float = 20.0            # px : demi-largeur libre exigée entre la place et la face (drone 14 + blessé, jeu)
+    drop_give_up: int = 150            # pas près de ma place (60 px) sans sauvetage : j'en change
     drop_wait: float = 170.0           # px du centre : sans place, j'attends à cette distance
     yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant

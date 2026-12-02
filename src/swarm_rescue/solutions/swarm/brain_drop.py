@@ -48,8 +48,36 @@ class DropMixin:
         ok = np.nonzero(grid.trav[cx, cy] & grid.free[cx, cy] & (dist >= p.drop_off - 8.0))[0]
         clear = np.minimum(grid.wall_d[cx, cy] * m.res, 40.0)
         for i in sorted(ok, key=lambda k: (-clear[k], cx[k], cy[k])):
-            if all(np.linalg.norm(C[i] - s) >= p.drop_gap for s in self._slots):
+            if all(np.linalg.norm(C[i] - s) >= p.drop_gap for s in self._slots) and self._slot_open(C[i], S, grid):
                 self._slots.append(np.array(C[i], float))
+
+    def _slot_open(self, c, S, grid) -> bool:
+        """La bande place -> face est-elle libre sur la largeur du drone et du blessé (drop_half) ? Le rayon qui a vu la
+        surface a une largeur nulle : il passe à 5 px du bout d'un mur (carte 01, place (43, 132) : porteur bloqué 1 579
+        pas). Les cases de mur à moins de 12 px d'un point de surface vu sont le bord du centre lui-même."""
+        p, m = self.p, grid.m
+        s = S[int(np.argmin(((S - c) ** 2).sum(1)))]
+        L = float(np.linalg.norm(s - c))
+        if L < 1e-6:
+            return False
+        u = (s - c) / L
+        ix, iy = np.nonzero(grid.closed)
+        Q = m.cell_to_world(ix, iy)
+        rel = Q - c
+        al, la = rel @ u, np.abs(rel @ np.array((-u[1], u[0])))
+        Q = Q[(al > -p.robot_radius) & (al < L + 4.0) & (la < p.drop_half)]
+        return not len(Q) or bool((np.sqrt(((Q[:, None] - S[None]) ** 2).sum(-1)).min(axis=1) < 12.0).all())
+
+    def _drop_watch(self, t, pose) -> None:
+        """Près de ma place depuis drop_give_up pas sans sauvetage : elle ne marche pas, j'en change."""
+        if self._slot is None or math.dist(pose.pos, self._slot) > 60.0:
+            return
+        self._slot_n += 1
+        if self._slot_n > self.p.drop_give_up and len(self._slots) > 1:
+            k = min(range(len(self._slots)), key=lambda i: math.dist(self._slots[i], self._slot))
+            self._slot_bad[k] = t
+            self._slot, self._slot_n = None, 0
+            self._plan_reason = self._plan_reason or "carry-change"
 
     def _drop_taken(self, t, slot, my_dist) -> bool:
         """Un autre porteur annonce cette place, et il passe avant moi (plus près d'elle, puis plus petit identifiant)."""
@@ -69,10 +97,14 @@ class DropMixin:
         if self._slot is not None and not self._drop_taken(t, self._slot, math.dist(pose.pos, self._slot)) \
                 and math.isfinite(grid.cost_to(self._slot)):
             return self._slot
-        free = [(grid.cost_to(s), k) for k, s in enumerate(self._slots)
+        # jamais ratée d'abord, puis l'échec le plus ancien ; à égalité la moins chère
+        free = [(self._slot_bad.get(k, -1), grid.cost_to(s), k) for k, s in enumerate(self._slots)
                 if not self._drop_taken(t, s, math.dist(pose.pos, s))]
-        free = [(c, k) for c, k in free if math.isfinite(c)]
-        self._slot = self._slots[min(free)[1]] if free else None
+        free = [x for x in free if math.isfinite(x[1])]
+        new = self._slots[min(free)[2]] if free else None
+        if new is None or self._slot is None or math.dist(new, self._slot) > 1.0:
+            self._slot_n = 0
+        self._slot = new
         return self._slot
 
     def _drop_face(self) -> Optional[np.ndarray]:

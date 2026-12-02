@@ -80,6 +80,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self._home_set = False
         self._rc_pts, self._slots, self._slots_t, self._slot = {}, [], None, None   # places de dépose
         self._rc_cand = {}
+        self._slot_bad, self._slot_n = {}, 0       # place (indice) -> pas du dernier échec ; pas passés près de ma place
         self.tracker = DroneTracker(radius=self.p.robot_radius)   # drones voisins vus (sémantique + lidar), sans radio
         self._prog = None                        # (pas, chemin restant, mission) au dernier progrès (enchères)
         self._t_now = 0
@@ -187,7 +188,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self.tracker.update(t, pose, f.semantic, f.lidar, f.angles)
         self._drop_observe(pose, f)                  # places de dépose : le centre de secours tel que le voit le capteur
         if not f.carrying:
-            self._slot = None
+            self._slot, self._slot_n = None, 0
         lap("suivi_drones")
         if p.kill_detect:                            # à chaque pas : une épave doit être reconnue avant qu'on y arrive
             self._detect_kills(t, pose, f)
@@ -538,7 +539,11 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                     self.timing["n_plan"] += 1
                     return
         # porteur : le blessé dépasse du drone, on planifie avec plus de marge aux murs (repli si injoignable)
-        inflates = (p.inflate_cells_carry, None, p.inflate_cells_tight) if f.carrying else (None, p.inflate_cells_tight)
+        # et seulement par des endroits CONNUS (known) ; l'inconnu n'est qu'un dernier repli, si la base est injoignable
+        # par du connu (sinon il resterait sur place avec le blessé)
+        inflates = [(k, True) for k in (p.inflate_cells_carry, p.inflate_cells_tight)] + \
+            [(k, False) for k in (p.inflate_cells_carry, None, p.inflate_cells_tight)] if f.carrying \
+            else [(None, False), (p.inflate_cells_tight, False)]
         # dépose en cours : on la termine (aller prendre le blessé, puis le porter devant la porte), sauf si le blessé à
         # prendre n'existe plus (blessé imaginaire, parti, pris par un autre) ou y a été abandonné : retour à l'équipe
         if self.mission.kind == MissionKind.DROP and not f.carrying and self.mission.target is not None \
@@ -547,8 +552,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
             self.mission = Mission(MissionKind.IDLE)
         if self.mission.kind == MissionKind.DROP and self.mission.dest is not None:
             goal = self.mission.dest if f.carrying else self.mission.target
-            for k in inflates:
-                grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra)
+            for k, known in inflates:
+                grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra, known_only=known)
                 grid.solve()
                 route = grid.route_to(goal, t, self._speed(f.carrying))
                 if route is not None:
@@ -585,8 +590,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                 # même voie : on garde le bord ouvert affiné par _refresh_explore (le plan d'équipe vise la cellule de
                 # la frontière la plus proche de la base ; les deux alternaient à chaque replanification)
                 team_mission = replace(team_mission, target=self.mission.target)
-        for k in inflates:
-            grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra)
+        for k, known in inflates:
+            grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra, known_only=known)
             grid.solve()
             cands = [team_mission] if team_mission is not None and k is None else []
             cands += self.planner.candidates(t, pose, grid, f.carrying, self.mission, taken)   # repli individuel
@@ -608,6 +613,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                     self.planner.ban(cand.target, t + 300)
             if chosen is not None:
                 break
+        self.route_known = known if f.carrying else None     # porteur : route par du connu ? (tests, debug)
         self.mission = chosen or Mission(MissionKind.IDLE)
         if self.mission.kind == MissionKind.EXPLORE and self.mission.target is not None:
             self._lane = self.mission.target

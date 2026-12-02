@@ -322,9 +322,8 @@ FLUX_NODES = [
          text="Blessé pris par un meneur tout proche (devient un sauvetage complet), dépose devant une porte (mode "
               "plan), ou tronçon (leg_drop).",
          markers=[{"kind": "mission", "value": "DROP"}]),
-    dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="rester · garer · vérifier · transmettre",
-         text="Sans tâche : ma place de départ, ou sur place si je suis un point d'articulation du réseau radio. "
-              "Aussi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
+    dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="vérifier · transmettre",
+         text="Un poste choisi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
          markers=[{"kind": "mission", "value": "RELAY"}]),
     dict(id="m_return", lane="missions", kind="mission", title="RETURN", sub="fin de partie",
          text="Quand le temps restant approche la durée du trajet plus une marge : retour à ma place dans la zone de "
@@ -336,9 +335,9 @@ FLUX_NODES = [
          refs=["brain._truncate"],
          markers=[{"kind": "mission", "value": "FOLLOW"}],
          flags=["conn_tasks", "alloc_mode==plan"]),
-    dict(id="m_idle", lane="missions", kind="mission", title="IDLE", sub="sans mission",
-         text="État de départ, ou après une tâche abandonnée (cible disparue, conflit). La prochaine replanification "
-              "en sort.",
+    dict(id="m_idle", lane="missions", kind="mission", title="IDLE", sub="sans tâche : garé",
+         text="Sans tâche : garé à ma place de départ, je m'écarte devant les porteurs. Aussi : état de départ, ou après "
+              "une tâche abandonnée (sans cible), jusqu'à la prochaine replanification.",
          markers=[{"kind": "mission", "value": "IDLE"}]),
     # ---------------------------------------------------------------- arbitrage
     dict(id="arb", lane="arbitrage", kind="control", title="Qui pilote ce pas ?", sub="Brain._control",
@@ -543,7 +542,8 @@ DEC_NODES = [
               "sémantique, réservées par radio ; toutes prises : j'attends à distance), sinon vers le centre de secours "
               "(sinon la zone de retour, sinon EXPLORE pour le trouver). Gonflage porteur, puis normal, puis serré.",
          refs=["missions.MissionPlanner.candidates", "brain_drop.DropMixin._drop_slot", "brain_drop.DropMixin._drop_taken",
-               "brain_drop.DropMixin._drop_slots_update", "brain_drop.DropMixin._drop_observe", "brain_drop.DropMixin._drop_face"],
+               "brain_drop.DropMixin._drop_slots_update", "brain_drop.DropMixin._drop_observe", "brain_drop.DropMixin._drop_face",
+               "brain_drop.DropMixin._slot_open", "brain_drop.DropMixin._drop_watch"],
          params=["inflate_cells_carry", "inflate_cells_tight", "drop_off", "drop_gap", "drop_reach", "drop_wait"],
          markers=[{"kind": "src", "value": "carry"}]),
     dict(id="b_plan", lane="branches", kind="off", title="Mode plan", sub="team.plan + repli individuel",
@@ -557,16 +557,16 @@ DEC_NODES = [
          refs=["tasks.build", "tasks._connectivity"], params=["wounded_bonus", "verify_bonus", "frontier_spacing",
                                                              "frontier_size_cap", "nocom_cap"]),
     dict(id="a_pref", lane="alloc", kind="decide", title="Préférences à moi", sub="ne changent pas l'enchère",
-         text="Point d'articulation du réseau qui partirait loin : +cut_penalty / nombre de liens. Ma tâche actuelle : "
+         text="Point d'articulation du réseau qui partirait loin : +cut_penalty / nombre de liens (seulement relay_hold, désactivé). Ma tâche actuelle : "
               "−claim_margin (pas de clignotement). Coût d'opportunité et information non transmise : en essai.",
-         refs=["brain.Brain._real_cut"], flags=["opp_cost", "info_cost"], params=["cut_penalty", "claim_margin"]),
+         refs=["brain.Brain._real_cut"], flags=["opp_cost", "info_cost", "relay_hold"], params=["cut_penalty", "claim_margin"]),
     dict(id="a_rule", lane="alloc", kind="decide", title="La règle unique", sub="tasks.mine",
          text="Libre → à moi. Je la tiens → je la garde si (mon coût, mon id) < (enchère, id) du meilleur autre. Je ne "
               "la tiens pas → il faut battre son enchère de claim_margin. Blessé, dépose, suivi engagent : je les "
               "essaie en premier.",
          refs=["tasks.mine", "tasks.claims"]),
     dict(id="a_idle", lane="alloc", kind="decide", title="Rien à prendre", sub="tasks-idle",
-         text="Point d'articulation du réseau radio : je reste sur place (relais émergent). Sinon ma place de départ.",
+         text="Garé à ma place de départ (IDLE). Relais émergent (rester sur place) : seulement relay_hold, désactivé.",
          markers=[{"kind": "src", "value": "tasks-idle"}]),
     dict(id="a_conflict", lane="alloc", kind="decide", title="Battu au consensus", sub="tous les 3 pas",
          text="Attendre un contrôle (3 pas), puis la suivante LIBRE de ma liste, sans recalcul.",
@@ -578,7 +578,7 @@ DEC_NODES = [
     dict(id="o_explore", lane="res", kind="mission", title="EXPLORE", markers=[{"kind": "mission", "value": "EXPLORE"}]),
     dict(id="o_goto", lane="res", kind="mission", title="GOTO_WOUNDED",
          markers=[{"kind": "mission", "value": "GOTO_WOUNDED"}]),
-    dict(id="o_relay", lane="res", kind="mission", title="RELAY", sub="garé · relais · vérif. · tell",
+    dict(id="o_relay", lane="res", kind="mission", title="RELAY", sub="vérif. · tell",
          markers=[{"kind": "mission", "value": "RELAY"}]),
     dict(id="o_carry", lane="res", kind="mission", title="CARRY", markers=[{"kind": "mission", "value": "CARRY"}]),
     dict(id="o_return", lane="res", kind="mission", title="RETURN", markers=[{"kind": "mission", "value": "RETURN"}]),
@@ -606,7 +606,7 @@ DEC_EDGES = [
     ("b_tasks", "a_build", ""), ("a_build", "a_pref", ""), ("a_pref", "a_rule", "liste triée"),
     ("a_conflict", "a_rule", "liste gardée"), ("a_refresh", "a_build", "recalcul"),
     ("a_rule", "o_explore", "zone"), ("a_rule", "o_goto", "blessé"), ("a_rule", "o_relay", "vérification"),
-    ("a_rule", "a_idle", "aucune"), ("a_idle", "o_relay", "garé / relais"),
+    ("a_rule", "a_idle", "aucune"), ("a_idle", "o_idle", "garé"),
     ("b_plan", "o_explore", ""), ("b_plan", "o_goto", ""),
 ]
 

@@ -32,12 +32,12 @@ from .swarm.world import fuse_tracks
 _ROLE = {
     MissionKind.EXPLORE: ("M", (30, 100, 235), "meneur / explore"),
     MissionKind.FOLLOW: ("S", (0, 175, 200), "suiveur"),
-    MissionKind.RELAY: ("R", (150, 60, 200), "relais / base"),
+    MissionKind.RELAY: ("R", (150, 60, 200), "poste (vérifier, transmettre)"),
     MissionKind.GOTO_WOUNDED: ("B", (225, 30, 30), "va chercher un blessé"),
     MissionKind.CARRY: ("P", (245, 140, 0), "porte un blessé"),
     MissionKind.DROP: ("D", (200, 120, 40), "dépose un blessé à la porte"),
     MissionKind.RETURN: ("H", (120, 120, 120), "retour (fin de partie)"),
-    MissionKind.IDLE: ("I", (120, 120, 120), "sans tâche"),
+    MissionKind.IDLE: ("I", (130, 130, 40), "sans tâche (garé)"),
 }
 _DEAD = (60, 60, 60)
 _W_COLOR = {ObjState.SEEN: (230, 30, 30), ObjState.CARRIED: (245, 140, 0)}
@@ -85,7 +85,7 @@ def _legend(params) -> str:
     def dot(rgb, sym="&#9679;"):
         return f"<span style='color:rgb{tuple(rgb)}'>{sym}</span>"
     kinds = [MissionKind.EXPLORE, MissionKind.FOLLOW, MissionKind.RELAY, MissionKind.GOTO_WOUNDED, MissionKind.CARRY,
-             MissionKind.DROP] +         [MissionKind.RETURN]
+             MissionKind.DROP] +         [MissionKind.RETURN, MissionKind.IDLE]
     roles = " ".join(f"{dot(_ROLE[k][1])} <b>{_ROLE[k][0]}</b> {_ROLE[k][2]}" for k in kinds)
     drones = (f"anneau = pose estimée, {dot((70, 70, 70), '&#8226;')} vraie position, trait rouge = erreur ; "
               f"&#215; cible ; trait gris = route ; vert = lien radio ; "

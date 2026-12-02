@@ -139,6 +139,7 @@ class MotionMixin:
             override_dir, override_speed = self._recover_dir, 1.0
 
         if f.carrying and self._slots:
+            self._drop_watch(t, pose)
             rc = self.planner.rescue_point()
             if self._slot is None and rc is not None and math.dist(pose.pos, rc) < p.drop_wait:
                 hold, override_dir = True, None            # toutes les places prises : j'attends à distance
@@ -196,7 +197,7 @@ class MotionMixin:
             speed = min(speed, self._keep_cap)          # quelqu'un devant moi sur ma route : je règle ma vitesse sur lui
         if t < self._carry_follow_until:
             speed = min(speed, p.carry_follow_speed)    # sans radio, un autre porteur devant moi : je le suis
-        if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) \
+        if p.park_make_way and not f.carrying and self.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.RETURN) \
                 and self.mission.target is not None and math.dist(self.mission.target, pose.pos) < 150.0:
             speed = min(speed, p.park_speed)          # se garer / s'écarter au pas : on était dans les voisins
         u = pose.vel / float(np.linalg.norm(pose.vel)) if float(np.linalg.norm(pose.vel)) > 0.5 else self._my_dir(pose)
@@ -285,7 +286,7 @@ class MotionMixin:
         qu'aux porteurs mais les autres le voyaient au plus bas : de côté, personne ne ralentissait)."""
         explore, goto = (3, 2) if self.p.prio_explore_first else (2, 3)
         return {MissionKind.CARRY: 5, MissionKind.DROP: 4, MissionKind.RETURN: 3.5, MissionKind.GOTO_WOUNDED: goto,
-                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RELAY: 1}.get(kind, 0)
+                MissionKind.EXPLORE: explore, MissionKind.FOLLOW: explore, MissionKind.RELAY: 1, MissionKind.IDLE: 1}.get(kind, 0)
 
     def _narrow_mask(self, t) -> np.ndarray:
         """Cases étroites (keypoints : deux drones ne s'y croisent pas), recalculées tous les 20 pas ; les goulots et
@@ -347,7 +348,7 @@ class MotionMixin:
         box = self.planner.return_box(margin=0.0)
         others = [np.array(a.pos, float) for a in self.world.others() if t - a.t <= 10]
         others += [np.array(a.mission.target, float) for a in self.world.others() if t - a.t <= 10   # places visées
-                   and a.mission.kind in (MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
+                   and a.mission.kind in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.RETURN) and a.mission.target is not None]
 
         def search(in_box):
             best, bc = None, float("inf")
@@ -378,7 +379,7 @@ class MotionMixin:
 
     def _park_blocking(self, t, pose) -> bool:
         """Garé (sans tâche) et un porteur va passer sur moi ou sur ma place : il faut se pousser."""
-        if not self.p.park_make_way or self.mission.kind not in (MissionKind.RELAY, MissionKind.RETURN) or self._task:
+        if not self.p.park_make_way or self.mission.kind not in (MissionKind.IDLE, MissionKind.RELAY, MissionKind.RETURN) or self._task:
             return False
         routes = self._carrier_routes(t)
         if not routes:

@@ -21,7 +21,7 @@ import sys
 
 import numpy as np
 
-PRIO = {"CARRY": 5, "EXPLORE": 3, "GOTO_WOUNDED": 2, "RELAY": 1}
+PRIO = {"CARRY": 5, "EXPLORE": 3, "GOTO_WOUNDED": 2, "RELAY": 1, "IDLE": 1}
 
 
 def main():

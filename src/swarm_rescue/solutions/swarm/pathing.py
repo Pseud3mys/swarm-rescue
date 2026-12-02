@@ -102,10 +102,11 @@ class Frontier:
 
 class PlanGrid:
     def __init__(self, world: WorldModel, params: Params, start_xy, inflate: Optional[int] = None,
-                 extra_cost: Optional[np.ndarray] = None, free_start: bool = True):
+                 extra_cost: Optional[np.ndarray] = None, free_start: bool = True, known_only: bool = False):
         """`free_start` : la cellule de départ (le drone) et son voisinage sont libres par définition. False (grille
         d'équipe, départ = base) : on part de la cellule traversable la plus proche, sans rien modifier — la grille ne
-        dépend alors que de la carte, et tous les drones d'un réseau calculent la même."""
+        dépend alors que de la carte, et tous les drones d'un réseau calculent la même.
+        `known_only` : l'inconnu est un obstacle (porteur : il ramène le blessé par des endroits connus)."""
         self.world, self.p = world, params
         m = world.map
         self.m = m
@@ -150,9 +151,14 @@ class PlanGrid:
             if fx.size:
                 k = int(np.argmin((fx - sx) ** 2 + (fy - sy) ** 2 + 1e-3 * (fx * self.H + fy) / (self.W * self.H)))
                 self.start = (int(fx[k]), int(fy[k]))
-        self.blocked = blocked
         unknown = arena & ~self.free & (closed == 0)
         self.unknown = unknown
+        if known_only:                                # (pas la cellule du drone ni son voisinage : il doit pouvoir partir)
+            unk = unknown.copy()
+            if free_start:
+                unk[max(sx - 2, 0):sx + 3, max(sy - 2, 0):sy + 3] = False
+            blocked |= unk
+        self.blocked = blocked
         self.trav = ~blocked
         d = cv2.distanceTransform((1 - closed).astype(np.uint8), cv2.DIST_L2, 3)
         self.wall_d = d                                # cases jusqu'au mur le plus proche
@@ -404,21 +410,33 @@ class PlanGrid:
         une bande le long d'un mur (rayons rasants) ou un pixel isolé n'ouvre sur rien et ne compte pas.
         Avant (01/12) : bande le long des murs retirée et frontière d'au moins 3 cases : l'entrée d'un couloir étroit
         tombait à 1 case et disparaissait (couloir du haut de la carte 01 jamais exploré)."""
-        free = self.free
-        unk_core = self.unknown & ~(cv2.dilate(self.closed, np.ones((3, 3), np.uint8)) > 0)   # pas collé à un mur
+        free, unknown, closed, wall_d = self.free, self.unknown, self.closed, self.wall_d
+        reach = np.isfinite(self._dist)
+        if self.p.contested_k > 0.0:
+            # murs disputés (gridmap.contested) : barrière ici seulement. Un mur troué par la somme des couches ouvrait
+            # sur l'intérieur inconnu d'un bloc : drones garés repartis explorer en fin de partie (F02)
+            cw = self.m.contested(self.p.contested_wall, self.p.contested_k) & self.arena
+            sx, sy = self.start
+            cw[max(sx - 2, 0):sx + 3, max(sy - 2, 0):sy + 3] = False
+            if cw.any():
+                free, unknown = free & ~cw, unknown & ~cw
+                closed = cv2.morphologyEx(((closed > 0) | cw).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+                wall_d = cv2.distanceTransform(1 - closed, cv2.DIST_L2, 3)
+                _, lab = cv2.connectedComponents((self.trav & ~cw).astype(np.uint8), connectivity=4)
+                reach = reach & (lab == lab[sx, sy])
+        unk_core = unknown & ~(cv2.dilate(closed, np.ones((3, 3), np.uint8)) > 0)   # pas collé à un mur
         if self.p.unk_min_cells > 0:            # poche d'inconnu trop petite pour cacher quoi que ce soit : pas une zone
-            n, lab, st, _ = cv2.connectedComponentsWithStats(self.unknown.astype(np.uint8), connectivity=8)
+            n, lab, st, _ = cv2.connectedComponentsWithStats(unknown.astype(np.uint8), connectivity=8)
             small = np.zeros(n, bool)
             small[1:] = st[1:, cv2.CC_STAT_AREA] < self.p.unk_min_cells
             unk_core &= ~small[lab]
         # régions inconnues qui valent d'être explorées : assez de cases profondes (loin des murs)
-        n, lab = cv2.connectedComponents(self.unknown.astype(np.uint8), connectivity=8)
-        deep = self.unknown & (self.wall_d * self.m.res > self.p.frontier_wall_px)
+        n, lab = cv2.connectedComponents(unknown.astype(np.uint8), connectivity=8)
+        deep = unknown & (wall_d * self.m.res > self.p.frontier_wall_px)
         worth = np.bincount(lab[deep], minlength=n) >= max(min_cells, 1)
         worth[0] = False
         unk_core &= worth[lab]
         near_unk = cv2.dilate(unk_core.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        reach = np.isfinite(self._dist)
         front = free & near_unk & self.trav & reach
         if self.kill is not None:
             front &= ~self.kill                            # jamais de cible dans une zone rouge (même si j'y suis)

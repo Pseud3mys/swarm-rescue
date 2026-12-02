@@ -88,7 +88,7 @@ def analyse(path, clear, shape, base):
                         if math.dist(w, tg) < 60:
                             empty[k] += math.dist((px, py), (x, y))
                 # occasion : passé près d'un blessé libre connu, puis se rapproche de la base, sans le porter
-                if not carry and kind in ("EXPLORE", "RELAY", "FOLLOW", "RETURN") and math.dist((x, y), base) < \
+                if not carry and kind in ("EXPLORE", "IDLE", "RELAY", "FOLLOW", "RETURN") and math.dist((x, y), base) < \
                         math.dist((px, py), base) - 5:
                     for k, (t0, w) in first.items():
                         if t0 <= t <= last[k] and math.dist((px, py), w) < 150:

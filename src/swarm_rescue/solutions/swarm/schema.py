@@ -37,12 +37,12 @@ Vec = tuple[float, float]
 
 
 class MissionKind(IntEnum):
-    IDLE = 0
+    IDLE = 0   # sans tâche : garé à sa place (target), se pousse devant les porteurs ; target None : sur place
     EXPLORE = 1
     GOTO_WOUNDED = 2
     CARRY = 3
     RETURN = 4
-    RELAY = 5  # rester en position centrale pour servir de messager
+    RELAY = 5  # poste choisi : vérifier un voisin tu, transmettre une entrée (tell), pont, mode plan
     FOLLOW = 6  # suivre un meneur d'exploration à distance radio (binôme)
     DROP = 8     # explorateur : prendre le blessé de sa pièce (target) et le déposer à la porte (dest), puis reprendre
 
