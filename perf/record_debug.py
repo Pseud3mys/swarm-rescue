@@ -120,6 +120,36 @@ def _bb_save(BB, path) -> None:
     np.savez_compressed(path, **out)
 
 
+class FfmpegWriter:
+    """Vidéo H.264 par ffmpeg (processus à part, la simulation n'attend pas l'encodage) : ~40 fois plus légère que le MJPG.
+    MP4 fragmenté : lisible pendant l'enregistrement, et jusqu'au dernier fragment si la partie est coupée."""
+
+    def __init__(self, exe, path, size, fps=30):
+        import subprocess
+        self.p = subprocess.Popen(
+            [exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{size[0]}x{size[1]}", "-r", str(fps),
+             "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-g", "30",
+             "-threads", "2", "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-flush_packets", "1", path],
+            stdin=subprocess.PIPE)
+
+    def write(self, frame) -> None:
+        self.p.stdin.write(frame.tobytes())
+
+    def release(self) -> None:
+        self.p.stdin.close()
+        self.p.wait()
+
+
+def open_video(stem, size):
+    """H.264 (.mp4) si ffmpeg est installé, sinon MJPG (.avi) comme avant."""
+    import shutil
+    import cv2
+    exe = shutil.which("ffmpeg")
+    if exe and size[0] % 2 == 0 and size[1] % 2 == 0:
+        return FfmpegWriter(exe, stem + ".mp4", size)
+    return cv2.VideoWriter(stem + ".avi", cv2.VideoWriter_fourcc(*"MJPG"), 30, size)
+
+
 def _timing(TM) -> dict:
     """Temps par pas (s) : moyenne, p90, max, part > 0,2 s (5 pas/s : 2700 pas en 540 s), découpage moyen (ms)."""
     import numpy as np
@@ -410,8 +440,7 @@ def main():
                     (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 220), 2)
         if S["vw"] is None:
             S["size"] = (fr.shape[1], fr.shape[0])
-            S["vw"] = cv2.VideoWriter(os.path.join(a.out, f"debug_{a.tag}_seed{a.seed}.avi"),
-                                      cv2.VideoWriter_fourcc(*"MJPG"), 30, S["size"])
+            S["vw"] = open_video(os.path.join(a.out, f"debug_{a.tag}_seed{a.seed}"), S["size"])
         if (fr.shape[1], fr.shape[0]) != S["size"]:
             fr = cv2.resize(fr, S["size"])
         S["vw"].write(fr)

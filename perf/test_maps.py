@@ -105,6 +105,7 @@ class _SmallMap(_MapAbstract):
     RETURN = ((160, 170), (0, 0))
     RESCUE = ((86, 124), (0, 0))
     START, COLS = (0.0, 0.0), 4
+    N = 10                                       # nombre de drones
     WOUNDED = []
 
     def walls(self, pg):
@@ -118,7 +119,7 @@ class _SmallMap(_MapAbstract):
         self._rescue_center, self._rescue_center_pos = RescueCenter(size=self.RESCUE[0]), (self.RESCUE[1], 0)
         self._wounded_persons_pos = list(self.WOUNDED)
         self._number_wounded_persons = len(self.WOUNDED)
-        self._number_drones, dd, n = 10, 40.0, self.COLS
+        self._number_drones, dd, n = self.N, 40.0, self.COLS
         rows = math.ceil(self._number_drones / n)
         self._drones_pos = [((self.START[0] + (i % n - (n - 1) / 2) * dd, self.START[1] + (i // n - (rows - 1) / 2) * dd),
                              self._rng.uniform(-math.pi, math.pi)) for i in range(self._number_drones)]
@@ -196,3 +197,21 @@ class MapBlocs01(_SmallMap):
             for y0 in (-135, 25):
                 x1, y1 = x0 + 220, y0 + 110
                 wall((x0, y0), (x1, y0)); wall((x1, y0), (x1, y1)); wall((x1, y1), (x0, y1)); wall((x0, y1), (x0, y0))
+
+
+class MapBlesse01(_SmallMap):
+    """Blessés sur le passage des explorateurs : pièce ouest (base) | couloir de 60 px avec un blessé AU MILIEU (18 px de
+    chaque côté : infranchissable sans le déplacer) | grande pièce est à explorer, avec un blessé au milieu d'un passage de
+    150 px (contournable) et deux autres plus loin."""
+    SIZE = (1200, 500)
+    RETURN = ((170, 180), (-480, 0))
+    RESCUE = ((60, 110), (-565, 160))
+    START = (-470.0, 0.0)
+    N = 2                                        # peu de drones : pas de renfort tout proche, pas de bouchon
+    WOUNDED = [(-100, 0), (230, 0), (520, 180), (520, -180)]
+
+    def walls(self, pg):
+        for ul, w, h in (((-250, 250), 300, 220), ((-250, -30), 300, 220),          # couloir y -30..30, x -250..50
+                         ((200, 250), 60, 175), ((200, -75), 60, 175)):             # passage y -75..75, x 200..260
+            box = NormalBox(up_left_point=ul, width=w, height=h)
+            pg.add(box, box.wall_coordinates)
