@@ -42,10 +42,11 @@ from .brain_plan import PlanModeMixin
 from .brain_debug import DebugMixin
 from .brain_avoid import AvoidMixin
 from .brain_drop import DropMixin
+from .brain_shift import ShiftMixin
 from .geom import _truncate
 
 
-class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMixin, PlanModeMixin, DebugMixin):
+class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMixin, ShiftMixin, PlanModeMixin, DebugMixin):
     def __init__(self, me: int, size_area, params: Optional[Params] = None, t_limit: Optional[int] = None):
         self.p = p = params or Params()
         self.me = me
@@ -144,10 +145,12 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self._cover_mask = None         # rayons lidar masqués (corps mobiles) du pas : couverture sémantique
         self._disc = None               # disque de rayon check_near (cf. _mark_near)
         self._lane = None               # dernière cible d'exploration (voie reprise après une dépose devant une porte)
+        self._shift = None              # blessé que je déplace hors de mon passage : {t0, target, task} (brain_shift)
+        self._shift_ban: list = []      # (position, échéance) : pas de nouvel essai sur ce blessé
+        self.n_shifts = 0
         self._dropped = None            # (position, instant) de ma dernière dépose devant une porte, annoncée (mission.dest)
         self.mission_src = "start"
         self._no_follow: dict = {}      # meneur -> pas jusqu'auquel je ne le suis plus (un autre suiveur est mieux placé)
-        self._wl_last: dict = {}        # blessé fixe -> dernier recalage de l'EKF dessus
         self._vanish: dict = {}         # blessé connu (clé de groupe) -> constats d'absence consécutifs
         self.timing = {"est": 0.0, "map": 0.0, "plan": 0.0, "ctl": 0.0, "n_plan": 0}
 
@@ -249,7 +252,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                 self._near_t[a.origin] = a.t
         lap("couverture")
         seen = observe_semantic(w, pose, f.semantic, t, p)
-        self._wounded_landmarks(t, f, seen)
         if t % 2 == 1:
             self._check_vanished(t, pose, f, seen)
         if t % 20 == 0:
@@ -288,10 +290,14 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                 # Sans ça j'étais le plus proche et je le reprenais au pas suivant : la dépose ne servait à rien.
                 self._dropped = ((float(xy[0]), float(xy[1])), t)
                 self._end_carry(t, "dépose")
+                sh, self._shift = self._shift, None
+                if sh is not None:                 # écarté de mon passage : je reprends ma zone ; lui, un autre le ramènera
+                    self._lane = sh["target"]
+                    self.planner.ban(self._dropped[0], t + self.p.drop_self_ban)
                 self.mission = Mission(MissionKind.EXPLORE, self._lane, t, -1, self._dropped[0])
                 if self.p.alloc_mode == "tasks":   # tronçon déposé : nouvelle allocation (qui le reprend : enchère,
                     self._plan_reason = "stuck"    # coût d'opportunité compris, cf. _tasks_assign)
-                    self._task, self._task_bid = (), None   # ma part du transport est faite : je ne tiens plus ce
+                    self._task, self._task_bid = sh["task"] if sh is not None else (), None   # ma part est faite : je ne tiens plus ce
                                                             # blessé (sinon, tâche tenue = prioritaire : je le reprenais)
             elif self._carry_key is not None:                      # dépose : verdict après quelques pas (cf. _control)
                 # Sauvé jusqu'à preuve du contraire : resté « porté » sans porteur, la piste était libre pour les planners
@@ -309,6 +315,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
             self._leg_drop(t, pose, f)
         if t % 3 == 0 and not f.carrying:
             self._resolve_conflicts(t, pose)
+        if t % 5 == self.me % 5:
+            self._shift_check(t, pose, f)
         reason = self._replan_reason(t, pose, f, seen)   # (aussi dans la boîte noire)
         if reason:
             self.last_reason = reason
@@ -387,6 +395,11 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                                            max_dist=p.route_avoid_radius, max_age=p.lease)
         else:
             extra = extra_cost_from_agents(w, t, w.map, (w.map.W, w.map.H), self.me)
+        if route:                              # blessés libres : les contourner (brain_shift), sauf celui que je vais prendre
+            tgt = self.mission.target if self.mission.kind in (MissionKind.GOTO_WOUNDED, MissionKind.DROP) else None
+            wc = self._wounded_cost(tgt)
+            if wc is not None:
+                extra = wc if extra is None else extra + wc
         if p.carrier_lanes and not carrying:
             lane = self._lane_cost(t)
             if lane is not None and lane.shape == (w.map.W, w.map.H):
@@ -431,7 +444,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         if self._plan_reason in ("carry-change", "stuck", "conflict", "suspect"):
             r, self._plan_reason = self._plan_reason, ""
             return r
-        if p.alloc_mode == "tasks" and t % 5 == 0 and self._park_blocking(t, pose):
+        if t % 5 == 0 and self._park_blocking(t, pose):
             return "make-way"                            # garé sur le chemin d'un porteur annoncé
         if not self._homing and t % 10 == 0 and self._time_to_go_home(t, pose):
             self._homing = True
@@ -567,6 +580,9 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                 return
             if not f.carrying:
                 self.planner.ban(self.mission.target, t + 400)     # injoignable : on renonce, l'équipe s'en chargera
+            elif self._shift is not None:                          # déplacement : jamais de portage jusqu'à la base
+                self.mission = replace(self.mission, dest=(float(pose.x), float(pose.y)))
+                return
         if p.alloc_mode == "tasks" and not f.carrying:         # tâches à un seul élu, sans plan global (tasks.py)
             self._tasks_assign(t, pose, recompute=True)
             return
@@ -590,6 +606,14 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                 # même voie : on garde le bord ouvert affiné par _refresh_explore (le plan d'équipe vise la cellule de
                 # la frontière la plus proche de la base ; les deux alternaient à chaque replanification)
                 team_mission = replace(team_mission, target=self.mission.target)
+        if team_mission is not None and team_mission.kind == MissionKind.IDLE and self._home_xy is not None:
+            # mode plan, rien à faire : même stationnement qu'en mode tasks (ma place de départ, écart devant les porteurs)
+            grid = PlanGrid(w, p, pose.pos, extra_cost=extra)
+            grid.solve()
+            spot = self._park_spot(t, np.asarray(self._home_xy, float), grid)
+            r = grid.route_to(spot, t, self._speed(False))
+            self._set_route(t, Mission(MissionKind.IDLE, (float(spot[0]), float(spot[1])), t), r, "plan-idle")
+            return
         for k, known in inflates:
             grid = PlanGrid(w, self._grid_params(f.carrying), pose.pos, inflate=k, extra_cost=extra, known_only=known)
             grid.solve()

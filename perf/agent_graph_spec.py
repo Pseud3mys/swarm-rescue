@@ -128,11 +128,6 @@ FLUX_NODES = [
          refs=["scanmatch.ScanMatcher.match", "scanmatch.ScanMatcher._match", "scanmatch.ScanMatcher._fields",
                "estimator.PoseEKF.update_pose", "estimator.PoseEKF.update_heading"],
          flags=["sm_enabled"], params=["sm_pose_period", "sm_own_min_sth"]),
-    dict(id="wlm", lane="estim", kind="estim", title="Blessés fixes = amers", sub="sans GPS",
-         when="sans GPS, blessé classé fixe vu maintenant",
-         text="Un blessé immobile depuis longtemps sert d'amer : recalage distance + relèvement, sur la position vue "
-              "par les autres drones si elle existe, sinon la mienne figée depuis qu'il est classé fixe.",
-         refs=["brain.Brain._wounded_landmarks"], params=["wounded_lm_gap"]),
     dict(id="pose", lane="estim", kind="estim", title="Pose estimée", sub="x, y, θ, vitesse, covariance, σ",
          text="Lue par toute la suite du pas. σ (écart-type de position) décide si le scan est écrit dans la carte "
               "(max_pose_sigma_for_mapping) et si ma position marque les zones approchées.",
@@ -290,7 +285,8 @@ FLUX_NODES = [
               "(Douglas-Peucker).",
          refs=["pathing.PlanGrid.__init__", "pathing.PlanGrid.solve", "pathing.PlanGrid.route_to",
                "pathing.PlanGrid.frontiers", "pathing.PlanGrid._simplify", "pathing.PlanGrid.cost_to",
-               "pathing.extra_cost_from_agents", "brain.Brain._agent_cost"],
+               "pathing.extra_cost_from_agents", "brain_shift.ShiftMixin._wounded_cost", "brain_shift.ShiftMixin._free_wounded",
+               "brain.Brain._agent_cost"],
          params=["inflate_cells", "wall_cost", "unknown_cost", "frontier_min_cells", "traffic_cost", "lane_hw_max",
                  "lane_max", "map_wall_bias", "route_simplify_px", "frontier_wall_px", "route_agent_cost"]),
     dict(id="planmode", lane="decision", kind="off", title="Mode plan d'équipe", sub="ancienne allocation",
@@ -320,7 +316,11 @@ FLUX_NODES = [
          markers=[{"kind": "mission", "value": "CARRY"}], params=["v_carry"]),
     dict(id="m_drop", lane="missions", kind="mission", title="DROP", sub="prendre puis déposer à un point",
          text="Blessé pris par un meneur tout proche (devient un sauvetage complet), dépose devant une porte (mode "
-              "plan), ou tronçon (leg_drop).",
+              "plan), tronçon (leg_drop), ou blessé écarté de mon passage quand aucun chemin ne passe (brain_shift : "
+              "explorateur seulement, puis il reprend sa zone).",
+         refs=["brain_shift.ShiftMixin._shift_check", "brain_shift.ShiftMixin._shift_dest",
+               "brain_shift.ShiftMixin._ahead"],
+         params=["wounded_shift", "shift_detour", "shift_far", "shift_max", "shift_wait"],
          markers=[{"kind": "mission", "value": "DROP"}]),
     dict(id="m_relay", lane="missions", kind="mission", title="RELAY", sub="vérifier · transmettre",
          text="Un poste choisi : tâche de vérification d'un suspect, et « tell » (porter une entrée sans radio : route de la base jusqu'à être entendu).",
@@ -437,10 +437,9 @@ FLUX_EDGES = [
     ("w_agents", "bodies", "drones annoncés"), ("w_obj", "bodies", "blessés connus"),
     ("bodies", "raymask", "corps"),
     ("ekf_pred", "pose", ""), ("ekf_abs", "pose", ""), ("landmarks", "pose", "recalage"),
-    ("scanmatch", "pose", "recalage"), ("wlm", "pose", "recalage"),
+    ("scanmatch", "pose", "recalage"),
     ("w_obj", "landmarks", "coins de l'essaim"), ("landmarks", "w_obj", "mes coins"),
     ("raymask", "scanmatch", "rayons fiables"), ("w_map", "scanmatch", "murs des autres / ma carte"),
-    ("semobs", "wlm", "distance, relèvement"),
     ("pose", "intgate", ""), ("intgate", "integrate", "oui"), ("pose", "integrate", "pose, σ"),
     ("raymask", "integrate", "rayons à ignorer"), ("integrate", "w_map", "ma couche"),
     ("w_obj", "phantoms", "blessés connus"), ("phantoms", "w_map", "efface"),
@@ -547,7 +546,8 @@ DEC_NODES = [
          params=["inflate_cells_carry", "inflate_cells_tight", "drop_off", "drop_gap", "drop_reach", "drop_wait"],
          markers=[{"kind": "src", "value": "carry"}]),
     dict(id="b_plan", lane="branches", kind="off", title="Mode plan", sub="team.plan + repli individuel",
-         text="Plan d'équipe, puis candidats individuels si la ligne du plan n'a pas de route.",
+         text="Mode plan (référence, alloc_mode=plan) : voies, blessés au moindre coût (avant les voies si plan_wounded_first) ; relais "
+              "désactivés (plan_relays) ; suiveurs supprimés ; le reste IDLE, garé comme en mode tasks.",
          refs=["teamplan.TeamPlanner.plan"], flags=["alloc_mode==plan"]),
 
     dict(id="a_build", lane="alloc", kind="decide", title="Construire ma liste", sub="tasks.build",

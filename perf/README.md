@@ -16,6 +16,11 @@ les réglages se changent en ligne de commande (`--set champ=valeur`, champs de 
 | `map_screenshots.py [Carte ...]` | capture de chaque carte au pas 0 avec toutes les zones -> `map_data/screenshots/` | ~1 min / toutes |
 | `trace_replans.py` | **pourquoi** les drones changent de tâche : raison de chaque replan, conflits, cohérence des plans entre drones (taille d'équipe vs vrai réseau radio, rôles divergents), meneurs en double, sauvetages ; `--set` / `--comms` pour tester un réglage | ~2 min / 700 pas |
 | `record_debug.py --no-video --steps 0 --idle 600` | partie complète sans vidéo (journal seul) ; `--idle N` arrête si rien ne progresse pendant N pas, **sauf** si un drone porte ou qu'un blessé connu reste à chercher | 5-10 min / partie |
+| `record_debug.py --comm-range 0`, `--bb --bb-maps-all` | portée radio infinie (ou autre, en px) ; carte et versions de carte de chaque drone | voir ci-dessus |
+| `map_lag.py <bb>` | retard de versions, frontières et cases divergentes, drone par drone (`--bb-maps-all`) | sans simulation |
+| `explo_fin.py "<dossier>/bb_*.npz"` | explorations de fin de partie, reprises de zones | sans simulation |
+| `fusion_offline.py <bb> <carte>` | réglages des murs disputés, d'après le lidar enregistré | ~10 min, puis cache |
+| `inatteignables.py <bb>` | blessés et frontières que le choix des tâches ne voit pas au gonflage normal (`--bb-maps-all`) | sans simulation |
 | `report_run.py`, `analyze_run.py` | rapport d'une ou plusieurs parties : missions, hésitations, embouteillages, blessés orphelins ; tranches sans les drones morts | instantané |
 | `batch.py` | série d'expériences enchaînées une à la fois, rapport Markdown (sauvés, morts, santé des vivants, chocs) | heures |
 | `time_budget.py log --map M --base x y` | temps, chemin et vitesse **par rôle** ; aller chercher / porter comparés au plus court chemin sur la **vraie** carte (temps perdu) | ~1 min |

@@ -24,8 +24,7 @@ Qui appelle quoi (règles dans brain.py, landmarks.py) : on ne se recale jamais 
 la pose est bonne (elles partagent son erreur), seulement sur de l'information indépendante :
   - coins de mur : estimation de l'essaim moins la mienne ; avec GPS, seulement sur des coins convergés vus par d'autres ;
   - murs des autres drones : pose complète (avec ou sans GPS) ;
-  - ma carte : cap seul, sans GPS et quand le cap est vraiment incertain (en portant) ;
-  - blessés fixes (sans GPS) : position des autres drones, sinon la mienne figée depuis qu'il est classé fixe.
+  - ma carte : cap seul, sans GPS et quand le cap est vraiment incertain (en portant).
 """
 from __future__ import annotations
 

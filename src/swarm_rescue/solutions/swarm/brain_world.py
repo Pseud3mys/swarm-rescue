@@ -4,7 +4,6 @@ Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'é
 from __future__ import annotations
 import math
 import numpy as np
-from . import fusion
 from .gridmap import FREE_THR
 from .schema import MissionKind, ObjKind, ObjState
 
@@ -73,32 +72,6 @@ class WorldMixin:
             inside = gx ** 2 + gy ** 2 <= r * r
             ix, iy = m.world_to_cell(np.stack((o.pos[0] + gx[inside], o.pos[1] + gy[inside]), axis=1))
             m.clamp_max(self.me, ix, iy, 0)
-
-    # ------------------------------------------------------------------ blessés fixes comme amers
-    def _wounded_landmarks(self, t, f, seen) -> None:
-        """Sans GPS : un blessé FIXE (vu longtemps sans bouger, cf. world.motion_class) est un amer comme un coin :
-        recalage de l'EKF sur la distance et le relèvement mesurés. Position de référence : celle des AUTRES drones
-        s'ils l'ont vu (indépendante), sinon la mienne, figée depuis qu'il est classé fixe (cf. observe_object)."""
-        p, w = self.p, self.world
-        if f.gps is not None or not seen["wounded_rb"]:
-            return
-        view = w.objects_view(ObjKind.WOUNDED)
-        for key, rng, brg, n in seen["wounded_rb"]:
-            if w.motion_class(key) != "fixed" or t - self._wl_last.get(key, -10 ** 9) < p.wounded_lm_gap:
-                continue
-            o = next((o for o in view if key in o.sources), None)
-            if o is None or o.state != ObjState.SEEN or w.wounded_class(o) != "fixed":
-                continue
-            if o.others_pos is not None:
-                ref, cov = o.others_pos, fusion.cov_unpack(o.others_cov)
-            else:
-                own = w._own.get(key)
-                if own is None:
-                    continue
-                ref, cov = own[0], own[1]
-            if self.ekf.update_landmark(ref, rng, brg, sigma_r=p.sem_sigma_r, sigma_b=p.sem_sigma_b / math.sqrt(n),
-                                        cov_l=cov):
-                self._wl_last[key] = t
 
     # ------------------------------------------------------------------ blessés imaginaires
     def _wounded_near(self, xy, radius: float) -> bool:

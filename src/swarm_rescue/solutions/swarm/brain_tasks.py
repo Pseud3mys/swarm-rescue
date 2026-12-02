@@ -98,6 +98,12 @@ class TasksMixin:
             return
         if p.search_idle and self._search(t, pose, grid, book):
             return
+        # plus rien à faire : le blessé que j'ai écarté de mon passage redevient possible (100 pas au moins après)
+        if self._dropped is not None and 100 < t - self._dropped[1] < p.drop_self_ban and recompute                 and self.planner._banned(np.asarray(self._dropped[0], float), t):
+            self.planner.blacklist = [(q, e) for q, e in self.planner.blacklist if math.dist(q, self._dropped[0]) > 40.0]
+            self._dropped = None
+            self._tasks_assign(t, pose, recompute=True)
+            return
         self._task, self._task_bid = (), None
         # place de parking : MA place de départ (dans la zone de retour, une par drone) plutôt que le centre de la zone,
         # où tous les drones sans tâche s'agglutinaient

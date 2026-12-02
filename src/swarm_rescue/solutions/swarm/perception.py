@@ -212,7 +212,7 @@ def observe_semantic(world: WorldModel, pose: Pose, semantic: Sequence, t: int,
     """Détections sémantiques -> pistes d'objets avec covariance. Renvoie ce qui est visible maintenant
     (pour les missions) : (position du centre, distance mesurée brute, état)."""
     p = params or Params()
-    seen = {"wounded": [], "rescue": [], "wounded_rb": []}    # wounded_rb : (ma piste, distance, relèvement, nb rayons)
+    seen = {"wounded": [], "rescue": []}
     pts = []
     for det in semantic:
         if det.kind not in ("wounded", "rescue") or not np.isfinite(det.distance):
@@ -245,10 +245,7 @@ def observe_semantic(world: WorldModel, pose: Pose, semantic: Sequence, t: int,
             if not carried:                    # un blessé porté par un autre : son porteur gère la piste
                 R = fusion.meas_point_cov(pose.cov, pose.theta, reach, bearing, p.sem_sigma_r,
                                           p.sem_sigma_b / math.sqrt(len(items)))
-                # sans GPS, un blessé fixe garde sa position (amer) au lieu de suivre la dérive de ma pose
-                tr = world.observe_object(ObjKind.WOUNDED, pos, t, st, cov=R, floor_var=floor,
-                                          anchor_fixed=not pose.gps_ok)
-                seen["wounded_rb"].append((tr.key, reach, bearing, len(items)))
+                world.observe_object(ObjKind.WOUNDED, pos, t, st, cov=R, floor_var=floor)
             seen["wounded"].append((pos, det.distance, st))
         elif kind == "rescue":
             # objet étendu (200 x 100 px) : chaque rayon voit un point différent du bord -> incertitude large

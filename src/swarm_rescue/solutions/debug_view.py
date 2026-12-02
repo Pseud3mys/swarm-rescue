@@ -41,9 +41,9 @@ _ROLE = {
 }
 _DEAD = (60, 60, 60)
 _W_COLOR = {ObjState.SEEN: (230, 30, 30), ObjState.CARRIED: (245, 140, 0)}
-# blessé libre selon sa classe de mouvement (world.motion_class) : fixe (amer sans GPS) / mobile / pas encore classé
+# blessé libre selon sa classe de mouvement (world.motion_class) : mobile ou normal
 # (symboles pyqtgraph : "s" carré, "t" triangle pointe en bas, "o" disque)
-_W_CLASS = {"fixed": ((120, 0, 0), "s"), "moving": ((230, 0, 230), "t"), "unknown": ((230, 30, 30), "o")}
+_W_CLASS = {"moving": ((230, 0, 230), "t"), "normal": ((230, 30, 30), "o")}
 _CORRIDOR_RGB = (255, 140, 0)
 _RESCUE_RGB = (40, 90, 230)
 
@@ -89,9 +89,9 @@ def _legend(params) -> str:
     roles = " ".join(f"{dot(_ROLE[k][1])} <b>{_ROLE[k][0]}</b> {_ROLE[k][2]}" for k in kinds)
     drones = (f"anneau = pose estimée, {dot((70, 70, 70), '&#8226;')} vraie position, trait rouge = erreur ; "
               f"&#215; cible ; trait gris = route ; vert = lien radio ; "
-              f"{dot((150, 60, 200), '&#9671;')} poste relais, {dot((150, 60, 200), '&#9734;')} poste base")
-    wounded = (f"<b>&#9675;</b> vrai blessé ; blessé cru : {dot(_W_CLASS['unknown'][0])} vu, "
-               f"{dot(_W_CLASS['fixed'][0], '&#9632;')} fixe (amer), {dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
+              f"{dot((150, 60, 200), '&#9671;')} poste relais (plan)")
+    wounded = (f"<b>&#9675;</b> vrai blessé ; blessé cru : {dot(_W_CLASS['normal'][0])} vu, "
+               f"{dot(_W_CLASS['moving'][0], '&#9660;')} mobile, "
                f"{dot(_W_COLOR[ObjState.CARRIED])} porté ; {dot(_RESCUE_RGB, '&#9632;')} centre de secours")
     topo = (f"&#9633; porte ; passage <span style='background:rgb(210,180,235)'>&nbsp;un drone&nbsp;</span> <span style='background:rgb(170,225,240)'>&nbsp;deux (pas de porteur en face)&nbsp;</span> <span style='background:rgb(200,235,200)'>&nbsp;large&nbsp;</span> {dot((170, 110, 230), '&#9670;')} entrée ; <span style='background:rgb(240,150,150)'>&nbsp;zone mortelle confirmée&nbsp;</span>, <span style='background:rgb(255,200,140)'>&nbsp;provisoire&nbsp;</span> ; "
             f"{dot((230, 190, 0))}&#8212; entrée / sortie sans radio (trait vers l'intérieur) ; "
@@ -507,7 +507,7 @@ class SwarmDebugView:
             seg = np.array(seg).reshape(-1, 2)
             big.tree.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.tree.setData([], [])
         big.slots.setData([{"pos": s.xy, "symbol": "d" if s.kind == "relay" else "star"}
-                           for s in (plan.slots if plan else []) if s.kind in ("relay", "base")])
+                           for s in (plan.slots if plan else []) if s.kind == "relay"])
 
         errs = [float(np.linalg.norm(d._brain.ekf.pose().pos - d.true_position())) for d in alive]
         roles = Counter(self._role(d)[0] for d in alive)
@@ -528,7 +528,7 @@ class SwarmDebugView:
         for o in fuse_tracks(list(merged.values())):
             if o.state in _W_COLOR:
                 cls = {d._brain.world.motion_class(k) for d in drones for k in o.sources if k[0] == d._brain.me}
-                c = "moving" if "moving" in cls else ("fixed" if "fixed" in cls else "unknown")
+                c = "moving" if "moving" in cls else "normal"
                 spots.append(_wounded_spot(o, c, self._brush))
         return spots
 

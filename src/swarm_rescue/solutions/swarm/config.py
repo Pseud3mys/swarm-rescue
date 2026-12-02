@@ -82,6 +82,7 @@ class Params:
     wounded_bonus: float = 80.0        # un blessé passe devant une frontière (en coût de chemin)
     explore_switch_penalty: float = 60.0  # teamplan (étape 5) : surcoût d'un blessé pour un drone qui explore :
                                           # il ne quitte sa voie que si c'est nettement rentable
+    plan_wounded_first: bool = False   # (mode plan, essai) blessés libres attribués AVANT les voies d'exploration, au moindre coût
     claim_radius: float = 200.0        # px : frontière déjà prise par un drone d'un AUTRE réseau (sa cible / position)
     claim_penalty: float = 120.0       # surcoût de ces frontières (en coût de chemin)
     lane_region_bonus: float = 60.0    # exploration en profondeur : on finit la pièce où l'on est avant d'en changer
@@ -91,11 +92,12 @@ class Params:
     sticky_gain: float = 0.6           # hystérésis : coût de la tâche déjà annoncée x 0.6 ...
     sticky_bonus: float = 20.0         # ... moins ce bonus (5 : les relais et la base tournaient à chaque plan)
     explore_refresh: int = 10          # pas : un meneur recible la frontière ouverte la plus proche de lui
+    plan_relays: bool = False          # (mode plan) relais en chaîne base -> meneur. Désactivés : ils ne font que tenir la radio
+                                       # (utiles seulement à portée normale ; un vrai rôle relais viendra)
     relay_snap_cells: int = 8          # un relais peut être décalé de 8 cellules (64 px) pour sortir des passages :
                                        # la radio traverse les murs, il n'a pas besoin d'être sur le chemin
     relay_spacing: float = 200.0       # px : écart entre maillons de la chaîne (avant décalage) ...
     relay_link_max: float = 235.0      # ... et écart max après décalage (radio 250 px)
-    standby_ring: float = 110.0        # px : base et réserve en anneau autour du centre, pas sur son point d'accès
     follow_dist: float = 70.0          # px : le suiveur se tient à cette distance derrière le meneur
     pair_max: float = 160.0            # px : au-delà, le meneur attend son suiveur
     follow_replan: int = 12            # pas : rafraîchissement de la route du suiveur
@@ -125,6 +127,15 @@ class Params:
     rescue_spin_after: int = 60        # ... depuis N pas sans sauvetage : on tourne sur place (secours si le cap ne suffit pas)
     drop_check_steps: int = 20         # après une dépose, un blessé encore visible n'est PAS sauvé
     drop_self_ban: int = 300           # pas : après une dépose devant une porte, le déposeur ne reprend pas ce blessé
+    # blessés sur ma route (brain_shift.py)
+    wounded_cost: float = 10.0         # surcoût par case au contact d'un blessé libre (routes seulement ; 0 = désactivé). Le
+                                       # traverser « coûte » ~500 px : on fait un détour plus court que ça
+    wounded_avoid: float = 34.0        # px : le surcoût tombe à 0 à cette distance (contact : 14 + 12 = 26)
+    wounded_shift: bool = True         # explorateur devant un blessé immobile, aucun chemin ne passe : le poser à côté, continuer
+    shift_detour: float = 500.0        # px : un chemin plus long que ça ne compte pas comme un contournement
+    shift_far: float = 800.0           # coût de chemin max jusqu'à l'endroit où le poser
+    shift_max: int = 200               # pas : au plus pour le saisir, et au plus en le portant (sinon posé sur place)
+    shift_wait: int = 80               # pas : un autre drone arrive le prendre avant ça : j'attends
     leg_drop: bool = False             # transport par tronçons (brain._leg_drop) : dépose à l'entrée d'un passage si un
                                        # drone libre du réseau le reprend et que l'essaim y gagne du temps
     leg_min_rest: float = 250.0        # px : pas de dépose si la base est à moins de ça (sur ma route)
@@ -144,7 +155,6 @@ class Params:
     # ---- blessés imaginaires (pistes périmées, blessés mobiles) --------------------------------------------------
     vanish_check_dist: float = 110.0   # px : un blessé connu plus près que ça, en vue directe (lidar) et absent ...
     vanish_checks: int = 4             # ... à N contrôles consécutifs (un pas sur deux) est retiré de la carte
-    wounded_lm_gap: int = 10           # pas : sans GPS, recalage sur un même blessé fixe au plus tous les N pas
 
     # ================================================================================== CHEMINS (pathing.py)
     route_avoid_radius: float = 0.0    # px : surcoût de route autour des autres drones seulement à moins de ça (et état

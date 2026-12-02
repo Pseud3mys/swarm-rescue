@@ -14,8 +14,7 @@ Objets (blessés, centre de secours, amers) :
 
 Blessés :
   - bruit de processus (PROCESS_Q) : un blessé mobile reste associé à sa piste au lieu d'en créer une nouvelle ;
-  - classe de mouvement par piste (`motion_class` : fixe / mobile / inconnue, d'après MES observations) ; sans GPS,
-    un blessé fixe garde sa position (`observe_object(anchor_fixed=True)`) et sert d'amer à l'EKF (brain.py) ;
+  - classe de mouvement par piste (`motion_class` : mobile ou normal, d'après MES observations) ;
   - `mark_gone` : blessé vérifié absent (imaginaire, parti, déjà pris) -> mes pistes TAKEN + pierre tombale qui
     masque celles des autres drones ; une observation plus récente le fait réapparaître.
 """
@@ -34,7 +33,10 @@ from .schema import (MAX_ORIGINS, AgentState, Digest, Mission, ObjKind, ObjState
 
 # association (px) : (toujours le même objet en dessous de r_min, jamais au-delà de r_max, porte de Mahalanobis entre)
 ASSOC = {
-    ObjKind.WOUNDED: (20.0, 45.0),          # deux blessés (rayon 12) ne sont jamais à moins de ~24 px l'un de l'autre
+    # blessé : moins de 30 px = le même, quelle que soit l'incertitude annoncée (trop optimiste : 3 px annoncés, 5 à 8 réels ;
+    # à 20, un blessé vu par deux drones devenait deux tâches et deux drones saisissaient le même, F02). Deux vrais blessés
+    # sont à 37 px au moins sur les finales 2025-26
+    ObjKind.WOUNDED: (30.0, 45.0),
     ObjKind.RESCUE_CENTER: (150.0, 250.0),
     ObjKind.RETURN_AREA: (150.0, 250.0),
     ObjKind.DANGER_HINT: (60.0, 60.0),
@@ -54,11 +56,8 @@ REFRESH = {ObjKind.WOUNDED: 30}
 # covariance d'une piste tombe à quelques px² et un blessé qui a bougé de 20 px sort de la porte : nouvelle piste,
 # l'ancienne reste « vue » à un endroit vide (blessé imaginaire)
 PROCESS_Q = {ObjKind.WOUNDED: 4.0}
-# blessé fixe / mobile (d'après mes observations) : fixe = estimation filtrée restée à moins de WOUNDED_FIXED_DEV px de
-# son ancre (estimation après 5 observations) pendant WOUNDED_FIXED_T pas (bruit de mesure et de pose compris) ;
-# mobile dès WOUNDED_MOVING_DEV px (définitif)
-WOUNDED_FIXED_T = 60
-WOUNDED_FIXED_DEV = 10.0
+# blessé mobile (d'après mes observations) : estimation filtrée qui s'est écartée de plus de WOUNDED_MOVING_DEV px de son
+# ancre (estimation après 5 observations) ; définitif. Les autres sont « normaux » : ils bougent un peu sur place
 WOUNDED_MOVING_DEV = 20.0
 PROCESS_DT_MAX = 100
 
@@ -229,8 +228,7 @@ class WorldModel:
         return a
 
     def observe_object(self, kind: ObjKind, pos, t: int,
-                       state: ObjState = ObjState.SEEN, cov=None, floor_var: float = 0.0,
-                       anchor_fixed: bool = False) -> ObjectTrack:
+                       state: ObjState = ObjState.SEEN, cov=None, floor_var: float = 0.0) -> ObjectTrack:
         """Crée ou met à jour MA piste de même nature qui correspond à la mesure (porte de Mahalanobis si `cov`).
         Avec `cov` (covariance 2x2 de la mesure, monde) : filtre de Kalman sur la position, avec un plancher
         `floor_var` (incertitude de MA pose, commune à toutes mes observations : elle ne se moyenne pas)."""
@@ -264,11 +262,6 @@ class WorldModel:
         new_state = ObjState.RESCUED if best.state == ObjState.RESCUED else state
         mu, P = own[0], own[1]
         mot = self._motion.get(best.key) if kind == ObjKind.WOUNDED else None
-        if anchor_fixed and state == ObjState.SEEN and self.motion_class(best.key) == "fixed":
-            # blessé fixe servant d'amer sans GPS : sa position n'est plus réestimée avec une pose qui dérive
-            self._own[best.key] = (own[0], own[1], t)
-            stale = kind in REFRESH and t - best.t_seen >= REFRESH[kind]
-            return self._publish(replace(best, t_seen=t)) if stale else best
         if q > 0.0 and state != ObjState.CARRIED:        # le blessé a pu bouger depuis la dernière mesure
             P = P + q * min(max(t - own[2], 0), PROCESS_DT_MAX) * np.eye(2)
         if state == ObjState.CARRIED:                    # un blessé porté ne déplace pas sa piste ici
@@ -298,24 +291,13 @@ class WorldModel:
                                      cov=fusion.cov_pack(P)))
 
     def motion_class(self, key) -> str:
-        """Ma piste de blessé : "fixed" (vue >= WOUNDED_FIXED_T pas sans bouger de plus de WOUNDED_FIXED_DEV px),
-        "moving" (a bougé de plus de WOUNDED_MOVING_DEV px : définitif), sinon "unknown"."""
+        """Ma piste de blessé : "moving" (a bougé de plus de WOUNDED_MOVING_DEV px : définitif), sinon "normal"."""
         mot = self._motion.get(key)
-        if mot is None:
-            return "unknown"
-        if mot[2] > WOUNDED_MOVING_DEV:
-            return "moving"
-        if mot[0] is not None and mot[2] < WOUNDED_FIXED_DEV \
-                and self._own.get(key, (None, None, mot[1]))[2] - mot[1] >= WOUNDED_FIXED_T:
-            return "fixed"
-        return "unknown"
+        return "moving" if mot is not None and mot[2] > WOUNDED_MOVING_DEV else "normal"
 
     def wounded_class(self, obj: "FusedObject") -> str:
         """Classe d'un blessé fusionné d'après MES pistes du groupe (mobile si l'une a bougé)."""
-        cls = [self.motion_class(k) for k in obj.sources if k[0] == self.me]
-        if "moving" in cls:
-            return "moving"
-        return "fixed" if "fixed" in cls else "unknown"
+        return "moving" if any(self.motion_class(k) == "moving" for k in obj.sources if k[0] == self.me) else "normal"
 
     def set_state(self, key, state: ObjState, t: int) -> Optional[ObjectTrack]:
         """Change l'état d'une de MES pistes (ex. la piste d'un blessé que je viens de déposer)."""

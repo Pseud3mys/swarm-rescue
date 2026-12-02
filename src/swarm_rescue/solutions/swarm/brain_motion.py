@@ -62,7 +62,7 @@ class MotionMixin:
         if f.carrying and self.mission.kind == MissionKind.DROP and self.mission.dest is not None:
             # dépose devant la porte : on lâche au point prévu, la piste reste « à prendre » (cf. step)
             self._grasp = 1
-            if np.linalg.norm(np.array(self.mission.dest) - pose.pos) < 25.0:
+            if np.linalg.norm(np.array(self.mission.dest) - pose.pos) < (25.0 if self._shift is None else 14.0):
                 self._grasp = 0
                 self._drop_release = True
         elif f.carrying:

@@ -22,16 +22,16 @@ Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3
 | `scanmatch.py` | recalage scan -> carte (champ d'occupation lissé, Gauss-Newton) : pose sur les murs des autres, cap sur ma carte | lidar, carte | mesure pour l'EKF |
 | `perception.py` | lidar -> MA couche de carte (règles anti-effacement / anti-épaississement, corps mobiles masqués) ; sémantique -> pistes d'objets avec covariance | `Pose`, capteurs | `WorldModel` |
 | `gridmap.py` | carte par tuiles, une couche de log-odds par drone, somme à la lecture, révision seulement si le contenu change | | |
-| `world.py` | agents et objets : une piste fusionnée par drone et par objet, bruit de processus et classe fixe / mobile des blessés, pierres tombales, association + fusion à la lecture | | |
+| `world.py` | agents et objets : une piste fusionnée par drone et par objet, bruit de processus et classe mobile / normal des blessés, pierres tombales, association + fusion à la lecture | | |
 | `fusion.py` | gaussiennes 2D : forme information, fusion indépendante, Kalman à plancher, Mahalanobis | | |
 | `comms.py` | gossip à vecteurs de versions (plages complètes, résumé de taille fixe) : ne dépend que de `WorldModel` | paquets | paquet sortant |
 | `pathing.py` | grille gonflée, Dijkstra scipy (coût de tous les buts en une passe), frontières | `WorldModel` | `Route` |
 | `missions.py` | QUOI faire : porter, blessé libre, frontière, retour ; coordination par missions annoncées | coûts de `PlanGrid` | `Mission` |
-| `teamplan.py` | allocation par réseau connexe : dépose, meneurs (le plus proche, en profondeur), relais derrière eux, suiveurs, blessés/base (hongrois) | `PlanGrid`, `WorldModel` | `Mission` par drone |
+| `teamplan.py` | allocation par réseau connexe : dépose, meneurs (le plus proche, en profondeur), relais (désactivés : `plan_relays`), blessés (hongrois), le reste garé en `IDLE` | `PlanGrid`, `WorldModel` | `Mission` par drone |
 | `topo.py` | carte topologique : pièces / portes / couloirs (ouverture morphologique), arbre depuis la base, axes de passage | `PlanGrid` | `TopoMap` |
 | `network.py` | image du réseau radio (liens entendus / prévus, composantes) | `WorldModel` | |
 | `controller.py` | asservissement en vitesse, freinage, évitement | `Pose`, `Route`, lidar | `Command` |
-| `brain.py` | séquencement et événements : ordre des recalages, blessés fixes comme amers, contrôle négatif des blessés, saisie / dépose, replanification, blocage, retour en fin de partie | tout | `Command`, `Packet` |
+| `brain.py` | séquencement et événements : ordre des recalages, contrôle négatif des blessés, saisie / dépose, replanification, blocage, retour en fin de partie | tout | `Command`, `Packet` |
 | `monitoring.py` | télémétrie JSONL et détection d'informations radio périmées, changements de rôle et oscillations | `Brain` | journal JSONL |
 | `drone.py` | seul fichier qui touche au simulateur | `DroneAbstract` | |
 | `../debug_view.py` | fenêtre Qt de debug (carte de chaque drone + vue essaim, classes de blessés), `SWARM_DEBUG=0` pour la couper | | |
@@ -43,7 +43,7 @@ Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3
 3. **Coins** (`landmarks.py`) : tous les 4 pas avec GPS, tous les 2 pas sans.
 4. **Lidar** (un scan sur deux) : masque des corps mobiles -> **recalage scan -> carte** (`scanmatch.py`) AVANT
    d'écrire le scan -> **intégration** dans ma couche (`perception.py`).
-5. **Sémantique** : blessés / centre de secours -> pistes ; sans GPS, **blessés fixes = amers** pour l'EKF ;
+5. **Sémantique** : blessés / centre de secours -> pistes ;
    **contrôle négatif** des blessés connus (un pas sur deux) ; effacement des impacts lidar gravés sur les blessés.
 6. Saisie / dépose (pistes du blessé porté), mission + chemin (sur événement), asservissement.
 7. Publication de mon état (position, σ de pose, mission, route) et construction du paquet sortant.
@@ -82,7 +82,6 @@ sont des états AR(1) qui n'évoluent que si leur capteur fonctionne. Modèle de
 | Coins de mur (`landmarks.py`) | jamais (`lm_use_with_gps = False` : leur position vient des poses de l'essaim, les miennes comprises) | dès qu'un coin connu est revu (tous les 12 pas par coin) | estimation de l'essaim **moins ma contribution** ; la mienne seule sans GPS |
 | Murs des autres (`scanmatch.py`) | pose (x, y, θ) tous les 30 pas (`sm_pose_period`), plancher 4 px | idem | couches des AUTRES drones |
 | Ma carte (`scanmatch.py`) | jamais | cap seul, quand σθ > 1,5° (typiquement en portant) | carte complète ; plancher 1,5° si la boussole marche |
-| Blessés fixes (`brain._wounded_landmarks`) | jamais | distance + relèvement, au plus tous les 10 pas par blessé | position des autres drones si dispo, sinon la mienne figée |
 
 Pourquoi ces règles :
 - **Jamais de recalage sur ses propres observations quand la pose est bonne** : elles partagent l'erreur de ma pose
@@ -108,8 +107,6 @@ qu'à sa 2e observation (≥ 6 pas plus tard, autre point de vue). Contribution 
 | Phase sans GPS | 8,4 / 17,0 / 19,3 | p95 2,9° |
 
 Référence (recalage seul, sans modèle de mouvement) : 3,8 / 8,9 / 11,1 et 1,8° avec GPS ; 12,1 / 27,2 / 31,3 sans GPS.
-Le recalage sur blessés fixes n'est pas encore validé en partie réelle sans GPS (aucun drone dans la zone sur
-MapMedium01, 1500 pas).
 
 ## Carte d'occupation (`perception.py`, `gridmap.py`)
 
@@ -157,17 +154,14 @@ grandes cartes : limite de temps réel).
   plus l'estimation « tous sauf moi » (`others_pos / others_cov`) pour les recalages. Tous les drones qui ont reçu
   les mêmes pistes ont exactement les mêmes objets.
 
-### Blessés mobiles et classe fixe / mobile
+### Blessés mobiles
 - **Bruit de processus** sur les pistes de blessés (4 px² par pas, borné à 100 pas) : certains blessés se déplacent
   (~2 px/pas). Sans lui, une piste devenue très sûre ne s'associe plus à un blessé qui a bougé de 20 px : nouvelle
   piste, et l'ancienne reste « vue » à un endroit vide.
 - **Classe** (`world.motion_class`, par piste, d'après MES observations) : ancre = estimation filtrée après 5
-  observations (une mesure brute peut être fausse de 13 px) ; **fixe** si l'estimation reste à moins de 10 px de
-  l'ancre pendant 60 pas ; **mobile** dès 20 px (définitif) ; sinon non classé. Pour un objet fusionné
-  (`wounded_class`) : mobile si l'une de mes pistes du groupe l'est.
-- **Blessé fixe = amer sans GPS** : sa position n'est plus réestimée (elle suivrait la dérive de ma pose) et l'EKF se
-  recale dessus (cf. tableau des sources).
-- Vue debug : carré bordeaux = fixe, triangle magenta = mobile, rond rouge = non classé, orange = porté.
+  observations (une mesure brute peut être fausse de 13 px) ; **mobile** dès 20 px de l'ancre (définitif) ; sinon normal. Pour un
+  objet fusionné (`wounded_class`) : mobile si l'une de mes pistes du groupe l'est.
+- Vue debug : triangle magenta = mobile, rond rouge = normal, orange = porté.
 
 ### Blessés imaginaires, partis ou déjà pris
 - **Contrôle négatif** (`brain._check_vanished`, un pas sur deux) : un blessé connu à moins de 110 px, que le
@@ -230,8 +224,8 @@ positions dans le réseau : 3 pas d'âge médian, 7-10 au 90e centile ; hors ré
    frontières réservées par les drones d'autres réseaux pénalisées ; `lane_share` = 50 % des drones libres ;
 3. relais : chaîne base -> meneur tous les 200 px, JAMAIS au-delà du meneur, décalés jusqu'à 64 px hors des passages
    et des routes (la radio traverse les murs) ;
-4. suiveurs : le drone libre le plus proche de chaque meneur ; drones en trop -> meneurs supplémentaires ;
-5. blessés, relais, base : hongrois sur les drones restants.
+4. (suiveurs : supprimés) drones en trop -> meneurs supplémentaires ;
+5. blessés (et relais si `plan_relays`) : hongrois sur les drones restants ; les autres sont `IDLE`, garés comme en mode tasks.
 Grille d'équipe commune (depuis la base, sans surcoût autour des drones), pas de liste noire dans le plan (un drone
 qui a échoué sur une cible y renonce lui-même), topologie recalculée à `t // topo_period`.
 Exploration : un meneur recible toutes les 10 pas le bord ouvert le plus proche de lui (il suit l'ouvert au lieu de viser
@@ -275,7 +269,6 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
 1. `drone.py::_kind` : noms des types d'entité du capteur sémantique.
 2. Géométrie du centre de secours et condition de sauvetage : `grasp_close_dist`, `rescue_approach_dist`, `rescue_spin_*` dans `config.py`.
 3. Identifiant du drone : supposé dans 0..15 (`MAX_ORIGINS`).
-4. Recalage sur blessés fixes sans GPS : pas encore observé en partie réelle.
 
 ## Limites connues
 - Zones sans radio / mortelles : voir `ZONES.md` (fait, limites, à faire). Une zone mortelle DANS une zone sans radio
@@ -284,7 +277,7 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
   sigma 1,20) ; dans le jeu, encore un peu trop confiant (1,4-1,5) ; sans GPS en portant, erreur jusqu'à 15-23 px.
 - La porte d'association ENTRE drones (`fuse_tracks`) ne vieillit pas les pistes de blessés (pas d'instant courant à
   la lecture) : le bruit de processus ne s'applique qu'à mes propres pistes.
-- La classe fixe / mobile d'un blessé est locale (non transmise) : chaque drone la construit sur ses observations.
+- La classe (mobile ou normal) d'un blessé est locale (non transmise) : chaque drone la construit sur ses observations.
 - Un drone mort ou muet reste compté dans l'équipe 100 pas (allocation), 400 (porteur), 600 (surcoût de route).
 
 ## À faire (état au 2026-11-24 ; zones : `ZONES.md`)
