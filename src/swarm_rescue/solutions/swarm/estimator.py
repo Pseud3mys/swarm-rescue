@@ -194,8 +194,7 @@ class PoseEKF:
         H = np.zeros((2, N))
         H[0, VX], H[0, VY] = c, s
         H[1, VX], H[1, VY] = -s, c
-        if p.odo_th_coupling:
-            H[0, TH], H[1, TH] = -s * vx + c * vy, -c * vx - s * vy
+        H[0, TH], H[1, TH] = -s * vx + c * vy, -c * vx - s * vy    # la mesure (direction du déplacement) corrige aussi le cap
         J = np.array([[math.cos(alpha), -d * math.sin(alpha)], [math.sin(alpha), d * math.cos(alpha)]])
         R = J @ np.diag([p.odom_sigma_dist ** 2, p.odom_sigma_alpha ** 2]) @ J.T + 1e-4 * np.eye(2)
         m2, y, S, Sinv = self._update(z, h, H, R)

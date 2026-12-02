@@ -158,27 +158,6 @@ def _mask_bodies(mask, ranges, angles, rel_bearing, dist, radius) -> np.ndarray:
     return near if mask is None else (mask | near)
 
 
-def semantic_coverage(m, pose: Pose, ranges, angles, ignore=None, max_range: float = 140.0):
-    """Cases que le capteur sémantique a VRAIMENT pu voir à ce pas : le long de chaque rayon lidar, jusqu'au premier
-    obstacle (mur, ou corps mobile masqué : on ne voit pas derrière), et à portée fiable du sémantique (35 rayons :
-    au-delà de ~140 px un blessé peut passer entre deux rayons). Couverture en ligne de vue, murs compris : base de
-    world.seen_t / world.near (amas suspects, ancienneté des régions, recherche de blessés mobiles). (ix, iy) ou None."""
-    if ranges is None or angles is None:
-        return None
-    r = np.asarray(ranges, float)
-    a = pose.theta + np.asarray(angles, float)
-    reach = np.where(np.isfinite(r), np.minimum(r - 6.0, max_range), max_range)
-    if ignore is not None:
-        reach = np.where(ignore, np.minimum(reach, r - 25.0), reach)
-    reach = np.maximum(reach, 0.0)
-    step = m.res * 0.5
-    S = np.arange(0.0, max_range + step, step)[None, :]
-    valid = S <= reach[:, None]
-    xs = pose.x + np.cos(a)[:, None] * S
-    ys = pose.y + np.sin(a)[:, None] * S
-    return m.world_to_cell(np.stack((xs[valid], ys[valid]), axis=1))
-
-
 def dynamic_ray_mask(ranges, angles, semantic: Iterable, pose: Optional[Pose] = None,
                      bodies: Sequence = ()) -> Optional[np.ndarray]:
     """Rayons lidar qui touchent un objet mobile, à ne pas graver comme mur :

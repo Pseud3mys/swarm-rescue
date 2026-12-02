@@ -5,7 +5,7 @@ cases libres de 8 px) et bords irréguliers comme en vrai.
 """
 import os
 import sys
-from dataclasses import replace
+
 
 import numpy as np
 
@@ -58,7 +58,9 @@ def main():
             w, y0, y1 = build(nfree, ragged)
             name = f"{nfree} cases libres ({nfree * 8} px){', bords irréguliers' if ragged else ''}"
             run(name, w, y0, y1, P)
-            run("      sans voies", w, y0, y1, replace(P, traffic_rule=False))
+            keep, PA.PlanGrid._lanes = PA.PlanGrid._lanes, lambda self, d, params: None      # sans voies de circulation
+            run("      sans voies", w, y0, y1, P)
+            PA.PlanGrid._lanes = keep
 
 
 if __name__ == "__main__":

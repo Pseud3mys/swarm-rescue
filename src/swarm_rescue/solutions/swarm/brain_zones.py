@@ -56,7 +56,7 @@ class ZonesMixin:
                         w.link_mem.add((self._nocom_in, g))     # entré par l'un, sorti par l'autre : même zone
                         self._zlog(t, "lien", entrée=self._nocom_in[:2], sortie=g[:2])
                     self._nocom_in = None
-                if not f.comm_ok and not known and p.nocom_probe and not f.carrying:
+                if not f.comm_ok and not known and not f.carrying:
                     self._probe = ["out", np.array((x1, y1)), u, t]
                     self._zlog(t, "demi-tour", xy=(round(x1), round(y1)))
         if t % 5 == 0:

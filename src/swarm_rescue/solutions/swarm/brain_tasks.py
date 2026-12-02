@@ -19,7 +19,7 @@ class TasksMixin:
         par MON coût de chemin, calculée à la replanification (un Dijkstra) ; je prends la première que la règle unique
         de tasks.py me donne. Tâche perdue (étape de consensus, _resolve_conflicts) : la suivante de la liste, sans
         rien recalculer. Ma tâche actuelle a `claim_margin` d'avance sur les autres de MA liste (pas de clignotement).
-        Rien à prendre : mission IDLE, garé à ma place (relais émergent : seulement si relay_hold)."""
+        Rien à prendre : mission IDLE, garé à ma place."""
         p, w = self.p, self.world
         if recompute or self._task_list is None:
             # deux grilles : le CHOIX de la tâche (enchère) compte les autres drones ; la ROUTE vers elle, non (guide
@@ -35,8 +35,6 @@ class TasksMixin:
                 rgrid.solve()
             lst = tasks_mod.build(w, grid, p, self.planner._banned, t,
                                   tasks_mod.claims(w.others(), self.me, t, p.lease), self.me)
-            cut = p.relay_hold and self.me in self._real_cut(t)
-            links = max(len(self.gossip.heard), 1)
             # coût d'opportunité (même unité que l'enchère : px de chemin) : aller chercher un blessé, c'est aussi
             # revenir de la base à mon travail (zone à explorer). Un drone libre n'a rien à perdre : il passe devant un
             # explorateur loin de la base, qui continue d'explorer (et ne reprend pas un blessé qu'il vient de déposer)
@@ -70,11 +68,9 @@ class TasksMixin:
                         dc = bg.cost_to(np.asarray(m.target, float)) * w.map.res
                         if math.isfinite(dc):
                             pref += dc * p.v_cruise / p.v_carry
-                if cut and math.dist(m.target, pose.pos) > p.comp_link:
-                    pref += p.cut_penalty / links                # partir couperait le réseau (préférence, pas enchère)
                 out.append((pref - (p.claim_margin if tid == self._task else 0.0), c, tid, m))
             out.sort(key=lambda x: (x[0], x[2]))
-            self._task_list, self._task_grid, self._task_rgrid, self._task_cut = out, grid, rgrid, cut
+            self._task_list, self._task_grid, self._task_rgrid = out, grid, rgrid
         book = tasks_mod.claims(w.others(), self.me, t, p.lease)
         grid = self._task_rgrid                       # routes : grille sans les autres drones (le choix est fait)
         # engagement (CBBA) : je garde ma tâche tant qu'elle existe et qu'on ne me surenchérit pas, au lieu de passer à
@@ -97,7 +93,8 @@ class TasksMixin:
         if p.search_idle and self._search(t, pose, grid, book):
             return
         # plus rien à faire : le blessé que j'ai écarté de mon passage redevient possible (100 pas au moins après)
-        if self._dropped is not None and 100 < t - self._dropped[1] < p.drop_self_ban and recompute                 and self.planner._banned(np.asarray(self._dropped[0], float), t):
+        if self._dropped is not None and 100 < t - self._dropped[1] < p.drop_self_ban and recompute \
+                and self.planner._banned(np.asarray(self._dropped[0], float), t):
             self.planner.blacklist = [(q, e) for q, e in self.planner.blacklist if math.dist(q, self._dropped[0]) > 40.0]
             self._dropped = None
             self._tasks_assign(t, pose, recompute=True)
@@ -106,11 +103,7 @@ class TasksMixin:
         # place de parking : MA place de départ (dans la zone de retour, une par drone) plutôt que le centre de la zone,
         # où tous les drones sans tâche s'agglutinaient
         home = self._home_xy if self._home_xy is not None else self.planner.home()
-        # poste de relais (je relie deux parties du réseau radio) seulement si quelqu'un travaille encore dehors : un drone
-        # entendu en mission (exploration, va-chercher, porteur, dépose, suiveur). Sinon (tout est fini, personne en
-        # route ni qui arrive) je rentre me garer : un relais resté dehors empêchait la fin de partie (M02 : 3 400 pas)
-        busy = any(a.mission.kind in (MissionKind.EXPLORE, MissionKind.GOTO_WOUNDED, MissionKind.CARRY, MissionKind.DROP) for a in self.world.others() if t - a.t <= p.lease)
-        goal = pose.pos if ((self._task_cut and busy) or home is None) else home
+        goal = pose.pos if home is None else home
         goal = self._park_spot(t, np.asarray(goal, float), grid)   # pas sur le chemin d'un porteur qui arrive
         r = grid.route_to(goal, t, self._speed(False))
         self._set_route(t, Mission(MissionKind.IDLE, (float(goal[0]), float(goal[1])), t), r, "tasks-idle")

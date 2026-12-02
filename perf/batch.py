@@ -19,16 +19,15 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 Z = ["NO_COM_ZONE", "NO_GPS_ZONE", "KILL_ZONE"]
 T = ["alloc_mode=tasks"]
-ALL = ["unk_min_cells=9", "trail_gain=300"]   # kill_detect : faux positifs (cf. ZONES.md), hors série
+ALL = ["unk_min_cells=9", "trail_gain=300"]
 # (nom, carte, zones, réglages, vidéo)
 EXPERIMENTS = [
-    # MapMedium02 (essais courts) : sans zones, toutes zones, détection des zones mortelles (vidéo), sans radio
+    # MapMedium02 (essais courts) : sans zones, toutes zones, sans radio
     ("M02_base", "MapMedium02", [], T, False),
     ("M02z_base", "MapMedium02", Z, T, True),
     ("M02nc_base", "MapMedium02NoCom", [], T, True),
     ("M02ncw_base", "MapMedium02NoComWest", [], T, True),
     ("M02z_nokill", "MapMedium02", ["NO_COM_ZONE", "NO_GPS_ZONE"], T, False),
-    ("M02z_kill", "MapMedium02", Z, T + ["kill_detect=1"], False),
     # MapFinal_2023_24_01 : référence plan, tasks, options d'exploration ; avec zones
     ("F23_plan", "MapFinal_2023_24_01", [], ["alloc_mode=plan"], False),
     ("F23_base", "MapFinal_2023_24_01", [], T, False),
@@ -40,7 +39,6 @@ EXPERIMENTS = [
     ("F25_base", "MapFinal_2025_26_02", [], T, False),
     ("F25z_base", "MapFinal_2025_26_02", Z, T, False),
     ("F25z_nokill", "MapFinal_2025_26_02", ["NO_COM_ZONE", "NO_GPS_ZONE"], T, False),
-    ("F25z_kill", "MapFinal_2025_26_02", Z, T + ["kill_detect=1"], True),
 ]
 
 

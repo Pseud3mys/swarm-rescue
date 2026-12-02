@@ -162,9 +162,8 @@ class PlanGrid:
         self.trav = ~blocked
         d = cv2.distanceTransform((1 - closed).astype(np.uint8), cv2.DIST_L2, 3)
         self.wall_d = d                                # cases jusqu'au mur le plus proche
-        self._lane, self._directed, self.p_traffic = None, False, params.traffic_cost
-        if params.traffic_rule:
-            self._lane = self._lanes(d, params)
+        self._directed, self.p_traffic = False, params.traffic_cost
+        self._lane = self._lanes(d, params)              # sens de circulation : chacun roule à droite
         rw = params.wall_cost_cells
         prox = np.clip((rw - d) / rw, 0.0, 1.0) ** 2 * params.wall_cost
         if self._lane is not None:

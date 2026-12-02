@@ -33,14 +33,11 @@ class Params:
     unk_min_cells: int = 0             # poche d'inconnu plus petite que ça : pas de frontière (0 = toutes)
     trail_gain: float = 0.0            # px : (mode tasks) préférence ajoutée à une zone près des traces récentes des autres
     trail_radius: float = 150.0        # px
-    kill_detect: bool = True           # voisin muet dont l'épave reste VUE au même endroit -> zone mortelle probable
     kill_radius: float = 75.0          # px : zone bloquée autour de l'épave (sans traverser les murs, pathing.kill_mask),
                                        # et disques orange (épave possible, soupçon). Zones des cartes : 90 x 80 à 120 x 110 px
                                        # (110 avant le 01/12 : zone rouge ~3 fois la vraie sur M02)
     kill_confirm: int = 40             # pas d'observation de l'épave immobile avant de conclure (prudence dès 20 pas)
     # ---- zone sans communication (cf. ZONES.md) -------------------------------------------------------------------
-    nocom_probe: bool = True           # radio perdue loin de toute entrée connue : demi-tour jusqu'à la retrouver, puis
-                                       # annonce du point d'entrée orienté (champ gates de l'état publié)
     nocom_probe_max: int = 100         # pas : abandon du demi-tour
     nocom_cap: int = 5                 # plafond : au plus ça de drones dans une même zone sans radio (dedans ou en route) ;
                                        # au-delà, ses zones à explorer ne sont plus proposées (sauf à ceux déjà dedans). 0 = aucun
@@ -65,9 +62,6 @@ class Params:
                                        # avec cette marge (puis plus loin si injoignable) : au plus un mort par zone
     burgard_gain: float = 0.0          # px : (mode tasks) préférence ajoutée par zone d'un autre explorateur recouvrante
     burgard_range: float = 300.0       # px : portée du recouvrement (lidar)
-    relay_hold: bool = False           # relais émergent (point d'articulation du réseau radio : je reste sur place, et
-                                       # cut_penalty pour en partir) : désactivé, remplacé plus tard par un vrai rôle relais
-    cut_penalty: float = 250.0         # px : un point d'articulation du réseau radio qui partirait au-delà de comp_link
 
     # ---- plan d'équipe (teamplan.py) : réseau, voies d'exploration, relais, base ---------------------------------
     comp_fresh: int = 30               # pas : état d'un drone assez récent pour le compter dans MON réseau connexe
@@ -174,8 +168,6 @@ class Params:
     blob_max_side: int = 5             # cellules : côté max de sa boîte englobante
     check_near: float = 140.0          # px : amas réglé quand un drone est passé à moins de ça (capteur sémantique
                                        # 200 px, 35 rayons : un blessé y est vu à coup sûr)
-    semantic_cover: bool = False       # couverture par rayons lidar (ca2e965) ; False = disque plein (avant) : les amas
-                                       # suspects collés aux obstacles restaient non couverts -> revisites
 
     # ================================================================================== CONTRÔLE (controller.py, brain)
     v_cruise: float = 4.0              # px/pas (vitesse max théorique ~11 px/pas)
@@ -207,9 +199,7 @@ class Params:
     carry_swing: float = 6.0           # px : en portant, le blessé traîné derrière n'élargit sur les côtés que de son balancement
     carry_tail: float = 30.0           # px : longueur du blessé derrière un porteur (le suivre : écart en plus)
     yield_closing_px: float = 10.0     # px : rapprochement minimal prévu (plus court qu'aujourd'hui d'au moins ça)
-    carry_unblock: bool = True         # porteur bloqué (< 15 px en carry_unblock_steps) par un drone devant : il dégage sa
     carry_unblock_steps: int = 60      # route lui aussi (le passage étroit n'est pas un parking)
-    anon_carrier_follow: bool = True   # sans radio, deux porteurs : le plus loin du centre de secours ralentit et suit
     carry_follow_speed: float = 1.0    # px/pas
     mouth_px: float = 40.0             # px : pas de place pour attendre à moins de ça de l'entrée d'un passage
     yield_sweep_len: float = 150.0     # px : chemin restant d'un drone prioritaire pris en compte
@@ -228,7 +218,6 @@ class Params:
     drop_half: float = 20.0            # px : demi-largeur libre exigée entre la place et la face (drone 14 + blessé, jeu)
     drop_give_up: int = 150            # pas près de ma place (60 px) sans sauvetage : j'en change
     drop_wait: float = 170.0           # px du centre : sans place, j'attends à cette distance
-    yield_eta_tiebreak: bool = True    # priorité égale : le plus près de son but passe d'abord (file des porteurs à la base)
     yield_eta_margin: float = 20.0     # pas : écart d'arrivée en dessous duquel on départage par l'identifiant
     prio_explore_first: bool = True    # l'explorateur passe avant le drone qui va chercher un blessé
     route_agent_cost: bool = False     # routes : surcoût autour des positions / routes annoncées des autres. Non : la route
@@ -238,8 +227,6 @@ class Params:
     lane_cost: float = 3.0             # surcoût par case (coût de base 1, murs jusqu'à +6)
     lane_px: float = 24.0              # px : demi-largeur de la voie d'un porteur
     lane_horizon: int = 300            # pas : routes des porteurs prises en compte
-    traffic_rule: bool = True          # sens de circulation : dans les couloirs et passages « deux » / larges, chacun roule
-                                       # sur la moitié DROITE de son sens de marche (coût de route orienté, même règle partout)
     route_simplify_px: float = 6.0     # px : simplification des routes (Douglas-Peucker), écart maximal au chemin calculé
     map_wall_bias: float = 4.0         # px : la grille (8 px) épaissit chaque mur d'environ une demi-case (couloir de 88 px
                                        # vu à 80) ; ajouté par côté aux largeurs lues sur la carte (voies, croisement possible)
@@ -312,7 +299,6 @@ class Params:
     # ================================================================================== ESTIMATEUR DE POSE (estimator.py)
     gps_meas_sigma: float = 0.7        # bruit blanc résiduel sur le GPS (tout le gros du bruit est dans le biais)
     compass_meas_sigma: float = math.radians(0.7)
-    mask_own_carry: bool = True        # retirer du lidar MON blessé porté (invisible au sémantique) : recalage, carte
     lm_use_with_gps: bool = False      # avec GPS : pas de recalage sur les coins (leur position vient des poses de
                                        # l'essaim, les miennes comprises : compté deux fois, filtre trop confiant)
     landmark_sigma_r: float = 2.5
@@ -336,7 +322,6 @@ class Params:
     vel_model_sigma: float = 5.0
     vel_model_sigma_carry: float = 5.0
     vel_model_sigma_blind: float = 0.4 # odomètre coupé
-    odo_th_coupling: bool = True       # la mesure odométrique (direction du déplacement, bruit 8°) corrige aussi le cap
     shock_vel_var: float = 1.0         # px² : incertitude ajoutée à la vitesse quand l'odomètre contredit le modèle
 
     # ================================================================================== SIMULATEUR (ne pas régler)

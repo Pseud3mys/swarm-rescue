@@ -89,9 +89,9 @@ FLUX_NODES = [
          refs=["brain.Brain._contact"], params=["contact_range"]),
     dict(id="bodies", lane="entree", kind="prep", title="Corps mobiles connus", sub="depuis la mémoire",
          text="Autres drones (position annoncée extrapolée, état de moins de 5 pas ; rayon 20 + 2σ + 1,5 × âge, "
-              "+25 px pour un porteur), blessés libres connus, et MON blessé porté (mask_own_carry). Couvre la "
+              "+25 px pour un porteur), blessés libres connus, et MON blessé porté. Couvre la "
               "portée du lidar au-delà des 200 px du sémantique.",
-         refs=["brain.Brain._bodies"], flags=["mask_own_carry"]),
+         refs=["brain.Brain._bodies"]),
     dict(id="raymask", lane="entree", kind="prep", title="Masque des rayons", sub="rayons tombés sur un corps mobile",
          when="un pas sur deux, lidar présent",
          text="Les rayons qui touchent un drone ou un blessé (vu au sémantique, ou connu en mémoire) ne doivent pas "
@@ -173,7 +173,7 @@ FLUX_NODES = [
          text="Cases passées à moins de check_near d'un drone : moi (si σ < max), et positions et traces annoncées "
               "par tous les autres. Un petit amas « mur » de la taille d'un blessé reste une frontière tant que "
               "personne n'est passé près.",
-         refs=["brain.Brain._mark_near", "brain_world.WorldMixin._cover"], params=["check_near"]),
+         refs=["brain.Brain._mark_near"], params=["check_near"]),
     # ---------------------------------------------------------------- mémoire
     dict(id="gossip_in", lane="memoire", kind="store", title="Réception (gossip)", sub="début de chaque pas",
          text="Paquets reçus fusionnés : états des drones (le plus récent gagne), pistes d'objets et tuiles de carte "
@@ -206,7 +206,7 @@ FLUX_NODES = [
               "planification.",
          refs=["brain.Brain._detect_kills", "brain.Brain._still", "pathing.kill_mask", "pathing.disc_mask",
                "brain_zones.ZonesMixin._alive_at", "brain_zones.ZonesMixin._in_nocom_entry", "brain_zones.ZonesMixin._zlog", "brain_zones.ZonesMixin._zlog_shape"],
-         flags=["kill_detect"], params=["kill_confirm", "kill_radius"]),
+         params=["kill_confirm", "kill_radius"]),
     dict(id="nocom", lane="veille", kind="watch", title="Zones sans radio", sub="passages, entrées, zones, demi-tour",
          when="chaque pas ; changement de comm_ok ; zones tous les 10 pas",
          text="Ma radio coupe / revient : passage = dernière position avec radio, orienté vers l'intérieur (réutilisé "
@@ -218,7 +218,7 @@ FLUX_NODES = [
               "nocom_silent_max pas : plus compté dedans.",
          refs=["brain.Brain._nocom_watch", "zones.entries_of", "zones.group", "zones.in_entry", "zones.route_enters",
                "zones.count_drones", "zones.zone_at", "zones.describe", "zones.on_line"],
-         flags=["nocom_probe"], params=["nocom_probe_max", "nocom_merge_px", "nocom_bubble_r", "nocom_front",
+         params=["nocom_probe_max", "nocom_merge_px", "nocom_bubble_r", "nocom_front",
                                         "nocom_depth", "nocom_margin", "nocom_room", "nocom_cap", "nocom_line_px",
                                         "nocom_silent_max"]),
     dict(id="silences", lane="veille", kind="watch", title="Voisins qui se taisent", sub="suspects → vérification",
@@ -270,9 +270,9 @@ FLUX_NODES = [
               "ma place de départ.",
          refs=["brain.Brain._tasks_assign", "brain_tasks.TasksMixin._search", "brain_avoid.AvoidMixin._lane_cost",
                "brain_avoid.AvoidMixin._grid_params", "tasks.build", "tasks.wounded_id", "tasks.zone_id",
-               "brain.Brain._real_cut", "network.build_network", "network.articulation_points",
+               "network.build_network",
                "brain.Brain._park_spot", "brain.Brain._carrier_routes", "brain.Brain._route_gap"],
-         flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size", "cut_penalty",
+         flags=["alloc_mode==tasks"], params=["wounded_bonus", "frontier_spacing", "zone_size",
                                               "frontier_size_cap", "nocom_cap"], goto="decision"),
     dict(id="plangrid", lane="decision", kind="decide", title="Coûts + Dijkstra", sub="PlanGrid sur la carte fusionnée",
          text="Murs fermés puis gonflés (inflate_cells), zones mortelles bloquées, coût de proximité des murs, inconnu "
@@ -379,7 +379,7 @@ FLUX_NODES = [
                "brain_avoid.AvoidMixin._side_room", "brain_avoid.AvoidMixin._wall_room",
                "brain_avoid._ahead", "brain_avoid._closing", "brain_avoid._track_heading",
                "geom.stop_speed", "geom._closest_on_polyline"],
-         flags=["prio_explore_first", "yield_eta_tiebreak"],
+         flags=["prio_explore_first"],
          params=["yield_horizon", "prudence", "yield_search", "keep_dist", "drop_off", "drop_gap"],
          markers=[{"kind": "ctl", "value": "droite"}, {"kind": "ctl", "value": "esquive"},
                   {"kind": "ctl", "value": "rangé"}, {"kind": "ctl", "value": "file"}]),
@@ -555,16 +555,16 @@ DEC_NODES = [
          refs=["tasks.build", "tasks.verify_spot"], params=["wounded_bonus", "verify_bonus", "frontier_spacing",
                                                              "frontier_size_cap", "nocom_cap"]),
     dict(id="a_pref", lane="alloc", kind="decide", title="Préférences à moi", sub="ne changent pas l'enchère",
-         text="Point d'articulation du réseau qui partirait loin : +cut_penalty / nombre de liens (seulement relay_hold, désactivé). Ma tâche actuelle : "
+         text="Ma tâche actuelle : "
               "−claim_margin (pas de clignotement). Coût d'opportunité et information non transmise : en essai.",
-         refs=["brain.Brain._real_cut"], flags=["opp_cost", "info_cost", "relay_hold"], params=["cut_penalty", "claim_margin"]),
+         flags=["opp_cost", "info_cost"], params=["claim_margin"]),
     dict(id="a_rule", lane="alloc", kind="decide", title="La règle unique", sub="tasks.mine",
          text="Libre → à moi. Je la tiens → je la garde si (mon coût, mon id) < (enchère, id) du meilleur autre. Je ne "
               "la tiens pas → il faut battre son enchère de claim_margin. Blessé, dépose, suivi engagent : je les "
               "essaie en premier.",
          refs=["tasks.mine", "tasks.claims"]),
     dict(id="a_idle", lane="alloc", kind="decide", title="Rien à prendre", sub="tasks-idle",
-         text="Garé à ma place de départ (IDLE). Relais émergent (rester sur place) : seulement relay_hold, désactivé.",
+         text="Garé à ma place de départ (IDLE).",
          markers=[{"kind": "src", "value": "tasks-idle"}]),
     dict(id="a_conflict", lane="alloc", kind="decide", title="Battu au consensus", sub="tous les 3 pas",
          text="Attendre un contrôle (3 pas), puis la suivante LIBRE de ma liste, sans recalcul.",
@@ -644,7 +644,7 @@ CTL_NODES = [
     dict(id="c_watch", lane="secu", kind="control", title="Regarder l'épave", sub="_watch_until",
          text="Épave possible en vue, pas encore confirmée : arrêt (sauf en portant)."),
     dict(id="c_probe", lane="secu", kind="control", title="Ressortir (zone sans radio)", sub="_probe « out »",
-         text="Direction imposée vers 30 px avant l'entrée, jusqu'à retrouver la radio.", flags=["nocom_probe"]),
+         text="Direction imposée vers 30 px avant l'entrée, jusqu'à retrouver la radio."),
     dict(id="c_caution", lane="secu", kind="control", title="Ralentir / reculer", sub="épave, kill_mask",
          text="Épave possible devant à < 150 px : vitesse selon la distance. kill_mask à 20 px : recul ; à 40-60 px : "
               "× 0,4."),

@@ -109,7 +109,7 @@ class AvoidMixin:
         """L'autre passe-t-il avant moi ?"""
         if other_prio != my_prio:
             return other_prio > my_prio
-        if self.p.yield_eta_tiebreak and abs(my_eta - other_eta) > self.p.yield_eta_margin:
+        if abs(my_eta - other_eta) > self.p.yield_eta_margin:
             return other_eta < my_eta                          # le plus près de son but passe d'abord (file à la base)
         return other_id < self.me
 
@@ -189,7 +189,7 @@ class AvoidMixin:
         rp = self.planner.rescue_point()
         # je porte et je n'avance plus (bloqué par un drone devant moi) : je lui laisse le passage moi aussi, en quittant
         # ma propre route (son couloir = ma route : il veut passer par là)
-        blocked = f.carrying and p.carry_unblock and self._carry_blocked(t, pose)
+        blocked = f.carrying and self._carry_blocked(t, pose)
         out = []
         fresh = self._radio_positions(t)                       # drones connus par message (les vus en double : ignorés)
         self._pass, self._cross_cap = [], None
@@ -246,7 +246,7 @@ class AvoidMixin:
             seg = path[1] - path[0] if len(path) > 1 else np.zeros(2)
             their_dir = seg / float(np.linalg.norm(seg)) if float(np.linalg.norm(seg)) > 1e-6 else None
             meet(a.origin, ap, their_dir, k_hit, sep, va, path, i_lower)
-        if f.carrying and (p.anon_carrier_follow or blocked):
+        if f.carrying:
             self._anon_carriers(t, pose, f, fresh, mine, blocked, out)
         # ---- drones vus sans message (zone sans radio)
         carried = self._carried_seen(pose, f)
@@ -427,7 +427,7 @@ class AvoidMixin:
         """Je porte, drones vus sans message. Un autre PORTEUR (son blessé vu collé à lui, plus près de lui que de moi)
         tout près et plus près que moi du centre de secours : je ralentis et le suis (carry_follow_speed) ; les deux
         voient la même chose, un seul suit (sinon les deux porteurs, qui ne cèdent jamais, roulaient collés).
-        Bloqué (carry_unblock) par un drone vu devant moi : je dégage ma route comme avec la radio."""
+        Bloqué (carry_unblock_steps) par un drone vu devant moi : je dégage ma route comme avec la radio."""
         p = self.p
         rp = self.planner.rescue_point()
         md = self._my_dir(pose)
@@ -440,7 +440,7 @@ class AvoidMixin:
                 key = ("vu", int(round(tr.pos[0] / 50)), int(round(tr.pos[1] / 50)))
                 out.append((0, key, mine, self._contact_dist(True) + p.lat_margin, np.array(tr.pos, float), p.v_carry))
                 continue
-            if not p.anon_carrier_follow or rp is None:
+            if rp is None:
                 continue
             his = _is_carrier(tr, grasped, pose.pos)
             if his and float(np.linalg.norm(tr.pos - rp)) < float(np.linalg.norm(pose.pos - rp)):

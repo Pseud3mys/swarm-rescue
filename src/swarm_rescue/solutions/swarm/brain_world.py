@@ -4,7 +4,6 @@ Méthodes de Brain (brain.py), déplacées telles quelles : elles utilisent l'é
 from __future__ import annotations
 import math
 import numpy as np
-from .gridmap import FREE_THR
 from .schema import MissionKind, ObjKind, ObjState
 
 
@@ -47,7 +46,7 @@ class WorldMixin:
         for o in self.world.objects_view(ObjKind.WOUNDED):
             if o.state == ObjState.SEEN:
                 out.append((o.pos, 14.0 + 2.0 * o.sigma))
-        if self.p.mask_own_carry and self._was_carrying and self._carry_bearing is not None:
+        if self._was_carrying and self._carry_bearing is not None:
             # MON blessé porté : invisible au sémantique (saisi) et absent des corps connus -> ses points lidar (20-37 px)
             # servaient de murs au recalage et à ma carte
             pose = self.ekf.pose()
@@ -133,20 +132,9 @@ class WorldMixin:
                 keep[k] = n
         self._vanish = keep
 
-    def _cover(self, cells, tt: int) -> None:
-        """Couverture sémantique (couche bas niveau, une seule pour tous) : cases vues par le capteur sémantique ->
-        world.near (vue au moins une fois) et world.seen_t (dernier pas où elle a été vue). Lue par pathing.frontiers
-        (amas suspects), topo.annotate (ancienneté des régions), brain_tasks._search (blessés mobiles)."""
-        self._mark_near(None, tt)                     # crée les couches au premier appel
-        if cells is None:
-            return
-        ix, iy = cells
-        self.world.near[ix, iy] = True
-        self.world.seen_t[ix, iy] = np.maximum(self.world.seen_t[ix, iy], tt)
-
     def _mark_near(self, xy, tt: int = 0) -> None:
-        """Couverture approchée d'un AUTRE drone (sa position annoncée, sa trace) : disque de check_near limité aux
-        cases libres connues (pas les murs) ; sans ligne de vue (inconnue), contrairement à la mienne (_cover, lidar).
+        """Couverture sémantique approchée (ma position, celles et les traces annoncées des autres) : disque plein de rayon
+        check_near -> world.near (vue au moins une fois) et world.seen_t (dernier pas où elle a été vue).
         Un amas suspect ainsi couvert est réglé (cf. PlanGrid.frontiers)."""
         m = self.world.map
         if self.world.near is None:
@@ -156,15 +144,11 @@ class WorldMixin:
             g = np.arange(-k, k + 1)
             gx, gy = np.meshgrid(g, g, indexing="ij")
             self._disc = (gx * gx + gy * gy) * m.res ** 2 <= self.p.check_near ** 2
-        if xy is None:
-            return
         k = self._disc.shape[0] // 2
         ix, iy = m.world_to_cell(np.asarray(xy, float))
         cx, cy = int(ix[0]), int(iy[0])
         x0, x1, y0, y1 = max(cx - k, 0), min(cx + k + 1, m.W), max(cy - k, 0), min(cy + k + 1, m.H)
         dk = self._disc[x0 - cx + k:x1 - cx + k, y0 - cy + k:y1 - cy + k]
-        if self.p.semantic_cover:
-            dk = dk & (m.view()[x0:x1, y0:y1] <= FREE_THR)
         self.world.near[x0:x1, y0:y1] |= dk
         st = self.world.seen_t[x0:x1, y0:y1]
         st[dk] = np.maximum(st[dk], tt)

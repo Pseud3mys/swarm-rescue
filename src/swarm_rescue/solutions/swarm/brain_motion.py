@@ -291,7 +291,7 @@ class MotionMixin:
                 prev=getattr(self, "_kp_topo", None), root_xy=home)
             self._narrow = (t, nar)
             self.world.chokes = chokes
-            lane = (nar == keypoints.TWO) | (nar == keypoints.WIDE)  # sens de circulation (pathing, traffic_rule)
+            lane = (nar == keypoints.TWO) | (nar == keypoints.WIDE)  # sens de circulation (pathing._lanes)
             topo = self._kp_topo
             if topo is not None and topo.labels.shape == lane.shape:
                 cor = [r.rid for r in topo.regions.values() if r.is_axis]   # couloirs

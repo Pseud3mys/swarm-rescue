@@ -18,7 +18,6 @@ import numpy as np
 
 from .comms import Gossip, GossipConfig, extract_packets
 from . import tasks as tasks_mod
-from .network import articulation_points, build_network
 from .config import Params
 from .controller import PathFollower
 from .estimator import PoseEKF
@@ -27,7 +26,7 @@ from .landmarks import LandmarkTracker
 from .missions import MissionPlanner
 from . import traffic
 from .pathing import PlanGrid, extra_cost_from_agents
-from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic, semantic_coverage
+from .perception import ScanIntegrator, dynamic_ray_mask, observe_semantic
 from .scanmatch import ScanMatcher
 from .schema import Command, Mission, MissionKind, ObjKind, ObjState, Packet, Route, SensorFrame
 from .teamplan import TeamPlanner
@@ -104,7 +103,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self._narrow = None                      # (pas, masque des cellules « un drone ») : voie unique
         self._lost_t = None                      # pas où ma tâche a été vue perdue (reprise au contrôle suivant)
         self._task_list = self._task_grid = self._task_rgrid = None
-        self._task_cut = False
         self._last_int = None                    # (x, y, cap, t) du dernier scan intégré à la carte
         self._carry_key = None
         self._pending_drop = None      # (clé de piste, échéance, instant de dépose)
@@ -140,7 +138,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         self._drop_release = False      # le lâcher en cours est une dépose volontaire devant une porte
         self._take_full = False         # DROP pris par le meneur sur un blessé proche : après la saisie, sauvetage complet
         self._last_explore = -10 ** 9
-        self._cover_mask = None         # rayons lidar masqués (corps mobiles) du pas : couverture sémantique
         self._disc = None               # disque de rayon check_near (cf. _mark_near)
         self._lane = None               # dernière cible d'exploration (voie reprise après une dépose devant une porte)
         self._shift = None              # blessé que je déplace hors de mon passage : {t0, target, task} (brain_shift)
@@ -190,8 +187,7 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
         if not f.carrying:
             self._slot, self._slot_n = None, 0
         lap("suivi_drones")
-        if p.kill_detect:                            # à chaque pas : une épave doit être reconnue avant qu'on y arrive
-            self._detect_kills(t, pose, f)
+        self._detect_kills(t, pose, f)               # à chaque pas : une épave doit être reconnue avant qu'on y arrive
         self._nocom_watch(t, pose, f)
         lap("zones")
         if t % 20 == 0:
@@ -208,7 +204,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
             self._home_xy = pose.pos.copy()
         if f.lidar is not None and t % 2 == 0:       # un scan sur deux suffit (on bouge de < 5 px par pas)
             mask = dynamic_ray_mask(f.lidar, f.angles, f.semantic, pose, self._bodies(t))
-            self._cover_mask = mask                  # rayons sur un corps mobile : la couverture s'arrête devant
             # recalage sur la carte AVANT d'y graver ce scan. Le modèle de mouvement de l'EKF tient le cap à ~0,1°/pas :
             # se recaler sur SA carte (dont l'orientation garde le biais de boussole de son passé) le dégradait (mesuré).
             # Seuls cas utiles : la carte des AUTRES drones (indépendante, tous les sm_pose_period pas : coût), et, sans
@@ -228,11 +223,8 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
                     self._last_int = (pose.x, pose.y, pose.theta, t)
             lap("carte_lidar")
         if t % 2 == 0:                                # amas suspects réglés par moi et mon réseau (cf. pathing)
-            if pose.sigma < p.max_pose_sigma_for_mapping:   # ma couverture : ce que le sémantique a vu (lidar)
-                if p.semantic_cover:
-                    self._cover(semantic_coverage(w.map, pose, f.lidar, f.angles, self._cover_mask, p.check_near), t)
-                else:                                     # disque plein (comportement d avant ca2e965)
-                    self._mark_near(pose.pos, t)
+            if pose.sigma < p.max_pose_sigma_for_mapping:   # ma couverture : disque plein de rayon check_near
+                self._mark_near(pose.pos, t)
                 if t % 10 == 0:
                     self._trail.append((t, float(pose.x), float(pose.y)))
             # positions des AUTRES, de tout l'essaim et quel que soit l'âge de l'état : sa position et sa trace récente
@@ -367,13 +359,6 @@ class Brain(WorldMixin, TasksMixin, ZonesMixin, MotionMixin, AvoidMixin, DropMix
     # ------------------------------------------------------------------ tâches à un seul élu (tasks.py)
     def _my_task(self) -> tuple:
         return tasks_mod.task_of(self.mission, self.world, self.p.zone_size)
-
-    def _real_cut(self, t) -> set:
-        """Points d'articulation de mon réseau radio RÉEL : liens entendus (heard) dans des états de moins de `lease`
-        pas (le réseau deviné de teamplan.component est faux dans 2 plans sur 3)."""
-        net = build_network(self.world, t, fresh=self.p.lease, link_range=0.0)
-        comp = next((c for c in net.components() if self.me in c), {self.me})
-        return articulation_points(net, comp)
 
     def _agent_cost(self, t, pose, carrying: bool = False, route: bool = True):
         """Surcoût de planification autour des autres drones (route_avoid_radius > 0 : seulement les proches et récents),
