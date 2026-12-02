@@ -24,6 +24,8 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from video import even, open_video  # noqa: E402
 from swarm_rescue.solutions.debug_view import _DEAD, _ROLE  # noqa: E402  (conventions de l'écran de debug)
 
 ROLE = {k.name: (letter, rgb[::-1], label) for k, (letter, rgb, label) in _ROLE.items()}   # RVB -> BGR (OpenCV)
@@ -199,10 +201,9 @@ def main():
         side = np.vstack([pan, leg])
         hh = max(img.shape[0], side.shape[0])                  # même hauteur : on complète en blanc
         pad = lambda m: np.vstack([m, np.full((hh - m.shape[0], m.shape[1], 3), 255, np.uint8)])
-        frame = np.hstack([pad(img), pad(side)])
+        frame = np.ascontiguousarray(even(np.hstack([pad(img), pad(side)])))
         if vw is None:
-            fourcc = "mp4v" if out.endswith(".mp4") else "MJPG"
-            vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*fourcc), a.fps, (frame.shape[1], frame.shape[0]))
+            vw = open_video(os.path.splitext(out)[0], (frame.shape[1], frame.shape[0]), a.fps)
         vw.write(frame)
     if vw is not None:
         vw.release()
