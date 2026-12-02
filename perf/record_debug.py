@@ -72,6 +72,21 @@ def _bb_collect(BB, drones, t, a) -> None:
         if b0 is not None:
             BB["maps"].append(np.clip(b0.world.map.view(), -127, 127).astype(np.int8))
             BB["maps_t"].append(t)
+        if getattr(a, "bb_maps_all", False):           # carte de CHAQUE drone + son vecteur de versions de carte
+            V, K = [], []                              # (retard de carte : known[o] d'un drone < known[o] de l'origine o)
+            for d in drones:
+                b = getattr(d, "_brain", None)
+                if b is None or d.is_dead or d.removed:
+                    V.append(None)
+                    K.append(np.full(16, -1, np.int64))
+                    continue
+                V.append(np.clip(b.world.map.view(), -127, 127).astype(np.int8))
+                K.append(np.asarray(b.world.map.known, np.int64)[:16])
+            shp = next((v.shape for v in V if v is not None), None)
+            if shp is not None:
+                BB["maps_all"].append(np.stack([v if v is not None else np.zeros(shp, np.int8) for v in V]))
+                BB["known_all"].append(np.stack(K))
+                BB["maps_all_t"].append(t)
 
 
 def _bb_save(BB, path) -> None:
@@ -98,6 +113,10 @@ def _bb_save(BB, path) -> None:
         shp = min(m.shape[0] for m in BB["maps"]), min(m.shape[1] for m in BB["maps"])
         out["map_d0"] = np.stack([m[:shp[0], :shp[1]] for m in BB["maps"]])
         out["map_t"] = np.array(BB["maps_t"], np.int32)
+    if BB.get("maps_all"):                             # --bb-maps-all : (instantané, drone, ix, iy), (instantané, drone, origine)
+        out["maps_all"] = np.stack(BB["maps_all"])
+        out["known_all"] = np.stack(BB["known_all"])
+        out["maps_all_t"] = np.array(BB["maps_all_t"], np.int32)
     np.savez_compressed(path, **out)
 
 
@@ -130,6 +149,11 @@ def main():
     ap.add_argument("--bb", action="store_true", help="boîte noire : état interne de chaque drone à chaque pas (bb_*.npz)")
     ap.add_argument("--bb-lidar", type=int, default=5, help="lidar complet tous les N pas (0 = jamais)")
     ap.add_argument("--bb-map", type=int, default=250, help="carte de D0 tous les N pas (0 = jamais)")
+    ap.add_argument("--bb-maps-all", action="store_true", help="boîte noire : carte et versions de carte de CHAQUE "
+                    "drone aux mêmes pas que --bb-map (retard / divergence des cartes entre drones)")
+    ap.add_argument("--comm-range", type=float, default=-1.0,
+                    help="portée radio des drones en px (simulateur : 250) ; 0 = infinie (tous reliés, sauf dans une "
+                         "zone sans radio : l'enlever de --zones pour un réseau toujours connecté) ; -1 = inchangée")
     ap.add_argument("--out", default="debug_export/videos")
     a = ap.parse_args()
     os.environ["SWARM_DEBUG"] = "0"
@@ -160,6 +184,9 @@ def main():
     pyglet.options.dpi_scaling = "real"
 
     the_map = find_map(a.map)(drone_type=SwarmDrone, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
+    if a.comm_range >= 0.0:                            # essai : portée radio modifiée (None = infinie, communicator.py)
+        for d in the_map.drones:
+            d.communicator._transmission_range = a.comm_range or None
     OFF_STEPS, OFF_WALL = the_map._max_timestep_limit, the_map._max_walltime_limit   # limites officielles (score)
     if a.steps > 0:                                    # 0 : limite de la carte (fin de partie)
         the_map._max_timestep_limit = a.steps
@@ -174,7 +201,8 @@ def main():
         sc, pr, st = SM.compute_score(rescued, explo, health, full_t if full_t else OFF_STEPS)
         return dict(final=round(sc, 2), rescued_pct=round(pr, 1), explo=round(explo, 1), health_ret=round(health, 1),
                     time_score=round(st, 1))
-    BB = {"rows": [], "lidar": [], "lidar_t": [], "maps": [], "maps_t": []}
+    BB = {"rows": [], "lidar": [], "lidar_t": [], "maps": [], "maps_t": [], "maps_all": [], "known_all": [],
+          "maps_all_t": []}
     TM = {"wall": 0.0, "steps": [], "drones": [], "parts": {}, "prev": None, "t_out": None, "cut": None}
     em = the_map.explored_map
     upd0 = em.update_drones
@@ -406,6 +434,7 @@ def main():
                    score=official(int(gui._rescued_number), em.score() * 100.0,
                                   the_map.compute_score_health_returned() * 100.0, gui._full_rescue_timestep),
                    official_limits=dict(steps=OFF_STEPS, walltime=OFF_WALL),
+                   comm_range=a.comm_range,
                    walltime_cut=TM["cut"],
                    timing=_timing(TM),
                    unshared_max=[int(getattr(getattr(d, "_brain", None), "unshared_max", 0)) for d in the_map.drones])
