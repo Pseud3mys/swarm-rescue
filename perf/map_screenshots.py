@@ -53,6 +53,9 @@ def main():
     zones = () if a.no_zones else (ZoneType.NO_COM_ZONE, ZoneType.NO_GPS_ZONE, ZoneType.KILL_ZONE)
     maps = all_maps()
     names = a.maps or sorted(maps)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import test_maps                                       # cartes de test de perf/ : seulement si on les nomme
+    maps.update({n: getattr(test_maps, n) for n in names if n not in maps and hasattr(test_maps, n)})
     for name in names:
         try:
             the_map = maps[name](drone_type=MyDroneMotionless, zones_config=zones, seed=0)
