@@ -102,3 +102,23 @@ carte dans `debug_export/reference/points.md`. Moyenne des 4 cartes (écart au v
 - Entre versions du modèle : 0,1 point au plus. Gagner 3 % sur le dernier sauvé vaut 0,1 à 0,2 point.
 - F02 : 85,5 au mieux (blessé inatteignable, pas de vitesse) ; le vrai agent y est à 85,2.
 - Limite : colonne « sauvés » du modèle sur F02 affichée 19 / 19 (les points comptent bien 20).
+
+## 6 drones (2026-12-04) : `python perf/tableau_points.py --drones 6 --versions V0 V1 V5 V6 --var V1:lpt=1 V6:lpt=1`
+Modèle seul, radio 250, 3 graines ; détail dans `debug_export/reference/points_6dr.md`. Vidéos (graine 0) V1 et V6 :
+`debug_export/modele_optimal/videos/6_drones/`.
+
+| version | total (points) | dernier sauvé moyen (pas) |
+|---|---|---|
+| V0 | 91,6 | 4132 |
+| V1 | 91,7 | 4045 |
+| V5 | 91,7 | 4073 |
+| V6 (loin d'abord) | **91,8** | **3932** |
+| V1 + lpt | 91,4 | 4301 (F02 : un blessé non sauvé, limite atteinte) |
+| V6 + lpt | 91,7 | 3936 |
+
+- Loin d'abord (V6) est la meilleure version à 6 drones comme à 10 (dernier sauvé -113 pas contre V1), surtout F02 et F01.
+- `lpt` (porteur : le plus lointain d'abord) : moins bon. Le dernier ramené d'un porteur ne dépend pas de l'ordre de ses
+  courses (somme des courses) ; partir vers le plus lointain fait perdre le blessé « sur le chemin » (aller-retour complet
+  plus tard). Et le dernier sauvé n'attend pas de porteur (attente 0) : il dépend de sa découverte, pas du transport.
+  Loin d'abord sert à l'exploration, pas au transport. Option gardée (`lpt=0`).
+- F02 à 6 drones : dernier sauvé 6200 à 6700 pour une limite de 7200 ; peu de marge.

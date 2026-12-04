@@ -44,7 +44,7 @@ def job(a):
     s = sorted(r["saved"].values())
     c = cost(ar, r, nd=nd)
     return dict(cost=c, last=s[-1] if len(s) == len(ar.wounded) else 1.2 * ar.limit,   # non sauvé : 1,2 x la limite (comme cost)
-                 mean=float(np.mean(s)) if s else None, n=len(s), nw=len(ar.wounded),
+                 mean=float(np.mean(s)) if s else None, n=len(s), nw=len(ar.wounded), nwt=len(ar.wounded) + len(ar.lost),
                 parts=r.get("parts", {}), dern=r.get("dern", {}), coh=r.get("coh", {}),
                 bound=borne(ar, nd)[0], tfound=max(r["found"].values()) if r["found"] else None, t97=r["t97"], dead=r["dead"],
                 score=r["score"], pts=r.get("pts"), limit=ar.limit, rescues=s, idle=r["share"].get("IDLE", 0) + r["share"].get("RELAY", 0),

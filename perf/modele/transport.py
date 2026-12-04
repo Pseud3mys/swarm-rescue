@@ -54,7 +54,15 @@ def ordonnancer(P, M, jobs, cu=None, E=1, interdit=(), nreal=None):
     nr = nreal if nreal is not None else len(M)
     interdit = set(interdit)
 
-    def seq(m, S):                                      # d'abord celui qui économise le plus de détour, puis les plus courts
+    lpt = p.get("lpt")
+
+    def seq(m, S):
+        """Ordre des courses d'un porteur. Défaut : d'abord celui qui économise le plus de détour, puis les plus courts.
+        lpt : le blessé en cours s'il y en a un, puis les plus longs d'abord (seule la première course est exécutée :
+        c'est elle qui compte)."""
+        if lpt:
+            cur = M[m][4]
+            return ([cur] if cur in S else []) + sorted((q for q in S if q != cur), key=lambda q: -pj[q])
         f = min(S, key=lambda q: first[m, q] - pj[q])
         return [f] + sorted((q for q in S if q != f), key=pj.get)
 

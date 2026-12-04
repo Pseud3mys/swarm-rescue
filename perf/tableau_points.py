@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--drones", type=int, default=10)
     ap.add_argument("--run", help="dossier des journaux du vrai agent (défaut : le plus récent par carte)")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--sans-vrai", action="store_true", help="sans le vrai agent (d'office si --drones n'est pas 10)")
     a = ap.parse_args()
     os.chdir(ROOT)
     p0 = charger()
@@ -72,39 +73,48 @@ def main():
             R[nom, court] = dict(pts={q: float(np.mean([o["pts"][q] for o in L])) for q in POSTES},
                                  total=float(np.mean([o["score"] for o in L])),
                                  dernier=float(np.mean([o["last"] for o in L])),
-                                 sauves=f"{np.mean([o['n'] for o in L]):.1f}/{L[0]['nw']}")
-    V = {court: vrai(court, a.run) for court, _ in CARTES}
-
-    lignes = [f"# Points du score officiel : modèle (radio 250, {a.drones} drones, {a.seeds} graines) contre vrai agent", ""]
-    tete = "| carte | qui | " + " | ".join(NOMS[q] for q in POSTES) + " | total | dernier sauvé (pas) | sauvés |"
-    sep = "|" + "---|" * (len(POSTES) + 5)
-    lignes += [tete, sep]
+                                 sauves=f"{np.mean([o['n'] for o in L]):.1f}/{L[0]['nwt']}")
+    avec_vrai = not a.sans_vrai and a.drones == 10
+    V = {court: vrai(court, a.run) if avec_vrai else None for court, _ in CARTES}
     noms = [n for n, _ in regles]
+    ok = [c for c, _ in CARTES if V[c]] if any(V.values()) else [c for c, _ in CARTES]
+    ref = "vrai agent" if any(V.values()) else noms[0]
+
+    titre = "contre vrai agent" if any(V.values()) else "(modèle seul)"
+    lignes = [f"# Points du score officiel : modèle radio 250, {a.drones} drones, {a.seeds} graines {titre}", ""]
+    lignes += ["| carte | qui | " + " | ".join(NOMS[q] for q in POSTES) + " | total | dernier sauvé (pas) | sauvés |",
+               "|" + "---|" * (len(POSTES) + 5)]
     for court, _ in CARTES:
         rows = [(n, R[n, court]) for n in noms] + ([("vrai agent", V[court])] if V[court] else [])
         for n, r in rows:
             lignes.append(f"| {court} | {n} | " + " | ".join(f"{r['pts'][q]:.1f}" for q in POSTES)
                           + f" | **{r['total']:.1f}** | {r['dernier']:.0f} | {r['sauves']} |")
-    lignes += ["", "## Moyenne des 4 cartes, et écart au vrai agent (points)", "",
-               "| qui | " + " | ".join(NOMS[q] for q in POSTES) + " | total |", "|" + "---|" * (len(POSTES) + 2)]
-    ok = [c for c, _ in CARTES if V[c]]
-    moy = {n: {q: np.mean([R[n, c]["pts"][q] for c in ok]) for q in POSTES} for n in noms}
-    moy["vrai agent"] = {q: np.mean([V[c]["pts"][q] for c in ok]) for q in POSTES}
+    moy = {n: dict({q: np.mean([R[n, c]["pts"][q] for c in ok]) for q in POSTES},
+                   d=np.mean([R[n, c]["dernier"] for c in ok])) for n in noms}
+    if any(V.values()):
+        moy["vrai agent"] = dict({q: np.mean([V[c]["pts"][q] for c in ok]) for q in POSTES},
+                                 d=np.mean([V[c]["dernier"] for c in ok]))
+    lignes += ["", f"## Moyenne des cartes, et écart à {ref} (points ; pas pour le dernier sauvé)", "",
+               "| qui | " + " | ".join(NOMS[q] for q in POSTES) + " | total | dernier sauvé moyen |",
+               "|" + "---|" * (len(POSTES) + 3)]
     for n, m in moy.items():
-        tot = sum(m.values())
-        if n == "vrai agent":
-            lignes.append(f"| {n} | " + " | ".join(f"{m[q]:.1f}" for q in POSTES) + f" | **{tot:.1f}** |")
+        tot = sum(m[q] for q in POSTES)
+        if n == ref:
+            lignes.append(f"| {n} | " + " | ".join(f"{m[q]:.1f}" for q in POSTES) + f" | **{tot:.1f}** | {m['d']:.0f} |")
         else:
-            d = {q: m[q] - moy["vrai agent"][q] for q in POSTES}
+            d = {q: m[q] - moy[ref][q] for q in POSTES + ["d"]}
             lignes.append(f"| {n} | " + " | ".join(f"{m[q]:.1f} ({d[q]:+.1f})" for q in POSTES)
-                          + f" | **{tot:.1f}** ({sum(d.values()):+.1f}) |")
-    lignes += ["", "Journaux du vrai agent : " + ", ".join(V[c]["source"] for c in ok), "",
-               "Santé du modèle = drones vivants (ni dégâts ni zone de retour). Modèle de F01 et F03 sans zones."]
+                          + f" | **{tot:.1f}** ({sum(d[q] for q in POSTES):+.1f}) | {m['d']:.0f} ({d['d']:+.0f}) |")
+    if any(V.values()):
+        lignes += ["", "Journaux du vrai agent : " + ", ".join(V[c]["source"] for c in ok)]
+    lignes += ["", "Santé du modèle = drones vivants (ni dégâts ni zone de retour). Modèle de F01 et F03 sans zones. "
+               "Blessés inatteignables du modèle comptés non sauvés (F02 n° 6)."]
     txt = "\n".join(lignes)
     print(txt)
     os.makedirs("debug_export/reference", exist_ok=True)
-    open("debug_export/reference/points.md", "w", encoding="utf-8").write(txt + "\n")
-
+    out = f"debug_export/reference/points{'' if a.drones == 10 else f'_{a.drones}dr'}.md"
+    open(out, "w", encoding="utf-8").write(txt + "\n")
+    print(f"\nécrit {out}")
 
 if __name__ == "__main__":
     main()
