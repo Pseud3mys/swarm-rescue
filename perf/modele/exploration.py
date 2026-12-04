@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .monde import dist
+from .monde import dist, field
 
 K3 = np.ones((3, 3), np.uint8)
 
@@ -163,4 +163,40 @@ def postes(P, g, free):
         link.append(c)
         cand.remove(c)
         cur = [min(x, dist(ar, c, e)) for x, e in zip(cur, Ex)]
+    return out
+
+
+def suiveurs(P, g, free):
+    """V3 : un drone libre se place derrière un explorateur, en retrait de recul px sur son chemin vers la base (à portée
+    radio de lui quand il atteint sa cible) ; d'abord derrière celui qui a le plus d'inconnu devant lui (cases inconnues
+    de la branche au-delà de sa cible, dans l'arbre des plus courts chemins depuis la base), pas derrière celui qui
+    finit une impasse. Quand l'explorateur trouve un blessé, le suiveur est le porteur le plus proche : l'exploration
+    continue. -> [(drone, case)] ; un suiveur par explorateur, branches de moins de smin cases ignorées."""
+    ar, p, t, i0 = P.ar, P.p, P.t, g[0]
+    unk = ar.reach & ~P.seen[i0]
+    ex = {}
+    for j in range(P.nd):
+        a = P.last[i0][j]
+        if j in P.dead or a[2] != "EXPLORE" or (j not in g and t - a[0] > 600):
+            continue
+        c = P.tgt[j] if j in g else a[3]
+        if c in ex.values():
+            continue
+        ex[j] = c
+    rank = []
+    for j, c in ex.items():
+        d = field(ar, c)[0]
+        n = int((unk & np.isfinite(d) & (ar.bdist[c] + d <= ar.bdist + 24.0)).sum())
+        if n >= p["smin"]:
+            rank.append((n, j, c))
+    out, free = [], list(free)
+    for n, j, c in sorted(rank, reverse=True):
+        if not free:
+            break
+        x = c
+        while ar.bpred[x] >= 0 and ar.bdist[c] - ar.bdist[x] < p["recul"]:
+            x = int(ar.bpred[x])
+        i = min(free, key=lambda i: dist(ar, P.pos[i], x))
+        free.remove(i)
+        out.append((i, x))
     return out

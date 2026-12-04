@@ -1,24 +1,46 @@
-"""Une décision de groupe radio (horizon glissant : seul ce qui commence maintenant est exécuté)."""
+"""Une décision de groupe radio (horizon glissant : seul ce qui commence maintenant est exécuté). Même enchaînement pour
+toutes les versions (reglages.VERSIONS) ; une version ne fait qu'activer ou non certaines étapes.
+
+  0. navettes et messagers revenus (rencontre faite ou manquée)
+  1. prédiction des absents (leur règle rejouée : trajectoires, ce qu'ils verront)         si pred, nav ou tb
+  2. transport : ordonnancement des blessés connus ; avec tb, chemin critique, absents comme porteurs futurs et
+     engagements (seul le groupe responsable d'un blessé laissé peut le confier)
+  3. exploration : frontières réparties (hongrois, profondeur d'abord) ; avec pred, sans celles qu'un absent aura vues
+  4. mise à jour (nav) : des drones restés libres vont rejoindre les absents qui ignorent un blessé ou vont vers une zone
+     déjà explorée (rencontre au plus tôt avec leur trajectoire prédite) ; avec pred, les autres drones libres vont
+     rejoindre les absents dont on a les plus vieilles nouvelles (échange de cartes)
+  5. position : suiveurs derrière les explorateurs les plus prometteurs (suiv), puis postes sur les chemins vers la base
+  6. le reste rentre à la base
+"""
 from __future__ import annotations
 
 from . import navette, prediction
-from .exploration import explorer, postes
+from .exploration import explorer, postes, suiveurs
 from .monde import dist
 from .transport import transport
 
 
 def decide(P, g):
-    """navettes revenues -> 1. transport -> prédiction des absents -> 2. exploration -> navettes -> 3. postes."""
     p = P.p
-    if p.get("nav"):
+    if p.get("nav") or p.get("tb"):
         navette.revenues(P, g)
-    transport(P, g)
-    pred = prediction.predire(P, g) if (p.get("pred") or p.get("nav")) else None
+    pred = prediction.predire(P, g) if (p.get("pred") or p.get("nav") or p.get("tb")) else None
+    transport(P, g, pred)
     rest, _ = explorer(P, g, pred[0] if pred is not None and p.get("pred") else None)
     if p.get("nav"):
-        rest = navette.lancer(P, g, rest, pred)
-    pl = postes(P, g, rest)
+        while rest:                                     # plusieurs mises à jour possibles, une par absent
+            n = len(rest)
+            rest = navette.lancer(P, g, rest, pred)
+            if len(rest) == n:
+                break
     st, tgt, pos = P.st, P.tgt, P.pos
+    if p.get("suiv"):
+        for i, c in suiveurs(P, g, rest):
+            st[i], tgt[i], P.q_of[i] = "RELAY", c, None
+            rest.remove(i)
+    if p.get("nav") and p.get("pred"):                  # frontières couvertes par des absents : aller les rejoindre
+        rest = navette.rejoindre(P, g, rest, pred)
+    pl = postes(P, g, rest)
     while pl and rest:
         c, i = min(((c, i) for c in pl for i in rest), key=lambda x: dist(P.ar, pos[x[1]], x[0]))
         pl.remove(c)

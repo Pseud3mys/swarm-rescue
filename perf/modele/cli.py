@@ -3,6 +3,7 @@ mêmes informations que l'agent. Mêmes réglages sur toutes les cartes (modele/
 
     python perf/modele_ref.py compare [cartes...] [--range 250 1e6] [--drones 10 6] [--seeds 3] [--var pred=1 "nav=1,ww=800"]
                                      [--sans-ancien]
+    python perf/modele_ref.py compare --versions V0 V1 V2 V3 [--drones 10 6] [--range 250 1e6] --sans-ancien
     python perf/modele_ref.py cherche [--n 48]           # petite recherche des réglages communs (4 cartes, radio 250)
     python perf/modele_ref.py video MapFinal_2025_26_02+zones [--range 250] [--var nav=1]
     python perf/modele_ref.py log MapFinal_2025_26_02+zones [--range 250] [--seed 0] [--var nav=1] [--modele ancien]
@@ -25,7 +26,7 @@ from reference import ROOT, marks
 from .dessin import video
 from .monde import Logger, arena, borne, cost
 from .partie import PARTS, run
-from .reglages import BOUNDS, FICHIER, MAPS, P0, charger
+from .reglages import BOUNDS, FICHIER, MAPS, P0, VERSIONS, charger
 
 _A = {}
 
@@ -148,6 +149,8 @@ def main():
     ap.add_argument("--modele", choices=["ref", "ancien"], default="ref", help="log : quel modèle")
     ap.add_argument("--seed", type=int, default=0, help="log, video : graine")
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--versions", nargs="*", default=[], help=f"versions du modèle à comparer : {', '.join(VERSIONS)}"
+                    " (video, log : la première)")
     ap.add_argument("--var", nargs="*", default=[], help="variantes de la référence, ex. pred=1 ou 'nav=1,ww=800' (video, log : la première)")
     ap.add_argument("--sans-ancien", action="store_true", help="compare : sans l'ancien modèle")
     a = ap.parse_args()
@@ -156,9 +159,11 @@ def main():
     maps = a.maps or MAPS
     for m in maps:
         arena(m)
+    if a.cmd in ("log", "video") and a.versions:
+        p = dict(p, **VERSIONS[a.versions[0]])
     if a.cmd in ("log", "video") and a.var:
         p = variante(p, a.var[0])
-    tag = ("_" + a.var[0].replace(",", "_").replace("=", "")) if a.var else ""
+    tag = ("_" + a.versions[0] if a.versions else "") + (("_" + a.var[0].replace(",", "_").replace("=", "")) if a.var else "")
     if a.cmd == "log":
         ar, g = arena(maps[0]), (a.range or [250.0])[0]
         rn = "inf" if g > 1e5 else int(g)
@@ -196,7 +201,11 @@ def main():
             compare(ex, maps, [("référence", "ref", q), ("ancien modèle (profondeur)", "old", E.RULES["postes + profondeur"])],
                     [250.0], [100 + s for s in range(a.seeds)])
             return
-        rules = [("référence", "ref", p)] + [(f"réf. {v}", "ref", variante(p, v)) for v in a.var]
+        if a.versions:
+            rules = [(v, "ref", dict(p, **VERSIONS[v])) for v in a.versions]
+            rules += [(f"{a.versions[0]} {v}", "ref", variante(rules[0][2], v)) for v in a.var]
+        else:
+            rules = [("référence", "ref", p)] + [(f"réf. {v}", "ref", variante(p, v)) for v in a.var]
         if not a.sans_ancien:
             rules.append(("ancien modèle (profondeur)", "old", E.RULES["postes + profondeur"]))
         compare(ex, maps, rules, a.range or [250.0, 1e6], list(range(a.seeds)), a.drones)

@@ -51,7 +51,7 @@ class Partie:
         self.laissees = []                                  # frontières laissées : (cases inconnues, pas d'arrivée prévu)
         self.share, self.t97, self.gkey, self.t, self.tlast = collections.Counter(), None, None, 0, None
         self.nr = int(Z.reach.sum())
-        self.know = bool(p.get("pred") or p.get("nav"))
+        self.know = bool(p.get("pred") or p.get("nav") or p.get("tb"))
         if self.know:
             self.ks = np.zeros((nd, nd, self.N), bool)
             self.kw = np.zeros((nd, nd, self.nw), bool)
@@ -63,6 +63,8 @@ class Partie:
         self.aff = {}                                       # blessé -> (porteur, pas où il est parti le chercher)
         self.coh = collections.Counter()
         self.finder = {}                                    # blessé -> drone qui l'a trouvé
+        self.own_id = np.full((nd, self.nw), -1)            # tb=1 : groupe responsable d'un blessé laissé (un de ses drones)
+        self.own_t = np.full((nd, self.nw), np.inf)         #        et depuis quand (le plus ancien l'emporte)
         self.nn, self.ne = np.zeros(nd), np.zeros(nd)       # cases nouvelles (pour lui) et pas passés à explorer, par drone
         self.wcell = set(self.W)
 
@@ -92,6 +94,10 @@ class Partie:
             for i in g:
                 last[i][i] = (t, self.pos[i], self.st[i], self.tgt[i], self.q_of[i])
             if len(g) > 1:
+                k = np.argmin(self.own_t[g], 0)                 # responsable : le plus ancien engagement connu
+                ar_ = np.arange(self.nw)
+                self.own_id[g] = self.own_id[g][k, ar_]
+                self.own_t[g] = self.own_t[g][k, ar_]
                 self.seen[g] = self.seen[g].any(0)
                 self.stat[g] = self.stat[g].max(0)
                 self.gone[g] = self.gone[g].any(0)

@@ -11,8 +11,9 @@ Temps par blessé (tb=1) : la pénalité opp est remplacée par le chemin critiq
     la fin des blessés connus (cet ordonnancement)  et  la fin des blessés pas encore trouvés
         Cu = maintenant + cases inconnues / (r x E) + retour depuis les zones lointaines
 Prendre un explorateur pour un transport de durée D (mission + retour à sa zone) repousse Cu de D / E. Les coéquipiers
-hors contact sont des machines « absentes » : libres à la base quand l'information leur parviendra (lv x distance du
-groupe à la base / v0) ; un blessé qui leur revient est laissé (l'explorateur continue, l'information suivra).
+hors contact sont des machines « absentes », libres quand l'information leur parviendra : à la rencontre au plus tôt
+d'un messager du groupe avec leur trajectoire prédite (le détour du messager compte comme une mission), sinon au contact
+naturel (lnat pas). Un blessé confié à un absent est laissé ; son messager part (NAVETTE), les autres continuent.
 L'objectif devient  max(fin des connus, Cu + somme des D / E) + wm x fin moyenne.
 """
 from __future__ import annotations
@@ -41,14 +42,17 @@ def chemin_critique(P, g):
     return t + U / (r * E) + ret, E
 
 
-def ordonnancer(P, M, jobs, cu=None, E=1):
-    """M : [(drone ou None = absent, libre à, lieu ou None = base, pénalité, blessé actuel, retour à sa zone ou None)] ;
+def ordonnancer(P, M, jobs, cu=None, E=1, interdit=(), nreal=None):
+    """M : [(drone ou None = absent, libre à, lieu ou None = base, pénalité, blessé actuel, retour à sa zone ou None,
+    messager ou None)] ;
     renvoie la file de chaque machine. cu : fin des inconnus (tb=1)."""
     ar, p, W, v1, v2, t = P.ar, P.p, P.W, P.v1, P.v2, P.t
     bd = {q: float(ar.bdist[W[q]]) for q in jobs}
     pj = {q: bd[q] / v1 + bd[q] / v2 + 2 * HAND for q in jobs}            # aller-retour depuis la base (pas)
     first = {(m, q): (bd[q] if loc is None else dist(ar, loc, W[q])) / v1 + bd[q] / v2 + 2 * HAND
-             - (p["keep"] / v1 if q == cur else 0.0) for m, (_, _, loc, _, cur, _) in enumerate(M) for q in jobs}
+             - (p["keep"] / v1 if q == cur else 0.0) for m, (_, _, loc, _, cur, *_) in enumerate(M) for q in jobs}
+    nr = nreal if nreal is not None else len(M)
+    interdit = set(interdit)
 
     def seq(m, S):                                      # d'abord celui qui économise le plus de détour, puis les plus courts
         f = min(S, key=lambda q: first[m, q] - pj[q])
@@ -57,6 +61,8 @@ def ordonnancer(P, M, jobs, cu=None, E=1):
     def mach(m, S):                                     # (fin, somme des fins, pénalité)
         if not S:
             return (-np.inf, 0.0, 0.0)
+        if m >= nr and interdit.intersection(S):         # un blessé engagé ne repart pas chez un absent
+            return (1e9, 1e9 * len(S), 0.0)
         o = seq(m, S)
         c = M[m][1] + first[m, o[0]]
         s = c
@@ -64,7 +70,9 @@ def ordonnancer(P, M, jobs, cu=None, E=1):
             c += pj[q]
             s += c
         if cu is not None:                              # explorateur pris : l'exploration est retardée de D / E
-            back = M[m][5]
+            back, ms = M[m][5], M[m][6]
+            if ms is not None:                          # absent : le détour du messager
+                return (c, s, ms[4] / E)
             return (c, s, (c - t + back) / E if back is not None else 0.0)
         return (c, s, M[m][3])
 
@@ -118,7 +126,49 @@ def ordonnancer(P, M, jobs, cu=None, E=1):
     return [seq(m, S) if S else [] for m, S in enumerate(A)]
 
 
-def transport(P, g):
+def absents(P, g, pred):
+    """Machines « absentes » (tb=1) : un coéquipier hors contact est un porteur libre quand l'information lui parviendra.
+      abs=0 (V1)  quand un drone du groupe aurait rejoint la base : distance du groupe à la base / v0 ;
+      abs=1 (V2)  au contact naturel prévu (un point de sa trajectoire prédite à portée de la position ou de la cible d'un
+                  drone du groupe), ou plus tôt par un messager (rencontre au plus tôt avec sa trajectoire, détour compté
+                  s'il explorait) ; sans trajectoire prédite : pas de machine.
+    -> [(j, (None, libre à, lieu, 0, None, None, messager ou None))] ; messager = (m, j, case, pas prévu, détour)."""
+    ar, t, p = P.ar, P.t, P.p
+    out = []
+    alive = [j for j in range(P.nd) if j not in g and j not in P.dead and not any(x[0] == j for x in P.nav.values())]
+    if not p.get("abs"):
+        L = min(float(ar.bdist[P.pos[i]]) for i in g) / P.v0
+        return [(j, (None, t + L, None, 0.0, None, None, None)) for j in alive]
+    traj = pred[1] if pred is not None else {}
+    cands = [m for m in g if P.st[m] in ("EXPLORE", "IDLE", "RELAY")]
+    pts = np.array([ar.px[c] for i in g for c in (P.pos[i], P.tgt[i])], float)
+    for j in alive:
+        T = [x for x in traj.get(j, []) if x[1] >= t]
+        if not T:
+            continue
+        nat = next(((c, tau) for c, tau in T
+                    if (np.hypot(*(pts - ar.px[c]).T) <= P.rng).any()), None)
+        best = None
+        for c, tau in T:
+            for m in cands:
+                arr = t + dist(ar, P.pos[m], c) / P.v1
+                if arr <= tau + 20:
+                    d = 2 * (arr - t) if P.st[m] == "EXPLORE" else 0.0
+                    if best is None or arr + d < best[0]:
+                        best = (arr + d, arr, m, c, tau, d)
+        sj = P.last[g[0]][j][2]
+        porte = sj in ("CARRY", "GOTO_WOUNDED")
+        if nat is not None and (best is None or nat[1] <= best[0]):
+            c, tau = nat
+            out.append((j, (None, max(tau, T[-1][1]) if porte else tau, None if porte else c, 0.0, None, None, None)))
+        elif best is not None:
+            _, arr, m, c, tau, d = best
+            out.append((j, (None, max(arr, T[-1][1]) if porte else arr, None if porte else c, 0.0, None, None,
+                            (m, j, c, tau, d))))
+    return out
+
+
+def transport(P, g, pred=None):
     ar, p, st, t = P.ar, P.p, P.st, P.t
     i0 = g[0]
     away = [P.last[i0][j] for j in range(P.nd) if j not in g]
@@ -137,20 +187,41 @@ def transport(P, g):
         if st[i] == "NAVETTE":
             continue
         if st[i] == "CARRY":
-            M.append((i, max(P.busy[i], t) + float(ar.bdist[P.pos[i]]) / P.v2 + HAND, None, 0.0, None, None))
+            M.append((i, max(P.busy[i], t) + float(ar.bdist[P.pos[i]]) / P.v2 + HAND, None, 0.0, None, None, None))
         else:
             ex = st[i] == "EXPLORE"
             pen = p["opp"] * float(ar.bdist[P.tgt[i]]) / P.v0 if ex and not tb else 0.0
             back = float(ar.bdist[P.tgt[i]]) / P.v0 if ex else None
-            M.append((i, max(P.busy[i], t), P.pos[i], pen, P.q_of[i] if st[i] == "GOTO_WOUNDED" else None, back))
+            M.append((i, max(P.busy[i], t), P.pos[i], pen, P.q_of[i] if st[i] == "GOTO_WOUNDED" else None, back, None))
     if not M:
         return
+    msg, nreal = {}, len(M)
     if tb:                                              # les absents : porteurs quand l'information leur parviendra
-        L = p["lv"] * min(float(ar.bdist[P.pos[i]]) for i in g) / P.v0
-        n_abs = sum(1 for j in range(P.nd) if j not in g and j not in P.dead)
-        M += [(None, t + L, None, 0.0, None, None)] * n_abs
-    for (i, *_), S in zip(M, ordonnancer(P, M, jobs, cu, E)):
-        if i is None or st[i] == "CARRY":
+        for j, mach in absents(P, g, pred):
+            msg[len(M)] = mach[6]
+            M.append(mach)
+    interdit = set()
+    if p.get("eng"):                                    # engagement : seul le groupe responsable confie, et une fois
+        interdit = {q for q in jobs if P.own_id[i0, q] >= 0 and P.own_id[i0, q] not in g}
+    order = ordonnancer(P, M, jobs, cu, E, interdit=interdit, nreal=nreal)
+    if p.get("eng"):
+        for k in range(nreal, len(M)):
+            for q in order[k]:
+                if P.own_id[i0, q] < 0:
+                    P.own_id[g, q], P.own_t[g, q] = i0, t
+                    P.stats["blessé confié à un absent"] += 1
+    used = {i for (i, *_), S in zip(M, order) if i is not None and S}
+    sent = set()
+    for k, S in enumerate(order):                       # un blessé confié à un absent : son messager part
+        if S and msg.get(k) is not None:
+            m, j, c, tau, _ = msg[k]
+            if m not in used and m not in sent and st[m] != "CARRY":
+                st[m], P.tgt[m], P.q_of[m] = "NAVETTE", c, None
+                P.nav[m] = (j, c, tau)
+                sent.add(m)
+                P.stats["messager : départ"] += 1
+    for (i, *_), S in zip(M, order):
+        if i is None or st[i] in ("CARRY", "NAVETTE"):
             continue
         if S:
             st[i], P.tgt[i], P.q_of[i] = "GOTO_WOUNDED", P.W[S[0]], S[0]

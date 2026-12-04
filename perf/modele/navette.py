@@ -86,3 +86,33 @@ def lancer(P, g, rest, pred):
     P.nav[m] = (j, c, tau)
     P.stats["navette : départ"] += 1
     return [x for x in rest if x != m]
+
+
+def rejoindre(P, g, rest, pred):
+    """V2 : un drone resté libre (frontières couvertes par des absents) va à la rencontre de l'absent dont on a les plus
+    vieilles nouvelles, au plus tôt sur sa trajectoire prédite : il rapporte sa carte et lui donne la nôtre. Un drone par
+    absent. -> drones restés libres."""
+    ar, t, i0 = P.ar, P.t, g[0]
+    traj = pred[1] if pred is not None else {}
+    dest = {x[0] for x in P.nav.values()}
+    absents = sorted((j for j in traj if j not in dest and j not in P.dead), key=lambda j: P.last[i0][j][0])
+    rest = list(rest)
+    for j in absents:
+        if not rest:
+            break
+        best = None
+        for c, tau in (x for x in traj[j] if x[1] >= t):
+            for m in rest:
+                arr = t + dist(ar, P.pos[m], c) / P.v1
+                if arr <= tau + 20 and (best is None or arr < best[0]):
+                    best = (arr, m, c, tau)
+            if best is not None:
+                break
+        if best is None:
+            continue
+        _, m, c, tau = best
+        P.st[m], P.tgt[m], P.q_of[m] = "NAVETTE", c, None
+        P.nav[m] = (j, c, tau)
+        P.stats["rejoindre un absent"] += 1
+        rest.remove(m)
+    return rest

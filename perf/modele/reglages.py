@@ -22,7 +22,12 @@ trouvés (chemin critique), au lieu de la pénalité opp :
                      des distances à la base des cases inconnues) ; r = cases découvertes par pas d'exploration, mesuré
                      pendant la partie (a priori r0, poids rw pas)
   un explorateur pris pour un transport repousse cette fin de (sa mission + retour à sa zone) / explorateurs
-  les absents sont des porteurs disponibles quand l'information leur parviendra : lv x (distance du groupe à la base) / v0
+  abs     absents (machines « absentes ») : 0 = libres quand un drone du groupe aurait rejoint la base ; 1 = au contact
+          naturel prévu sur leur trajectoire prédite, ou plus tôt par un MESSAGER (son détour compte s'il explorait)
+  eng     engagement : un blessé laissé appartient au groupe qui l'a confié ; un autre groupe ne peut pas le relancer
+Position (exploration.suiveurs)
+  suiv    un drone libre se place à recul px derrière l'explorateur qui a le plus d'inconnu devant lui (branche d'au
+          moins smin cases) : il porte ce que l'explorateur trouve
 Navette (navette.py)
   nav     0 / 1 ; ww : valeur d'un blessé orphelin porté à un drone qui peut le prendre (pas) ; wc : poids du trajet
           inutile évité (vers un faux front) ; nmin : gain net minimal ; nmax : navettes en route à la fois ;
@@ -36,7 +41,18 @@ P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=
           link=150.0, pmin=150.0, own=0, oback=250.0, ohold=600.0, omarg=200.0,
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
-          tb=0, r0=10.0, rw=50.0, lq=0.8, lv=1.0)
+          tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, eng=0, suiv=0, smin=60, recul=150.0)
+# Versions : chacune est un modèle complet (mêmes étapes, decision.py), chaque version ajoute un principe à la précédente.
+VERSIONS = {
+    "V0": dict(),                                           # référence : pénalité opp, frontières, postes
+    "V0-sans-profondeur": dict(dfs=0.0),                    # contrôle : le biais de profondeur sert-il ?
+    "V1": dict(tb=1),                                       # chemin critique (fin des connus contre fin des inconnus)
+    "V2": dict(tb=1, abs=1, eng=1, pred=1, nav=1, nmin=0.0, nmax=4),   # plan partagé : engagements, contact prévu,
+                                                            # messager, frontières couvertes laissées, mises à jour
+    "V3": dict(tb=1, abs=1, eng=1, pred=1, nav=1, nmin=0.0, nmax=4, suiv=1),   # + suiveurs derrière les explorateurs
+    "V3-sans-filtre": dict(tb=1, abs=1, eng=1, pred=0, nav=1, nmin=0.0, nmax=4, suiv=1),   # contrôle : V3 sans laisser
+                                                            # les frontières prévues couvertes par des absents
+}
 BOUNDS = dict(opp=(0, 2), wm=(0, 1.5), dfs=(0, 3), gs=(0, 12), sp=(40, 300), xc=(500, 5000), lost=(0, 600), hold=(10, 1200),
               pmin=(0, 600))
 FICHIER = "debug_export/reference/ref_reglage.json"
