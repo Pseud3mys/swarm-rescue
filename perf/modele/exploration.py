@@ -1,0 +1,166 @@
+"""2. Exploration (frontières, affectation hongroise en profondeur) et 3. postes."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from .monde import dist
+
+K3 = np.ones((3, 3), np.uint8)
+
+
+def frontieres(ar, s):
+    """Frontières de la carte s : (case centrale, nombre de cases) par groupe de cases connues au bord de l'inconnu."""
+    a, u = (s & ar.reach).reshape(ar.nx, ar.ny), (ar.reach & ~s).reshape(ar.nx, ar.ny)
+    if not u.any():
+        return []
+    f = (a & (cv2.dilate(u.astype(np.uint8), K3) > 0)).astype(np.uint8)
+    n, lab = cv2.connectedComponents(f)
+    if n <= 1:
+        return []
+    lab = lab.ravel()
+    idx = np.flatnonzero(lab)                           # cases de frontière, dans l'ordre
+    L = lab[idx]
+    cnt = np.bincount(L, minlength=n)
+    ij = ar.ij[idx].astype(np.float64)
+    cen = np.stack([np.bincount(L, ij[:, 0], n), np.bincount(L, ij[:, 1], n)], 1) / np.maximum(cnt, 1)[:, None]
+    d = ((ij - cen[L]) ** 2).sum(1)
+    o = np.lexsort((d, L))                              # par groupe, la case la plus proche du centre (la 1re à égalité)
+    _, k = np.unique(L[o], return_index=True)
+    big, small = [], []
+    for c, lb in zip(idx[o[k]], L[o[k]]):
+        (big if cnt[lb] >= 3 else small).append((int(c), int(cnt[lb])))
+    return big or small
+
+
+def taches(P, g, vu=None):
+    """Tâches d'exploration du groupe : frontières (fusionnées à moins de sp px) et ronds à confirmer : [(case, bonus)].
+    vu (pred=2) : les frontières sont prises au bord de ma carte + ce que les absents auront vu (prediction.py)."""
+    ar, p, t, i0 = P.ar, P.p, P.t, g[0]
+    away = [P.last[i0][j] for j in range(P.nd) if j not in g]
+    carte = P.seen[i0] if vu is None else P.seen[i0] | (vu < np.inf)
+    F = []
+    for c, n in sorted(frontieres(ar, carte), key=lambda x: -x[1]):
+        if p["lost"] and any(a[2] == "EXPLORE" and t - a[0] < p["hold"] and dist(ar, c, a[3]) < p["lost"] for a in away):
+            continue                                        # un drone perdu de vue l'explore sans doute
+        if all(dist(ar, c, k) >= p["sp"] for k, _ in F):
+            F.append((c, -p["gs"] * min(n, 30)))
+    F += [(P.W[q], -p["conf"]) for q in range(P.nw) if P.stat[i0, q] == 1 and not P.gone[i0, q] and q not in P.taken]
+    return F
+
+
+def branches(P, g):
+    """Prise de branche (essai) : (racine, dernière cible) des explorateurs hors contact récents."""
+    ar, p, i0 = P.ar, P.p, g[0]
+    out = []
+    if p.get("own"):
+        for j in range(P.nd):
+            a = P.last[i0][j]
+            if j not in g and a[2] == "EXPLORE" and P.t - a[0] < p["ohold"]:
+                c = root = a[3]
+                while ar.bpred[root] >= 0 and ar.bdist[c] - ar.bdist[root] < p["oback"]:
+                    root = int(ar.bpred[root])
+                out.append((root, c))
+    return out
+
+
+def deja_vu(P, g, F, vu):
+    """Pour chaque tâche : pas où un coéquipier hors contact en aura vu la part pq des cases inconnues (inf : personne)."""
+    ar, i0 = P.ar, g[0]
+    unk = (P.ar.reach & ~P.seen[i0]).reshape(ar.nx, ar.ny)
+    V = vu.reshape(ar.nx, ar.ny)
+    out = []
+    for c, _ in F:
+        a, b = ar.ij[c]
+        sl = (slice(max(a - 3, 0), a + 4), slice(max(b - 3, 0), b + 4))
+        x = V[sl][unk[sl]]
+        out.append(float(np.quantile(x, P.p["pq"])) if len(x) else np.inf)
+    return out
+
+
+def explorer(P, g, vu=None):
+    """Affectation hongroise drones libres x tâches ; renvoie (drones sans tâche, tâches)."""
+    ar, p, st, pos, tgt = P.ar, P.p, P.st, P.pos, P.tgt
+    cand = [i for i in g if st[i] not in ("GOTO_WOUNDED", "CARRY", "NAVETTE")]
+    if not cand:
+        return [], []
+    redirige = vu is not None and P.p.get("pred") == 2
+    F = taches(P, g, vu if redirige else None)
+    claims = branches(P, g)
+
+    def owner_d(c):
+        """Distance de l'explorateur qui tient la branche de c à c (inf : branche libre)."""
+        b = float(ar.bdist[c])
+        return min((dist(ar, k, c) for r, k in claims
+                    if b >= ar.bdist[r] and dist(ar, r, c) <= b - float(ar.bdist[r]) + 40.0), default=np.inf)
+    od = [owner_d(c) for c, _ in F]
+    dv = deja_vu(P, g, F, vu) if vu is not None and not redirige else [np.inf] * len(F)
+    if not F:
+        for i in cand:
+            if st[i] == "EXPLORE":
+                st[i] = "IDLE"
+        return cand, F
+
+    def back(i, c, d):
+        return max(0.0, 0.5 * (float(ar.bdist[pos[i]]) - float(ar.bdist[c]) + d))
+    C = np.full((len(cand), len(F) + len(cand)), np.inf)
+    for a, i in enumerate(cand):
+        for b, (c, x) in enumerate(F):
+            d = dist(ar, pos[i], c)
+            if d > od[b] - p["omarg"]:                  # branche d'un autre, et je n'en suis pas nettement plus près
+                continue
+            if dv[b] <= P.t + d / P.v0:                 # un coéquipier hors contact l'aura vue avant mon arrivée
+                P.stats["frontière laissée (prévue vue)"] += 1
+                if len(P.laissees) < 3000:
+                    ar_, (u, v) = ar, ar.ij[c]
+                    unk = (ar_.reach & ~P.seen[g[0]]).reshape(ar_.nx, ar_.ny)
+                    sl = (slice(max(u - 3, 0), u + 4), slice(max(v - 3, 0), v + 4))
+                    idx = np.arange(ar_.nx * ar_.ny).reshape(ar_.nx, ar_.ny)[sl][unk[sl]]
+                    P.laissees.append((idx, P.t + d / P.v0))
+                continue
+            C[a, b] = d + p["dfs"] * back(i, c, d) + x - (p["keep"] if st[i] == "EXPLORE" and dist(ar, tgt[i], c) < 60 else 0.0)
+        C[a, len(F) + a] = p["xc"]                      # ne pas explorer
+    C[~np.isfinite(C)] = 1e12
+    rows, cols = linear_sum_assignment(C)
+    rest = []
+    for a, b in zip(rows, cols):
+        i = cand[a]
+        if b < len(F):
+            st[i], tgt[i], P.q_of[i] = "EXPLORE", F[b][0], None
+        else:
+            rest.append(i)
+    return rest, F
+
+
+def postes(P, g, free):
+    """Places des drones libres : sur les chemins explorateurs -> base, le plus utile d'abord (raccourcit les futurs
+    va-chercher et prolonge la radio)."""
+    ar, p, t, k = P.ar, P.p, P.t, P.last[g[0]]
+    Ex = [k[j][3] for j in range(P.nd) if k[j][2] == "EXPLORE" and t - k[j][0] < 600]
+    cand = []
+    for e in Ex:
+        c, nxt = e, 80.0
+        while ar.bpred[c] >= 0:
+            c = int(ar.bpred[c])
+            if ar.bdist[e] - ar.bdist[c] >= nxt:
+                cand.append(c)
+                nxt += 100.0
+    cur, out, link = [float(ar.bdist[e]) for e in Ex], [], [P.starts[0]]
+    while cand and len(out) < len(free):
+        best = None
+        for c in cand:
+            G = sum(max(0.0, x - dist(ar, c, e)) for x, e in zip(cur, Ex))
+            dl = min(np.hypot(*(ar.px[c] - ar.px[a])) for a in link)
+            if p["link"] and 100 < dl <= 230:
+                G += p["link"]
+            if best is None or G > best[0]:
+                best = (G, c)
+        if best[0] < p["pmin"]:
+            break
+        c = best[1]
+        out.append(c)
+        link.append(c)
+        cand.remove(c)
+        cur = [min(x, dist(ar, c, e)) for x, e in zip(cur, Ex)]
+    return out

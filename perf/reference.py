@@ -142,16 +142,16 @@ class Arena:
         return self._v[c, rng]
 
 
-def transport(ar, v, iters=20000, seed=0):
-    """Modèle A : allers-retours indépendants, ND drones identiques (plus longs d'abord, puis échanges)."""
+def transport(ar, v, iters=20000, seed=0, nd=ND):
+    """Modèle A : allers-retours indépendants, nd drones identiques (plus longs d'abord, puis échanges)."""
     tr = np.array([ar.bdist[c] / v[1] + ar.bdist[c] / v[2] + 2 * HAND for _, c, _ in ar.wounded])
     S = lambda L: float(sum(tr[j] for j in L))
-    load = [[] for _ in range(ND)]
+    load = [[] for _ in range(nd)]
     for i in np.argsort(-tr):
         min(load, key=S).append(int(i))
     rng = np.random.default_rng(seed)
     for _ in range(iters):
-        a, b = max(range(ND), key=lambda k: S(load[k])), int(rng.integers(ND))
+        a, b = max(range(nd), key=lambda k: S(load[k])), int(rng.integers(nd))
         if a == b or not load[a]:
             continue
         A, B, j = list(load[a]), list(load[b]), int(rng.integers(len(load[b]) + 1))
@@ -162,7 +162,7 @@ def transport(ar, v, iters=20000, seed=0):
         if max(S(A), S(B)) < max(S(load[a]), S(load[b])) - 1e-9:
             load[a], load[b] = A, B
     ends = sorted(float(e) for L in load for e in np.cumsum(sorted(tr[j] for j in L)))
-    return tr, ends, max(float(tr.max()), float(tr.sum()) / ND), [sorted(L, key=lambda j: tr[j]) for L in load]
+    return tr, ends, max(float(tr.max()), float(tr.sum()) / nd), [sorted(L, key=lambda j: tr[j]) for L in load]
 
 
 def viewpoints(ar):

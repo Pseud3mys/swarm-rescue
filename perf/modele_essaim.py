@@ -3,9 +3,10 @@ Arena : vrais murs, vrais chemins, lidar 300 px, sémantique 130 px, trajectoire
 
     python perf/modele_essaim.py compare [cartes...] [--range 250]     # règles de base x radio 250 / infinie
     python perf/modele_essaim.py cherche --n 60 [--test cartes...]     # cherche UN réglage commun, vérifié sur d'autres cartes
-    python perf/modele_essaim.py video MapFinal_2025_26_02 --regle postes [--out x.mp4]     # vidéo, couleurs du debug
+    python perf/modele_essaim.py video MapFinal_2025_26_02 [--regle "postes + profondeur"] [--out x.mp4]     # vidéo, couleurs du debug
     python perf/modele_essaim.py transport MapFinal_2025_26_02     # vidéo du transport seul (tout connu au départ)
-(« Carte+zones » : zone mortelle connue et contournée. Les zones sans radio et sans GPS n'existent pas dans ce modèle.
+(« Carte+zones » : zone mortelle inconnue au départ ; le premier drone qui y entre meurt, et dès lors tout l'essaim la connaît
+ et la contourne (aucune vérification). Les zones sans radio et sans GPS n'existent pas dans ce modèle.
  --regle : un nom de RULES ou un .json)
 
 Chaque drone n'a que SA carte, SES blessés connus, et la dernière position / mission connue des autres. Les drones reliés
@@ -19,6 +20,15 @@ Réglages (tous en px sauf indication) :
   sp      deux explorateurs à moins de sp : un seul           lost, hold  zone visée par un drone perdu de vue : surcoût, durée (pas)
   post    0 attente à la base, 1 postes près des explorateurs   link   bonus d'un poste qui prolonge la radio
   pmin    gain minimal pour quitter la base
+  dfs     exploration en profondeur : surcoût par px de retour vers la base (la carte vue comme l'arbre des plus courts
+          chemins depuis la base ; un explorateur finit sa branche avant de remonter vers une autre)
+  opp     coût d'opportunité (opp_cost de l'agent, 0 ou 1) : un blessé coûte en plus à un explorateur le trajet base -> sa
+          zone à explorer (il devra y revenir) ; 0 pour un drone sans exploration en cours. 2 : pas de surcoût si
+          l'autre solution (drone libre du groupe, ou drone parti de la base) coûte plus que mon détour
+  ow      opp_cost corrigé (docs/paquet_A.md § 4.3) : l'explorateur ne laisse le blessé que si un drone libre ou posté
+          de son groupe en est à moins de ow px ; 0 : pas de condition
+Pas de mission VERIFY (vérifier un voisin tué) : une mort est connue de tous aussitôt. Un rond vu au lidar est confirmé par
+un explorateur qui va le voir de près (mission EXPLORE).
 """
 from __future__ import annotations
 
@@ -39,9 +49,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import reference as R  # noqa: E402
 from reference import DT, HAND, ND, RES, ROOT, SEM, SPEED, marks  # noqa: E402
 
-CACHE = os.path.join(ROOT, "debug_export", "reference", "cache")
+from modele.monde import CACHE, Logger, arena, cost, dist, field, path, score  # noqa: E402,F401  (pièces communes)
+from modele.dessin import video  # noqa: E402,F401
 TRAIN = ["MapMedium02+zones", "MapFinal_2025_26_01", "MapFinal_2025_26_02+zones", "MapFinal_2025_26_03"]
-BASE = dict(bw=640.0, far=0.0, xw=0.0, gs=4.0, sp=60.0, lost=0.0, hold=10.0, post=0, link=0.0, pmin=150.0)
+BASE = dict(bw=640.0, far=0.0, xw=0.0, gs=4.0, sp=60.0, lost=0.0, hold=10.0, post=0, link=0.0, pmin=150.0, dfs=0.0, opp=0, ow=0.0)
 RULES = {
     "actuel": BASE,                                                          # le plus proche de l'agent d'aujourd'hui
     "postes": dict(BASE, post=1, link=150.0),
@@ -49,57 +60,26 @@ RULES = {
     "postes + explorateur continue": dict(BASE, post=1, link=150.0, far=0.5, xw=600.0),
     "postes + continue vraiment": dict(BASE, bw=0.0, post=1, link=150.0, far=0.3, xw=800.0, sp=120.0),
     "postes + continue vraiment + perdus": dict(BASE, bw=0.0, post=1, link=150.0, far=0.3, xw=800.0, sp=120.0, lost=600.0, hold=600.0),
+    "postes + profondeur": dict(BASE, post=1, link=150.0, dfs=1.0),
+    "postes + profondeur forte": dict(BASE, post=1, link=150.0, dfs=3.0),
+    "profondeur + opp_cost": dict(BASE, post=1, link=150.0, dfs=1.0, opp=1),
+    "profondeur + opp_cost corrigé": dict(BASE, post=1, link=150.0, dfs=1.0, opp=1, ow=600.0),
+    "profondeur + opp_cost comparé": dict(BASE, post=1, link=150.0, dfs=1.0, opp=2),
 }
-BOUNDS = dict(bw=(0, 1500), far=(0, 1.2), xw=(0, 1500), gs=(0, 15), sp=(40, 350), lost=(0, 1500), hold=(10, 1500), link=(0, 600), pmin=(0, 500))
+BOUNDS = dict(bw=(0, 1500), far=(0, 1.2), xw=(0, 1500), gs=(0, 15), sp=(40, 350), lost=(0, 1500), hold=(10, 1500), link=(0, 600), pmin=(0, 500), dfs=(0, 5), ow=(0, 1500))
 
 
-def arena(name):
-    """Arena + distances entre points d'un réseau de 32 px (gardées sur disque : le calcul prend quelques dizaines de s)."""
-    f = os.path.join(CACHE, name.replace("+", "_") + ".pkl")
-    if os.path.exists(f):
-        with open(f, "rb") as h:
-            ar = pickle.load(h)
-    else:
-        cls, zones = name.split("+")[0], name.endswith("+zones")
-        ar = R.Arena(cls, zones)
-        ar.name = name
-        reach = np.flatnonzero(ar.reach)
-        lat = reach[~(ar.ij[reach] % 4).any(1)]
-        d, _, src = dijkstra(ar.g, directed=False, indices=lat, return_predecessors=True, min_only=True)
-        num = np.full(ar.nx * ar.ny, -1)
-        num[lat] = np.arange(len(lat))
-        ar.latt = np.where(src >= 0, num[np.maximum(src, 0)], -1).astype(np.int32)      # case -> point du réseau
-        ar.ldist = np.concatenate([dijkstra(ar.g, directed=False, indices=lat[k:k + 100])[:, lat].astype(np.float32)
-                                   for k in range(0, len(lat), 100)])
-        ar._f, ar._v = {}, {}
-        os.makedirs(CACHE, exist_ok=True)
-        with open(f, "wb") as h:
-            pickle.dump(ar, h)
-    ar._f = collections.OrderedDict()
-    return ar
-
-
-def dist(ar, a, b):
-    """Distance de chemin approchée (réseau de 32 px)."""
-    d = float(ar.ldist[ar.latt[a], ar.latt[b]])
-    return d if d > 0 else float(np.hypot(*(ar.px[a] - ar.px[b])))
-
-
-def field(ar, c):
-    f = ar.field(c)
-    ar._f.move_to_end(c)
-    if len(ar._f) > 150:
-        ar._f.popitem(last=False)
-    return f
-
-
-def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
+def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None, log=None):
     """Une partie. rec : liste remplie d'images (position, mission, cible, chemin...) pour la vidéo."""
-    N, nw = ar.nx * ar.ny, len(ar.wounded)
+    Z = ar                                                  # la vraie carte (zone mortelle contournée)
+    if getattr(ar, "open", None) is not None:
+        ar = ar.open                                        # ce que l'essaim croit : pas de zone, jusqu'à la première mort
+    N, nw = Z.nx * Z.ny, len(Z.wounded)
     jit = 1.0 + 0.04 * np.random.default_rng(seed).standard_normal(ND)       # chaque drone un peu plus ou moins rapide
-    W = [c for _, c, _ in ar.wounded]
+    W = [c for _, c, _ in Z.wounded]
     near = [np.isin(np.arange(N), ar.see(c, SEM)) for c in W]
     pos, st, tgt, q_of = list(ar.starts), ["IDLE"] * ND, list(ar.starts), [None] * ND
+    dead, lostw, tdead = set(), set(), []                   # morts, blessés perdus avec leur porteur
     acc, busy, trav = [0.0] * ND, [0] * ND, [0.0] * ND
     seen = np.zeros((ND, N), bool)                          # carte de chaque drone
     stat = np.zeros((ND, nw), int)                          # 0 inconnu, 1 rond vu au lidar, 2 confirmé
@@ -108,13 +88,16 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
     taken, found, saved = {}, {}, {}
     world, dup, fresh = np.zeros(N, bool), 0, 0
     share, ngr, tcov, gkey, t = collections.Counter(), [], None, None, 0
-    reach, nr = ar.reach, int(ar.reach.sum())
+    nr = int(Z.reach.sum())
+    hd = Z.reach & (Z.ij[:, 0] >= Z.nx // 2) & (Z.ij[:, 1] < Z.ny // 2)     # coin haut droit (image : y vers le bas)
+    nhd, thd = int(hd.sum()), None
     K3 = np.ones((3, 3), np.uint8)
 
     def groups():
         P = np.array([ar.px[c] for c in pos], float)
         A = (np.hypot(P[:, None, 0] - P[None, :, 0], P[:, None, 1] - P[None, :, 1]) <= rng)
-        out, left = [], set(range(ND))
+        A[list(dead)], A[:, list(dead)] = False, False
+        out, left = [], set(range(ND)) - dead
         while left:
             g, todo = [], [min(left)]
             left.discard(todo[0])
@@ -128,7 +111,7 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
         return out, A
 
     def frontiers(s):
-        a, u = (s & reach).reshape(ar.nx, ar.ny), (reach & ~s).reshape(ar.nx, ar.ny)
+        a, u = (s & ar.reach).reshape(ar.nx, ar.ny), (ar.reach & ~s).reshape(ar.nx, ar.ny)
         if not u.any():
             return []
         f = (a & (cv2.dilate(u.astype(np.uint8), K3) > 0)).astype(np.uint8)
@@ -146,7 +129,7 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
         if not p["post"]:
             return []
         k = last[g[0]]
-        E = [k[j][3] for j in range(ND) if k[j][2] in ("EXPLORE", "VERIFY") and t - k[j][0] < 600]
+        E = [k[j][3] for j in range(ND) if k[j][2] == "EXPLORE" and t - k[j][0] < 600]
         cand = []
         for e in E:                                         # points du chemin explorateur -> base, tous les 100 px
             c, nxt = e, 80.0
@@ -195,7 +178,7 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
             if stat[i0, q] == 2:
                 T.append(("GOTO_WOUNDED", W[q], q, -p["bw"] - p["far"] * float(ar.bdist[W[q]])))
             elif stat[i0, q] == 1:
-                T.append(("VERIFY", W[q], q, -300.0))
+                T.append(("EXPLORE", W[q], None, -300.0))      # aller confirmer un rond vu au lidar
         for c, n in frontiers(seen[i0]):
             x = -p["gs"] * min(n, 30)
             for a in away:
@@ -203,8 +186,26 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
                     x += p["lost"] * max(0.0, 1 - dist(ar, c, a[3]) / 300.0) * (1 - (t - a[0]) / p["hold"])
             T.append(("EXPLORE", c, None, x))
         old = {i: (st[i], tgt[i]) for i in av}
+
+        def opp(i, c):                                      # revenir de la base à ma zone à explorer
+            if not p.get("opp") or old[i][0] != "EXPLORE":
+                return 0.0
+            if p.get("ow") and not any(old[j][0] != "EXPLORE" and dist(ar, pos[j], c) < p["ow"] for j in av):
+                return 0.0                                  # personne de libre assez près : je le prends
+            o = float(ar.bdist[old[i][1]])
+            if p["opp"] == 2:                               # sinon, qui ? un drone libre du groupe, ou un parti de la base
+                alt = min([float(ar.bdist[c])] + [dist(ar, pos[j], c) for j in av if old[j][0] != "EXPLORE"])
+                if dist(ar, pos[i], c) + o <= alt:
+                    return 0.0                              # moins cher que de faire venir quelqu'un : je le prends
+            return o
+
+        def back(i, c):                                     # px à remonter vers la base avant de redescendre vers c
+            d = dist(ar, pos[i], c)
+            return max(0.0, 0.5 * (float(ar.bdist[pos[i]]) - float(ar.bdist[c]) + d))
         C = np.array([[dist(ar, pos[i], c) + x + (p["xw"] if k == "GOTO_WOUNDED" and old[i][0] == "EXPLORE" else 0.0)
                        - (60.0 if old[i][0] == k and dist(ar, old[i][1], c) < 60 else 0.0)
+                       + (p.get("dfs", 0.0) * back(i, c) if k == "EXPLORE" else 0.0)
+                       + (opp(i, c) if k == "GOTO_WOUNDED" else 0.0)
                        for k, c, _, x in T] for i in av]) if T else np.zeros((len(av), 0))
         free = list(range(len(av)))
         while free and T and np.isfinite(C).any():
@@ -235,9 +236,11 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
         for i in rest:
             tgt[i] = ar.starts[i]
 
-    while len(saved) < nw and t < ar.limit:
+    while len(saved) + len(lostw) < nw and t < ar.limit:
         event = t % 25 == 0
         for i in range(ND):
+            if i in dead:
+                continue
             vis = ar.see(pos[i])
             new = vis[~seen[i, vis]]
             if len(new):
@@ -258,7 +261,9 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
                 elif stat[i, q] == 0 and q not in taken and seen[i, W[q]] and W[q] in new:
                     stat[i, q] = 1
                     event = True
-        if tcov is None and (world & reach).sum() >= 0.99 * nr:
+        if thd is None and (world & hd).sum() >= 0.95 * nhd:
+            thd = t
+        if tcov is None and (world & Z.reach).sum() >= 0.99 * nr:
             tcov = t
         gs, A = groups()
         ngr.append(len(gs))
@@ -273,7 +278,7 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
                     b = max((last[i][j] for i in g), key=lambda x: x[0])
                     for i in g:
                         last[i][j] = b
-        if event or gs != gkey or any(st[i] in ("EXPLORE", "VERIFY") and pos[i] == tgt[i] for i in range(ND)) \
+        if event or gs != gkey or any(st[i] == "EXPLORE" and pos[i] == tgt[i] for i in range(ND)) \
                 or any(st[i] == "IDLE" and busy[i] == t for i in range(ND)):
             for g in gs:
                 decide(g)
@@ -281,13 +286,13 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
         if rec is not None:
             rec.append(dict(t=t, pos=list(pos), kind=list(st), tgt=list(tgt), A=A.copy(), world=np.packbits(world),
                             own=np.packbits(seen.sum(0) == 1), path=[path(ar, pos[i], st[i], tgt[i]) for i in range(ND)],
-                            found=set(found), taken=set(taken), saved=len(saved)))
+                            found=set(found), taken=set(taken), saved=len(saved), know=stat == 2, gone=gone.copy(), q_of=list(q_of)))
         for i in range(ND):
             share[st[i]] += 1
-            if busy[i] > t:
+            if busy[i] > t or i in dead:
                 continue
             f = (ar.bdist, ar.bpred) if st[i] == "CARRY" else field(ar, tgt[i])
-            sp = v[0] if st[i] in ("EXPLORE", "VERIFY") else v[2] if st[i] == "CARRY" else v[1]
+            sp = v[0] if st[i] == "EXPLORE" else v[2] if st[i] == "CARRY" else v[1]
             acc[i] = R.move(ar, pos, i, f, acc[i] + sp * jit[i] * DT, 0.0, trav)
             if st[i] == "GOTO_WOUNDED" and pos[i] == tgt[i]:
                 q = q_of[i]
@@ -298,33 +303,41 @@ def run(ar, p, v=SPEED["mesuree"], rng=250.0, seed=0, rec=None):
             elif st[i] == "CARRY" and ar.bpred[pos[i]] < 0:
                 saved[q_of[i]] = t + HAND
                 st[i], q_of[i], tgt[i], busy[i] = "IDLE", None, ar.starts[i], t + HAND
+            if ar is not Z and Z.killc[pos[i]]:             # entré dans la zone mortelle : mort, et tous le savent
+                if log is not None:
+                    log.death(t, i, pos[i], st[i])
+                dead.add(i)
+                tdead.append(t)
+                if st[i] == "CARRY":
+                    lostw.add(q_of[i])
+                elif st[i] == "GOTO_WOUNDED":
+                    gone[:, q_of[i]] = False
+                st[i], q_of[i], tgt[i] = "DEAD", None, pos[i]
+                for j in range(ND):
+                    last[j][i] = (t, pos[i], "DEAD", pos[i], None)
+                for q in lostw:
+                    gone[:, q] = True
+        if dead and ar is not Z:                            # la zone est connue : chemins de la vraie carte
+            ar = Z
+            for i in range(ND):
+                if i not in dead and not Z.reach[pos[i]]:   # au bord de la zone : sur la case praticable la plus proche
+                    ok = np.flatnonzero(Z.reach)
+                    pos[i] = int(ok[np.argmin(np.hypot(*(Z.px[ok] - Z.px[pos[i]]).T))])
+                if i not in dead and st[i] != "CARRY" and not np.isfinite(Z.field(tgt[i])[0][pos[i]]):
+                    st[i], tgt[i], q_of[i] = "IDLE", pos[i], None
+            gkey = None                                     # tout le monde redécide
+        if log is not None:
+            log.step(t, pos, st, tgt, [W[q] for q in found if q not in taken], float((world & Z.reach).sum()) / nr)
         t += DT
     n = sum(share.values())
-    return dict(found=found, taken=taken, saved=saved, tcov=tcov, dup=dup / max(fresh + dup, 1), groups=float(np.mean(ngr)), end=t,
+    if log is not None:
+        cov = float((world & Z.reach).sum()) / nr
+        log.result = log.finish(t, list(saved.values()), nw, cov, len(dead),
+                                score(Z, saved, cov, len(dead), max(saved.values()) if saved else None))
+        log.result["summary"]["explo_double"] = round(100 * dup / max(dup + fresh, 1), 1)
+    return dict(found=found, taken=taken, saved=saved, tcov=tcov, thd=thd, dead=len(dead), tdead=tdead, lostw=len(lostw), dup=dup / max(fresh + dup, 1), groups=float(np.mean(ngr)), end=t,
                 wait=float(np.mean([taken[q] - found[q] for q in taken])) if taken else 0.0,
                 share={k: round(100 * x / n) for k, x in share.items()}, dist=sum(trav))
-
-
-def path(ar, c, kind, g, step=6):
-    """Chemin restant (points en px) pour le dessin."""
-    pr = ar.bpred if kind == "CARRY" else field(ar, g)[1]
-    out, k = [ar.px[c]], 0
-    while pr[c] >= 0 and k < 4000:
-        c, k = int(pr[c]), k + 1
-        if k % step == 0:
-            out.append(ar.px[c])
-    out.append(ar.px[c])
-    return np.array(out)
-
-
-def cost(ar, r, v=SPEED["mesuree"]):
-    """Note d'une partie (plus bas = mieux) : moitié dernier sauvetage, moitié sauvetage moyen, rapportés au transport seul
-    (modèle A, inatteignable : 1). Un blessé non sauvé compte 1,2 x la limite."""
-    if not hasattr(ar, "_ref"):
-        e = R.transport(ar, v, iters=5000)[1]
-        ar._ref = (e[-1], float(np.mean(e)))
-    s = list(r["saved"].values()) + [1.2 * ar.limit] * (len(ar.wounded) - len(r["saved"]))
-    return 0.5 * max(s) / ar._ref[0] + 0.5 * float(np.mean(s)) / ar._ref[1]
 
 
 _A = {}
@@ -337,7 +350,7 @@ def job(a):
     r = run(_A[name], p, rng=rng, seed=seed)
     s = sorted(r["saved"].values())
     return dict(cost=cost(_A[name], r), last=s[-1] if s else None, mean=float(np.mean(s)) if s else None, n=len(s), nw=len(_A[name].wounded),
-                marks=marks(s), tfound=max(r["found"].values()) if r["found"] else None, **{k: r[k] for k in ("dup", "groups", "wait", "tcov", "share")})
+                marks=marks(s), tfound=max(r["found"].values()) if r["found"] else None, **{k: r[k] for k in ("dup", "groups", "wait", "tcov", "share", "dead", "thd")})
 
 
 def many(ex, names, rules, rngs, seeds):
@@ -359,8 +372,8 @@ def table(res, names, rn, rngs):
             for a, r in enumerate(rn):
                 L = res[n, a, g]
                 print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {r:36s} note {avg(L, 'cost'):.2f} | dernier {avg(L, 'last'):5.0f}, moyen {avg(L, 'mean'):5.0f}"
-                      f" | tout trouvé {avg(L, 'tfound'):5.0f} | connu->pris {avg(L, 'wait'):4.0f} | exploré en double {100 * avg(L, 'dup'):4.0f} %"
-                      f" | groupes {avg(L, 'groups'):.1f}" + ("" if all(o["n"] == o["nw"] for o in L) else f"  SAUVÉS {[o['n'] for o in L]}/{L[0]['nw']}"))
+                      f" | tout trouvé {avg(L, 'tfound'):5.0f} | coin HD vu {avg(L, 'thd'):5.0f} | connu->pris {avg(L, 'wait'):4.0f} | exploré en double {100 * avg(L, 'dup'):4.0f} %"
+                      f" | groupes {avg(L, 'groups'):.1f} | morts {avg(L, 'dead'):.1f}" + ("" if all(o["n"] == o["nw"] for o in L) else f"  SAUVÉS {[o['n'] for o in L]}/{L[0]['nw']}"))
 
 
 def search(ex, n, seeds, seed=0):
@@ -420,74 +433,6 @@ def play_transport(ar, v=SPEED["mesuree"], rec=None):
     return dict(saved=saved, end=t, share={})
 
 
-def video(ar, rec, r, out, title):
-    """Vidéo : mêmes couleurs et lettres de mission que le debug (debug_view._ROLE via replay_bb)."""
-    from replay_bb import ROLE, text
-    from video import even, open_video
-    H, W = ar.opaque.shape
-    side, top = 330, 46
-    bg = np.full((H, W, 3), 255, np.uint8)
-    bg[ar.opaque] = (60, 60, 60)
-    cells = np.zeros(ar.nx * ar.ny, bool)
-    vw = None
-    for f in rec:
-        img = bg.copy()
-        world = np.unpackbits(f["world"])[:cells.size].astype(bool).reshape(ar.nx, ar.ny).T
-        own = np.unpackbits(f["own"])[:cells.size].astype(bool).reshape(ar.nx, ar.ny).T
-        big = lambda m: cv2.resize(m.astype(np.uint8), (ar.nx * RES, ar.ny * RES), interpolation=cv2.INTER_NEAREST) > 0
-        a = img[:ar.ny * RES, :ar.nx * RES]
-        free = ~ar.opaque[:ar.ny * RES, :ar.nx * RES]
-        a[free & ~big(world)] = (205, 205, 205)             # personne ne l'a vu
-        a[free & big(own)] = (200, 235, 255)                # un seul drone le sait
-        if ar.kill:
-            x, y = ar.kill[0] + ar.off[0], ar.off[1] - ar.kill[1]
-            text(img, "zone mortelle", (int(x) - 50, int(y)), (0, 0, 220))
-        for q, (_, c, xy) in enumerate(ar.wounded):
-            if q not in f["taken"]:
-                o = (int(xy[0] + ar.off[0]), int(ar.off[1] - xy[1]))
-                cv2.circle(img, o, 9, (0, 200, 255) if q in f["found"] else (170, 170, 170), -1)
-                cv2.circle(img, o, 9, (0, 0, 0), 1)
-        P = [tuple(int(x) for x in ar.px[c]) for c in f["pos"]]
-        for i in range(ND):
-            for j in range(i):
-                if f["A"][i, j]:
-                    cv2.line(img, P[i], P[j], (120, 200, 120), 1, cv2.LINE_AA)
-        for i in range(ND):
-            letter, col, _ = ROLE[f["kind"][i]]
-            cv2.polylines(img, [f["path"][i].astype(np.int32)], False, col, 2, cv2.LINE_AA)
-            cv2.drawMarker(img, tuple(int(x) for x in f["path"][i][-1]), col, cv2.MARKER_TILTED_CROSS, 12, 2)
-        for i in range(ND):
-            letter, col, _ = ROLE[f["kind"][i]]
-            cv2.circle(img, P[i], 12, col, -1, cv2.LINE_AA)
-            if f["kind"][i] == "CARRY":
-                cv2.circle(img, P[i], 5, (0, 255, 255), -1)
-            text(img, f"{i}{letter}", (P[i][0] + 12, P[i][1] - 8), col, 0.55)
-        pan = np.full((H + top, W + side, 3), 245, np.uint8)
-        pan[top:, :W] = img
-        pan[:top, :] = (40, 40, 160)
-        text(pan, f"MODELE (PAS UNE SIMULATION) : {title}", (10, 30), (40, 40, 160), 0.65)
-        y = top + 26
-        for s in (f"pas {f['t']}", f"sauves {f['saved']}/{len(ar.wounded)}, trouves {len(f['found'])}", f"explore {100 * (world.T.ravel() & ar.reach).sum() / ar.reach.sum():.0f} %"):
-            text(pan, s, (W + 10, y), (0, 0, 0), 0.6)
-            y += 26
-        for i in range(ND):
-            letter, col, lab = ROLE[f["kind"][i]]
-            text(pan, f"{i} {letter} {lab}"[:34], (W + 10, y), col, 0.5)
-            y += 22
-        y += 10
-        for s, c in (("gris : jamais vu", (120, 120, 120)), ("creme : vu par un seul drone", (60, 140, 190)), ("jaune : blesse trouve", (0, 150, 200)),
-                     ("rond gris : pas encore trouve", (130, 130, 130)), ("vert : lien radio", (60, 150, 60)), ("trait : chemin, croix : cible", (0, 0, 0))):
-            text(pan, s, (W + 10, y), c, 0.45)
-            y += 20
-        pan = even(pan)
-        if vw is None:
-            os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-            vw = open_video(os.path.splitext(out)[0], (pan.shape[1], pan.shape[0]), 20)
-        vw.write(np.ascontiguousarray(pan))
-    vw.release()
-    print(f"{title} : sauvés {marks(r['saved'].values())}, dernier pas {r['end']}, répartition du temps {r['share']}\nécrit {out}")
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["compare", "cherche", "video", "transport"])
@@ -508,7 +453,7 @@ def main():
         if a.cmd == "transport":
             r, title = play_transport(ar, v, rec), f"{a.maps[0]}, TRANSPORT SEUL (tout connu au depart)"
         else:
-            n, p = load((a.regle or ["postes"])[0])
+            n, p = load((a.regle or ["postes + profondeur"])[0])
             g = (a.range or [250.0])[0]
             r, title = run(ar, p, v=v, rng=g, rec=rec), f"{a.maps[0]}, {n}, radio {g:.0f} px"
         video(ar, rec, r, a.out or f"debug_export/modele_optimal/{'transport' if a.cmd == 'transport' else 'modele'}_{a.maps[0].replace('+', '_')}.mp4", title)
