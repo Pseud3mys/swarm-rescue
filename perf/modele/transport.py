@@ -149,7 +149,7 @@ def absents(P, g, pred):
         nat = next(((c, tau) for c, tau in T
                     if (np.hypot(*(pts - ar.px[c]).T) <= P.rng).any()), None)
         best = None
-        for c, tau in T:
+        for c, tau in (T if p.get("msg", 1) else ()):    # msg=0 : pas de messager, seulement le contact naturel
             for m in cands:
                 arr = t + dist(ar, P.pos[m], c) / P.v1
                 if arr <= tau + 20:
@@ -224,6 +224,8 @@ def transport(P, g, pred=None):
         if i is None or st[i] in ("CARRY", "NAVETTE"):
             continue
         if S:
+            if st[i] != "GOTO_WOUNDED":
+                P.relayeur[i] = st[i] == "EXPLORE"         # relais : un explorateur confiera son blessé en chemin
             st[i], P.tgt[i], P.q_of[i] = "GOTO_WOUNDED", P.W[S[0]], S[0]
         elif st[i] == "GOTO_WOUNDED":
             st[i], P.q_of[i] = "IDLE", None

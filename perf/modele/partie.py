@@ -18,7 +18,7 @@ import numpy as np
 import reference as R
 from reference import DT, HAND, ND, SEM, SPEED
 
-from .monde import field, path, score
+from .monde import field, path, points
 
 TARD = 100                                                  # latence d'information au-delà de laquelle un blessé est « su tard »
 PARTS = ("découverte", "latence", "attente", "aller", "retour")
@@ -43,6 +43,7 @@ class Partie:
         self.seen = np.zeros((nd, self.N), bool)
         self.stat = np.zeros((nd, self.nw), int)
         self.gone = np.zeros((nd, self.nw), bool)
+        self.gver = np.zeros((nd, self.nw), int)            # version de « pris » (relais : le blessé déposé redevient libre)
         self.last = [[(0, self.starts[j], "IDLE", self.starts[j], None) for j in range(nd)] for _ in range(nd)]
         self.taken, self.found, self.saved = {}, {}, {}
         self.dead, self.lostw = set(), set()
@@ -65,7 +66,8 @@ class Partie:
         self.finder = {}                                    # blessé -> drone qui l'a trouvé
         self.own_id = np.full((nd, self.nw), -1)            # tb=1 : groupe responsable d'un blessé laissé (un de ses drones)
         self.own_t = np.full((nd, self.nw), np.inf)         #        et depuis quand (le plus ancien l'emporte)
-        self.nn, self.ne = np.zeros(nd), np.zeros(nd)       # cases nouvelles (pour lui) et pas passés à explorer, par drone
+        self.nn, self.ne = np.zeros(nd), np.zeros(nd)
+        self.relayeur = [False] * nd                        # relais : porteur qui explorait (il confiera son blessé)       # cases nouvelles (pour lui) et pas passés à explorer, par drone
         self.wcell = set(self.W)
 
     # ------------------------------------------------------------------ radio
@@ -90,6 +92,9 @@ class Partie:
     def mettre_en_commun(self, gs):
         """Chaque groupe met tout en commun : carte, blessés, et le plus récent de ce qu'on sait des absents."""
         t, last = self.t, self.last
+        if self.p.get("carte_parfaite"):                    # contrôle : toutes les cartes partagées à chaque pas
+            self.seen[:] = self.world
+            self.stat[:] = np.maximum(self.stat, (self.stat.max(0) >= 1)[None, :])   # ronds vus au lidar aussi
         for g in gs:
             for i in g:
                 last[i][i] = (t, self.pos[i], self.st[i], self.tgt[i], self.q_of[i])
@@ -100,7 +105,9 @@ class Partie:
                 self.own_t[g] = self.own_t[g][k, ar_]
                 self.seen[g] = self.seen[g].any(0)
                 self.stat[g] = self.stat[g].max(0)
-                self.gone[g] = self.gone[g].any(0)
+                v = self.gver[g].max(0)                         # la nouvelle la plus récente l'emporte
+                self.gone[g] = (self.gone[g] & (self.gver[g] == v)).any(0)
+                self.gver[g] = v
                 for j in range(self.nd):
                     b = max((last[i][j] for i in g), key=lambda x: x[0])
                     for i in g:
@@ -195,6 +202,8 @@ class Partie:
                     a = self.aff_cur[i]
                     self.aff[q] = (i, a[1] if a is not None and a[0] == q else t)
                     self.taken[q], self.gone[i, q], st[i], self.busy[i] = t, True, "CARRY", t + HAND
+            elif st[i] == "CARRY" and self.p.get("relais") and self.relayeur[i] and self.relayer(i):
+                pass
             elif st[i] == "CARRY" and ar.bpred[pos[i]] < 0:
                 self.saved[q_of[i]] = t + HAND
                 self.tlast = t + HAND
@@ -212,6 +221,34 @@ class Partie:
                 if st[i] != "CARRY" and not np.isfinite(Z.field(tgt[i])[0][pos[i]]):
                     st[i], tgt[i], q_of[i] = "IDLE", pos[i], None
             self.gkey = None
+
+    def relayer(self, i):
+        """Relais (V5) : l'explorateur qui porte un blessé le dépose dès qu'un drone libre est à portée radio, le lui
+        confie et retourne explorer (s'il reste de l'inconnu dans sa carte). Le blessé déposé est connu à sa nouvelle
+        place ; le drone libre vient le prendre."""
+        t, pos, ar = self.t, self.pos, self.ar
+        if (ar.reach & ~self.seen[i]).sum() < 30:
+            return False
+        P0 = ar.px[pos[i]]
+        free = [j for j in range(self.nd) if j != i and j not in self.dead and self.st[j] in ("IDLE", "RELAY")
+                and self.busy[j] <= t and np.hypot(*(ar.px[pos[j]] - P0)) <= self.rng]
+        if not free:
+            return False
+        j = min(free, key=lambda j: np.hypot(*(ar.px[pos[j]] - P0)))
+        q, c = self.q_of[i], pos[i]
+        self.W[q] = c
+        self.wcell = set(self.W)
+        self.near[q] = np.isin(np.arange(self.N), self.Z.see(c, SEM))
+        del self.taken[q]
+        self.gone[[i, j], q] = False
+        self.gver[[i, j], q] = self.gver[:, q].max() + 1
+        self.stat[[i, j], q] = 2
+        self.st[i], self.q_of[i], self.tgt[i], self.busy[i] = "IDLE", None, pos[i], t + HAND
+        self.relayeur[i] = False
+        self.st[j], self.tgt[j], self.q_of[j] = "GOTO_WOUNDED", c, q
+        self.gkey = None                                    # nouvelle décision au pas suivant
+        self.stats["relais : blessé confié"] += 1
+        return True
 
     def mourir(self, i):
         if self.log is not None:
@@ -249,7 +286,8 @@ class Partie:
     def resultat(self):
         n = sum(v for k, v in self.share.items() if "front" not in k and "rond" not in k)
         cov = float((self.world & self.Z.reach).sum()) / self.nr
-        sc = score(self.Z, self.saved, cov, len(self.dead), self.tlast, self.nd)
+        pts = points(self.Z, self.saved, cov, len(self.dead), self.tlast, self.nd)
+        sc = sum(pts.values())
         dup = self.dup / max(self.dup + self.fresh, 1)
         if self.laissees:                                   # la prédiction avait-elle raison ?
             ok = [float(np.mean(self.tvu[u] <= T)) >= self.p["pq"] for u, T in self.laissees]
@@ -270,7 +308,7 @@ class Partie:
             S["par_blesse"] = {str(q): [round(float(x)) for x in v] + [int(self.saved[q])] for q, v in tb.items()}
             S["cohesion"] = {k_: round(float(v), 2) for k_, v in coh.items()}
         return dict(found=self.found, taken=self.taken, saved=self.saved, end=self.t, t97=self.t97, dup=dup,
-                    dead=len(self.dead), lostw=len(self.lostw), score=sc, stats=dict(self.stats), parts=parts, dern=dern,
+                    dead=len(self.dead), lostw=len(self.lostw), score=sc, pts=pts, stats=dict(self.stats), parts=parts, dern=dern,
                     coh=coh, share={k_: round(100 * x / n) for k_, x in self.share.items()}, dist=sum(self.trav))
 
 

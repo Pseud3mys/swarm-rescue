@@ -5,6 +5,8 @@ import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from reference import LIDAR as R_LIDAR
+
 from .monde import dist, field
 
 K3 = np.ones((3, 3), np.uint8)
@@ -79,6 +81,30 @@ def deja_vu(P, g, F, vu):
     return out
 
 
+def gains(P, g, F, vu):
+    """info=1 : valeur d'une frontière en pas = cases inconnues praticables à portée de lidar (disque de 300 px autour) que
+    personne d'autre n'aura vues avant mon arrivée, divisées par r (cases découvertes par pas d'exploration, mesuré
+    pendant la partie). -> par tâche : (pas où chaque case sera vue par un absent, triés ; 1 / r), ou None (rond à
+    confirmer : son bonus reste)."""
+    ar, p, i0 = P.ar, P.p, g[0]
+    h = int(R_LIDAR // 8)                               # rayon du lidar en cases (8 px)
+    if not hasattr(ar, "_disc"):
+        o = np.arange(-h, h + 1)
+        ar._disc = (o[:, None] ** 2 + o[None, :] ** 2) <= h * h
+    U = np.pad((ar.reach & ~P.seen[i0]).reshape(ar.nx, ar.ny), h)
+    V = np.pad((vu if vu is not None else np.full(P.N, np.inf)).reshape(ar.nx, ar.ny), h, constant_values=np.inf)
+    r = (P.nn[g].sum() + p["r0"] * p["rw"]) / (P.ne[g].sum() + p["rw"])
+    out = []
+    for c, x in F:
+        if c in P.wcell and x == -p["conf"]:
+            out.append(None)
+            continue
+        a, b = ar.ij[c]
+        w = U[a:a + 2 * h + 1, b:b + 2 * h + 1] & ar._disc
+        out.append((np.sort(V[a:a + 2 * h + 1, b:b + 2 * h + 1][w]), 1.0 / r))
+    return out
+
+
 def explorer(P, g, vu=None):
     """Affectation hongroise drones libres x tâches ; renvoie (drones sans tâche, tâches)."""
     ar, p, st, pos, tgt = P.ar, P.p, P.st, P.pos, P.tgt
@@ -95,7 +121,8 @@ def explorer(P, g, vu=None):
         return min((dist(ar, k, c) for r, k in claims
                     if b >= ar.bdist[r] and dist(ar, r, c) <= b - float(ar.bdist[r]) + 40.0), default=np.inf)
     od = [owner_d(c) for c, _ in F]
-    dv = deja_vu(P, g, F, vu) if vu is not None and not redirige else [np.inf] * len(F)
+    dv = deja_vu(P, g, F, vu) if vu is not None and P.p.get("pred") == 1 else [np.inf] * len(F)
+    gain = gains(P, g, F, vu) if p.get("info") else None
     if not F:
         for i in cand:
             if st[i] == "EXPLORE":
@@ -119,7 +146,13 @@ def explorer(P, g, vu=None):
                     idx = np.arange(ar_.nx * ar_.ny).reshape(ar_.nx, ar_.ny)[sl][unk[sl]]
                     P.laissees.append((idx, P.t + d / P.v0))
                 continue
-            C[a, b] = d + p["dfs"] * back(i, c, d) + x - (p["keep"] if st[i] == "EXPLORE" and dist(ar, tgt[i], c) < 60 else 0.0)
+            garde = p["keep"] if st[i] == "EXPLORE" and dist(ar, tgt[i], c) < 60 else 0.0
+            if gain is not None:                        # en pas : trajet - temps d'exploration épargné (+ bonus en pas)
+                G = gain[b]
+                v = x if G is None else -G[1] * (len(G[0]) - np.searchsorted(G[0], P.t + d / P.v0, "right"))
+                C[a, b] = (d + p["dfs"] * back(i, c, d) - garde) / P.v0 + (v / P.v0 if G is None else v)
+            else:
+                C[a, b] = d + p["dfs"] * back(i, c, d) + x - garde - p.get("loin", 0.0) * float(ar.bdist[c])
         C[a, len(F) + a] = p["xc"]                      # ne pas explorer
     C[~np.isfinite(C)] = 1e12
     rows, cols = linear_sum_assignment(C)

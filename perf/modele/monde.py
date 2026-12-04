@@ -103,12 +103,18 @@ def cost(ar, r, v=SPEED["mesuree"], nd=ND):
     return 0.5 * max(s) / ref[0] + 0.5 * float(np.mean(s)) / ref[1]
 
 
-def score(Z, saved, cov, ndead, tlast, nd=ND):
-    """Score officiel estimé (ScoreManager) : 50 sauvés + 20 exploration + 20 santé rendue (drones vivants) + 10 vitesse."""
-    nw = len(Z.wounded)
+def points(Z, saved, cov, ndead, tlast, nd=ND):
+    """Score officiel estimé (ScoreManager), par poste : 50 sauvés + 20 exploration + 20 santé rendue (ici : drones
+    vivants, sans zone de retour) + 10 vitesse (seulement si tous sauvés et exploration > 97 %). Les blessés
+    inatteignables dans le modèle (Z.lost, ex. F02 n° 6) comptent comme non sauvés, comme dans le jeu."""
+    nw = len(Z.wounded) + len(Z.lost)
     allr = len(saved) == nw
-    return 50 * len(saved) / nw + 20 * min(cov, 1.0) + 20 * (nd - ndead) / nd \
-        + (10 * (Z.limit - tlast) / Z.limit if allr and cov > 0.97 and tlast is not None else 0.0)
+    return dict(sauves=50 * len(saved) / nw, explo=20 * min(cov, 1.0), sante=20 * (nd - ndead) / nd,
+                vitesse=10 * (Z.limit - tlast) / Z.limit if allr and cov > 0.97 and tlast is not None else 0.0)
+
+
+def score(Z, saved, cov, ndead, tlast, nd=ND):
+    return sum(points(Z, saved, cov, ndead, tlast, nd).values())
 
 
 class Logger:

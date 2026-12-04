@@ -43,10 +43,11 @@ def job(a):
         r["score"], r["t97"], r["stats"] = None, r.get("tcov"), {}
     s = sorted(r["saved"].values())
     c = cost(ar, r, nd=nd)
-    return dict(cost=c, last=s[-1] if s else None, mean=float(np.mean(s)) if s else None, n=len(s), nw=len(ar.wounded),
+    return dict(cost=c, last=s[-1] if len(s) == len(ar.wounded) else 1.2 * ar.limit,   # non sauvé : 1,2 x la limite (comme cost)
+                 mean=float(np.mean(s)) if s else None, n=len(s), nw=len(ar.wounded),
                 parts=r.get("parts", {}), dern=r.get("dern", {}), coh=r.get("coh", {}),
                 bound=borne(ar, nd)[0], tfound=max(r["found"].values()) if r["found"] else None, t97=r["t97"], dead=r["dead"],
-                score=r["score"], idle=r["share"].get("IDLE", 0) + r["share"].get("RELAY", 0),
+                score=r["score"], pts=r.get("pts"), limit=ar.limit, rescues=s, idle=r["share"].get("IDLE", 0) + r["share"].get("RELAY", 0),
                 faux=r["share"].get("EXPLORE vers faux front", np.nan), nav=r["share"].get("NAVETTE", 0), stats=r["stats"])
 
 
@@ -102,8 +103,12 @@ def compare(ex, maps, rules, rngs, seeds, drones=(10,)):
     print("\nMoyenne des cartes (dernier / borne du même nombre de drones ; note = 0,5 dernier + 0,5 moyen, rapportés au"
           " transport seul)")
     for (name, g), LL in tot.items():
-        print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier/borne {np.mean([avg(L, 'last') / L[0]['bound'] for L in LL]):.3f}"
-              f"  note {np.mean([avg(L, 'cost') for L in LL]):.3f}" + ligne_temps([o for L in LL for o in L]))
+        O = [o for L in LL for o in L]
+        sc = (f"  score officiel estimé {np.mean([o['score'] for o in O]):.1f}"
+              if all(o["score"] is not None for o in O) else "")
+        print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier/borne "
+              f"{np.mean([avg(L, 'last') / L[0]['bound'] for L in LL]):.3f}  non sauvés {sum(o['nw'] - o['n'] for o in O)}"
+              f"{sc}  note {np.mean([avg(L, 'cost') for L in LL]):.3f}" + ligne_temps(O))
     return res
 
 

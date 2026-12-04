@@ -5,7 +5,9 @@ toutes les versions (reglages.VERSIONS) ; une version ne fait qu'activer ou non 
   1. prédiction des absents (leur règle rejouée : trajectoires, ce qu'ils verront)         si pred, nav ou tb
   2. transport : ordonnancement des blessés connus ; avec tb, chemin critique, absents comme porteurs futurs et
      engagements (seul le groupe responsable d'un blessé laissé peut le confier)
-  3. exploration : frontières réparties (hongrois, profondeur d'abord) ; avec pred, sans celles qu'un absent aura vues
+  3. exploration : frontières réparties (hongrois) ; coût en px (profondeur d'abord, bonus par case) ou, avec info, en
+     pas (trajet - inconnu à portée que personne n'aura vu avant mon arrivée / vitesse de découverte) ; avec pred=1,
+     sans celles qu'un absent aura vues
   4. mise à jour (nav) : des drones restés libres vont rejoindre les absents qui ignorent un blessé ou vont vers une zone
      déjà explorée (rencontre au plus tôt avec leur trajectoire prédite) ; avec pred, les autres drones libres vont
      rejoindre les absents dont on a les plus vieilles nouvelles (échange de cartes)
@@ -26,7 +28,7 @@ def decide(P, g):
         navette.revenues(P, g)
     pred = prediction.predire(P, g) if (p.get("pred") or p.get("nav") or p.get("tb")) else None
     transport(P, g, pred)
-    rest, _ = explorer(P, g, pred[0] if pred is not None and p.get("pred") else None)
+    rest, _ = explorer(P, g, pred[0] if pred is not None and (p.get("pred") or p.get("info")) else None)
     if p.get("nav"):
         while rest:                                     # plusieurs mises à jour possibles, une par absent
             n = len(rest)

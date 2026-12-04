@@ -19,7 +19,7 @@ Note de travail, complétée à chaque commit. Lancement : `python perf/modele_r
 - Radio 250 : le goulot est la DÉCOUVERTE ; 71 à 84 % des blessés sont portés par leur trouveur, l'exploration s'arrête.
 - Radio infinie : le goulot est l'ATTENTE d'un porteur ; avec peu de drones, le transport affame l'exploration.
 
-## En cours
+## En cours (historique : tb=1 a donné V1, voir Versions)
 - `tb=1` (transport.py) : chemin critique, fin des blessés connus contre fin des blessés pas encore trouvés, à la place
   de la pénalité `opp`. Premier essai : mieux en radio 250 et avec 6 drones, moins bien en radio infinie à 10 drones.
   Nouveau goulot : le blessé laissé est su tard (rien n'apporte l'information aux absents).
@@ -33,6 +33,7 @@ Note de travail, complétée à chaque commit. Lancement : `python perf/modele_r
   responsable tant que personne ne l'a pris), dans l'esprit des enchères à consensus (CBBA) et du passage de jeton.
 
 ## Outils
+- `perf/tableau_points.py` : points du score officiel par poste, versions du modèle contre le vrai agent.
 - `perf/graphe_temporel.py` : graphe temporel des communications d'une partie (boîte noire : journal du modèle ou du
   vrai simulateur) ; contacts avec début, fin et positions ; groupes ; propagation de l'information ; latence
   trouveur -> porteur ; plus petits détours et meilleurs postes de relais (rejeu de la propagation).
@@ -56,3 +57,48 @@ Dernier / borne, 4 cartes, 3 graines (`debug_export/reference/versions.txt`) :
   « rejoindre » prennent des drones à l'exploration. Le filtre des frontières prévues couvertes coûte le plus.
 - Suiveurs (V3) : meilleurs en radio infinie (10 et 6 drones) ; en radio 250, noyés par le reste de V2.
 - 6 drones radio 250 : V2 et V3 ne sauvent pas toujours tout dans le temps imparti.
+
+## Versions V4 à V6, mesures corrigées (2026-12-04, suite)
+Nouvelles versions (reglages.VERSIONS) :
+- V4 : tout en pas (frontières notées par l'inconnu à portée que personne n'aura vu, `info=1`), contact naturel prévu
+  sans messager, engagements, suiveurs. Moins bon (F01 + F02 : 1,44 contre 1,31) : des poches restent, le dernier
+  blessé est trouvé tard.
+- V5 : V1 + suiveurs + relais (`relais=1` : l'explorateur qui porte confie son blessé au premier drone libre à portée
+  radio et retourne explorer). Bug corrigé au passage : « blessé pris » fusionné par un OU rendait le blessé déposé
+  « pris » pour tout le groupe (abandonné) ; il porte maintenant une version (la plus récente l'emporte).
+  4 cartes x 3 graines, radio 250 : dernier / borne 1,307 contre V1 1,297 (égal). Le relais se déclenche peu (pas de
+  drone libre près des explorateurs sur F02 et F03).
+- V6 : V1 + loin d'abord (`loin=1` : une frontière coûte loin x sa distance à la base de moins). Ce n'est pas le biais
+  de profondeur (`dfs`, relatif à la position du drone). Dernier / borne : `loin` 0 / 0,25 / 0,5 / 1 -> 1,297 / 1,292 /
+  1,313 / 1,269 ; seul gain net : F02 (dernier 4563 -> 4183) ; ailleurs, dans le bruit.
+
+Essais sans suite :
+- `wm` (poids du sauvetage moyen) 0 ou 0,2, pour laisser les blessés proches aux drones qui attendent : moins bon,
+  même sur le dernier (les blessés reportés s'accumulent, les explorateurs les prennent quand même à la fin).
+- `carte_parfaite=1` (contrôle : toutes les cartes et les ronds vus partagés à chaque pas) : V1 1,297 -> 1,290,
+  V5 1,307 -> 1,270. La réexploration (faux fronts 12 à 20 % du temps en radio 250) coûte peu au dernier sauvé :
+  pas une priorité.
+
+Mesures corrigées :
+- « dernier / borne » ignorait les blessés non sauvés : un non sauvé compte maintenant 1,2 x la limite (comme la note).
+  La ligne de moyenne donne aussi le nombre de non sauvés et le score officiel estimé.
+- La « note » (moitié sauvetage moyen) n'est pas le score officiel : seul le dernier ramené compte (10 points de
+  vitesse, seulement si tous sauvés et exploration > 97 %). Juger sur le dernier, en radio 250 (radio infinie : aide).
+- Score par poste (`monde.points`). Les blessés inatteignables du modèle comptent comme non sauvés : F02 n° 6
+  (-778, 496), à 92 px de toute case praticable, donc 19 / 20 au mieux et 0 point de vitesse sur F02, pour tout le monde.
+
+## Points du score officiel : `python perf/tableau_points.py --versions V0 V1 V5 V6`
+Modèle radio 250, 10 drones, 3 graines, contre le dernier passage du vrai agent (run_e9db78b_2026-12-04) ; détail par
+carte dans `debug_export/reference/points.md`. Moyenne des 4 cartes (écart au vrai agent) :
+
+| qui | sauvés /50 | explo /20 | santé /20 | vitesse /10 | total |
+|---|---|---|---|---|---|
+| V0, V1, V6 | 49,4 (+0,0) | 20,0 (+0,1) | 19,0 (+0,4) | 4,9 (+0,6) | **93,3** (+1,1) |
+| V5 | 49,4 (+0,0) | 20,0 (+0,1) | 19,0 (+0,4) | 4,8 (+0,5) | 93,2 (+1,0) |
+| vrai agent | 49,4 | 19,9 | 18,6 | 4,3 | **92,2** |
+
+- Le vrai agent est à 1,1 point du modèle. L'écart est surtout la vitesse (dernier ramené 300 à 700 pas plus tard) et un
+  peu la santé (le modèle ne compte ni dégâts ni zone de retour : il est optimiste).
+- Entre versions du modèle : 0,1 point au plus. Gagner 3 % sur le dernier sauvé vaut 0,1 à 0,2 point.
+- F02 : 85,5 au mieux (blessé inatteignable, pas de vitesse) ; le vrai agent y est à 85,2.
+- Limite : colonne « sauvés » du modèle sur F02 affichée 19 / 19 (les points comptent bien 20).
