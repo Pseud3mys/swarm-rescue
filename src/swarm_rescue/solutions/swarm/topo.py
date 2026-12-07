@@ -183,7 +183,7 @@ class TopoMap:
                 mapping[r.rid] = nxt
                 nxt += 1
         self.next_id = nxt
-        lut = np.full(max(self.regions) + 2, -1, np.int32)
+        lut = np.full(max(self.regions, default=0) + 2, -1, np.int32)   # aucune région (petite carte, début) : tout à -1
         for a, b in mapping.items():
             lut[a] = b
         self.labels = np.where(self.labels >= 0, lut[np.clip(self.labels, 0, None)], -1).astype(np.int32)
