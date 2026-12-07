@@ -32,10 +32,9 @@ chiffres du vrai agent repris ici, le maximum possible par carte et la comparais
    Le vrai agent qui sait tout est plus lent que le modèle qui cherche. L'écart vient du trafic, de l'évitement, des
    changements de cible et de la répartition, pas de l'information. Une graine pour le vrai agent.
 
-### Non commité au 2026-12-07
-- `perf/modele/exploration.py` et `reglages.py` : option `poche` (V7), et cette note. Rien d'autre en cours.
-- Hors de ce travail (ne pas mélanger au commit) : `docs/paquet_A*.md`, `perf/oracle_run.py`,
-  `docs/serie_e9db78b_2026-12-04.md`, `perf/COMPETITION.md`, `perf/README.md` (autre chat).
+### Commits
+Tout est commité au 2026-12-07 : `70eb3f3` (série e9db78b de l'autre chat, `perf/oracle_run.py`, paquet A) et
+`e203cf1` (option `poche`, V7, et cette note). Rien en cours.
 
 ### Ce qui peut se combiner (pistes, rien de décidé)
 Par ordre de points en jeu. Tout changement de comportement du vrai agent se décide avant d'être codé.
