@@ -45,3 +45,7 @@ Détail des meilleurs (sauvés / exploration / vitesse / santé rendue → score
 
 À retenir : la santé rendue (20 %) départage les meilleurs (106 : 57 à 88 ; 119 : 0 à 41) : drones **vivants et
 dans la zone de retour** à la fin. Le temps réel est une vraie limite : 1440 s pour 7200 pas = 0,2 s par pas.
+
+## Comparaison de notre agent
+
+Notre agent (`e9db78b`, 2026-12-04) sur ces scénarios, avec le maximum possible et les bornes de vitesse : `docs/serie_e9db78b_2026-12-04.md` (§ 4 et 5). Il passe devant 106 sur les 6 configurations des finales (une graine chacune).
