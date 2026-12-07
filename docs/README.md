@@ -124,6 +124,11 @@ de `config.py` a son commentaire.
 
 Statut de la preuve entre crochets. Détail dans le document cité.
 
+0. **Retour à la base quand le temps réel coupe la partie, jusqu'à environ 17 points** [lu dans le code, une graine ;
+   à traiter plus tard]. L'agent rentre selon la limite de **pas** seulement (`drone.py` : `t_limit =
+   max_timestep_limit`) ; il ne regarde pas le temps réel. Si la partie est coupée par le temps, les drones restent
+   dehors et la santé rendue (20 % du score) est perdue. Vu sur `MapIntermediate02` à 270 s : santé rendue 10 à 20 %,
+   contre 96 % en partie complète (sans zones). 4,5 à 5 pas/s avec 10 drones (`perf/COMPETITION.md`).
 1. **Santé sur F01 sans radio, environ 0,75 point** [une graine] : 15 des 23 points de vie perdus dans le couloir de
    droite, surtout des drones sans mission qui rentrent à contresens (série e9db78b, § 7.1 ; outils
    `perf/hits_context.py`, `perf/collision_why.py`). Décision collective à prendre (sens de passage, autre route de retour).
