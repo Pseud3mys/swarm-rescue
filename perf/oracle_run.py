@@ -1,4 +1,4 @@
-"""Partie « information parfaite » avec le VRAI agent (vraie physique, vrais déplacements, évitement, enchères, dépose) :
+"""AGENT ORACLE (ancien nom : information parfaite) : partie avec le VRAI agent (vraie physique, vrais déplacements, évitement, enchères, dépose) :
 chaque drone connaît d'avance la carte vraie et la position des blessés libres. Mesure ce que coûtent le transport, la
 répartition des tâches, le trafic et les collisions, sans la recherche. Ce n'est pas une borne théorique.
 

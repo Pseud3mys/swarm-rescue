@@ -451,12 +451,12 @@ def main():
     if a.cmd in ("video", "transport"):
         ar, rec, v = arena(a.maps[0]), [], SPEED[a.speed]
         if a.cmd == "transport":
-            r, title = play_transport(ar, v, rec), f"{a.maps[0]}, TRANSPORT SEUL (tout connu au depart)"
+            r, title = play_transport(ar, v, rec), f"{a.maps[0]}, MODELE ORACLE (tout connu au depart)"
         else:
             n, p = load((a.regle or ["postes + profondeur"])[0])
             g = (a.range or [250.0])[0]
             r, title = run(ar, p, v=v, rng=g, rec=rec), f"{a.maps[0]}, {n}, radio {g:.0f} px"
-        video(ar, rec, r, a.out or f"debug_export/modele_optimal/{'transport' if a.cmd == 'transport' else 'modele'}_{a.maps[0].replace('+', '_')}.mp4", title)
+        video(ar, rec, r, a.out or f"debug_export/modele/{'modele_oracle' if a.cmd == 'transport' else 'modele_essaim'}_{a.maps[0].replace('+', '_')}.mp4", title)
         return
     maps = a.maps or TRAIN
     for m in dict.fromkeys(maps + a.test + (TRAIN if a.cmd == "cherche" else [])):

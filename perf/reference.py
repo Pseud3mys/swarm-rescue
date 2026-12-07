@@ -1,4 +1,7 @@
-"""Référence « presque optimale » d'une carte, SANS simulateur : vrais murs, trajectoires parfaites, radio parfaite, aucun
+"""Première génération du modèle (02/12). Sert encore pour le MODÈLE ORACLE (partie A, fonction utilisée par
+perf/modele/monde.borne) et les vitesses mesurées SPEED. Noms : docs/README.md.
+
+Référence « presque optimale » d'une carte, SANS simulateur : vrais murs, trajectoires parfaites, radio parfaite, aucun
 bouchon. Sert à savoir ce qu'une carte permet, et à comparer des règles en quelques secondes.
 
     python perf/reference.py MapFinal_2025_26_02 [--zones] [--speed bonne mesuree] [--k 2 3 4] [--log partie.json]

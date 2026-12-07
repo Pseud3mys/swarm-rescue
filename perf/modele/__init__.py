@@ -1,4 +1,4 @@
-"""Modèle de référence de l'essaim, SANS simulateur (lancement : python perf/modele_ref.py ..., voir modele/cli.py).
+"""MODÈLE RÉEL de l'essaim (ancien nom : modèle de référence), SANS simulateur (lancement : python perf/modele_ref.py ..., voir modele/cli.py).
 
 Même monde que perf/reference.py : vrais murs, lidar 300 px, sémantique 130 px, vitesses mesurées, trajectoires parfaites,
 pas de bouchons. Mêmes informations que l'agent : carte inconnue, blessés à découvrir, radio 250 px (chaque groupe relié

@@ -1,5 +1,5 @@
 """Comparaison LARGE de deux parties (ou deux séries de parties) : balaie tout ce qui est mesurable dans les journaux et
-signale ce qui a empiré, pour savoir où creuser. Marche avec les journaux du vrai agent (perf/record_debug.py :
+signale ce qui a empiré, pour savoir où creuser. Marche avec les journaux de l'agent réel (perf/record_debug.py :
 log_*.json) et ceux des modèles (perf/modele_ref.py log ... : même format, plus l'exploration au cours du temps).
 
     python perf/compare_runs.py A.json B.json                       # A = référence (avant), B = à juger (après)

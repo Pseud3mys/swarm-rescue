@@ -1,4 +1,4 @@
-"""Réglages du modèle de référence (les mêmes sur toutes les cartes). Distances en px, durées en pas.
+"""Réglages du modèle réel (les mêmes sur toutes les cartes). Distances en px, durées en pas.
 
 Transport
   opp     pénalité d'un explorateur qui prend un blessé : opp x (trajet base -> sa zone) / vitesse d'exploration
@@ -33,6 +33,8 @@ trouvés (chemin critique), au lieu de la pénalité opp :
   poche   1 : finir la pièce. Calcul d'ombre sur la carte du groupe (murs connus = bords des cases vues) ; une frontière
           dont l'inconnu d'un seul tenant fait au plus pmax cases (coin de pièce) coûte pb px de moins au drone à moins de
           prange px : il la finit avant de partir. Si la poche s'ouvre, son morceau grandit et la règle s'éteint.
+  fmin    > 0 : une frontière de 1 ou 2 cases compte si elle ouvre sur au moins fmin cases d'inconnu d'un seul tenant
+          (0 : seulement quand il n'y a plus de frontière d'au moins 3 cases, l'ancienne règle)
   lpt     1 : un porteur fait ses blessés des plus lointains aux plus proches (0 : les plus proches d'abord)
   relais  1 : un explorateur qui porte un blessé le dépose et le confie au premier drone libre à portée radio
   carte_parfaite  contrôle : les cartes (pas les blessés) sont partagées par tous à chaque pas, quelle que soit la radio
@@ -53,10 +55,10 @@ P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
           tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0,
-          poche=0, pmax=250, prange=400.0, pb=800.0)
+          poche=0, pmax=250, prange=400.0, pb=800.0, fmin=0)
 # Versions : chacune est un modèle complet (mêmes étapes, decision.py), chaque version ajoute un principe à la précédente.
 VERSIONS = {
-    "V0": dict(),                                           # référence : pénalité opp, frontières, postes
+    "V0": dict(),                                           # première version : pénalité opp, frontières, postes
     "V0-sans-profondeur": dict(dfs=0.0),                    # contrôle : le biais de profondeur sert-il ?
     "V1": dict(tb=1),                                       # chemin critique (fin des connus contre fin des inconnus)
     "V2": dict(tb=1, abs=1, eng=1, pred=1, nav=1, nmin=0.0, nmax=4),   # plan partagé : engagements, contact prévu,
@@ -70,9 +72,12 @@ VERSIONS = {
                                                             # drone libre à portée (relais), puis retourne explorer
     "V6": dict(tb=1, loin=1.0),                             # V1 + loin d'abord (frontières lointaines en premier)
     "V7": dict(tb=1, loin=1.0, poche=1),                    # V6 + finir la pièce (petites poches à côté d'abord)
+    "V8": dict(tb=1, loin=1.0, fmin=20),                    # V6 + petites frontières (1-2 cases) comptées si elles ouvrent
+                                                            # sur au moins 20 cases d'inconnu, comme l'agent réel
     "V3-sans-filtre": dict(tb=1, abs=1, eng=1, pred=0, nav=1, nmin=0.0, nmax=4, suiv=1),   # contrôle : V3 sans laisser
                                                             # les frontières prévues couvertes par des absents
 }
+STABLE = "V8"     # version stable du modèle : celle à laquelle on compare (agent, nouvelles versions). docs/README.md
 BOUNDS = dict(opp=(0, 2), wm=(0, 1.5), dfs=(0, 3), gs=(0, 12), sp=(40, 300), xc=(500, 5000), lost=(0, 600), hold=(10, 1200),
               pmin=(0, 600))
 FICHIER = "debug_export/reference/ref_reglage.json"

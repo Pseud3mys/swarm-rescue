@@ -1,4 +1,4 @@
-"""Porte d'entrée du modèle de référence (le code est dans perf/modele/, voir perf/modele/__init__.py).
+"""Porte d'entrée du MODÈLE RÉEL (ancien nom : modèle de référence) (le code est dans perf/modele/, voir perf/modele/__init__.py).
 
     python perf/modele_ref.py compare | cherche | video | log ...   (aide : python perf/modele_ref.py -h)
 """

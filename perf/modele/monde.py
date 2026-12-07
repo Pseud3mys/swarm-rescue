@@ -87,7 +87,7 @@ def path(ar, c, kind, g, step=6):
 
 
 def borne(ar, nd=ND, v=SPEED["mesuree"]):
-    """Transport seul (modèle A : tout connu au pas 0, nd drones) : (dernier sauvetage, sauvetage moyen)."""
+    """MODÈLE ORACLE (ancien nom : borne, transport seul) : tout connu au pas 0, nd drones ; (dernier sauvetage, moyen)."""
     refs = ar.__dict__.setdefault("_refs", {})
     if nd not in refs:
         e = R.transport(ar, v, iters=5000, nd=nd)[1]
@@ -96,7 +96,7 @@ def borne(ar, nd=ND, v=SPEED["mesuree"]):
 
 
 def cost(ar, r, v=SPEED["mesuree"], nd=ND):
-    """Note d'une partie (plus bas = mieux) : moitié dernier sauvetage, moitié sauvetage moyen, rapportés au transport seul
+    """Note d'une partie (plus bas = mieux) : moitié dernier sauvetage, moitié sauvetage moyen, rapportés au modèle oracle
     (modèle A, inatteignable : 1). Un blessé non sauvé compte 1,2 x la limite."""
     ref = borne(ar, nd, v)
     s = list(r["saved"].values()) + [1.2 * ar.limit] * (len(ar.wounded) - len(r["saved"]))

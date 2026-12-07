@@ -1,5 +1,5 @@
-"""Modèle de RÉFÉRENCE de l'essaim, sans simulateur : ce qu'une bonne coordination peut obtenir sur une carte, avec les
-mêmes informations que l'agent. Mêmes réglages sur toutes les cartes (modele/reglages.py). Détail : modele/__init__.py.
+"""MODÈLE RÉEL de l'essaim, sans simulateur : ce qu'une bonne coordination peut obtenir sur une carte, avec les
+mêmes informations que l'agent. Noms (docs/README.md) : modèle oracle = tout connu au pas 0 ; modèle réel = ce modèle ; agent réel / agent oracle = le simulateur. Mêmes réglages sur toutes les cartes (modele/reglages.py). Détail : modele/__init__.py.
 
     python perf/modele_ref.py compare [cartes...] [--range 250 1e6] [--drones 10 6] [--seeds 3] [--var pred=1 "nav=1,ww=800"]
                                      [--sans-ancien]
@@ -82,7 +82,7 @@ def compare(ex, maps, rules, rngs, seeds, drones=(10,)):
         res.setdefault((a[1], id(a[2]), a[3], a[5]), []).append(o)
     tot = collections.defaultdict(list)
     for m in maps:
-        print(f"\n{m} ({len(seeds)} graines) ; borne transport seul (tout connu au pas 0), dernier : "
+        print(f"\n{m} ({len(seeds)} graines) ; modèle oracle (tout connu au pas 0), dernier : "
               + ", ".join(f"{n} drones {res[m, id(rules[0][2]), rngs[0], n][0]['bound']:.0f}" for n in drones))
         for n, g, (name, k, p) in ((n, g, r) for n in drones for g in rngs for r in rules):
             if (m, id(p), g, n) in res:
@@ -94,26 +94,26 @@ def compare(ex, maps, rules, rngs, seeds, drones=(10,)):
                 for o in L:
                     st.update(o["stats"])
                 st = "" if not st else " | " + ", ".join(f"{a} {b / len(L):.0f}" for a, b in sorted(st.items()) if "navette" in a)
-                print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier {avg(L, 'last'):5.0f} (x{avg(L, 'last') / L[0]['bound']:.2f} borne),"
+                print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier {avg(L, 'last'):5.0f} (x{avg(L, 'last') / L[0]['bound']:.2f} x oracle),"
                       f" moyen {avg(L, 'mean'):5.0f} | tout trouvé {avg(L, 'tfound'):5.0f} | exploré 97 % {avg(L, 't97'):5.0f}"
                       f" | libres/postés {avg(L, 'idle'):3.0f} % | vers faux front {avg(L, 'faux'):3.0f} % | navette {avg(L, 'nav'):3.0f} %"
                       f" | morts {avg(L, 'dead'):.1f}{sc}{st}"
                       + ("" if all(o["n"] == o["nw"] for o in L) else f"  SAUVÉS {[o['n'] for o in L]}/{L[0]['nw']}")
                       + ligne_temps(L))
-    print("\nMoyenne des cartes (dernier / borne du même nombre de drones ; note = 0,5 dernier + 0,5 moyen, rapportés au"
-          " transport seul)")
+    print("\nMoyenne des cartes (dernier / oracle = dernier sauvé / modèle oracle du même nombre de drones ; note = 0,5 dernier + 0,5 moyen,"
+          " rapportés au modèle oracle)")
     for (name, g), LL in tot.items():
         O = [o for L in LL for o in L]
         sc = (f"  score officiel estimé {np.mean([o['score'] for o in O]):.1f}"
               if all(o["score"] is not None for o in O) else "")
-        print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier/borne "
+        print(f"  radio {'inf' if g > 1e5 else int(g):>4}  {name:34s} dernier/oracle "
               f"{np.mean([avg(L, 'last') / L[0]['bound'] for L in LL]):.3f}  non sauvés {sum(o['nw'] - o['n'] for o in O)}"
               f"{sc}  note {np.mean([avg(L, 'cost') for L in LL]):.3f}" + ligne_temps(O))
     return res
 
 
 def search(ex, n, seeds, p0, seed=0):
-    """Recherche aléatoire resserrée autour du meilleur ; critère : dernier / borne, moyenne des 4 cartes (radio 250)."""
+    """Recherche aléatoire resserrée autour du meilleur ; critère : dernier / oracle, moyenne des 4 cartes (radio 250)."""
     g = np.random.default_rng(seed)
     done = 0
 
@@ -179,7 +179,7 @@ def main():
             run(ar, p, rng=g, seed=a.seed, log=lg, nd=nd)
         else:
             E.run(ar, E.RULES["postes + profondeur"], rng=g, seed=a.seed, log=lg)
-        out = a.out or f"debug_export/modele_optimal/logs/log_{a.modele}{tag}_{maps[0].replace('+', '_')}_r{rn}_seed{a.seed}.json"
+        out = a.out or f"debug_export/modele/logs/log_{a.modele}{tag}_{maps[0].replace('+', '_')}_r{rn}_seed{a.seed}.json"
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w") as h:
             json.dump(lg.result, h)
@@ -192,8 +192,8 @@ def main():
         nd = a.drones[0]
         tag += "" if nd == 10 else f"_{nd}dr"
         r = run(ar, p, rng=g, seed=a.seed, rec=rec, nd=nd)
-        video(ar, rec, r, a.out or f"debug_export/modele_optimal/reference{tag}_{maps[0].replace('+', '_')}.mp4",
-              f"{maps[0]}, REFERENCE{tag.replace('_', ' ')}, radio {'inf' if g > 1e5 else int(g)}")
+        video(ar, rec, r, a.out or f"debug_export/modele/reference{tag}_{maps[0].replace('+', '_')}.mp4",
+              f"{maps[0]}, MODELE REEL{tag.replace('_', ' ')}, radio {'inf' if g > 1e5 else int(g)}")
         print(f"score estimé {r['score']:.2f}, exploré 97 % au pas {r['t97']}, morts {r['dead']}, {r['stats']}")
         return
     with ProcessPoolExecutor(a.workers) as ex:

@@ -4,7 +4,7 @@
 
     python perf/graphe_temporel.py LOG.json [--radio 250] [--top 12] [--postes 6] [--duree 300] [--out dossier]
     python perf/graphe_temporel.py A.json B.json ...      # comparaison côte à côte (tableau + image à colonnes)
-    python perf/graphe_temporel.py --f02 [--ouvrir]       # modèle de référence (radio 250) contre le dernier vrai F02
+    python perf/graphe_temporel.py --f02 [--ouvrir]       # modèle réel (radio 250) contre le dernier F02 de l'agent réel
 
 Construction
   noeuds      les drones ; position (x, y) à chaque instant du journal ; absent une fois mort
@@ -531,16 +531,16 @@ def comparer(paths, out, **kw):
 
 
 def dernier_vrai(motif="F02"):
-    """Le journal du vrai agent le plus récent dont le nom contient motif (hors modèle et archives)."""
+    """Le journal de l'agent réel le plus récent dont le nom contient motif (hors modèle et archives)."""
     import glob
     L = [f for f in glob.glob("debug_export/**/log_*.json", recursive=True)
-         if motif in os.path.basename(f) and "modele_optimal" not in f and "archives" not in f]
+         if motif in os.path.basename(f) and "modele" not in f and "archives" not in f]
     return max(L, key=os.path.getmtime) if L else None
 
 
 def modele_f02(seed=0, radio=250.0):
-    """Journal d'une partie du modèle de référence sur F02 (radio 250), écrit au besoin."""
-    out = f"debug_export/modele_optimal/logs/log_ref_MapFinal_2025_26_02_zones_r{int(radio)}_seed{seed}.json"
+    """Journal d'une partie du modèle réel sur F02 (radio 250), écrit au besoin."""
+    out = f"debug_export/modele/logs/log_ref_MapFinal_2025_26_02_zones_r{int(radio)}_seed{seed}.json"
     import subprocess
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "modele_ref.py"), "log",
                     "MapFinal_2025_26_02+zones", "--range", str(radio), "--seed", str(seed), "--out", out], check=True)
@@ -550,7 +550,7 @@ def modele_f02(seed=0, radio=250.0):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log", nargs="*", help="un journal (audit) ; deux ou plus : comparaison côte à côte")
-    ap.add_argument("--f02", action="store_true", help="modèle de référence (radio 250) contre le dernier vrai agent sur F02")
+    ap.add_argument("--f02", action="store_true", help="modèle réel (radio 250) contre le dernier agent réel sur F02")
     ap.add_argument("--ouvrir", action="store_true", help="ouvre l'image (visionneuse du système)")
     ap.add_argument("--radio", type=float, default=None, help="portée radio (px) ; défaut : celle du journal, sinon 250")
     ap.add_argument("--top", type=int, default=12)
@@ -564,7 +564,7 @@ def main():
     if a.f02:
         v = dernier_vrai("F02")
         if v is None:
-            raise SystemExit("aucun journal F02 du vrai agent dans debug_export")
+            raise SystemExit("aucun journal F02 de l'agent réel dans debug_export")
         paths = [modele_f02(), v] + paths
     if len(paths) == 1:
         audit(paths[0], out=a.out, **kw)

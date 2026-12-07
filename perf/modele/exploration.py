@@ -12,8 +12,11 @@ from .monde import dist, field
 K3 = np.ones((3, 3), np.uint8)
 
 
-def frontieres(ar, s):
-    """Frontières de la carte s : (case centrale, nombre de cases) par groupe de cases connues au bord de l'inconnu."""
+def frontieres(ar, s, fmin=0):
+    """Frontières de la carte s : (case centrale, nombre de cases) par groupe de cases connues au bord de l'inconnu.
+    Les groupes de 1 ou 2 cases ne comptent que s'il n'y a rien de plus grand, sauf (fmin > 0) s'ils ouvrent sur au moins
+    fmin cases d'inconnu d'un seul tenant (calcul d'ombre de poches) : l'entrée d'une pièce vue en biais fait une frontière
+    d'une case (F01 : pièce du haut et ses 2 blessés, 95 cases, ignorée de 900 à 2500). Comme l'agent réel depuis le 01/12."""
     a, u = (s & ar.reach).reshape(ar.nx, ar.ny), (ar.reach & ~s).reshape(ar.nx, ar.ny)
     if not u.any():
         return []
@@ -33,6 +36,19 @@ def frontieres(ar, s):
     big, small = [], []
     for c, lb in zip(idx[o[k]], L[o[k]]):
         (big if cnt[lb] >= 3 else small).append((int(c), int(cnt[lb])))
+    if fmin and big and small:                          # petite frontière qui ouvre sur un vrai morceau d'inconnu : gardée
+        S = s.reshape(ar.nx, ar.ny)
+        mur = ~ar.reach.reshape(ar.nx, ar.ny) & (cv2.dilate(S.astype(np.uint8), K3) > 0)
+        m, labU = cv2.connectedComponents((~S & ~mur).astype(np.uint8), connectivity=4)
+        cu = np.bincount(labU.ravel(), minlength=m)
+        cu[0] = 0
+        lab2 = lab.reshape(ar.nx, ar.ny)
+        for c, nc in small:
+            a_, b_ = ar.ij[c]
+            g = lab2 == lab2[a_, b_]
+            ids = np.unique(labU[cv2.dilate(g.astype(np.uint8), K3) > 0])
+            if cu[ids[ids > 0]].sum() >= fmin:
+                big.append((c, nc))
     return big or small
 
 
@@ -43,7 +59,7 @@ def taches(P, g, vu=None):
     away = [P.last[i0][j] for j in range(P.nd) if j not in g]
     carte = P.seen[i0] if vu is None else P.seen[i0] | (vu < np.inf)
     F = []
-    for c, n in sorted(frontieres(ar, carte), key=lambda x: -x[1]):
+    for c, n in sorted(frontieres(ar, carte, int(p.get("fmin", 0))), key=lambda x: -x[1]):
         if p["lost"] and any(a[2] == "EXPLORE" and t - a[0] < p["hold"] and dist(ar, c, a[3]) < p["lost"] for a in away):
             continue                                        # un drone perdu de vue l'explore sans doute
         if all(dist(ar, c, k) >= p["sp"] for k, _ in F):
