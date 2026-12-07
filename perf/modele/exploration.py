@@ -52,6 +52,30 @@ def taches(P, g, vu=None):
     return F
 
 
+def poches(P, g, F):
+    """Taille (cases) de l'inconnu d'un seul tenant derrière chaque tâche, par calcul d'ombre sur la carte du groupe :
+    murs connus = cases non praticables au bord des cases vues (ce que voit le lidar) ; le reste non vu est l'inconnu,
+    découpé en morceaux (4-connexité). Une petite poche fermée est un coin de pièce à finir avant de partir ; si elle
+    s'ouvre sur autre chose, son morceau grandit et la règle s'éteint d'elle-même. Rond à confirmer : 0."""
+    ar, s = P.ar, P.seen[g[0]]
+    S = s.reshape(ar.nx, ar.ny)
+    R = ar.reach.reshape(ar.nx, ar.ny)
+    mur = ~R & (cv2.dilate(S.astype(np.uint8), K3) > 0)
+    U = (~S & ~mur).astype(np.uint8)
+    n, lab = cv2.connectedComponents(U, connectivity=4)
+    cnt = np.bincount(lab.ravel(), minlength=n)
+    cnt[0] = 0
+    out = []
+    for c, _ in F:
+        if c in P.wcell:
+            out.append(0)
+            continue
+        a, b = ar.ij[c]
+        w = lab[max(a - 2, 0):a + 3, max(b - 2, 0):b + 3]
+        out.append(int(cnt[np.unique(w[w > 0])].sum()))
+    return out
+
+
 def branches(P, g):
     """Prise de branche (essai) : (racine, dernière cible) des explorateurs hors contact récents."""
     ar, p, i0 = P.ar, P.p, g[0]
@@ -123,6 +147,9 @@ def explorer(P, g, vu=None):
     od = [owner_d(c) for c, _ in F]
     dv = deja_vu(P, g, F, vu) if vu is not None and P.p.get("pred") == 1 else [np.inf] * len(F)
     gain = gains(P, g, F, vu) if p.get("info") else None
+    pk = poches(P, g, F) if p.get("poche") else [0] * len(F)
+    if p.get("poche"):
+        P.stats["poches vues (décisions)"] += sum(1 for x in pk if 0 < x <= p["pmax"])
     if not F:
         for i in cand:
             if st[i] == "EXPLORE":
@@ -153,6 +180,8 @@ def explorer(P, g, vu=None):
                 C[a, b] = (d + p["dfs"] * back(i, c, d) - garde) / P.v0 + (v / P.v0 if G is None else v)
             else:
                 C[a, b] = d + p["dfs"] * back(i, c, d) + x - garde - p.get("loin", 0.0) * float(ar.bdist[c])
+                if 0 < pk[b] <= p.get("pmax", 0) and d <= p["prange"]:   # finir la pièce : petite poche à côté
+                    C[a, b] -= p["pb"]
         C[a, len(F) + a] = p["xc"]                      # ne pas explorer
     C[~np.isfinite(C)] = 1e12
     rows, cols = linear_sum_assignment(C)

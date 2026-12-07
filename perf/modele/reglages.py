@@ -30,6 +30,9 @@ trouvés (chemin critique), au lieu de la pénalité opp :
           n'aura vues avant mon arrivée, d'après la prédiction) / r ; remplace le bonus par case (gs)
   loin    loin d'abord : une frontière coûte loin x (sa distance à la base) px de moins (un blessé lointain trouvé
           tard coûte un long retour ; un blessé proche trouvé tard, peu)
+  poche   1 : finir la pièce. Calcul d'ombre sur la carte du groupe (murs connus = bords des cases vues) ; une frontière
+          dont l'inconnu d'un seul tenant fait au plus pmax cases (coin de pièce) coûte pb px de moins au drone à moins de
+          prange px : il la finit avant de partir. Si la poche s'ouvre, son morceau grandit et la règle s'éteint.
   lpt     1 : un porteur fait ses blessés des plus lointains aux plus proches (0 : les plus proches d'abord)
   relais  1 : un explorateur qui porte un blessé le dépose et le confie au premier drone libre à portée radio
   carte_parfaite  contrôle : les cartes (pas les blessés) sont partagées par tous à chaque pas, quelle que soit la radio
@@ -49,7 +52,8 @@ P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=
           link=150.0, pmin=150.0, own=0, oback=250.0, ohold=600.0, omarg=200.0,
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
-          tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0)
+          tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0,
+          poche=0, pmax=250, prange=400.0, pb=800.0)
 # Versions : chacune est un modèle complet (mêmes étapes, decision.py), chaque version ajoute un principe à la précédente.
 VERSIONS = {
     "V0": dict(),                                           # référence : pénalité opp, frontières, postes
@@ -65,6 +69,7 @@ VERSIONS = {
                                                             # l'explorateur qui porte confie son blessé au premier
                                                             # drone libre à portée (relais), puis retourne explorer
     "V6": dict(tb=1, loin=1.0),                             # V1 + loin d'abord (frontières lointaines en premier)
+    "V7": dict(tb=1, loin=1.0, poche=1),                    # V6 + finir la pièce (petites poches à côté d'abord)
     "V3-sans-filtre": dict(tb=1, abs=1, eng=1, pred=0, nav=1, nmin=0.0, nmax=4, suiv=1),   # contrôle : V3 sans laisser
                                                             # les frontières prévues couvertes par des absents
 }
