@@ -617,7 +617,7 @@ function renderPanelForGraph(v, lay) {
       <p>Un clic sur un nœud ouvre sa fiche : ce qu'il fait, quand il s'active, et les fonctions du code qu'il couvre, avec les conditions exactes sous lesquelles chacune est appelée (if / else, boucles, retours anticipés, lus dans le code). Survoler un lien montre la donnée qui passe. Glisser pour déplacer, molette pour zoomer.</p>
       <p>« Chemin » surligne tout ce qui alimente le nœud choisi et tout ce qu'il influence. Un nœud marqué <span class="flag off">inactif</span> dépend d'un drapeau de config.py qui est éteint.</p>
       <h3>Contenu</h3>
-      <p>${v.nodes.length} nœuds, ${lay.edges.length} liens, ${nRefs} fonctions rattachées. Les conditions, paramètres et sources sont relus à chaque génération (<span class="cond">python perf/agent_graph.py</span>).</p>`;
+      <p>${v.nodes.length} nœuds, ${lay.edges.length} liens, ${nRefs} fonctions rattachées. Les conditions, paramètres et sources sont relus à chaque génération (<span class="cond">python codegraph/v1/agent_graph.py</span>).</p>`;
     return;
   }
   const act = nodeActive(n);
@@ -733,7 +733,7 @@ function renderCode() {
     main = `<h2 style="font-family:var(--f-display);margin:0 0 6px">Index du code</h2>
       <p class="sub">${Object.keys(F).length} fonctions lues, ${cov} rattachées à un nœud du graphe. Un point orange marque une fonction qu'aucun nœud ne cite.</p>
       ${DATA.problems.length ? `<h3 class="ph">Écarts entre la spec et le code</h3><ul class="problems">${DATA.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul>
-        <p class="sub">À corriger dans perf/agent_graph_spec.py, puis relancer python perf/agent_graph.py.</p>` : `<p class="sub">Aucun écart : chaque référence de la spec existe, et chaque fonction de brain.py et drone.py est rattachée à un nœud.</p>`}
+        <p class="sub">À corriger dans codegraph/v1/agent_graph_spec.py, puis relancer python codegraph/v1/agent_graph.py.</p>` : `<p class="sub">Aucun écart : chaque référence de la spec existe, et chaque fonction de brain.py et drone.py est rattachée à un nœud.</p>`}
       <h3 class="ph">Modules</h3><ul class="plain">${mods.map(m => `<li><strong style="font-family:var(--f-mono)">${esc(m)}.py</strong> <span class="loc">${DATA.modules[m].lines} lignes</span><div class="doc">${esc((DATA.modules[m].doc || "").split(/\n\s*\n/)[0])}</div></li>`).join("")}</ul>`;
   }
   stage.innerHTML = `<div class="scroll"><div class="codegrid"><nav class="codelist" aria-label="Fonctions">${list || '<p class="sub">Aucune fonction ne correspond.</p>'}</nav><div class="codemain">${main}</div></div></div>`;

@@ -1,0 +1,5 @@
+out/graph.json
+out/model.json
+out/history.json
+__pycache__/
+out/describe/paquets/

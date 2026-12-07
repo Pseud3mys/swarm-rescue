@@ -95,7 +95,7 @@ parfait des cartes n'y gagnent. Détail : `perf/modele/ETAT.md`, « Pour reprend
 | `src/swarm_rescue/solutions/swarm/MECANISMES.md` | toutes les règles spéciales codées à la main, avec où les trouver | **à jour, à tenir** |
 | `src/swarm_rescue/solutions/swarm/ZONES.md` | zones sans radio et mortelles : fait, mesures, à faire | à jour |
 | `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
-| `docs/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python perf/agent_graph.py` le régénère et signale les références mortes) |
+| `codegraph/v1/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python codegraph/v1/agent_graph.py` le régénère et signale les références mortes) ; tout l'outillage de graphe est dans `codegraph/` (voir son README) |
 | `perf/README.md` | outils de mesure, commandes, durées | à jour |
 | `perf/modele/ETAT.md` | modèle hors simulateur : conclusions, essais, pistes | **à jour, à tenir** |
 | `docs/serie_e9db78b_2026-12-04.md` | série de l'agent réel stable (`a846c3b`) : challenge, maximum possible, agent oracle sur F02, problèmes | référence actuelle (anciens noms : voir § 1) |
@@ -192,6 +192,6 @@ Diagnostics ou idées qui ont l'air prometteurs mais que les mesures n'ont pas c
 ## 7. Tenir la doc à jour
 
 Quand l'agent change : `MECANISMES.md` (règle ajoutée ou retirée), `docs/OPTIONS.md` puis `python perf/options.py`,
-`perf/agent_graph_spec.py` puis `python perf/agent_graph.py`, et la ligne de la section 2 ici si un résultat change.
+`codegraph/v1/agent_graph_spec.py` puis `python codegraph/v1/agent_graph.py`, et la ligne de la section 2 ici si un résultat change.
 Quand le modèle change : `perf/modele/ETAT.md`. Une nouvelle série : une note dans `docs/` et une ligne dans
 `debug_export/LISEZMOI.txt`.

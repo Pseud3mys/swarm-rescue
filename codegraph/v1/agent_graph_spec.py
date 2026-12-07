@@ -1,6 +1,6 @@
-"""Couche écrite à la main du graphe de l'agent (perf/agent_graph.py la complète avec le code lu par l'AST).
+"""Couche écrite à la main du graphe de l'agent (codegraph/v1/agent_graph.py la complète avec le code lu par l'AST).
 
-À tenir à jour quand l'agent change : `python perf/agent_graph.py` signale les références mortes, les drapeaux
+À tenir à jour quand l'agent change : `python codegraph/v1/agent_graph.py` signale les références mortes, les drapeaux
 inconnus et les fonctions de brain.py qu'aucun nœud ne couvre.
 
 Nœud :

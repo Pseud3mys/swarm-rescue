@@ -1,0 +1,533 @@
+{
+"b:g7": {
+"by": "reponse_01.txt",
+"h": "72d5ffd122b5791a",
+"out": {
+"noms": {
+"g7.1": "Lancement et boucle du modèle",
+"g7.2": "Décisions de groupe du modèle"
+},
+"resume": "Rejoue la mission sans simulateur : le modèle réel de l'essaim, avec ses réglages communs et ses outils de lancement, de vidéo et de comparaison aux points. Il décide aussi pour le groupe à chaque pas."
+},
+"own": [
+"perf/modele/__init__.py",
+"perf/modele/cli.py",
+"perf/modele/decision.py",
+"perf/modele/dessin.py",
+"perf/modele/exploration.py",
+"perf/modele/monde.py",
+"perf/modele/navette.py",
+"perf/modele/partie.py",
+"perf/modele/prediction.py",
+"perf/modele/reglages.py",
+"perf/modele/transport.py",
+"perf/modele_ref.py",
+"perf/tableau_points.py"
+],
+"sig": {
+"g7.1": [
+"perf/modele/__init__.py",
+"perf/modele/cli.py",
+"perf/modele/dessin.py",
+"perf/modele/partie.py",
+"perf/modele/reglages.py",
+"perf/modele_ref.py",
+"perf/tableau_points.py"
+],
+"g7.2": [
+"perf/modele/decision.py",
+"perf/modele/exploration.py",
+"perf/modele/monde.py",
+"perf/modele/navette.py",
+"perf/modele/prediction.py",
+"perf/modele/transport.py"
+]
+}
+},
+"b:g7.1": {
+"by": "reponse_01.txt",
+"h": "1957f66ff5b1e7d0",
+"out": {
+"noms": {},
+"resume": "Le modèle réel de l'essaim : il rejoue la mission sans simulateur, avec ses réglages communs, sa boucle de partie, ses lancements et ses outils de vidéo et de comparaison aux points de l'agent réel.",
+"titres": {
+"perf/modele/cli.py": "Point d'entrée du modèle",
+"perf/modele_ref.py": "Porte de ligne de commande"
+}
+},
+"own": [
+"perf/modele/__init__.py",
+"perf/modele/cli.py",
+"perf/modele/dessin.py",
+"perf/modele/partie.py",
+"perf/modele/reglages.py",
+"perf/modele_ref.py",
+"perf/tableau_points.py"
+],
+"sig": {}
+},
+"b:g7.2": {
+"by": "reponse_01.txt",
+"h": "9f3595a106b26ec7",
+"out": {
+"noms": {},
+"resume": "Tout ce que le modèle réel décide pour le groupe à chaque pas : frontières à explorer, postes, transport des blessés, navettes vers les absents, prévision de leur trajet, et carte et bornes du modèle."
+},
+"own": [
+"perf/modele/decision.py",
+"perf/modele/exploration.py",
+"perf/modele/monde.py",
+"perf/modele/navette.py",
+"perf/modele/prediction.py",
+"perf/modele/transport.py"
+],
+"sig": {}
+},
+"c:perf/modele/monde.py::Logger": {
+"by": "reponse_01.txt",
+"h": "4888f825abfaea07",
+"out": {
+"resume": "Journal de partie du modèle : enregistre à chaque pas les missions, positions et exploration, puis produit le résumé final lu par le comparateur."
+}
+},
+"c:perf/modele/partie.py::Partie": {
+"by": "reponse_01.txt",
+"h": "9f8eb96ddae83820",
+"out": {
+"resume": "État complet d'une partie du modèle : chaque drone garde sa propre carte, ses blessés et ce qu'il croit savoir des autres. Il pilote la mise en commun radio, les affectations et le bilan."
+}
+},
+"f:perf/modele/__init__.py": {
+"by": "reponse_03.txt",
+"h": "04748b339ecb215f",
+"out": {
+"resume": "Regroupe le modèle réel de l'essaim, qui rejoue la mission sans simulateur. Ses réglages et ses outils sont dans les fichiers voisins.",
+"titre": "Modèle réel de l'essaim"
+}
+},
+"f:perf/modele/cli.py": {
+"by": "reponse_01.txt",
+"h": "d17f006bd9f409dc",
+"out": {
+"resume": "Point d'entrée du modèle réel : joue des parties, compare les règles face à l'oracle et lance la recherche de réglages, la vidéo ou le journal.",
+"titre": "Lancement du modèle"
+}
+},
+"f:perf/modele/decision.py": {
+"by": "reponse_01.txt",
+"h": "7f1b2c3674e86ae3",
+"out": {
+"resume": "Fixe à chaque pas l'action de chaque drone du groupe radio, en enchaînant les étapes activées par la version choisie.",
+"titre": "Décision de groupe"
+}
+},
+"f:perf/modele/dessin.py": {
+"by": "reponse_01.txt",
+"h": "ade5ea466dabefc2",
+"out": {
+"resume": "Produit la vidéo d'une partie du modèle, aux couleurs de l'écran de debug, pour vérifier visuellement les décisions.",
+"titre": "Vidéo des parties du modèle"
+}
+},
+"f:perf/modele/exploration.py": {
+"by": "reponse_01.txt",
+"h": "9030defde8db7693",
+"out": {
+"resume": "Trouve les frontières à explorer, les affecte aux drones libres et place ceux qui restent le long des chemins pour garder la radio.",
+"titre": "Exploration et postes des drones"
+}
+},
+"f:perf/modele/monde.py": {
+"by": "reponse_01.txt",
+"h": "dd4cfe059b08bd06",
+"out": {
+"resume": "Fournit au modèle la carte gardée en cache, les distances, les chemins et la note des parties rapportée à la borne oracle. Le journal de partie y est aussi tenu pour le comparateur.",
+"titre": "Carte et bornes du modèle"
+}
+},
+"f:perf/modele/navette.py": {
+"by": "reponse_01.txt",
+"h": "2186adf8dc9334d3",
+"out": {
+"resume": "Envoie un drone libre porter les nouvelles à un coéquipier hors contact, quand le détour en vaut la peine.",
+"titre": "Navettes vers les absents"
+}
+},
+"f:perf/modele/partie.py": {
+"by": "reponse_01.txt",
+"h": "daeddda9b5536851",
+"out": {
+"resume": "Tient l'état de l'essaim pour une partie et la fait avancer pas à pas : capteurs, radio, décisions et mort des drones. Chaque drone garde sa propre carte et ce qu'il croit des autres.",
+"titre": "Boucle de partie du modèle"
+}
+},
+"f:perf/modele/prediction.py": {
+"by": "reponse_01.txt",
+"h": "808471a744944459",
+"out": {
+"resume": "Rejoue la règle des drones hors contact depuis leur dernière position connue, pour prévoir leur trajet et ce qu'ils verront.",
+"titre": "Prévision des coéquipiers absents"
+}
+},
+"f:perf/modele/reglages.py": {
+"by": "reponse_03.txt",
+"h": "c2b695d77d3dcd89",
+"out": {
+"resume": "Fixe les paramètres du modèle réel, identiques sur toutes les cartes, en pixels et en pas. Tous les autres fichiers du modèle s'y réfèrent.",
+"titre": "Réglages communs du modèle"
+}
+},
+"f:perf/modele/transport.py": {
+"by": "reponse_01.txt",
+"h": "d9c04f6fdca98377",
+"out": {
+"resume": "Répartit les blessés connus entre les porteurs disponibles et décide quels drones quittent l'exploration pour les chercher.",
+"titre": "Transport des blessés"
+}
+},
+"f:perf/modele_ref.py": {
+"by": "reponse_03.txt",
+"h": "9781c2dee4202ab0",
+"out": {
+"resume": "Porte d'entrée en ligne de commande du modèle réel, qui délègue tout le travail au dossier voisin. Le script graphe_temporel.py l'utilise.",
+"titre": "Lancement du modèle"
+}
+},
+"f:perf/tableau_points.py": {
+"by": "reponse_01.txt",
+"h": "1d5d1317f3dcac1e",
+"out": {
+"resume": "Compare les points du modèle réel, version par version, à ceux du dernier passage de l'agent réel, carte par carte.",
+"titre": "Tableau des points du modèle"
+}
+},
+"s:perf/modele/cli.py::compare": {
+"by": "reponse_01.txt",
+"h": "a85629eb89de38c0",
+"out": {
+"resume": "Compare les règles du modèle sur les cartes, rayons radio et graines, et affiche le tableau des résultats face à l'oracle."
+}
+},
+"s:perf/modele/cli.py::job": {
+"by": "reponse_01.txt",
+"h": "c14d318119b848e4",
+"out": {
+"resume": "Joue une partie pour un tirage (carte, règle, rayon, graine, nombre de drones) et renvoie ses mesures de sauvetage et de score."
+}
+},
+"s:perf/modele/cli.py::ligne_temps": {
+"by": "reponse_01.txt",
+"h": "604ba0a7ca01ca01",
+"out": {
+"resume": "Formate la ligne de temps par blessé, la cohésion du groupe et l'âge de l'information pour un ensemble de parties."
+}
+},
+"s:perf/modele/cli.py::main": {
+"by": "reponse_01.txt",
+"h": "ab8029b4bc06a6ee",
+"out": {
+"resume": "Point d'entrée en ligne de commande : lit les options, charge les réglages et lance la comparaison, la recherche, la vidéo ou le journal."
+}
+},
+"s:perf/modele/cli.py::search": {
+"by": "reponse_01.txt",
+"h": "18bbee485869667a",
+"out": {
+"resume": "Cherche par tirages aléatoires autour du meilleur réglage les valeurs qui réduisent le ratio dernier sauvetage sur oracle."
+}
+},
+"s:perf/modele/decision.py::decide": {
+"by": "reponse_01.txt",
+"h": "073537f3ce364459",
+"out": {
+"resume": "Décide à chaque pas l'action de chaque drone : revenus, transport, exploration, navettes, suiveurs, puis postes relais ou attente."
+}
+},
+"s:perf/modele/dessin.py::video": {
+"by": "reponse_01.txt",
+"h": "9f657ce817181678",
+"out": {
+"resume": "Dessine et enregistre une vidéo de la partie : carte, connaissance de l'essaim, blessés et panneau de statistiques."
+}
+},
+"s:perf/modele/exploration.py::branches": {
+"by": "reponse_01.txt",
+"h": "686d2f0ee0122351",
+"out": {
+"resume": "Repère les explorateurs qui tiennent une branche récente et la racine de cette branche, pour éviter de se disputer une même zone."
+}
+},
+"s:perf/modele/exploration.py::deja_vu": {
+"by": "reponse_01.txt",
+"h": "917b778d2bc8bd4e",
+"out": {
+"resume": "Estime pour chaque tâche le pas où un coéquipier absent aura déjà vu la zone, pour la redirection par prédiction."
+}
+},
+"s:perf/modele/exploration.py::explorer": {
+"by": "reponse_01.txt",
+"h": "5bc98d7580318a10",
+"out": {
+"resume": "Affecte les drones libres aux tâches d'exploration par affectation optimale et renvoie les drones restants avec les tâches."
+}
+},
+"s:perf/modele/exploration.py::frontieres": {
+"by": "reponse_01.txt",
+"h": "9eb972954d832ae1",
+"out": {
+"resume": "Trouve les frontières entre zone connue et inconnue à explorer, avec la taille de chacune."
+}
+},
+"s:perf/modele/exploration.py::gains": {
+"by": "reponse_01.txt",
+"h": "2331bac5dd035444",
+"out": {
+"resume": "Évalue pour chaque frontière le gain d'information attendu, selon les cases que personne d'autre ne verra avant l'arrivée."
+}
+},
+"s:perf/modele/exploration.py::poches": {
+"by": "reponse_01.txt",
+"h": "b3d71a3ed8eaaded",
+"out": {
+"resume": "Mesure la taille de l'inconnu fermé derrière chaque tâche, pour finir un petit coin de pièce avant de partir."
+}
+},
+"s:perf/modele/exploration.py::postes": {
+"by": "reponse_01.txt",
+"h": "68cdbdb1cdbeb884",
+"out": {
+"resume": "Choisit où placer les drones libres le long des chemins d'exploration pour raccourcir les retours et prolonger la radio."
+}
+},
+"s:perf/modele/exploration.py::suiveurs": {
+"by": "reponse_01.txt",
+"h": "8e25a92865db55bd",
+"out": {
+"resume": "Place les drones libres derrière les explorateurs ayant le plus d'inconnu devant eux, pour porter les blessés trouvés."
+}
+},
+"s:perf/modele/exploration.py::taches": {
+"by": "reponse_01.txt",
+"h": "ba77c26f3183c0ef",
+"out": {
+"resume": "Liste les tâches d'exploration du groupe : frontières fusionnées et cases à confirmer, avec leur priorité."
+}
+},
+"s:perf/modele/monde.py::Logger.finish": {
+"by": "reponse_01.txt",
+"h": "b4c82d827177e9f9",
+"out": {
+"resume": "Assemble le résumé final de la partie : sauvetages, exploration, morts, score et traces pour le rapport."
+}
+},
+"s:perf/modele/monde.py::Logger.step": {
+"by": "reponse_01.txt",
+"h": "8a8f966b2cc73972",
+"out": {
+"resume": "Enregistre à chaque pas les missions des drones, leurs positions et l'exploration, pour les traces et la vidéo."
+}
+},
+"s:perf/modele/monde.py::arena": {
+"by": "reponse_01.txt",
+"h": "b00e8030595f7302",
+"out": {
+"resume": "Charge ou construit la carte de jeu avec ses distances en réseau, avec ou sans zone mortelle, et la garde sur disque."
+}
+},
+"s:perf/modele/monde.py::borne": {
+"by": "reponse_01.txt",
+"h": "447d93d069e93db0",
+"out": {
+"resume": "Calcule la borne oracle d'une carte avec nd drones, tout connu au départ, qui sert de référence à la note."
+}
+},
+"s:perf/modele/monde.py::cost": {
+"by": "reponse_01.txt",
+"h": "3b9f7c8a9ec87471",
+"out": {
+"resume": "Calcule la note d'une partie rapportée à la borne oracle, où un blessé non sauvé compte pour 1,2 fois la limite."
+}
+},
+"s:perf/modele/monde.py::field": {
+"by": "reponse_02.txt",
+"h": "3b477c2fe679a344",
+"out": {
+"resume": "Fournit le champ de distances vers une cible, gardé en cache pour ne pas le recalculer à chaque pas."
+}
+},
+"s:perf/modele/monde.py::path": {
+"by": "reponse_02.txt",
+"h": "36c0ce0654b40efa",
+"out": {
+"resume": "Fournit le chemin restant d'un drone vers sa cible, sous forme de points à dessiner."
+}
+},
+"s:perf/modele/monde.py::points": {
+"by": "reponse_02.txt",
+"h": "0c9d7d5a9c970b4b",
+"out": {
+"resume": "Calcule le score officiel estimé d'une partie, poste par poste."
+}
+},
+"s:perf/modele/navette.py::lancer": {
+"by": "reponse_02.txt",
+"h": "647e2e9a3ce13e33",
+"out": {
+"resume": "Envoie un drone libre en navette vers un coéquipier absent, quand le gain attendu est suffisant."
+}
+},
+"s:perf/modele/navette.py::rejoindre": {
+"by": "reponse_02.txt",
+"h": "69b0221f79634c5a",
+"out": {
+"resume": "Envoie les drones restés libres à la rencontre des absents dont on a les plus vieilles nouvelles, pour échanger les cartes."
+}
+},
+"s:perf/modele/navette.py::revenues": {
+"by": "reponse_02.txt",
+"h": "ba2942916c99c176",
+"out": {
+"resume": "Ramène au repos les drones en navette, qu'ils aient rencontré leur partenaire, qu'il soit mort, ou que le rendez-vous soit manqué."
+}
+},
+"s:perf/modele/partie.py::Partie.bouger": {
+"by": "reponse_02.txt",
+"h": "e2ff1b11cf19a562",
+"out": {
+"resume": "Fait avancer chaque drone d'un pas de simulation vers sa cible et gère son arrivée aux blessés."
+}
+},
+"s:perf/modele/partie.py::Partie.capter": {
+"by": "reponse_02.txt",
+"h": "f30c5699752dc033",
+"out": {
+"resume": "Enregistre ce que chaque drone voit, carte et blessés, et signale l'apparition d'un blessé à traiter."
+}
+},
+"s:perf/modele/partie.py::Partie.enregistrer": {
+"by": "reponse_02.txt",
+"h": "8253888634e1a66a",
+"out": {
+"resume": "Garde un instantané de la partie à chaque pas, pour rejouer ou tracer l'enregistrement."
+}
+},
+"s:perf/modele/partie.py::Partie.groups": {
+"by": "reponse_02.txt",
+"h": "cdbd426a41a5aaf2",
+"out": {
+"resume": "Repère les groupes de drones reliés par la radio et la matrice des liens entre eux."
+}
+},
+"s:perf/modele/partie.py::Partie.mesurer_cohesion": {
+"by": "reponse_02.txt",
+"h": "3892ad8750db81de",
+"out": {
+"resume": "Mesure la cohésion de l'essaim : taille des groupes, drones isolés et ancienneté des nouvelles."
+}
+},
+"s:perf/modele/partie.py::Partie.mettre_en_commun": {
+"by": "reponse_02.txt",
+"h": "712fa59c60bfa2a4",
+"out": {
+"resume": "Met en commun les cartes, blessés et nouvelles de chaque groupe de drones à portée radio."
+}
+},
+"s:perf/modele/partie.py::Partie.mourir": {
+"by": "reponse_02.txt",
+"h": "3d759fcaa1f47d8c",
+"out": {
+"resume": "Retire un drone mort de la partie et fait connaître sa dernière position à tous les autres."
+}
+},
+"s:perf/modele/partie.py::Partie.relayer": {
+"by": "reponse_02.txt",
+"h": "7c8c8d3c7e3f9f34",
+"out": {
+"resume": "Confie un blessé porté à un drone libre proche, pour que l'explorateur retourne chercher de l'inconnu."
+}
+},
+"s:perf/modele/partie.py::Partie.resultat": {
+"by": "reponse_02.txt",
+"h": "13970efbda15d6ec",
+"out": {
+"resume": "Rassemble le bilan final de la partie : score, sauvetages, couverture, temps et statistiques."
+}
+},
+"s:perf/modele/partie.py::Partie.suivre_affectations": {
+"by": "reponse_02.txt",
+"h": "7ebc5ce7d35fb197",
+"out": {
+"resume": "Mémorise depuis quand chaque drone est affecté à son blessé actuel."
+}
+},
+"s:perf/modele/partie.py::Partie.temps_blesses": {
+"by": "reponse_02.txt",
+"h": "e57f99d958b600bc",
+"out": {
+"resume": "Donne, pour chaque blessé sauvé, les durées de découverte, attente, aller et retour."
+}
+},
+"s:perf/modele/partie.py::run": {
+"by": "reponse_02.txt",
+"h": "71d0a3c1597f0dd4",
+"out": {
+"resume": "Joue une partie complète, pas à pas, et renvoie son résultat."
+}
+},
+"s:perf/modele/prediction.py::predire": {
+"by": "reponse_02.txt",
+"h": "b375092ce027501c",
+"out": {
+"resume": "Prévoit, pour les drones absents d'un groupe, leur trajet probable et les cases qu'ils verront."
+}
+},
+"s:perf/modele/prediction.py::rejouer": {
+"by": "reponse_02.txt",
+"h": "f08e9bbb3fcaa4e1",
+"out": {
+"resume": "Rejoue le trajet probable d'un absent à partir de sa dernière position connue."
+}
+},
+"s:perf/modele/transport.py::absents": {
+"by": "reponse_02.txt",
+"h": "81797401f6d94160",
+"out": {
+"resume": "Dresse la liste des coéquipiers hors contact qui peuvent devenir des porteurs libres, et à quel moment."
+}
+},
+"s:perf/modele/transport.py::chemin_critique": {
+"by": "reponse_02.txt",
+"h": "06771bbd96ef89ce",
+"out": {
+"resume": "Estime la fin prévue de la recherche des blessés restants et le nombre d'explorateurs disponibles."
+}
+},
+"s:perf/modele/transport.py::ordonnancer": {
+"by": "reponse_03.txt",
+"h": "68e70e984eb9de1e",
+"out": {
+"resume": "Répartit les blessés entre les porteurs et fixe l'ordre des courses de chacun, selon les distances et les absents."
+}
+},
+"s:perf/modele/transport.py::transport": {
+"by": "reponse_03.txt",
+"h": "373aff8b286421d9",
+"out": {
+"resume": "Décide quels drones deviennent porteurs pour aller chercher les blessés repérés, et ramène les autres à l'exploration."
+}
+},
+"s:perf/tableau_points.py::main": {
+"by": "reponse_03.txt",
+"h": "03f119db5aed4b75",
+"out": {
+"resume": "Lance les parties de référence sur toutes les cartes, compare les points du modèle à ceux de l'agent réel et écrit le tableau."
+}
+},
+"s:perf/tableau_points.py::vrai": {
+"by": "reponse_03.txt",
+"h": "7e0e456c888388de",
+"out": {
+"resume": "Relève les points et le dernier sauvetage de l'agent réel sur une carte, à partir de son journal le plus récent."
+}
+}
+}

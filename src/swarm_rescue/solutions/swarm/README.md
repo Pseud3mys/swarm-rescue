@@ -2,7 +2,7 @@
 
 Revu le 2026-12-07. **Point d'entrée du projet** (état, documents, outils, pistes ouvertes) : `docs/README.md`.
 Ce fichier décrit le code de l'agent ; les règles spéciales sont dans [MECANISMES.md](MECANISMES.md), les zones dans
-[ZONES.md](ZONES.md), les options dans `docs/OPTIONS.md`, le graphe cliquable dans `docs/agent_graph.html`. En cas de
+[ZONES.md](ZONES.md), les options dans `docs/OPTIONS.md`, le graphe cliquable dans `codegraph/v1/agent_graph.html`. En cas de
 doute, le code et `config.py` font foi. Les chiffres datés (« Résultats ») sont ceux de leur date.
 
 ## Installation

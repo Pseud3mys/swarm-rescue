@@ -10,9 +10,9 @@ Deux couches :
     La page complète chaque nœud avec la couche automatique (conditions d'appel, sous-appels, paramètres et valeurs).
 
 Usage :
-    python perf/agent_graph.py                    # écrit docs/agent_graph.html + rapport de dérive
-    python perf/agent_graph.py --check            # rapport seulement ; code de sortie 1 si la spec a dérivé
-    python perf/agent_graph.py --artifact X.html  # version à publier (fragment, chemins relatifs, sans liens vscode)
+    python codegraph/v1/agent_graph.py                    # écrit codegraph/v1/agent_graph.html + rapport de dérive
+    python codegraph/v1/agent_graph.py --check            # rapport seulement ; code de sortie 1 si la spec a dérivé
+    python codegraph/v1/agent_graph.py --artifact X.html  # version à publier (fragment, chemins relatifs, sans liens vscode)
 
 Rapport de dérive : références de la spec qui n'existent plus, drapeaux / paramètres inconnus, fonctions de brain.py
 qu'aucun nœud ne couvre. À relancer après chaque changement de l'agent (la page se régénère, la spec se complète).
@@ -27,12 +27,12 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOL = ROOT / "src" / "swarm_rescue" / "solutions"
 SWARM = SOL / "swarm"
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "agent_graph_template.html"
-OUT = ROOT / "docs" / "agent_graph.html"
+OUT = HERE / "agent_graph.html"
 
 
 def _files():

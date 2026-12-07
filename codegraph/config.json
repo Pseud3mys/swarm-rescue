@@ -1,0 +1,8 @@
+{
+  "names": {},
+  "views": [
+    {"file": "src/swarm_rescue/solutions/swarm/brain.py",
+     "title": "Vue fonctionnelle de l'agent, capteurs → commande (v1, écrite à la main)",
+     "href": "v1/agent_graph.html"}
+  ]
+}
