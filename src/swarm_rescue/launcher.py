@@ -41,7 +41,7 @@ import pyglet
 pyglet.options.dpi_scaling = "real"
 
 
-class MyDrone(SwarmDrone):
+class MyDrone(MyDroneEval):
     """Custom drone class for evaluation."""
     pass
 

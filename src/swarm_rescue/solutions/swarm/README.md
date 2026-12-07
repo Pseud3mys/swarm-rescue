@@ -48,7 +48,7 @@ Pour mesurer l'agent : `perf/README.md` (`bench.py`, `record_debug.py`).
 | `brain_*.py` | méthodes de `Brain` rangées par sujet : `brain_tasks` (répartition), `brain_world` (blessés, fantômes, couverture), `brain_zones` (zones), `brain_motion` (asservissement, stationnement), `brain_avoid` (rencontres entre drones, file, places), `brain_drop` (places de dépose), `brain_shift` (blessés sur le passage), `brain_plan` (mode plan), `brain_debug` (boîte noire) | | |
 | `monitoring.py` | télémétrie JSONL et détection d'informations radio périmées, changements de rôle et oscillations | `Brain` | journal JSONL |
 | `drone.py` | seul fichier qui touche au simulateur | `DroneAbstract` | |
-| `../debug_view.py` | fenêtre Qt de debug (carte de chaque drone + vue essaim, classes de blessés), `SWARM_DEBUG=0` pour la couper | | |
+| `../debug_view.py` | fenêtre Qt de debug (carte de chaque drone + vue essaim, classes de blessés), coupée par défaut, `SWARM_DEBUG=1` pour l'ouvrir | | |
 
 ## Un pas de `Brain.step`
 

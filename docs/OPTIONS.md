@@ -92,5 +92,5 @@ Si le mode plan est retiré, ils partent avec `teamplan.py`, `brain_plan.py` et 
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `SWARM_DEBUG` | 1 | fenêtre de debug Qt |
+| `SWARM_DEBUG` | 0 | `1` : fenêtre de debug Qt et trace debug_export/ (coupé par défaut pour la soumission) |
 | `SWARM_MONITOR` | – | journal des missions |

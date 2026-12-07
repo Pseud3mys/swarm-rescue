@@ -1,0 +1,13 @@
+# Évaluation intermédiaire 1 (navigation). Limites de 2025-26 : 2700 pas, 270 s, moyenne de 3 parties
+# (la limite de temps réel est dans la carte, map_intermediate_01.py : déjà 270 s).
+stat_saving_enabled: false
+video_capture_enabled: false
+evaluation_plan:
+  - map_name: MapIntermediate01
+    nb_rounds: 3
+    config_weight: 1
+    zones_config: []
+  - map_name: MapIntermediate01
+    nb_rounds: 3
+    config_weight: 1
+    zones_config: [NO_GPS_ZONE]

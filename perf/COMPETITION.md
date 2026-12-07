@@ -49,3 +49,17 @@ dans la zone de retour** à la fin. Le temps réel est une vraie limite : 1440 s
 ## Comparaison de notre agent
 
 Notre agent (`e9db78b`, 2026-12-04) sur ces scénarios, avec le maximum possible et les bornes de vitesse : `docs/serie_e9db78b_2026-12-04.md` (§ 4 et 5). Il passe devant 106 sur les 6 configurations des finales (une graine chacune).
+
+## Évaluations intermédiaires 2026-27 (rendu du 2026-12-07)
+
+Deux tests séparés, avec les limites de 2025-26 (celles de 2026-27 ne sont pas publiées) :
+
+| Test | Plan | Limites | Notre agent (graine 42, une partie) |
+|---|---|---|---|
+| 1, navigation | `config/intermediate1_eval_plan.yml` | 2700 pas, 270 s | sans zones 97,0 ; sans GPS 97,0 (moins de 60 s utilisées) |
+| 2, coordination | `config/intermediate2_eval_plan.yml` | 2700 pas, 540 s | sans zones 72 à 92 (estimé) ; sans radio + mortelle 72,5 (estimé) |
+
+Intermédiaire 1 du 05/12/2025, meilleure équipe : 91,13 sans zones, 43,06 sans GPS (cartes non précisées sur le site).
+
+Vitesse sur MapIntermediate02 : 4,5 à 5 pas/s sur la machine de dév. L'agent rentre selon la limite de **pas** seulement :
+une coupure par le temps réel laisse les drones dehors (santé rendue 10 à 20 %).

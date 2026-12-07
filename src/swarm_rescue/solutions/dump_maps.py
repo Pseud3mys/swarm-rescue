@@ -1,6 +1,6 @@
 """Debug : trace d'un run dans debug_export/ (écrasé à chaque run : toujours le DERNIER run).
 
-Activé en mode debug (SwarmDrone.DEBUG_VIEW, désactivé par SWARM_DEBUG=0). Niveau de détail : SWARM_TRACE=0|1|2
+Activé en mode debug (SwarmDrone.DEBUG_VIEW, activé par SWARM_DEBUG=1). Niveau de détail : SWARM_TRACE=0|1|2
 (défaut 1) :
   0 : cartes finales seulement ;
   1 : + journal (changements de rôle, blessés découverts), positions tous les 10 pas, carte d'un drone à chaque

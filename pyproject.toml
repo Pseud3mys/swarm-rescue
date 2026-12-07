@@ -30,6 +30,8 @@ dependencies = [
     # opencv 5.x requires numpy>=2, so this is the reachable floor.
     "numpy>=2.0",
     "pyqtgraph>=0.13.0",
+    # Used by the team solution (sparse shortest paths, assignment).
+    "scipy>=1.11",
     "PySide6>=6.5",
     # Imported directly by the code, previously only pulled in transitively
     # through arcade.

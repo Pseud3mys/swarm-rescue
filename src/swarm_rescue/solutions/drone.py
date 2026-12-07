@@ -35,8 +35,8 @@ _DEBUG_VIEW = None   # fenêtre unique partagée par tous les drones (cf. debug_
 
 
 class SwarmDrone(DroneAbstract):
-    # Debug (à couper pour la soumission, ou via la variable d'environnement SWARM_DEBUG=0) :
-    DEBUG_VIEW = os.environ.get("SWARM_DEBUG", "1") != "0"   # fenêtre Qt avec la carte interne de chaque drone
+    # Debug, coupé par défaut (soumission) ; l'activer avec la variable d'environnement SWARM_DEBUG=1 :
+    DEBUG_VIEW = os.environ.get("SWARM_DEBUG", "0") == "1"   # fenêtre Qt avec la carte interne de chaque drone
     DEBUG_PERIOD = 1                                         # la vue répartit elle-même son travail sur les pas
 
     def __init__(self, identifier=None, misc_data=None, **kwargs):

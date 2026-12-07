@@ -431,7 +431,8 @@ class PlanGrid:
             unk_core &= ~small[lab]
         # régions inconnues qui valent d'être explorées : assez de cases profondes (loin des murs)
         n, lab = cv2.connectedComponents(unknown.astype(np.uint8), connectivity=8)
-        deep = unknown & (wall_d * self.m.res > self.p.frontier_wall_px)
+        with np.errstate(over="ignore"):        # sans mur connu, distanceTransform renvoie ~FLT_MAX : produit infini, test juste
+            deep = unknown & (wall_d * self.m.res > self.p.frontier_wall_px)
         worth = np.bincount(lab[deep], minlength=n) >= max(min_cells, 1)
         worth[0] = False
         unk_core &= worth[lab]
