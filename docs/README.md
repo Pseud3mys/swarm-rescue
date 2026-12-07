@@ -143,7 +143,19 @@ Statut de la preuve entre crochets. Détail dans le document cité.
 7. **Grande carte** (idée, pas commencée) : une carte plus grande, jouable par l'agent et le modèle
    (`perf/modele/ETAT.md`, « Grande carte »).
 8. Zones : intention annoncée avant d'entrer dans une zone sans radio, épave attribuée à un drone vivant (`ZONES.md`, « À faire »).
-9. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
+9. **Le monde change après avoir été vu : blessés mobiles et portes** [blessés : observé ; portes : lu dans le code].
+   Un seul problème sous deux formes, à traiter par une solution commune : l'agent garde comme vrai ce qu'il a vu une
+   fois.
+   - **Blessés mobiles** : parfois plus retrouvés après s'être déplacés, et encore des doublons (idée : suivre leur
+     trajet, pas seulement leur position). Voir aussi `docs/paquet_A.md`, § 5.
+   - **Portes** (nouveauté du challenge : des murs disparaissent et ouvrent de nouvelles zones ;
+     `DisappearingWall`, carte de test `MapDoors01`) : un mur vu reste un mur dans la carte, et rien ne renvoie un drone
+     vérifier. Le pas de la dernière porte serait donné à l'agent (annoncé en réunion, format inconnu).
+     Mesure (agent réel, `MapDoors01`, graine 7, 07/12 ; `debug_export/portes_2026-12-07/`) : **4 blessés sur 12**,
+     score 56,55. Seules la pièce ouverte et celle de la porte 150 sont visitées ; les pièces des portes 300, 450, 600
+     et 1200 jamais. Les 10 drones sont sans mission à la base au pas 800 et y restent. L'exploration affiche pourtant
+     99,4 % : le simulateur la rapporte à la zone accessible au départ.
+10. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
    - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
      partie longue de F01 (piste 5) ;
    - dépose : une surface du centre mémorisée fausse fait encore perdre 150 pas (viser la surface vue en direct, pour
@@ -151,7 +163,6 @@ Statut de la preuve entre crochets. Détail dans le document cité.
    - F02 g11, radio infinie, `opp_cost` : le blessé n° 17, près du drone mort, n'est plus visé après le pas 4000
      (la zone rouge ferme peut-être un accès) ; cause non établie ;
    - murs disputés : la règle « 2 couches » protège les frontières, pas les routes (le mur reste effacé pour elles) ;
-   - blessés mobiles : encore des doublons (idée : suivre leur trajet, pas seulement leur position).
 
 ## 6. À ne pas reprendre sans nouvelle mesure
 

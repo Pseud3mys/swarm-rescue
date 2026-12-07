@@ -110,6 +110,9 @@ cohérence des plans entre drones, voies en double, sauvetages).
 
 ## Estimation et carte
 
+La carte suppose des **murs fixes**. Le challenge ajoute des portes (murs qui disparaissent, carte de test
+`MapDoors01`), pas encore gérées : même problème que les blessés mobiles, voir `docs/README.md`, § 5, piste 9.
+
 | Mécanisme | Où | Ce qu'il fait |
 |---|---|---|
 | Choc en rotation, odomètre seul en portant | `estimator._rot_increment` (`rot_shock_deg`, `rot_model_sigma_carry`) | le modèle de commande ne vaut plus |

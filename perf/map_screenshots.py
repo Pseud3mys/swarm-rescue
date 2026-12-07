@@ -70,6 +70,15 @@ def main():
             print(f"{name}: pas d'image")
             continue
         img = cv2.normalize(src=img, dst=None, alpha=0, beta=255, norm_type=cv2.NORM_MINMAX, dtype=cv2.CV_8U)
+        # portes (murs qui disparaissent) : identiques aux murs à l'écran, on les surligne avec leur pas d'ouverture
+        w, h = the_map._size_area
+        k = img.shape[1] / w
+        for (x0, y0), (x1, y1), opens_at in getattr(the_map, "doors", ()):
+            p0 = (int((x0 + w / 2) * k), int((h / 2 - y0) * k))
+            p1 = (int((x1 + w / 2) * k), int((h / 2 - y1) * k))
+            cv2.line(img, p0, p1, (0, 140, 255), 7)
+            cv2.putText(img, f"porte {opens_at}", (p0[0] + 8, p0[1] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                        (0, 90, 220), 2, cv2.LINE_AA)
         path = os.path.join(a.out, f"{name}.png")
         cv2.imwrite(path, img)
         print(f"{name}: {path} {img.shape[1]}x{img.shape[0]}")
