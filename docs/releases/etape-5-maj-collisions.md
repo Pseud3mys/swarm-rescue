@@ -1,6 +1,6 @@
 ## Étape 5 : mise à jour collisions (30 novembre - 1er décembre 2026)  ·  APRÈS
 
-**Ce qui a été fait depuis l'étape 4** (71 commits, détail par thème dans `docs/HISTORIQUE.md`, analyse dans `docs/bilan_collisions_2026-12-01.md`) :
+**Ce qui a été fait depuis l'étape 4** (71 commits, détail par thème dans `docs/HISTORIQUE.md`, analyse dans `git show f50a90f:docs/bilan_collisions_2026-12-01.md`) :
 - **Évitement** : serrer à droite (les deux drones, tous rôles) comme réponse de base, place à rejoindre seulement si se croiser est impossible, taille réelle des drones, marges selon la vitesse, curseur de prudence ; un drone vivant n'est jamais un obstacle à attendre.
 - **Contrôleur** : freinage par obstacle selon la distance d'arrêt, glissement le long de l'obstacle, murs longés non freinés, marge réelle dans un passage étroit, cap du porteur continu.
 - **Routes** : voies de circulation à droite du milieu (aucune voie dans un passage d'un seul drone, qui faisait zigzaguer la route), grilles séparées pour le choix des tâches et le tracé.

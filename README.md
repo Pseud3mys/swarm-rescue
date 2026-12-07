@@ -1,3 +1,6 @@
+> **Notre agent et le travail en cours : [docs/README.md](docs/README.md)** (en français : état, documents, outils,
+> pistes ouvertes). Le reste de ce fichier est la documentation du simulateur, venue du dépôt d'origine.
+
 # Table of Contents
 
 - [Welcome to *Swarm-Rescue*](#welcome-to-swarm-rescue)

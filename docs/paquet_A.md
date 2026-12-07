@@ -1,7 +1,14 @@
 # Paquet A : exploration, postes et partage d'information
 
+> **Statut au 2026-12-07 : rien n'est codé dans l'agent, et la priorité a baissé.** Les idées des § 4 et 5
+> (partage d'information par messager, navette, relais, plan partagé, engagements, couverture supposée, prise de branche)
+> ont été essayées dans le modèle hors simulateur, en radio 250 (`perf/modele/ETAT.md`) : aucune ne gagne plus de
+> 0,1 point, et même un partage parfait des cartes n'a pas de gain démontré (contrôle refait le 2026-12-07). L'agent réel perd surtout en
+> exécution (trafic, répartition) : `docs/serie_e9db78b_2026-12-04.md`, § 6. Les postes (§ 3) n'ont pas été mesurés
+> seuls. Ne pas coder ce paquet sans nouvelle mesure qui le justifie. Point d'entrée du projet : `docs/README.md`.
+
 Document unique. Il remplace les v1, v2 et v3 (`paquet_A_connexite*.md`, dans l'historique git).
-Résultats des corrections : `docs/recap_2026-12-02.md`. Options : `docs/OPTIONS.md`.
+Résultats des corrections : `git show b7b7828:docs/recap_2026-12-02.md` (supprimé). Options : `docs/OPTIONS.md`.
 
 Statut au 2026-12-02 : **conception, rien n'est codé.** Les valeurs chiffrées proposées (px, pas) sont des points de départ à régler.
 

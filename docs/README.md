@@ -1,0 +1,181 @@
+# Essaim de sauvetage : point d'entrée du projet
+
+Pour reprendre le travail ou explorer le code. Revu le 2026-12-07. Le `README.md` de la racine est la documentation
+du simulateur (dépôt d'origine, en anglais) : règles, capteurs, API, calcul du score.
+
+## 1. Le projet en bref
+
+> **Seul l'agent réel compte** : c'est lui qui joue le concours. Le modèle réel et les deux oracles sont des
+> instruments de mesure pour trouver ce qui pèche chez lui et tester des idées vite. Les optimiser pour eux-mêmes ne
+> rapporte aucun point : une règle ne vaut que si elle peut passer dans l'agent réel et y gagner, mesuré dans le
+> simulateur.
+
+- **Le défi** : 10 drones sauvent des blessés sur une carte inconnue (lidar, capteur sémantique, radio à 250 px, zones
+  sans radio, sans GPS ou mortelles). Score officiel sur 100 : 50 × part des blessés sauvés, 20 × exploration,
+  20 × santé des drones rentrés dans la zone de retour, 10 × vitesse (seulement si tout est sauvé et l'exploration
+  dépasse 97 %). Limite de temps réel : 0,2 s par pas.
+
+### Quatre façons de jouer une carte : modèle ou agent, oracle ou réel
+
+Tout sert un seul but : améliorer l'**agent réel** (celui du concours) ou trouver ce qui pèche encore chez lui. Deux
+distinctions, croisées :
+
+| | **oracle** : carte et blessés connus au pas 0 | **réel** : carte inconnue, il faut chercher |
+|---|---|---|
+| **Modèle** : hors simulateur, trajectoires parfaites, pas de choc, vitesse mesurée sur l'agent | **modèle oracle** : seulement des allers-retours base -> blessés, répartis au mieux entre les drones. Le dernier sauvetage le plus tôt possible. `perf/reference.py` (fonction `borne`) | **modèle réel** : mêmes portées de capteurs, radio 250, carte de chaque drone, coordination à tester. Versions V0 à V8. `perf/modele/`, `perf/modele_ref.py` |
+| **Agent** : notre agent dans le simulateur (vraie physique, évitement, chocs) | **agent oracle** : carte vraie et blessés injectés, radio infinie. `perf/oracle_run.py` | **agent réel** : le concours. `src/swarm_rescue/solutions/`, parties par `perf/record_debug.py` |
+
+Les écarts, mesurés sur le **dernier blessé ramené** (seul temps qui compte au score) :
+- **réel - oracle**, sur une même ligne = ce que coûte la **recherche** (découvrir la carte et les blessés) ;
+- **agent - modèle**, dans une même colonne = ce que coûte l'**exécution** (trafic, évitement, chocs, changements
+  de cible, répartition).
+On améliore le modèle réel en essayant des règles (une minute pour 4 cartes) ; on rapproche l'agent réel du modèle
+réel en corrigeant l'exécution ou en reprenant une règle qui a fait ses preuves dans le modèle.
+
+Exemple, F02, dernier sauvetage en pas (agent : une graine ; modèle réel : V6, 3 graines) :
+
+| | oracle | réel | recherche (réel - oracle) |
+|---|---|---|---|
+| modèle | 2971 | 4183 | 1212 |
+| agent | 4330 | 5392 | 1062 |
+| **exécution (agent - modèle)** | 1359 | 1209 | |
+
+Avec tout connu (colonne oracle), l'agent est 1359 pas plus lent que le modèle : là, c'est l'exécution. Mais partie réelle
+contre partie réelle, son retard vient surtout de la découverte du dernier blessé (F02, F03, M02), sauf sur F01 :
+voir `docs/comparaison.md`, § 4.
+
+### Versions stables : à quoi comparer
+
+| | Version stable | Mesures de référence |
+|---|---|---|
+| modèle réel | **V8** (`perf/modele/reglages.py`, `STABLE`) | `python perf/tableau_points.py` (défaut : V8 contre l'agent réel) ; `perf/modele/ETAT.md` |
+| agent réel | **commit `a846c3b`** (02/12), dernier changement de comportement entièrement joué : série `run_e9db78b_2026-12-04` | `docs/serie_e9db78b_2026-12-04.md` |
+| agent oracle | même code, F02 seulement | même série, § 6 |
+| modèle oracle | pas de versions (un calcul) | `debug_export/reference/*_mesuree.json` |
+
+Une nouvelle version se juge contre la stable, au moins 4 cartes x 3 graines pour le modèle, plusieurs graines pour
+l'agent ; si elle est meilleure, elle devient la stable (mettre à jour ce tableau).
+
+Anciens noms, encore présents dans les notes datées : « optimal », « borne », « transport seul », « modèle A » =
+modèle oracle ; « modèle de référence », « référence », « modèle optimal » (dossier vidéo), « modèle essaim » = modèle
+réel (ou ses générations précédentes) ; « vrai agent » = agent réel ; « information parfaite », « oracle » = agent oracle.
+
+## 2. Où on en est (2026-12-07)
+
+**Comparaison détaillée de l'état stable** (agent réel, modèle réel, oracles ; chiffres par carte, où l'agent perd,
+limites de chaque niveau) : **`docs/comparaison.md`**.
+
+**Agent** : dernier changement de comportement `a846c3b` (02/12). Série complète du 04/12, une graine par
+configuration (`docs/serie_e9db78b_2026-12-04.md`) :
+
+| Configuration (finales 2025-26) | Nous | Maximum possible | Meilleure autre équipe (106) |
+|---|---|---|---|
+| 01 sans zones / sans radio | 92,47 / 93,68 | 96,48 | 85,2 / 79,6 |
+| 02 sans zones / zone mortelle | 86,98 / 85,22 | 87,50 / 85,50 | 83,9 / 64,8 |
+| 03 sans zones / sans GPS | 94,47 / 94,68 | 96,85 | 84,9 / 51,1 |
+| MapMedium02 toutes zones | 95,08 | 96,32 | (hors challenge) |
+
+Devant toutes les équipes du challenge sur les 6 configurations. Il reste 0,3 à 4 points par carte, surtout en
+**vitesse** (dernier blessé ramené 1,4 à 1,8 fois plus tard que le modèle oracle) et en **santé sur
+F01** (chocs entre drones dans la zone sans radio).
+
+**Modèle réel** (stable V8) : 93,4 points en moyenne (4 cartes x 3 graines, 10 drones) contre **91,8** pour l'agent
+réel dans les mêmes configurations de zones, soit **1,5 point d'écart** : vitesse +0,8 (dernier blessé ramené 861 pas
+plus tôt en moyenne), santé +0,5 (en partie flatteur : le modèle ne compte ni dégâts ni zone de retour), exploration
++0,2. Entre les versions de coordination du modèle, 0,1 point au plus ; ni le partage d'information ni un partage
+parfait des cartes n'y gagnent. Détail : `perf/modele/ETAT.md`, « Pour reprendre ».
+
+## 3. Les documents, et dans quel ordre les lire
+
+| Document | Contenu | Statut |
+|---|---|---|
+| `docs/README.md` (ici) | état, carte des documents, pistes ouvertes | **à jour, à tenir** |
+| `docs/comparaison.md` | agent réel contre modèle réel et oracles : points, dernier sauvetage, où l'agent perd, limites | **à refaire quand une version stable change** |
+| `src/swarm_rescue/solutions/swarm/README.md` | architecture : qui fait quoi (modules), un pas de `Brain.step`, pose, carte, objets, radio | à jour (structure) ; résultats datés |
+| `src/swarm_rescue/solutions/swarm/MECANISMES.md` | toutes les règles spéciales codées à la main, avec où les trouver | **à jour, à tenir** |
+| `src/swarm_rescue/solutions/swarm/ZONES.md` | zones sans radio et mortelles : fait, mesures, à faire | à jour |
+| `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
+| `docs/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python perf/agent_graph.py` le régénère et signale les références mortes) |
+| `perf/README.md` | outils de mesure, commandes, durées | à jour |
+| `perf/modele/ETAT.md` | modèle hors simulateur : conclusions, essais, pistes | **à jour, à tenir** |
+| `docs/serie_e9db78b_2026-12-04.md` | série de l'agent réel stable (`a846c3b`) : challenge, maximum possible, agent oracle sur F02, problèmes | référence actuelle (anciens noms : voir § 1) |
+| `perf/COMPETITION.md` | scores des autres équipes du challenge | stable |
+| `docs/HISTORIQUE.md`, `docs/releases/` | ce qui a été fait, par étape (tags git `etape-1` à `etape-5`) | historique |
+| récap du 02/12, bilan des collisions du 01/12 | supprimés le 2026-12-07 (réglé ou repris ici, § 5) ; lisibles par `git show b7b7828:docs/recap_2026-12-02.md` et `git show f50a90f:docs/bilan_collisions_2026-12-01.md` | dans git |
+| `docs/paquet_A.md` | proposition « postes et partage d'information », jamais codée | priorité baissée (bandeau en tête) |
+| `debug_export/LISEZMOI.txt` | index des parties enregistrées (hors git : vidéos, journaux, boîtes noires) | à compléter à chaque série |
+| `TD_slam/` | rapport de TD SLAM | sans lien avec l'agent |
+
+Le code fait foi : chaque module de `swarm/` commence par une docstring qui explique le pourquoi, et chaque paramètre
+de `config.py` a son commentaire.
+
+## 4. Mesurer
+
+- Une partie complète, journal et score officiel : `python perf/record_debug.py --map <Carte> --seed 7 --steps 0 --idle 200 --no-video`
+  (`--zones ...`, `--bb` pour la boîte noire, `--comm-range 0` pour la radio infinie, `--set option=valeur`).
+- Comparer deux parties ou deux séries : `perf/compare_runs.py`. Points officiels modèle réel contre agent réel :
+  `perf/tableau_points.py`. Agent oracle : `perf/oracle_run.py`. Modèle réel : `perf/modele_ref.py`.
+- Le reste (temps de calcul, chocs, zones, cartes, pose...) : `perf/README.md`.
+- Règles de travail : parties courtes et sans fenêtre quand c'est possible ; au moins 2 graines avant de conclure (une
+  seule graine = un indice) ; juger le modèle en radio 250 (la radio infinie n'est qu'une aide) ; demander avant de
+  changer un comportement collectif de l'agent.
+
+## 5. Pistes ouvertes, par points en jeu
+
+Statut de la preuve entre crochets. Détail dans le document cité.
+
+1. **Santé sur F01 sans radio, environ 0,75 point** [une graine] : 15 des 23 points de vie perdus dans le couloir de
+   droite, surtout des drones sans mission qui rentrent à contresens (série e9db78b, § 7.1 ; outils
+   `perf/hits_context.py`, `perf/collision_why.py`). Décision collective à prendre (sens de passage, autre route de retour).
+2. **Vitesse : l'exécution** [une partie] : 1359 pas entre l'agent oracle et le modèle oracle sur F02
+   (série e9db78b, § 6). À décomposer blessé par blessé contre le modèle (`perf/compare_runs.py`) : attente, aller,
+   retour, changements de cible. Jouer l'agent oracle sur F01.
+3. **Dérive de F01 graine 11** [une graine, tendance sur 3 commits] : dernier sauvetage 2894 -> 3401 -> 3579 (série
+   e9db78b, § 7.2). D'autres graines, puis chercher le commit.
+4. **Pièces oubliées** [à vérifier sur l'agent réel] : dans le modèle, une pièce dont l'entrée n'est vue qu'en biais
+   (frontière d'une case) était ignorée tant qu'il restait de grandes frontières : F01, 2 blessés trouvés 2400 pas trop
+   tard (corrigé le 07/12, `perf/modele/ETAT.md`, « Petites frontières »). L'agent réel juge déjà la région derrière
+   la frontière (`pathing.frontiers`, depuis le 01/12) ; à vérifier sur ses journaux qu'aucune pièce n'y attend
+   longtemps pour une autre raison (instant de découverte de chaque blessé contre premier passage près de lui).
+5. **Fin de partie longue sur F01** [une partie, sans effet sur le score] : 2300 pas entre le dernier sauvetage et
+   l'arrêt (série e9db78b, § 7.4).
+6. **Autres graines sur toutes les cartes** et temps de calcul mesurés sans parallélisme (série e9db78b, § 7.5).
+7. **Grande carte** (idée, pas commencée) : une carte plus grande, jouable par l'agent et le modèle
+   (`perf/modele/ETAT.md`, « Grande carte »).
+8. Zones : intention annoncée avant d'entrer dans une zone sans radio, épave attribuée à un drone vivant (`ZONES.md`, « À faire »).
+9. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
+   - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
+     partie longue de F01 (piste 5) ;
+   - dépose : une surface du centre mémorisée fausse fait encore perdre 150 pas (viser la surface vue en direct, pour
+     tous les porteurs : pas codé) ;
+   - F02 g11, radio infinie, `opp_cost` : le blessé n° 17, près du drone mort, n'est plus visé après le pas 4000
+     (la zone rouge ferme peut-être un accès) ; cause non établie ;
+   - murs disputés : la règle « 2 couches » protège les frontières, pas les routes (le mur reste effacé pour elles) ;
+   - blessés mobiles : encore des doublons (idée : suivre leur trajet, pas seulement leur position).
+
+## 6. À ne pas reprendre sans nouvelle mesure
+
+Diagnostics ou idées qui ont l'air prometteurs mais que les mesures n'ont pas confirmés.
+
+- **Le partage d'information comme goulot** (paquet A, messagers, navettes, relais, plan partagé, suiveurs) : rien
+  de mesurable dans le modèle en radio 250 ; suiveurs et relais en chaîne déjà retirés de l'agent.
+- **`opp_cost`** (coût d'opportunité d'un blessé) : 2 graines en radio infinie sur F02, -40 % d'exploration, un blessé
+  jamais pris ; désactivé (`docs/OPTIONS.md`).
+- **`wounded_cost`** (routes autour des blessés) : actif, mais M02 g7 moins bon avec (une graine) ; à rejouer.
+- **Porteur « le plus loin d'abord »** (`lpt` dans le modèle) : moins bon ; l'ordre des courses ne change pas la fin
+  d'un porteur.
+- **Indice des 134 GOTO_WOUNDED** de l'agent oracle (série e9db78b, § 6) : compte des changements de cible,
+  pas des trajets ratés ; non vérifié.
+- **« La fin de partie de F01 bloque sur des cartes pas à jour »** (écrit le 07/12 puis réfuté le même jour) : la
+  pièce était connue de tous ; c'était un défaut de frontières du modèle. Le contrôle « carte parfaite » ne gagne plus
+  rien une fois ce défaut corrigé.
+- **« Finir la pièce avant de partir »** (`poche`, V7 du modèle) : sans effet net, même avec des seuils à la taille
+  d'une pièce.
+- **Santé du modèle** : optimiste (ni dégâts ni zone de retour) ; ne pas lire son +0,4 de santé comme un gain possible.
+
+## 7. Tenir la doc à jour
+
+Quand l'agent change : `MECANISMES.md` (règle ajoutée ou retirée), `docs/OPTIONS.md` puis `python perf/options.py`,
+`perf/agent_graph_spec.py` puis `python perf/agent_graph.py`, et la ligne de la section 2 ici si un résultat change.
+Quand le modèle change : `perf/modele/ETAT.md`. Une nouvelle série : une note dans `docs/` et une ligne dans
+`debug_export/LISEZMOI.txt`.

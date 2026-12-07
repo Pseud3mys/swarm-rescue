@@ -1,6 +1,8 @@
 # Zones spéciales (sans communication, mortelles) : ce qui est fait, ce qui reste
 
-État au 2026-11-24. Vérifié contre le code (`brain.py`, `tasks.py`, `pathing.py`, `tracker.py`, `config.py`).
+Écrit le 2026-11-24, complété jusqu'au 2026-12-01 (entrées et sorties des zones sans radio), revu le 2026-12-07 (les
+noms cités existent dans le code ; les méthodes `brain._x` sont dans `brain_zones.py`). Résultats les plus récents par
+zone (une graine) : `docs/serie_e9db78b_2026-12-04.md` (F01 sans radio, F02 zone mortelle, F03 sans GPS, M02 toutes zones).
 Analyse sans vidéo : `python perf/zone_events.py <log>` (morts, suspects, vérifications, zones provisoires, fausses
 alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KILL_ZONE`).
 
@@ -60,9 +62,13 @@ alertes) ; parties : `perf/record_debug.py` (`--zones NO_COM_ZONE NO_GPS_ZONE KI
 2 bis. Épave attribuée à un drone vivant : M02 complète v2, D8 attribue l'épave de D2 à D0 (vivant, hors de portée de
    D8 depuis un moment : « muet dont la marche y mène »). La zone est juste (doublon fusionné), mais tout l'essaim croit D0
    mort. Piste : n'attribuer qu'à un drone dont le silence a commencé près de l'épave (soupçon), sinon sans propriétaire.
-3. Binômes / suiveurs : un explorateur seul meurt sans témoin (D5 sur MapFinal_2025_26_02) ; cf. réseau éclaté.
+3. Un explorateur seul meurt sans témoin (D5 sur MapFinal_2025_26_02). Les suiveurs ont été retirés (02/12) ; le
+   maximum possible suppose de toute façon un drone perdu par zone mortelle (`docs/serie_e9db78b_2026-12-04.md`, § 5).
 4. MapMedium02NoComWest reste lente (dernier sauvetage ~2400 pas) : chocs et évitement sans radio.
-5. Partie entière MapFinal_2025_26_02 à confirmer (morts, zone, blessés orphelins).
+5. ~~Partie entière MapFinal_2025_26_02~~ : faite (série e9db78b : 85,22 sur 85,50 possibles, 19/20, 1 mort dans la
+   zone mortelle, 5 points de vie perdus).
+6. Santé dans la zone sans radio de F01 : 15 des 23 points de vie perdus dans le couloir de droite (série e9db78b,
+   § 7.1) ; à analyser avant de décider d'un sens de passage.
 
 ## Ce qu'on ne fait pas
 Pas de « communication » détournée par le mouvement (débit ~1 bit / 5-10 pas, fragile, coûte la mission) ; la présence

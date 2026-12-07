@@ -10,7 +10,7 @@ Les commits sont regroupés en **5 étapes** (un tag git chacune), puis classés
 | Passages et prudence des zones mortelles (29 novembre) | `etape-4-passages-zones-mortelles` | `a08cfdb` | 29/11 - 29/11 (5 commits) |
 | Mise à jour collisions (30 novembre - 1er décembre) | `etape-5-maj-collisions` | `a537521` | 30/11 - 01/12 (71 commits) |
 
-Comparaison avant / après la mise à jour collisions : `etape-4-passages-zones-mortelles` (avant) et `etape-5-maj-collisions` (après) ; résultats dans `debug_export/ref_avant_collision__*` et `ref_apres_collision__*`, bilan dans `docs/bilan_collisions_2026-12-01.md`.
+Comparaison avant / après la mise à jour collisions : `etape-4-passages-zones-mortelles` (avant) et `etape-5-maj-collisions` (après) ; résultats dans `debug_export/ref_avant_collision__*` et `ref_apres_collision__*`, bilan dans `git show f50a90f:docs/bilan_collisions_2026-12-01.md` (supprimé le 2026-12-07).
 
 ## Navigation et planification en réseau (8-9 octobre)
 
@@ -235,3 +235,36 @@ Tag : `etape-5-maj-collisions` sur `a537521`.
 
 - `86fda4c` 30/11 11:28 : brain.py découpé par sujet (méthodes déplacées telles quelles, résultats identiques) : boucle et décision (brain.py), monde (brain_world), tâches…
 - `5ce4bb7` 01/12 15:39 : brain_avoid : factorisation sans changement de comportement (drones connus par message _radio_positions, drones vus non annoncés _unannounced,…
+
+## Après l'étape 5 : corrections, options, modèle hors simulateur (2 au 7 décembre, pas de tag)
+
+Écrit à la main le 2026-12-07 (le reste de ce fichier a été généré par script). Dernier changement de comportement de
+l'agent : `a846c3b` ; la série `run_e9db78b_2026-12-04` mesure ce code (`docs/serie_e9db78b_2026-12-04.md`).
+
+### Agent (corrections du 2 décembre, détail : `git show b7b7828:docs/recap_2026-12-02.md`, supprimé le 2026-12-07)
+
+- `2691267` 02/12 13:14 : fausses frontières, places de dépose, porteur par du connu, RELAY -> IDLE pour les drones garés
+- `71dd7b3` 02/12 15:54 : frontières : un mur vu certain par au moins deux drones reste une barrière
+- `c205b26` 02/12 16:45 : blessés sur le passage, fusion des doublons de blessés (30 px), mode plan garé comme tasks, classe « fixe » retirée
+- `df8fbda` 02/12 17:09 : mission VERIFY commune aux deux modes ; tâches de connectivité, relais en chaîne et suiveurs retirés du code
+- `f05118d` 02/12 17:29 : options actives codées en dur, options mortes retirées ; `docs/OPTIONS.md` et `perf/options.py`
+- `a846c3b` 02/12 17:39 : dépose : la règle des 150 pas se déclenche toujours (M02 5/6 -> 6/6)
+
+### Outils et cartes de test
+
+- `33c85fa` 02/12 10:58 : `record_debug --comm-range`, `--bb-maps-all`, `perf/map_lag.py`
+- `1d9454d` 02/12 11:25 : cartes de test MapDepose01 et MapBlocs01
+- `d74bec5`, `8c9ec75` 02/12 : vidéos de debug et replays en H.264 (ffmpeg) ; carte MapBlesse01
+- `70eb3f3` 07/12 : `perf/oracle_run.py` (agent oracle) et note de la série e9db78b
+
+### Modèle hors simulateur (état : `perf/modele/ETAT.md`)
+
+- `b7b7828` 02/12 19:04 : `perf/reference.py` (modèle oracle, alors appelé borne « transport seul ») et `perf/modele_essaim.py`
+- `e9db78b` 04/12 17:01 : paquet `perf/modele/` (modèle réel, alors appelé modèle de référence), `perf/compare_runs.py`
+- `8112dda`, `a3355d8`, `3b0885c` 04/12 : versions V0 à V6, `perf/graphe_temporel.py`, `perf/tableau_points.py`, série à 6 drones
+- `e203cf1` 07/12 : option « finir la pièce » (V7), section « Pour reprendre » d'ETAT.md
+
+### Documentation
+
+- `fe684aa` 02/12 : récap du 02/12 et paquet A (proposition, jamais codée) ; `70eb3f3` 07/12 : paquet A en un seul fichier
+- `92e3d72` 03/12 : rapport du TD SLAM (`TD_slam/`, sans lien avec l'agent)

@@ -4,68 +4,99 @@ Note de travail, complétée à chaque commit. Lancement : `python perf/modele_r
 
 ## Pour reprendre (état au 2026-12-07)
 
-À lire d'abord. Le détail des essais est dans les sections datées plus bas, de la plus ancienne à la plus récente.
-La série du vrai agent faite en parallèle (autre chat) est dans `docs/serie_e9db78b_2026-12-04.md` : elle donne les
-chiffres du vrai agent repris ici, le maximum possible par carte et la comparaison au challenge.
+> **Seul l'agent réel compte** : c'est lui qui joue le concours. Le modèle réel et les deux oracles sont des
+> instruments de mesure pour trouver ce qui pèche chez lui et tester des idées vite. Les optimiser pour eux-mêmes ne
+> rapporte aucun point : une règle ne vaut que si elle peut passer dans l'agent réel et y gagner, mesuré dans le
+> simulateur.
 
-### Ce que le modèle a montré
-1. **Il reste peu à gagner par la coordination.** Le modèle (radio 250, 10 drones, 4 cartes x 3 graines) fait
-   **93,3 points** ; le vrai agent (`e9db78b`) **92,2**. Entre toutes les versions du modèle : 0,1 point au plus.
-   Tableau : `python perf/tableau_points.py` (section « Points du score officiel »).
-2. **Meilleure version : V6 (loin d'abord)**, à 10 comme à 6 drones, mesurée sur le dernier blessé ramené. Le gain
-   vient surtout de F02, qui ne donne pas de points de vitesse (blessé n° 6 inatteignable) : sur le score, V6 = V1.
+À lire d'abord. Le détail des essais est dans les sections datées plus bas, de la plus ancienne à la plus récente ;
+elles gardent les noms de leur époque. Noms (`docs/README.md`, § 1) : **modèle / agent** (hors simulateur ou
+simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher). Ce fichier traite du **modèle réel** ; le
+**modèle oracle** est l'ancienne « borne », « transport seul ». Série de l'agent réel stable : `docs/serie_e9db78b_2026-12-04.md`.
+
+**Version stable du modèle réel : V8** (`reglages.STABLE`) = V1 (chemin critique) + loin d'abord + petites frontières.
+
+### Ce que le modèle réel a montré
+1. **V8 contre l'agent réel stable** (`python perf/tableau_points.py --versions V6 V8`, 10 drones, 3 graines, radio 250,
+   agent dans la même configuration de zones que le modèle : F01 et F03 sans zones, F02 et M02 avec ; une graine) :
+
+   | | sauvés /50 | explo /20 | santé /20 | vitesse /10 | total | dernier sauvé moyen (pas) |
+   |---|---|---|---|---|---|---|
+   | modèle réel V8 | 49,4 | 20,0 | 19,0 | 5,0 | **93,4** | 2757 |
+   | modèle réel V6 | 49,4 | 20,0 | 19,0 | 4,9 | 93,3 | 2800 |
+   | agent réel (`a846c3b`) | 49,4 | 19,8 | 18,5 | 4,1 | **91,8** | 3618 |
+   | écart V8 - agent | 0 | +0,2 | +0,5 | +0,8 | **+1,5** | -861 |
+   | écart V8 - V6 | 0 | 0 | 0 | +0,1 | +0,1 | -43 (6 drones : -68) |
+
+   Détail par carte : `debug_export/reference/points.md`. La santé du modèle est optimiste (ni dégâts ni zone de
+   retour). (Les notes d'avant le 2026-12-07 donnaient « agent 92,2, écart +1,1 » : journaux de configurations de zones
+   mélangées ; corrigé.)
+2. **Entre versions de coordination, 0,1 point au plus.** V6 (loin d'abord) gagne surtout sur F02, qui ne donne pas de
+   points de vitesse (blessé n° 6 inatteignable) ; V8 gagne sur F01 (pièce du haut, voir 4).
 3. **Ce qui n'a rien donné** (options gardées, à 0) : plan partagé (V2), suiveurs (V3), tout en pas (V4), relais (V5),
    messager, `wm`, `lpt` (porteur : le plus loin d'abord), `poche` (finir la pièce, V7), navette, prédiction.
    Raison commune : le dernier sauvé dépend de sa **découverte**, pas du transport ni de la vitesse de l'information.
-4. **Partager les cartes vaut peu** (contrôle `carte_parfaite`) : +0,2 point en moyenne à 6 drones, **+0,5 sur F01**,
-   où la fin de partie bloque sur des cartes pas à jour (poche de 95 cases vue tard).
-5. **Le vrai agent perd surtout en exécution, pas en recherche.** Même vitesse de drone des deux côtés
-   (`SPEED["mesuree"]` = 3,3 / 3,4 / 2,4 px/pas, mesurée sur le vrai agent). Sur F02, dernier blessé ramené :
+4. **Défaut du modèle corrigé le 2026-12-07 : les petites frontières** (`fmin=20`, dans V8). Le modèle ignorait les
+   frontières de 1 ou 2 cases tant qu'il en restait une plus grande ; l'entrée d'une pièce vue en biais en fait une. Sur
+   F01, la pièce du haut (2 blessés) restait ignorée de 900 à 2500 pas. Corrigé comme l'agent réel (frontière jugée
+   sur l'inconnu derrière) : F01 dernier sauvé -273 pas à 6 drones, -172 à 10 drones ; autres cartes identiques.
+   V0 à V7 gardent l'ancienne règle (`fmin=0`), pour rester ce qui a été mesuré.
+5. **Partager les cartes : pas de gain démontré.** Le contrôle `carte_parfaite` donnait +0,2 point en moyenne et +0,5
+   sur F01 avec l'ancienne règle ; ce gain venait du défaut des petites frontières. Avec la correction, il ne gagne plus
+   rien (6 drones : 3864 -> 4133 pas en moyenne, F01 3605 -> 4607 ; cause de cette perte non cherchée : le contrôle
+   n'est pas un mode réaliste).
+6. **Agent contre modèle : l'exécution avec tout connu, la découverte en partie réelle.** Même vitesse de drone des deux côtés
+   (`SPEED["mesuree"]` = 3,3 / 3,4 / 2,4 px/pas, mesurée sur l'agent). F02, dernier blessé ramené (pas) :
 
-   | | dernier sauvé (pas) |
-   |---|---|
-   | borne transport seul (tout connu au pas 0) | 2971 |
-   | modèle V6, radio 250, qui explore (moyenne 3 graines) | 4183 |
-   | vrai agent en information parfaite, radio infinie (`perf/oracle_run.py`) | 4330 |
-   | vrai agent normal | 5392 |
+   | | oracle | réel | recherche (réel - oracle) |
+   |---|---|---|---|
+   | modèle | 2971 | 4183 | 1212 |
+   | agent | 4330 | 5392 | 1062 |
+   | **exécution (agent - modèle)** | 1359 | 1209 | |
 
-   Le vrai agent qui sait tout est plus lent que le modèle qui cherche. L'écart vient du trafic, de l'évitement, des
-   changements de cible et de la répartition, pas de l'information. Une graine pour le vrai agent.
+   Avec tout connu, l'agent est 1359 pas plus lent que le modèle (exécution). Mais partie réelle contre partie réelle,
+   son retard sur le modèle réel vient surtout de la **découverte du dernier blessé** (F02 +1300 pas, F03 +530, M02 +350),
+   sauf sur F01 (après la découverte : +1050) : `docs/comparaison.md`, § 4. (Écrit d'abord ici « l'agent perd en
+   exécution, pas en recherche » : vrai seulement pour les oracles.) Une graine pour l'agent.
 
 ### Commits
-Tout est commité au 2026-12-07 : `70eb3f3` (série e9db78b de l'autre chat, `perf/oracle_run.py`, paquet A) et
-`e203cf1` (option `poche`, V7, et cette note). Rien en cours.
+`70eb3f3` (série e9db78b de l'autre chat, `perf/oracle_run.py`, paquet A), `e203cf1` (option `poche`, V7). V8 (petites
+frontières), les noms modèle / agent x oracle / réel et la revue de la doc du 2026-12-07 : commit suivant (`git log`).
 
 ### Ce qui peut se combiner (pistes, rien de décidé)
 Par ordre de points en jeu. Tout changement de comportement du vrai agent se décide avant d'être codé.
-1. **Santé sur F01 : environ 0,75 point**, plus que toute version du modèle. 15 des 23 points de vie perdus sur F01
+1. **Santé sur F01 : environ 0,75 point**, plus que toute version du modèle réel. 15 des 23 points de vie perdus sur F01
    sans radio le sont dans le couloir de droite (série e9db78b, § 7.1), surtout des drones sans mission qui rentrent à
    contresens. Le modèle ne compte pas les chocs : il ne peut pas aider ici, sauf à tester une route de retour.
-2. **Information parfaite sur F01 avec le vrai agent** (série e9db78b, à faire n° 3) : c'est la carte où le modèle
-   gagne le plus à partager les cartes (+0,5). Si le vrai agent y gagne beaucoup plus que 0,5 point, le retard de carte
-   est un vrai levier chez lui (fin de partie longue sur F01, § 7.4 ; dérive de F01 g11, § 7.2).
-3. **Comprendre les 1359 pas entre l'information parfaite et la borne sur F02** (série e9db78b, § 6) : comparer le
-   journal `oracle_F02` au journal du modèle V6 F02 (`perf/compare_runs.py`, `perf/graphe_temporel.py`) blessé par
+2. **Pièces oubliées chez l'agent réel, sur F01** : le défaut des petites frontières du modèle n'existe pas dans
+   l'agent (`pathing.frontiers` juge la région derrière, depuis le 01/12), mais rien ne dit qu'aucune pièce n'y attend
+   longtemps pour une autre raison. À vérifier sur ses journaux (`perf/explo_fin.py`, instant de découverte de chaque
+   blessé contre le premier passage près de lui), et en jouant l'agent oracle sur F01 (série e9db78b, à faire n° 3) :
+   la fin de partie y est longue (§ 7.4) et la graine 11 a dérivé (§ 7.2).
+3. **Comprendre les 1359 pas entre l'agent oracle et le modèle oracle sur F02** (série e9db78b, § 6) : comparer le
+   journal `oracle_F02` au journal du modèle réel V8 sur F02 (`perf/compare_runs.py`, `perf/graphe_temporel.py`) blessé par
    blessé : attente, aller, retour. C'est là que sont les points de vitesse des autres cartes.
-4. **Loin d'abord dans le vrai agent** : coût d'une frontière moins `loin` x sa distance à la base (`exploration.py`).
+4. **Loin d'abord dans l'agent réel** : coût d'une frontière moins `loin` x sa distance à la base (`exploration.py`).
    Petit gain attendu (dernier sauvé -1 à -3 %, environ 0,1 point hors F02). À ne faire qu'après 1 à 3.
-5. **Fin de partie : regrouper les cartes** quand il reste peu d'inconnu (rencontre avant de repartir). Au plus
-   0,2 point dans le modèle. Pas codé.
+5. ~~Fin de partie : regrouper les cartes~~ : abandonné, le partage parfait des cartes ne gagne rien une fois les
+   petites frontières corrigées.
 
 ### Grande carte (prévue, pas commencée)
-Idée : une carte plus grande que les finales, jouable par le vrai agent et par le modèle, pour voir si les écarts
+Idée : une carte plus grande que les finales, jouable par l'agent et par le modèle, pour voir si les écarts
 entre versions grandissent quand la recherche dure plus. Le modèle lit les cartes du jeu (`perf/reference.py`,
 `bench.find_map` + `GuiSR`) : une carte ajoutée au jeu marche dans les deux sans autre travail. À faire avant de la
 dessiner : choisir taille, nombre de blessés, zones, limite de pas (0,2 s par pas en temps réel, `perf/COMPETITION.md`).
 
 ### Commandes utiles
-- `python perf/tableau_points.py --versions V1 V6 [--drones 6] [--var V6:poche=1]` : points officiels par poste ;
+- `python perf/tableau_points.py [--versions V6 V8] [--drones 6] [--var V8:poche=1]` : points officiels par poste
+  (défaut : V8 contre l'agent réel) ;
   écrit `debug_export/reference/points.md` (ou `points_6dr.md`).
-- `python perf/modele_ref.py compare --versions V1 V6 --drones 10 6 --sans-ancien` : dernier / borne et
+- `python perf/modele_ref.py compare --versions V6 V8 --drones 10 6 --sans-ancien` : dernier / oracle et
   décomposition par blessé.
-- `python perf/modele_ref.py video MapFinal_2025_26_01 --versions V6 --drones 6 --out <fichier.mp4>` : une vidéo
+- `python perf/modele_ref.py video MapFinal_2025_26_01 --versions V8 --drones 6 --out <fichier.mp4>` : une vidéo
   (une carte, graine `--seed`, 0 par défaut).
-- Vidéos à jour : `debug_export/modele_optimal/videos/10_drones/` et `6_drones/` (V1 et V6).
+- Vidéos : `debug_export/modele/videos/10_drones/` et `6_drones/` (V1, V6 et V8, graine 0 ; F01 en V1 et V6 avec
+  l'ancienne règle des frontières).
 
 ## En place
 - Modèle hors simulateur découpé dans `perf/modele/` : monde, partie, transport, exploration, prediction, navette,
@@ -170,7 +201,7 @@ carte dans `debug_export/reference/points.md`. Moyenne des 4 cartes (écart au v
 
 ## 6 drones (2026-12-04) : `python perf/tableau_points.py --drones 6 --versions V0 V1 V5 V6 --var V1:lpt=1 V6:lpt=1`
 Modèle seul, radio 250, 3 graines ; détail dans `debug_export/reference/points_6dr.md`. Vidéos (graine 0) V1 et V6 :
-`debug_export/modele_optimal/videos/6_drones/`.
+`debug_export/modele/videos/6_drones/`.
 
 | version | total (points) | dernier sauvé moyen (pas) |
 |---|---|---|
@@ -204,8 +235,41 @@ Modèle seul, radio 250, 3 graines ; détail dans `debug_export/reference/points
 | V7 | 93,4 | 2835 | 91,7 | 4030 |
 | V7 pmax=100 | 93,4 | 2831 | 91,6 | 4023 |
 
-  (le +0,1 à 10 drones : un drone de moins mort sur M02, pas l'exploration). Option gardée à 0. Dans le modèle, les
-  coins oubliés ne sont pas le goulot ; la poche de F01 n'est fermée que dans la carte réelle, pas dans les cartes pas
-  à jour des drones.
-- Vidéos à jour : `debug_export/modele_optimal/videos/10_drones/` et `6_drones/` (V1 et V6, graine 0) ; anciennes
-  vidéos du modèle dans `debug_export/modele_optimal/anciennes/`.
+  (le +0,1 à 10 drones : un drone de moins mort sur M02, pas l'exploration). Option gardée à 0.
+  **Diagnostic écrit ici d'abord, faux** (« la poche de F01 n'est fermée que dans la carte réelle ») : voir la section
+  suivante. La poche est fermée dans la carte des drones dès le pas 800 ; elle n'était pas visée parce que son entrée
+  est une frontière d'une case.
+- Vidéos à jour : `debug_export/modele/videos/10_drones/` et `6_drones/` (V1 et V6, graine 0) ; anciennes
+  vidéos du modèle dans `debug_export/modele/anciennes/`.
+
+## Petites frontières : la pièce du haut de F01 (2026-12-07, suite)
+Question de départ (utilisateur) : l'explorateur qui passe près de la pièce du haut de F01 la rate « faute de l'avoir
+finie ». Traces (scripts jetables, F01, 6 drones, graine 0, V6) :
+- Blessés n° 0 et 1, (-246, 522) et (-286, 522), trouvés aux pas 3400 et 3385. Un explorateur passe à 600 px de
+  chemin au pas 420, puis trouve un autre blessé et le porte. Aucun drone à moins de 200 px avant 3365.
+- La poche (inconnu d'un seul tenant autour d'eux) fait 556 cases dès le pas 800, dont 95 praticables, dans la carte
+  réelle ET dans celle du drone qui passe (D5), puis chez tous les drones au pas 1500.
+- Les seules frontières qui la touchent font 1 case chacune. `frontieres()` ne gardait les groupes de 1 ou 2 cases que
+  s'il n'y en avait pas de plus grand : la pièce n'était proposée à personne avant le pas 2500 environ.
+- V7 ne pouvait donc pas s'y déclencher (la frontière est retirée avant le calcul d'ombre). Même avec des seuils à la
+  taille d'une pièce, V7 seule ne gagne rien (`pmax=600,prange=900` : 6 drones 4137 pas contre 3932 ; 10 drones 2777
+  contre 2800).
+
+Correction (`fmin`) : un groupe de 1 ou 2 cases compte s'il ouvre sur au moins `fmin` cases d'inconnu d'un seul tenant
+(même calcul d'ombre que `poche`). Même partie : blessés du haut trouvés aux pas 980 et 990, dernier sauvé 4125 -> 3575.
+4 cartes x 3 graines (`tableau_points.py --sans-vrai`), dernier sauvé moyen :
+
+| | 6 dr. F01 | 6 dr. moyenne | 10 dr. F01 | 10 dr. moyenne | points (10 dr.) |
+|---|---|---|---|---|---|
+| V6 (ancienne règle) | 3878 | 3932 | 3210 | 2800 | 93,3 |
+| V6 `fmin` 10, 20 ou 40 (identiques) | 3605 | 3864 | 3038 | 2757 | 93,4 |
+| V1 `fmin=20` | 3548 | 3944 | 2928 | 2825 | 93,4 |
+| V7 `fmin=20,pmax=600,prange=900` | 3672 | 3952 | 2967 | 2738 | 93,4 |
+
+- Seule F01 bouge ; F02, F03 et M02 sont identiques au pas près.
+- `fmin=20` devient la version **V8** = V6 + `fmin=20`, version stable du modèle réel (V0 à V7 gardent `fmin=0`).
+  « Finir la pièce » (V7) par-dessus : sans effet net (mieux à 10
+  drones, moins bien à 6), gardé à 0.
+- Contrôle `carte_parfaite` refait avec `fmin=20` (6 drones) : 3864 -> 4133 pas en moyenne (F01 3605 -> 4607). Le gain
+  mesuré avant venait du défaut ; partager les cartes n'a pas de gain démontré.
+- Le vrai agent n'a pas ce défaut (`pathing.frontiers` juge la région inconnue derrière la frontière, depuis le 01/12).

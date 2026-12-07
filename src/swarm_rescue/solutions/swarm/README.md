@@ -1,12 +1,19 @@
 # Essaim de drones : architecture et code
 
+Revu le 2026-12-07. **Point d'entrée du projet** (état, documents, outils, pistes ouvertes) : `docs/README.md`.
+Ce fichier décrit le code de l'agent ; les règles spéciales sont dans [MECANISMES.md](MECANISMES.md), les zones dans
+[ZONES.md](ZONES.md), les options dans `docs/OPTIONS.md`, le graphe cliquable dans `docs/agent_graph.html`. En cas de
+doute, le code et `config.py` font foi. Les chiffres datés (« Résultats ») sont ceux de leur date.
+
 ## Installation
 Copier `solutions/` dans `src/swarm_rescue/solutions/` (le dossier `swarm/` et `drone.py` côte à côte), puis dans `my_drone_eval.py` :
 
     from swarm_rescue.solutions.drone import SwarmDrone
     class MyDroneEval(SwarmDrone): pass
 
-Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3 test_pipeline.py 3 3000`
+Tests : `tests/` contient les tests du simulateur (dépôt d'origine), pas ceux de l'agent. Le mini-simulateur et les
+bancs d'octobre (`toysim.py`, `test_pipeline.py`, `test_landmarks.py`, `topo_check.py`) n'ont jamais été dans le dépôt.
+Pour mesurer l'agent : `perf/README.md` (`bench.py`, `record_debug.py`).
 
 **Règles spéciales codées à la main** (tourner pour poser, porte, évitement, voies réservées...) : voir
 [MECANISMES.md](MECANISMES.md) (vérifié contre le code). Mesure et diagnostic : `perf/README.md`.
@@ -26,12 +33,19 @@ Tests (sans le vrai simulateur) : `cd tests && PYTHONPATH=../solutions:. python3
 | `fusion.py` | gaussiennes 2D : forme information, fusion indépendante, Kalman à plancher, Mahalanobis | | |
 | `comms.py` | gossip à vecteurs de versions (plages complètes, résumé de taille fixe) : ne dépend que de `WorldModel` | paquets | paquet sortant |
 | `pathing.py` | grille gonflée, Dijkstra scipy (coût de tous les buts en une passe), frontières | `WorldModel` | `Route` |
-| `missions.py` | QUOI faire : porter, blessé libre, frontière, retour ; coordination par missions annoncées | coûts de `PlanGrid` | `Mission` |
-| `teamplan.py` | allocation par réseau connexe : dépose, meneurs (le plus proche, en profondeur), vérification d'un voisin tu, blessés (hongrois), le reste garé en `IDLE` | `PlanGrid`, `WorldModel` | `Mission` par drone |
+| `tasks.py` | **répartition par défaut** (`alloc_mode = "tasks"`) : tâches à un seul élu (blessé, zone à explorer, vérification d'un voisin tu), enchère = coût de chemin, bail, même règle chez tous (CBBA) | `PlanGrid`, `WorldModel` | tâche annoncée |
+| `missions.py` | types de mission et cibles (porter, blessé libre, frontière, retour) ; choix des candidats du mode plan | coûts de `PlanGrid` | `Mission` |
+| `teamplan.py` | mode **plan** (`alloc_mode = "plan"`, gardé comme référence) : allocation par réseau connexe, meneurs, blessés (hongrois), le reste garé en `IDLE` | `PlanGrid`, `WorldModel` | `Mission` par drone |
+| `keypoints.py` | passages (goulots) tirés de la carte topologique, classés « un » / « deux » / « large » | `TopoMap` | zones de passage |
+| `traffic.py` | estimation de la durée d'un trajet (passages, drones en sens inverse) ; mesure seulement | routes annoncées | |
+| `tracker.py` | suivi des drones voisins par les capteurs (sémantique + lidar), sans radio | capteurs | pistes de drones |
+| `zones.py` | zones sans radio partagées : entrées, liens, comptage des drones dedans | états publiés | |
+| `geom.py` | petites fonctions de géométrie | | |
 | `topo.py` | carte topologique : pièces / portes / couloirs (ouverture morphologique), arbre depuis la base, axes de passage | `PlanGrid` | `TopoMap` |
 | `network.py` | image du réseau radio (liens entendus / prévus, composantes) | `WorldModel` | |
 | `controller.py` | asservissement en vitesse, freinage, évitement | `Pose`, `Route`, lidar | `Command` |
 | `brain.py` | séquencement et événements : ordre des recalages, contrôle négatif des blessés, saisie / dépose, replanification, blocage, retour en fin de partie | tout | `Command`, `Packet` |
+| `brain_*.py` | méthodes de `Brain` rangées par sujet : `brain_tasks` (répartition), `brain_world` (blessés, fantômes, couverture), `brain_zones` (zones), `brain_motion` (asservissement, stationnement), `brain_avoid` (rencontres entre drones, file, places), `brain_drop` (places de dépose), `brain_shift` (blessés sur le passage), `brain_plan` (mode plan), `brain_debug` (boîte noire) | | |
 | `monitoring.py` | télémétrie JSONL et détection d'informations radio périmées, changements de rôle et oscillations | `Brain` | journal JSONL |
 | `drone.py` | seul fichier qui touche au simulateur | `DroneAbstract` | |
 | `../debug_view.py` | fenêtre Qt de debug (carte de chaque drone + vue essaim, classes de blessés), `SWARM_DEBUG=0` pour la couper | | |
@@ -209,8 +223,19 @@ Méthode « deux échelles » du prototype segproto.py :
   (2023_24_03), fragmentation près des murs diagonaux (2023_24_02, 2024_25_02). L'intérieur des murs doubles forme
   des régions hors arbre, sans conséquence. Partager les passages : peu utile (topologie recalculée au même pas par tous).
 
-## Planification d'équipe (teamplan.py) et exploration
-Causes mesurées des défauts de l'ancienne allocation (MapMedium02 et finale 2024_25_02) : chaque frontière exigeait une
+## Répartition du travail (mode tasks, par défaut depuis le 2026-11-23)
+Chaque drone tient au plus une tâche (`tasks.py`) : un blessé libre, une zone à explorer (frontière connexe) ou la
+vérification d'un voisin qui s'est tu. Il l'annonce dans son état publié ; l'enchère est le coût de SON chemin jusqu'à
+la tâche, la plus petite gagne, le tenant garde la tâche sauf s'il est battu de `claim_margin`, un bail (`lease`)
+libère les tâches d'un drone dont on n'a plus de nouvelles. Rien à prendre : `IDLE`, garé à sa place de départ, écarté
+devant les porteurs. Le détail des règles ajoutées (engagement, reprise après consensus, zone atteinte écartée,
+réservation jusqu'à l'arrivée annoncée...) est dans MECANISMES.md (« Coordination »), les options en essai
+(`opp_cost`, `leg_drop`) dans `docs/OPTIONS.md`.
+
+## Mode plan (teamplan.py) : gardé comme référence
+Ce qui suit décrit le mode plan et les mesures de novembre qui l'ont fait évoluer ; il n'est plus le mode par défaut.
+Depuis le 2026-12-02, relais en chaîne et suiveurs sont retirés du code, et les drones sans mission sont garés comme en
+mode tasks (récap du 02/12, § 8.6 : `git show b7b7828:docs/recap_2026-12-02.md`). Causes mesurées des défauts de l'ancienne allocation (MapMedium02 et finale 2024_25_02) : chaque frontière exigeait une
 chaîne de relais complète depuis la base (2,5 à 3 relais + 1 à 1,8 drones garés par plan, 46-49 % du temps en relais) ;
 la méthode hongroise sur la somme des coûts échangeait le drone de tête avec un plus lointain (30 % des créneaux meneur
 avaient un relais plus proche : « tête devenue relais », relais devant l'explorateur) ; frontières prises par distance à
@@ -257,17 +282,17 @@ de l'exploration et les anomalies détectées (`rescuer-on-stale-info`,
     & .\.venv\Scripts\python.exe -m swarm_rescue.solutions.swarm.monitoring monitor\map_medium_02.jsonl --csv monitor\map_medium_02.csv
 
 
-## Résultats sur le mini-simulateur (`tests/tools/toysim.py`, mêmes modèles de bruit)
+## Résultats sur le mini-simulateur (octobre ; outil hors dépôt, mêmes modèles de bruit)
 - 3 drones, 3000 pas : 4 blessés sur 6 sauvés, 0 collision, ~2 ms de calcul par pas et par drone.
 - Radio coupée 1500 pas puis rétablie : les cartes (42-54 %) convergent vers l'union (~75 %).
 - Murs de la carte : aucune cellule à plus d'une cellule d'un vrai mur.
 - Recalage sur coins : 15 px d'erreur -> ~2 px en 400 pas, GPS coupé (test unitaire `test_landmarks.py`).
 Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simulateur (section Estimation de pose).
 
-## À vérifier sur le vrai simulateur
-1. `drone.py::_kind` : noms des types d'entité du capteur sémantique.
-2. Géométrie du centre de secours et condition de sauvetage : `grasp_close_dist`, `rescue_approach_dist`, `rescue_spin_*` dans `config.py`.
-3. Identifiant du drone : supposé dans 0..15 (`MAX_ORIGINS`).
+## Points d'adaptation au simulateur
+Marqués `ADAPT` dans `drone.py`. Validés en jeu (les parties complètes sauvent tous les blessés atteignables), à
+revérifier si le simulateur change : noms des types d'entité du sémantique (`drone.py::_kind`), géométrie du centre de
+secours (`grasp_close_dist`, `rescue_approach_dist`, `rescue_spin_*`), identifiant de drone dans 0..15 (`MAX_ORIGINS`).
 
 ## Limites connues
 - Zones sans radio / mortelles : voir `ZONES.md` (fait, limites, à faire). Une zone mortelle DANS une zone sans radio
@@ -279,19 +304,15 @@ Les chiffres de précision de pose à jour sont ceux du rejeu sur le vrai simula
 - La classe (mobile ou normal) d'un blessé est locale (non transmise) : chaque drone la construit sur ses observations.
 - Un drone mort ou muet reste compté dans l'équipe 100 pas (allocation), 400 (porteur), 600 (surcoût de route).
 
-## À faire (état au 2026-11-24 ; zones : `ZONES.md`)
-- Attente du début : plus de drones que de zones à explorer, chaque zone n'a qu'un explorateur -> les perdants
-  rentrent à leur place et reviennent (clignotement). Pistes : découper les grandes frontières, attendre près d'elles.
-- Densité du réseau / suiveurs (binômes meneur-suiveur) : réseau éclaté au pic d'exploration, explorateurs qui meurent
-  seuls sans témoin, drones sans tâche.
-- Évitement réactif entre drones (surtout sans radio : 87 % des pertes de santé) : répulsion, priorité au porteur,
-  même code avec ou sans radio (`tracker.py`).
-- Exploration inutile (zones déjà vues par d'autres, faute d'information) : valeur d'information d'une zone.
-- Blessés orphelins longtemps (MapFinal_2025_26_02 : 1770-2060 pas) : à analyser.
-- `perf/report_run.py` : moyennes par tranche à recalculer sur les drones vivants.
-
-1. Localisation coopérative : détection sémantique des autres drones -> mesure de position pour eux
-   (intersection de covariances, surtout sans GPS ; `AgentState.pos_sigma` est déjà publié).
-2. Comms : priorité des tuiles selon leur utilité (frontières, routes), résumé d'une pièce explorée.
-3. Sous-réseaux : 2-3 groupes entiers, chacun connexe (aujourd'hui : excursions de binômes hors réseau).
-4. Routes de rapatriement partagées (le passage de relais coordonné est retiré : un blessé se pose, un autre le reprend).
+## Liste « à faire » du 2026-11-24 : ce qu'elle est devenue
+Pistes ouvertes à jour : `docs/README.md` (§ Pistes ouvertes). L'ancienne liste, point par point :
+- Évitement réactif entre drones : **fait** (`brain_avoid.py`, mise à jour collisions, étape 5 de `docs/HISTORIQUE.md`).
+- `perf/report_run.py`, tranches sur les drones vivants : **fait**.
+- Densité du réseau, suiveurs, binômes : suiveurs essayés puis **retirés** (02/12) ; le modèle hors simulateur ne leur
+  trouve aucun gain en radio 250 (`perf/modele/ETAT.md`).
+- Exploration inutile (zones déjà vues par d'autres) : dans le modèle, même un partage parfait des cartes n'a pas
+  de gain démontré : **basse priorité**.
+- Attente du début (drones qui clignotent entre deux zones), blessés orphelins de MapFinal_2025_26_02 : **non revus**
+  depuis le passage au mode tasks.
+- Idées jamais commencées : localisation coopérative (détection sémantique des autres drones), priorité des tuiles
+  radio, sous-réseaux, routes de rapatriement partagées.
