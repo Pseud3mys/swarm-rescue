@@ -60,6 +60,8 @@ Règles
 - Français, présent, phrases courtes. Dis à quoi sert l'élément pour le reste du code (son rôle), pas comment il
   le fait : pas de liste de paramètres, pas de « cette fonction / ce fichier ».
 - resume : une phrase pour une fonction ou une méthode, deux au plus ailleurs ; 250 caractères au plus.
+  L'idée principale d'abord, en moins de 80 caractères : on la montre seule dans les listes. Une idée par phrase,
+  pas d'énumération de trois choses ou plus, pas de deux-points en cascade, pas de parenthèses.
 - titre (fichiers seulement) : 2 à 5 mots, sans nom de fichier ni « module », « fichier », « utilitaires ».
 - noms (boîtes seulement) : un nom pour CHAQUE sous-boîte listée, 1 à 4 mots. Lis toutes les sous-boîtes avant
   de nommer : chaque nom doit la distinguer de ses sœurs (jamais deux fois le même), avec des mots du domaine

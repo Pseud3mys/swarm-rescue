@@ -286,6 +286,6 @@ const CG = (function (D) {
     return pos;
   }
 
-  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions,
+  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions, node,
            base, dir, fileOfNode, symLabel, groupIds, archIds, gnum };
 })(DATA);

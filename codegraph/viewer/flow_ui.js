@@ -1,81 +1,169 @@
 // ============================================================================ vue locale : interface (DOM)
+// Deux façons de regarder le même élément (la question du niveau est en tête, voir QUESTION dans flow_core.js) :
+//   Lecture : linéaire. Une ligne par appel : qui est appelé et ce qu'il fait ; le code et la ligne au survol ;
+//             si / boucles en blocs ; ▸ déplie un appel sur place.
+//   Schéma  : qui appelle qui dans une classe ou un fichier, dans l'ordre (numéros), sous condition (pointillés),
+//             en boucle (bleu) ; un clic montre le déroulé de la case dans le panneau de droite.
 (function () {
   if (typeof document === "undefined") return;
   const D = CG.D, { $, esc, clLink } = UI;
-  // ---- vue locale : lecture
+  const short = (s, n) => !s ? "" : s.length > n ? s.slice(0, n).replace(/[\s,;:]+\S*$/, "") + "…" : s;
+  // l'idée principale d'une description (dans les listes) : ce qui vient avant « : », « ; » ou une parenthèse
+  const gist = s => short(String(s || "").split(/\s[:;(]|\.\s/)[0].replace(/\.$/, ""), 90);
   const fcol = r => { const f = r in D.files ? r : CG.fileOfNode(r); return D.files[f] ? CG.color[D.files[f].g] : "#9aa3b2"; };
+  const nameOf = r => r in D.clusters ? D.clusters[r].name : r in D.files ? CG.base(r) : CG.symLabel(r);
+  const link = r => `<span class="go" data-go="flow:${esc(r)}" title="${esc(CG.summaryOf(r) || "")}">${esc(nameOf(r))}</span>`;
+  const jump = r => `<span class="go" data-go="flow:${esc(r)}" title="ouvrir">↗</span>`;
+  let mode = "lecture";
+
   function chip(t, from) {
+    const where = CG.boxOf(t) ? D.clusters[CG.boxOf(t)].name : "";
     const ext = from && CG.boxOf(t) !== CG.boxOf(from);
-    const where = ext && CG.boxOf(t) ? ` · ${D.clusters[CG.boxOf(t)].name}` : "";
-    const sum = CG.summaryOf(t);
-    return `<span class="tg${ext ? " ext" : ""}" data-x="${esc(t)}" title="${esc((sum || "pas de description") + where)}"><span class="sw" style="background:${fcol(t)}"></span>▸ ${esc(CG.symLabel(t))}${esc(where)}</span>`;
+    return `<span class="tg${ext ? " ext" : ""}" data-x="${esc(t)}" title="${esc((CG.summaryOf(t) || "") + (where ? " · " + where : ""))}">` +
+      `<span class="sw" style="background:${fcol(t)}"></span>${esc(CG.symLabel(t))}</span>`;
   }
-  const jump = r => `<span class="go" data-go="flow:${esc(r)}" title="lire cet élément">↗</span>`;
+  const slot = stack => `<div class="slot" data-stack="${esc(stack.join("|"))}"></div>`;
+
+  // ---- lecture : une ligne par appel
+  function stepLine([, kind, text, line, tg], from, stack) {
+    const main = tg[0], what = main ? CG.summaryOf(main) : "";
+    return `<div class="st" title="l.${line} · ${esc(text)}">${kind === "renvoie" ? `<span class="kw ret">renvoie</span>` : ""}` +
+      (main ? chip(main, from) : `<code>${esc(short(text, 60))}</code>`) +
+      (what ? `<span class="sm">${esc(gist(what))}</span>` : "") +
+      tg.slice(1).map(t => chip(t, from)).join("") + `</div>` + slot(stack);
+  }
   function stepsHTML(sk, from, stack) {
-    if (!sk.length) return `<div class="lead">aucun appel vers le dépôt</div>`;
-    return sk.map(([d, kind, text, line, tg]) => {
-      const ctl = kind !== "appel" && kind !== "renvoie";
-      const kw = ctl ? kind === "sinon" ? "sinon" : text.split(" ")[0] + (text.startsWith("sinon si") ? " si" : "") : (kind === "renvoie" ? "renvoie" : "");
-      const body = ctl ? text.slice(kw.length).trim() : text;
-      const first = tg[0] ? CG.summaryOf(tg[0]) : "";
-      return `<div class="st${ctl ? " ctl" : ""}" style="padding-left:${d * 18}px"><span class="ln">l.${line}</span>${kw ? `<span class="kw">${esc(kw)}</span>` : ""}` +
-        (body ? `<code>${esc(body)}</code>` : "") + tg.map(t => chip(t, from)).join(" ") +
-        (!ctl && first ? `<span class="sm">— ${esc(first.length > 110 ? first.slice(0, 109) + "…" : first)}</span>` : "") +
-        `</div><div class="slot" data-stack="${esc(stack.join("|"))}"></div>`;
-    }).join("");
+    if (!sk.length) return "";
+    let html = "";
+    const open = [];
+    for (const st of sk) {
+      const [d, kind, text, line, tg] = st;
+      while (open.length && open[open.length - 1] >= d) { html += "</div></div>"; open.pop(); }
+      if (kind === "appel" || kind === "renvoie") { html += stepLine(st, from, stack); continue; }
+      html += `<div class="blk k-${kind}"><div class="bh" title="l.${line}"><span class="kw">${esc(short(text, 80))}${kind === "boucle" ? " ↻" : ""}</span>` +
+        tg.map(t => chip(t, from)).join("") + `</div>` + slot(stack) + `<div class="bb">`;
+      open.push(d);
+    }
+    while (open.length) { html += "</div></div>"; open.pop(); }
+    return html;
   }
   function expandChip(el) {
-    const t = el.dataset.x, row = el.closest(".st, .fitem"), slot = row.nextElementSibling;
-    if (!slot || !slot.classList.contains("slot")) return;
-    const box = slot.querySelector(`:scope > .sub[data-x="${CSS.escape(t)}"]`);
+    const t = el.dataset.x, row = el.closest(".st, .fitem, .bh"), s = row && row.nextElementSibling;
+    if (!s || !s.classList.contains("slot")) return;
+    const box = s.querySelector(`:scope > .sub[data-x="${CSS.escape(t)}"]`);
     if (box) { box.remove(); el.classList.remove("open"); return; }
-    const stack = (slot.dataset.stack || "").split("|").filter(Boolean);
-    let html;
-    if (stack.includes(t)) html = `<div class="lead">↺ déjà ouvert plus haut (appel récursif)</div>`;
-    else {
-      const S = D.symbols[t];
-      const lead = CG.summaryOf(t);
-      const st = S && S.k === "class" ? `<div class="lead">classe — ${S.k === "class" ? "à la création (__init__) :" : ""}</div>` : "";
-      html = `<div class="lead">${esc(lead || "pas de description")} ${jump(t)}</div>` + st + stepsHTML(CG.steps(t), t, stack.concat([t]));
-    }
-    slot.insertAdjacentHTML("beforeend", `<div class="sub" data-x="${esc(t)}">${html}</div>`);
+    const stack = (s.dataset.stack || "").split("|").filter(Boolean);
+    const inner = stack.includes(t) ? "" : stepsHTML(CG.steps(t), t, stack.concat([t]));
+    const html = stack.includes(t) ? `<div class="lead">déjà ouvert plus haut</div>` : inner || `<div class="lead">rien d'autre dans le dépôt</div>`;
+    s.insertAdjacentHTML("beforeend", `<div class="sub" data-x="${esc(t)}">${html}</div>`);
     el.classList.add("open");
   }
-  function itemsHTML(items, from) {
-    return items.map(({ id, why }) => {
-      const label = id in D.files ? CG.base(id) : CG.symLabel(id);
+  function itemsHTML(items) {
+    return items.map(({ id }) => {
       const sum = CG.summaryOf(id);
-      const clickable = id in D.files ? `<span class="go" data-go="flow:${esc(id)}">${esc(label)}</span>` : chip(id, null);
-      return `<div class="fitem">${clickable} ${jump(id)} <span class="why">${esc(why)}</span>${sum ? `<span class="sm">— ${esc(sum.length > 140 ? sum.slice(0, 139) + "…" : sum)}</span>` : ""}</div><div class="slot" data-stack=""></div>`;
+      if (id in D.files) return `<div class="fitem">${link(id)}${D.files[id].titre ? ` <span class="sm">${esc(D.files[id].titre)}</span>` : ""}</div>`;
+      return `<div class="fitem">${chip(id, null)}${sum ? `<span class="sm">${esc(gist(sum))}</span>` : ""}</div>` + slot([]);
     }).join("");
   }
+  function componentsHTML(F) {
+    return `<div class="sec"><h3>Composants</h3><table class="state">` +
+      F.components.map(c => `<tr><td>${esc(c.attr)}</td><td>${link(c.ref)}</td><td class="sm">${esc(gist(CG.summaryOf(c.ref)))}</td></tr>`).join("") + `</table></div>`;
+  }
+  function sharedHTML(F) {
+    const famId = n => F.family.find(x => D.symbols[x].n === n);
+    const meth = m => {
+      const i = m.indexOf("."), id = i < 0 ? F.ref + "." + m : (famId(m.slice(0, i)) || "") + "." + m.slice(i + 1);
+      return D.symbols[id] ? `<span class="go" data-go="flow:${esc(id)}">${esc(m)}</span>` : esc(m);
+    };
+    const rows = F.shared.slice(0, 40).map(x => `<tr><td>${esc(x.attr)}</td><td>${x.w.map(meth).join(", ")}</td><td>${x.r.slice(0, 6).map(meth).join(", ")}${x.r.length > 6 ? ` +${x.r.length - 6}` : ""}</td></tr>`).join("");
+    return `<details class="sec"><summary><h3 style="display:inline">État partagé (${F.shared.length})</h3></summary>` +
+      `<table class="state"><tr><th></th><th>écrit dans</th><th>lu dans</th></tr>${rows}</table></details>`;
+  }
+
+  // ---- schéma (cytoscape + ELK en couches, de gauche à droite)
+  let fcy = null, elk = null, drawTok = 0;
+  const FSTYLE = [
+    { selector: "node", style: { "label": "data(label)", "font-size": 12, "text-wrap": "wrap", "text-valign": "center", "text-halign": "center",
+        "shape": "round-rectangle", "background-color": "data(color)", "background-opacity": 0.14, "border-width": 1,
+        "border-color": "data(color)", "color": "#1f2328", "width": "data(w)", "height": "data(h)" } },
+    { selector: "node[kind='entry']", style: { "border-width": 2.5, "font-weight": 600 } },
+    { selector: "node[kind='fam']", style: { "border-style": "dashed", "background-opacity": 0.06 } },
+    { selector: "node[kind='center']", style: { "border-width": 3, "border-color": "#2f6feb", "background-opacity": 0.35 } },
+    { selector: "edge", style: { "width": 1.3, "line-color": "#8b93a1", "target-arrow-color": "#8b93a1", "target-arrow-shape": "triangle",
+        "arrow-scale": 0.8, "curve-style": "bezier", "label": "data(n)", "font-size": 10, "color": "#3b4250",
+        "text-background-color": "#fff", "text-background-opacity": 1, "text-background-padding": 1 } },
+    { selector: "edge.cond", style: { "line-style": "dashed" } },
+    { selector: "edge.loop", style: { "line-color": "#4e79a7", "target-arrow-color": "#4e79a7" } },
+    { selector: "node.sel", style: { "border-width": 3, "border-color": "#d97706" } },
+    { selector: ".faded", style: { "opacity": 0.15 } },
+  ];
+  async function drawGraph(G, focus) {
+    const tok = ++drawTok, el = $("#fcy");
+    if (fcy) { fcy.destroy(); fcy = null; }
+    if (!el) return;
+    elk = elk || new ELK();
+    const laid = await elk.layout(CG.toElk(G, el.clientWidth / Math.max(1, el.clientHeight) || 1.6));
+    if (tok !== drawTok) return;
+    const pos = CG.positions(laid);
+    fcy = window.__fcy = cytoscape({ container: el, style: FSTYLE, wheelSensitivity: 0.25, minZoom: 0.2, maxZoom: 2 });
+    fcy.add(G.nodes.map(n => ({ group: "nodes", data: n, position: pos[n.id] })));
+    fcy.add(G.edges.map(e => ({ group: "edges", data: e, classes: e.cls })));
+    fcy.fit(undefined, 20);
+    if (fcy.zoom() < 0.85) {                       // jamais illisible : on garde 0,85 et on part du haut à gauche (les entrées)
+      const bb = fcy.elements().boundingBox(); fcy.zoom(0.85); fcy.pan({ x: 20 - bb.x1 * 0.85, y: 20 - bb.y1 * 0.85 });
+    }
+    fcy.on("tap", "node", e => {
+      fcy.nodes().removeClass("sel"); e.target.addClass("sel");
+      fcy.elements().removeClass("faded");
+      fcy.elements().not(e.target.closedNeighborhood()).addClass("faded");
+      showSel(e.target.data("ref"));
+    });
+    fcy.on("tap", e => { if (e.target === fcy) fcy.elements().removeClass("faded"); });
+    fcy.on("dbltap", "node", e => UI.go("flow", e.target.data("ref")));
+    if (focus && fcy.getElementById(focus).length) fcy.getElementById(focus).addClass("sel");
+  }
+  // la case choisie : son déroulé dans le panneau de droite
+  function showSel(r) {
+    const el = $("#details");
+    el.innerHTML = `<h2>${esc(CG.symLabel(r))} ${jump(r)}</h2>` + (CG.summaryOf(r) ? `<div class="doc">${esc(CG.summaryOf(r))}</div>` : "") +
+      `<h3>Déroulé</h3><div id="selsteps">${stepsHTML(CG.steps(r), r, [r])}</div>`;
+  }
+
+  // ---- page
   function renderFlow(ref) {
     const F = CG.flowSpec(ref), el = $("#flow");
-    const title = ref in D.clusters ? D.clusters[ref].name : ref in D.files ? CG.base(ref) : CG.symLabel(ref);
-    const box = CG.boxOf(ref) || ref;
-    const where = (ref in D.clusters ? CG.pathOf(ref).slice(1, -1) : CG.pathOf(box).slice(1)).map(clLink).join(" › ");
+    const G = F.graph && F.graph.ids.length > 1 ? F.graph : null;
+    const m = G ? mode : "lecture";
     const fileTitle = ref in D.files && D.files[ref].titre ? ` — ${esc(D.files[ref].titre)}` : "";
-    let html = `<h2>${esc(title)}${fileTitle}<span class="kindtag">${esc(F.kind)}</span></h2>` +
-      (where ? `<div class="small mute">dans ${where}</div>` : "") +
+    let html = `<h2>${esc(nameOf(ref))}${fileTitle}<span class="kindtag" title="${esc(F.question || "")}">${esc(F.kind)}</span></h2>` +
       (CG.summaryOf(ref) ? `<div class="doc">${esc(CG.summaryOf(ref))}</div>` : "");
     if (F.callers && F.callers.length)
-      html += `<div class="small"><b>appelée par</b> ${F.callers.slice(0, 10).map(c => c in D.symbols ? `<span class="go" data-go="flow:${esc(c)}">${esc(CG.symLabel(c))}</span>` : `<span class="go" data-go="flow:${esc(c)}">${esc(CG.base(c))} (module)</span>`).join(", ")}${F.callers.length > 10 ? ` (+${F.callers.length - 10})` : ""}</div>`;
-    if (F.family && F.family.length) html += `<div class="small"><b>famille</b> ${F.family.map(x => `<span class="go" data-go="flow:${esc(x)}">${esc(CG.symLabel(x))}</span>`).join(", ")}</div>`;
-    if (F.state && Object.keys(F.state).length) {
-      const rows = Object.entries(F.state).sort((a, b) => (b[1].r.length + b[1].w.length) - (a[1].r.length + a[1].w.length));
-      html += `<div class="sec"><h3>État</h3><div class="note">les attributs de l'objet : qui les écrit, qui les lit (classe et sa famille)</div><table class="state"><tr><th>attribut</th><th>écrit dans</th><th>lu dans</th></tr>` +
-        rows.slice(0, 60).map(([a, e]) => `<tr><td>${esc(a)}</td><td>${esc(e.w.join(", "))}</td><td>${esc(e.r.slice(0, 8).join(", "))}${e.r.length > 8 ? ` (+${e.r.length - 8})` : ""}</td></tr>`).join("") + `</table></div>`;
+      html += `<div class="small"><span class="mute">appelée par</span> ${F.callers.slice(0, 5).map(c => c in D.symbols ? link(c) : `<span class="go" data-go="flow:${esc(c)}">${esc(CG.base(c))}</span>`).join(", ")}${F.callers.length > 5 ? ` +${F.callers.length - 5}` : ""}</div>`;
+    if (G) html += `<div class="modes"><button data-mode="lecture" class="${m === "lecture" ? "on" : ""}">Lecture</button>` +
+      `<button data-mode="schema" class="${m === "schema" ? "on" : ""}">Schéma</button></div>`;
+    if (m === "schema") {
+      html += `<div class="note">1, 2, 3 : ordre des appels — pointillés : sous condition — bleu : en boucle</div><div id="fcy"></div>`;
+    } else {
+      if (F.components && F.components.length) html += componentsHTML(F);
+      if (F.steps && F.steps.length)
+        html += `<div class="sec"><h3>${ref in D.files ? "Au lancement" : "Déroulé"}</h3>${stepsHTML(F.steps, ref, [ref])}</div>`;
+      for (const s of F.sections) if (s.items.length)
+        html += `<div class="sec"><h3 title="${esc(s.note)}">${esc(s.title)}</h3>${itemsHTML(s.items.slice(0, 60))}${s.items.length > 60 ? `<div class="mute small">+ ${s.items.length - 60}</div>` : ""}</div>`;
+      if (F.shared && F.shared.length) html += sharedHTML(F);
     }
-    if (F.steps && F.steps.length)
-      html += `<div class="sec"><h3>${ref in D.files ? "Ce que lance le module" : F.kind === "classe" ? "À la création (__init__)" : "Déroulé"}</h3><div class="note">les appels vers le dépôt dans l'ordre du code, avec les conditions et boucles autour ; ▸ pour déplier</div>${stepsHTML(F.steps, ref, [ref])}</div>`;
-    else if (!(ref in D.clusters) && F.kind !== "classe" && F.kind !== "fichier") html += `<div class="sec"><div class="note">aucun appel vers d'autres fonctions du dépôt</div></div>`;
-    for (const s of F.sections) if (s.items.length)
-      html += `<div class="sec"><h3>${esc(s.title)}</h3><div class="note">${esc(s.note)}</div>${itemsHTML(s.items.slice(0, 60), ref)}${s.items.length > 60 ? `<div class="mute small">+ ${s.items.length - 60}</div>` : ""}</div>`;
     el.innerHTML = html;
     el.scrollTop = 0;
+    if (m === "schema") drawGraph(G, ref);
+    else if (fcy) { fcy.destroy(); fcy = null; }
   }
   $("#flow").addEventListener("click", e => {
+    const b = e.target.closest("button[data-mode]");
+    if (b) { mode = b.dataset.mode; renderFlow(UI.cur().arg); return; }
     const t = e.target.closest(".tg[data-x]");
+    if (t) { e.stopPropagation(); expandChip(t); }
+  });
+  $("#details").addEventListener("click", e => {
+    const t = e.target.closest("#selsteps .tg[data-x]");
     if (t) { e.stopPropagation(); expandChip(t); }
   });
   UI.renderFlow = renderFlow;

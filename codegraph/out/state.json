@@ -1414,7 +1414,7 @@
 "codegraph/__init__.py": "da39a3ee5e6b",
 "codegraph/build.py": "ec5592ce35c8",
 "codegraph/cluster.py": "83d332ae6fb5",
-"codegraph/describe.py": "34292d832585",
+"codegraph/describe.py": "6ffd94f77d76",
 "codegraph/exploration/__init__.py": "da39a3ee5e6b",
 "codegraph/exploration/compare_clustering.py": "2c51cb79f6da",
 "codegraph/exploration/history.py": "40b371f48f70",

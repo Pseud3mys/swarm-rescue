@@ -76,7 +76,7 @@
       $("#b-k2").style.display = "none"; $("#b-fit").style.display = "none";
       crumbs(); UI.renderFlow(arg);
       if (arg in D.clusters) showCluster(arg); else if (arg in D.files) showFile(arg); else showSymbol(arg);
-      $("#hint").textContent = "▸ : déplier l'appel sur place · ↗ : lire cet élément · carte : revenir au plan · Échap : retour";
+      $("#hint").textContent = "clic sur un nom : le déplier — Échap : retour";
       side();
       return;
     }
@@ -124,7 +124,7 @@
   const symLink = s => `<span class="go" data-go="flow:${esc(s)}">${esc(CG.symLabel(s))}</span>`;
   const clLink = c => `<span class="go" data-go="cluster:${esc(c)}"><span class="sw" style="background:${D.clusters[c].g ? CG.color[D.clusters[c].g] : "#9aa3b2"}"></span>${esc(c === "root" ? D.meta.repo : D.clusters[c].name)}</span>`;
   const groupLink = g => clLink(g);
-  Object.assign(UI, { $, esc, clLink, symLink, fileLink, go });
+  Object.assign(UI, { $, esc, clLink, symLink, fileLink, go, cur: () => cur });
   function list(items, n = 12) {
     if (!items.length) return `<div class="mute small">aucun</div>`;
     return `<ul class="l">${items.slice(0, n).map(([h, v]) => `<li>${h}<span class="n">${v ?? ""}</span></li>`).join("")}</ul>` +
@@ -294,7 +294,7 @@
     else { const S = D.symbols[r]; name = CG.symLabel(r); kind = S ? `${S.k} · ${CG.base(S.f)} l.${S.l}` : ""; desc = S ? (S.r || S.d || "") : ""; }
     el.innerHTML = `<b>${esc(name)}</b><div class="mute small">${esc(kind)}</div>${title ? `<div class="t">${esc(title)}</div>` : ""}` +
       `<div class="d">${desc ? esc(desc) : '<span class="mute">pas encore de description</span>'}</div>` +
-      `<div class="h">double-clic : ${r in D.clusters ? "entrer" : r in D.files ? "voir l'intérieur" : "lire"}</div>`;
+      `<div class="h">double-clic : ${r in D.clusters ? "entrer" : r in D.files ? "lire (schéma et déroulés)" : "lire"}</div>`;
     el.style.display = "block";
     try {
       const bb = n.renderedBoundingBox(), W = $("#main").clientWidth, H = $("#main").clientHeight;
@@ -334,7 +334,7 @@
     const d = e.target.data();
     if (!d.ref) return;
     if (d.ref in D.clusters) go("cluster", d.ref);
-    else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "file", d.ref);
+    else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "flow", d.ref);   // un fichier : sa lecture (schéma, déroulés)
     else go("flow", d.ref);
   });
   go("cluster", "root", false);
