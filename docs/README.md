@@ -129,6 +129,18 @@ Statut de la preuve entre crochets. Détail dans le document cité.
    max_timestep_limit`) ; il ne regarde pas le temps réel. Si la partie est coupée par le temps, les drones restent
    dehors et la santé rendue (20 % du score) est perdue. Vu sur `MapIntermediate02` à 270 s : santé rendue 10 à 20 %,
    contre 96 % en partie complète (sans zones). 4,5 à 5 pas/s avec 10 drones (`perf/COMPETITION.md`).
+0 bis. **Intermédiaire 1 (1 drone) : exploration et vitesse** [10 parties locales, 08/12 ; `perf/COMPETITION.md`].
+   Officiel 94,41 et 95,39 (8e sur 15). La vitesse ne compte que si l'exploration dépasse 97 % (code ; le site écrit
+   100 %).
+   - **Le drone repart explorer pour presque rien après la dépose** : à lire avant de corriger,
+     `docs/probleme_petits_restes.md`. Sans effet sur le score ici, mais ce serait plus efficace, et des ombres
+     oubliées coûtent parfois des points ailleurs (F02, F03).
+   - **Règle des 200 px** : le lidar voit à 300 px, le score ne compte qu'à 200 px du trajet. Question à poser aux
+     organisateurs (la règle peut-elle évoluer ?) ; en attendant, noté, pas codé.
+   - **Vitesse de croisière à augmenter, puis tester.** À vide : réglée à 4, max physique environ 11 px/pas. En portant :
+     3,2 pour un max de 3,6, mais 2,4 de moyenne (virages, freinages). Essai interrompu (6 à vide, 4,5 en portant,
+     5 graines sans zones, `debug_export/intermediaire1_vitesse_2026-12-08/`) : dépose 100 à 150 pas plus tôt sur
+     4 graines, 90 pas plus tard sur 1, aucun choc ; graine 2 à 96,7 % d'exploration, donc vitesse nulle.
 1. **Santé sur F01 sans radio, environ 0,75 point** [une graine] : 15 des 23 points de vie perdus dans le couloir de
    droite, surtout des drones sans mission qui rentrent à contresens (série e9db78b, § 7.1 ; outils
    `perf/hits_context.py`, `perf/collision_why.py`). Décision collective à prendre (sens de passage, autre route de retour).
@@ -137,7 +149,7 @@ Statut de la preuve entre crochets. Détail dans le document cité.
    retour, changements de cible. Jouer l'agent oracle sur F01.
 3. **Dérive de F01 graine 11** [une graine, tendance sur 3 commits] : dernier sauvetage 2894 -> 3401 -> 3579 (série
    e9db78b, § 7.2). D'autres graines, puis chercher le commit.
-4. **Pièces oubliées** [à vérifier sur l'agent réel] : dans le modèle, une pièce dont l'entrée n'est vue qu'en biais
+4. **Pièces oubliées** (voir aussi les ombres, `docs/probleme_petits_restes.md`) [à vérifier sur l'agent réel] : dans le modèle, une pièce dont l'entrée n'est vue qu'en biais
    (frontière d'une case) était ignorée tant qu'il restait de grandes frontières : F01, 2 blessés trouvés 2400 pas trop
    tard (corrigé le 07/12, `perf/modele/ETAT.md`, « Petites frontières »). L'agent réel juge déjà la région derrière
    la frontière (`pathing.frontiers`, depuis le 01/12) ; à vérifier sur ses journaux qu'aucune pièce n'y attend

@@ -63,3 +63,16 @@ Intermédiaire 1 du 05/12/2025, meilleure équipe : 91,13 sans zones, 43,06 sans
 
 Vitesse sur MapIntermediate02 : 4,5 à 5 pas/s sur la machine de dév. L'agent rentre selon la limite de **pas** seulement :
 une coupure par le temps réel laisse les drones dehors (santé rendue 10 à 20 %).
+
+## Intermédiaire 1, résultats officiels (page « Leaderboard FRA », lue le 2026-12-08)
+
+Nous sommes l'équipe 21. Moyenne de 10 parties. 2700 pas, 270 s. Maximum atteignable environ 98 (sauvetage vers 540 pas).
+
+| | sauvés / exploration / santé / vitesse → score | rang | meilleur |
+|---|---|---|---|
+| sans zones | 100 / 96 / 100 / 51 → 94,41 | 8 sur 15 | 97,99 (équipe 8) |
+| sans GPS | 100 / 97 / 100 / 59 → 95,39 | 8 sur 15 | 97,87 (équipe 5) |
+
+En local (graines 0-4) : 96,4 à 97,1, exploration 97,0 à 99,5, sauvetage en 764 à 826 pas. Trou principal : coin
+bas droit (vers x=345, y=-210), vu au lidar (300 px) mais jamais approché à moins de 200 px (rayon du score).
+Outil : `perf/explo_trous.py` ; parties dans `debug_export/intermediaire1_explo_2026-12-08/`.
