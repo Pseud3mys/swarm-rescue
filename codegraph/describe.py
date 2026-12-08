@@ -514,18 +514,34 @@ class Describer:
             out.append("autres fichiers de la même boîte : " + self._names(sibs, 10, stem))
         return "\n".join(out)
 
+    def child_deps(self, cid: str) -> Counter:
+        """Liens de code entre sous-boîtes : {(celle qui s'appuie, celle dont elle dépend): nombre de liens}."""
+        kids = set(self.C[cid]["children"])
+        if len(kids) < 2:
+            return Counter()
+        own = {f: next((c for c in F["path"] if c in kids), None) for f, F in self.F.items()}
+        dep = Counter()
+        for a, outs in self.f_out.items():
+            for b, _ in outs:
+                if own.get(a) and own.get(b) and own[a] != own[b]:
+                    dep[(own[a], own[b])] += 1
+        return dep
+
     def _ctx_b(self, cid: str) -> str:
         K = self.C[cid]
         what = "le dépôt entier" if cid == "root" else f"boîte de {K['n']} fichiers, {K['lines']} lignes"
         out = [f"{what} ; dossiers : " + ", ".join(f"{d} ({n})" for d, n in K["dirs"][:4])]
         per_child = (BUDGET["b"] * CHARS_PER_TOKEN - 500) / max(1, len(K["children"]) + len(K["files"]))
         lines = []
+        dep = self.child_deps(cid)
         for x in K["children"]:
             X = self.C[x]
             inner = [self.box_name(y) for y in X["children"]] + \
                     [self.file_title(y) or stem(y) for y in X["files"]]
             r = self.summary("b:" + x)
-            line = f"- sous-boîte {x} ({X['n']} fichiers) : {clip(r, 260)}\n    contient : {clip(', '.join(inner), 200)}"
+            on = sorted(((n, y) for (a, y), n in dep.items() if a == x), reverse=True)
+            on = f" ; s'appuie sur {', '.join(f'{y} ×{n}' for n, y in on[:3])}" if on else ""
+            line = f"- sous-boîte {x} ({X['n']} fichiers{on}) : {clip(r, 260)}\n    contient : {clip(', '.join(inner), 200)}"
             lines.append(line[: int(max(per_child, 160))])
         for f in K["files"]:
             a = self.answer("f:" + f) or {}
@@ -836,7 +852,7 @@ def mock_answer(pack_text: str, faults: float = 0.0, seed: int = 0) -> str:
             if faults and rnd.random() < faults / 3:
                 a["titre"] = name + ".py"
         if k == "b":
-            kids = re.findall(r"^- sous-boîte (\S+) \(\d+ fichiers\) : (.*(?:\n    contient : .*)?)", body, re.M)
+            kids = re.findall(r"^- sous-boîte (\S+) \(\d+ fichiers[^)]*\) : (.*(?:\n    contient : .*)?)", body, re.M)
             df = Counter()
             per = {}
             for x, txt in kids:

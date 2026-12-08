@@ -1,13 +1,13 @@
 {
 "A": {
 "g1": "a1",
-"g10": "a3",
+"g11": "a4",
 "g2": "a2",
 "g3": "a1",
 "g4": "a1",
 "g5": "a2",
 "g6": "a1",
-"g7": "a2",
+"g7": "a4",
 "g8": "a2",
 "g9": "a4"
 },
@@ -19,7 +19,7 @@
 "TD_slam/Code_ICP_GraphSLAM/icpTest.py": "g9",
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py": "g9",
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "g9",
-"TD_slam/make_pdf.py": "g10",
+"TD_slam/make_pdf.py": "g9",
 "codegraph/__init__.py": "g7",
 "codegraph/build.py": "g7",
 "codegraph/cluster.py": "g7",
@@ -34,8 +34,8 @@
 "codegraph/tests/__init__.py": "g7",
 "codegraph/tests/test_describe.py": "g7",
 "codegraph/tests/test_extract.py": "g7",
-"codegraph/v1/agent_graph.py": "g2",
-"codegraph/v1/agent_graph_spec.py": "g2",
+"codegraph/v1/agent_graph.py": "g7",
+"codegraph/v1/agent_graph_spec.py": "g7",
 "examples/example_com_disabler.py": "g1",
 "examples/example_disablers.py": "g1",
 "examples/example_disappearing_walls.py": "g1",
@@ -56,15 +56,15 @@
 "perf/batch.py": "g2",
 "perf/bench.py": "g2",
 "perf/brake_offline.py": "g2",
-"perf/carrier_passage.py": "g2",
+"perf/carrier_passage.py": "g11",
 "perf/carry_pred.py": "g2",
 "perf/chokes_map.py": "g2",
 "perf/collision_why.py": "g2",
 "perf/compare_deep.py": "g2",
-"perf/compare_refs.py": "g2",
+"perf/compare_refs.py": "g11",
 "perf/compare_runs.py": "g2",
 "perf/corridor_route.py": "g2",
-"perf/explo_fin.py": "g2",
+"perf/explo_fin.py": "g11",
 "perf/fusion_offline.py": "g2",
 "perf/gossip_offline.py": "g5",
 "perf/graphe_temporel.py": "g2",
@@ -198,7 +198,7 @@
 "src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py": "g6",
 "src/swarm_rescue/simulation/reporting/explored_map.py": "g1",
 "src/swarm_rescue/simulation/reporting/result_path_creator.py": "g1",
-"src/swarm_rescue/simulation/reporting/score_manager.py": "g6",
+"src/swarm_rescue/simulation/reporting/score_manager.py": "g3",
 "src/swarm_rescue/simulation/reporting/screen_recorder.py": "g1",
 "src/swarm_rescue/simulation/reporting/stats_computation.py": "g6",
 "src/swarm_rescue/simulation/reporting/team_info.py": "g6",
@@ -216,7 +216,7 @@
 "src/swarm_rescue/simulation/utils/shader_config.py": "g1",
 "src/swarm_rescue/simulation/utils/sprite.py": "g4",
 "src/swarm_rescue/simulation/utils/texture_cache.py": "g4",
-"src/swarm_rescue/simulation/utils/timer.py": "g1",
+"src/swarm_rescue/simulation/utils/timer.py": "g11",
 "src/swarm_rescue/simulation/utils/timer_spg.py": "g1",
 "src/swarm_rescue/simulation/utils/true_state_guard.py": "g1",
 "src/swarm_rescue/simulation/utils/uid.py": "g4",
@@ -271,7 +271,7 @@
 "src/swarm_rescue/tools/image_cleaning.py": "g6",
 "src/swarm_rescue/tools/image_to_map.py": "g6",
 "src/swarm_rescue/tools/manual_pdf_generation.py": "g6",
-"src/swarm_rescue/tools/opengl_info.py": "g6",
+"src/swarm_rescue/tools/opengl_info.py": "g11",
 "src/swarm_rescue/tools/progress_bar.py": "g6",
 "src/swarm_rescue/tools/regenerate_data_website.py": "g6",
 "src/swarm_rescue/tools/visu_images.py": "g6",
@@ -315,7 +315,7 @@
 "tests/test_shutdown_after_close.py": "g1",
 "tests/test_simulation_stepper.py": "g4",
 "tests/test_status_bar.py": "g1",
-"tests/test_timer.py": "g1",
+"tests/test_timer.py": "g11",
 "tests/test_true_state_guard.py": "g1",
 "tests/test_uid_provider.py": "g4",
 "tests/test_utils.py": "g1",
@@ -369,19 +369,19 @@
 "g7.2"
 ],
 "codegraph/tests/__init__.py": [
-"g7.3"
+"g7.2"
 ],
 "codegraph/tests/test_describe.py": [
 "g7.2"
 ],
 "codegraph/tests/test_extract.py": [
-"g7.3"
+"g7.2"
 ],
 "codegraph/v1/agent_graph.py": [
-"g2.4"
+"g7.4"
 ],
 "codegraph/v1/agent_graph_spec.py": [
-"g2.4"
+"g7.4"
 ],
 "examples/example_com_disabler.py": [
 "g1.2",
@@ -470,10 +470,6 @@
 "g2.1",
 "g2.1.1"
 ],
-"perf/carrier_passage.py": [
-"g2.1",
-"g2.1.2"
-],
 "perf/carry_pred.py": [
 "g2.2"
 ],
@@ -487,20 +483,12 @@
 "perf/compare_deep.py": [
 "g2.2"
 ],
-"perf/compare_refs.py": [
-"g2.1",
-"g2.1.2"
-],
 "perf/compare_runs.py": [
 "g2.2"
 ],
 "perf/corridor_route.py": [
 "g2.1",
 "g2.1.1"
-],
-"perf/explo_fin.py": [
-"g2.1",
-"g2.1.2"
 ],
 "perf/fusion_offline.py": [
 "g2.1",
@@ -639,10 +627,10 @@
 "g2.3"
 ],
 "src/swarm_rescue/__init__.py": [
-"g3.3"
+"g3.6"
 ],
 "src/swarm_rescue/launcher.py": [
-"g3.3"
+"g3.6"
 ],
 "src/swarm_rescue/maps/__init__.py": [
 "g3.1",
@@ -660,7 +648,7 @@
 "g3.2"
 ],
 "src/swarm_rescue/maps/map_final_2023_24_01.py": [
-"g3.2"
+"g3.7"
 ],
 "src/swarm_rescue/maps/map_final_2023_24_02.py": [
 "g3.1",
@@ -684,7 +672,7 @@
 "g3.1.1"
 ],
 "src/swarm_rescue/maps/map_final_2025_26_02.py": [
-"g3.3"
+"g3.6"
 ],
 "src/swarm_rescue/maps/map_final_2025_26_03.py": [
 "g3.4"
@@ -717,7 +705,7 @@
 "g3.2"
 ],
 "src/swarm_rescue/maps/walls_final_2023_24_01.py": [
-"g3.2"
+"g3.7"
 ],
 "src/swarm_rescue/maps/walls_final_2023_24_02.py": [
 "g3.4"
@@ -738,7 +726,7 @@
 "g3.4"
 ],
 "src/swarm_rescue/maps/walls_final_2025_26_02.py": [
-"g3.3"
+"g3.6"
 ],
 "src/swarm_rescue/maps/walls_final_2025_26_03.py": [
 "g3.4"
@@ -943,7 +931,7 @@
 "g1.2.1.2"
 ],
 "src/swarm_rescue/simulation/reporting/score_manager.py": [
-"g6.1"
+"g3.6"
 ],
 "src/swarm_rescue/simulation/reporting/screen_recorder.py": [
 "g1.3",
@@ -1003,9 +991,6 @@
 ],
 "src/swarm_rescue/simulation/utils/texture_cache.py": [
 "g4.1"
-],
-"src/swarm_rescue/simulation/utils/timer.py": [
-"g1.9"
 ],
 "src/swarm_rescue/simulation/utils/timer_spg.py": [
 "g1.3",
@@ -1181,9 +1166,6 @@
 ],
 "src/swarm_rescue/tools/manual_pdf_generation.py": [
 "g6.1"
-],
-"src/swarm_rescue/tools/opengl_info.py": [
-"g6.2"
 ],
 "src/swarm_rescue/tools/progress_bar.py": [
 "g6.2"
@@ -1363,9 +1345,6 @@
 "g1.3",
 "g1.3.4"
 ],
-"tests/test_timer.py": [
-"g1.9"
-],
 "tests/test_true_state_guard.py": [
 "g1.10"
 ],
@@ -1402,6 +1381,321 @@
 "g1.1.2"
 ]
 },
+"W": {
+"TD_slam/Code_ICP_GraphSLAM/icp.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/icpGraphSLAM.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/icpIncrementalSLAM.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/icpLocalization.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/icpTest.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/readDatasets.py": "dir:TD_slam",
+"TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "dir:TD_slam",
+"TD_slam/make_pdf.py": "dir:TD_slam",
+"codegraph/__init__.py": "dir:codegraph",
+"codegraph/build.py": "dir:codegraph",
+"codegraph/cluster.py": "dir:codegraph",
+"codegraph/describe.py": "dir:codegraph",
+"codegraph/exploration/__init__.py": "dir:codegraph",
+"codegraph/exploration/compare_clustering.py": "dir:codegraph",
+"codegraph/exploration/history.py": "dir:codegraph",
+"codegraph/exploration/refile.py": "dir:codegraph",
+"codegraph/extract.py": "dir:codegraph",
+"codegraph/metrics.py": "dir:codegraph",
+"codegraph/query.py": "dir:codegraph",
+"codegraph/tests/__init__.py": "dir:codegraph",
+"codegraph/tests/test_describe.py": "dir:codegraph",
+"codegraph/tests/test_extract.py": "dir:codegraph",
+"codegraph/v1/agent_graph.py": "dir:codegraph",
+"codegraph/v1/agent_graph_spec.py": "dir:codegraph",
+"examples/example_com_disabler.py": "main",
+"examples/example_disablers.py": "main",
+"examples/example_disappearing_walls.py": "main",
+"examples/example_display_lidar.py": "main",
+"examples/example_gps_disablers.py": "main",
+"examples/example_headless.py": "main",
+"examples/example_keyboard.py": "main",
+"examples/example_mapping.py": "main",
+"examples/example_moving_wounded.py": "main",
+"examples/example_pid_rotation.py": "main",
+"examples/example_pid_translation.py": "main",
+"examples/example_return_area.py": "main",
+"examples/example_semantic_sensor.py": "main",
+"examples/example_static_semantic_sensor.py": "main",
+"examples/random_drones.py": "main",
+"examples/random_drones_intermediate_1.py": "main",
+"perf/analyze_run.py": "main",
+"perf/batch.py": "main",
+"perf/bench.py": "main",
+"perf/brake_offline.py": "main",
+"perf/carrier_passage.py": "iso",
+"perf/carry_pred.py": "main",
+"perf/chokes_map.py": "main",
+"perf/collision_why.py": "main",
+"perf/compare_deep.py": "main",
+"perf/compare_refs.py": "iso",
+"perf/compare_runs.py": "main",
+"perf/corridor_route.py": "main",
+"perf/explo_fin.py": "iso",
+"perf/fusion_offline.py": "main",
+"perf/gossip_offline.py": "main",
+"perf/graphe_temporel.py": "main",
+"perf/hesitations.py": "main",
+"perf/hits_context.py": "main",
+"perf/inatteignables.py": "main",
+"perf/map_lag.py": "main",
+"perf/map_screenshots.py": "main",
+"perf/modele/__init__.py": "main",
+"perf/modele/cli.py": "main",
+"perf/modele/decision.py": "main",
+"perf/modele/dessin.py": "main",
+"perf/modele/exploration.py": "main",
+"perf/modele/monde.py": "main",
+"perf/modele/navette.py": "main",
+"perf/modele/partie.py": "main",
+"perf/modele/prediction.py": "main",
+"perf/modele/reglages.py": "main",
+"perf/modele/transport.py": "main",
+"perf/modele_essaim.py": "main",
+"perf/modele_ref.py": "main",
+"perf/network_anim.py": "main",
+"perf/night_apres_collision.py": "main",
+"perf/night_plan.py": "main",
+"perf/nocom_offline.py": "main",
+"perf/opportunity.py": "main",
+"perf/options.py": "main",
+"perf/oracle_run.py": "main",
+"perf/plot_estimator.py": "main",
+"perf/pose_errors.py": "main",
+"perf/record_debug.py": "main",
+"perf/reference.py": "main",
+"perf/replay_bb.py": "main",
+"perf/report_run.py": "main",
+"perf/tableau_points.py": "main",
+"perf/test_maps.py": "main",
+"perf/time_budget.py": "main",
+"perf/topo_divergence.py": "main",
+"perf/trace_replans.py": "main",
+"perf/video.py": "main",
+"perf/zone_events.py": "main",
+"perf/zone_trace.py": "main",
+"src/swarm_rescue/__init__.py": "main",
+"src/swarm_rescue/launcher.py": "main",
+"src/swarm_rescue/maps/__init__.py": "main",
+"src/swarm_rescue/maps/map_bouchon_01.py": "main",
+"src/swarm_rescue/maps/map_doors_01.py": "main",
+"src/swarm_rescue/maps/map_final_2022_23.py": "main",
+"src/swarm_rescue/maps/map_final_2023_24_01.py": "main",
+"src/swarm_rescue/maps/map_final_2023_24_02.py": "main",
+"src/swarm_rescue/maps/map_final_2023_24_03.py": "main",
+"src/swarm_rescue/maps/map_final_2024_25_01.py": "main",
+"src/swarm_rescue/maps/map_final_2024_25_02.py": "main",
+"src/swarm_rescue/maps/map_final_2024_25_03.py": "main",
+"src/swarm_rescue/maps/map_final_2025_26_01.py": "main",
+"src/swarm_rescue/maps/map_final_2025_26_02.py": "main",
+"src/swarm_rescue/maps/map_final_2025_26_03.py": "main",
+"src/swarm_rescue/maps/map_intermediate_01.py": "main",
+"src/swarm_rescue/maps/map_intermediate_02.py": "main",
+"src/swarm_rescue/maps/map_medium_01.py": "main",
+"src/swarm_rescue/maps/map_medium_02.py": "main",
+"src/swarm_rescue/maps/map_open_01.py": "main",
+"src/swarm_rescue/maps/map_random.py": "main",
+"src/swarm_rescue/maps/map_test_special_zones.py": "main",
+"src/swarm_rescue/maps/walls_final_2022_23.py": "main",
+"src/swarm_rescue/maps/walls_final_2023_24_01.py": "main",
+"src/swarm_rescue/maps/walls_final_2023_24_02.py": "main",
+"src/swarm_rescue/maps/walls_final_2023_24_03.py": "main",
+"src/swarm_rescue/maps/walls_final_2024_25_01.py": "main",
+"src/swarm_rescue/maps/walls_final_2024_25_02.py": "main",
+"src/swarm_rescue/maps/walls_final_2024_25_03.py": "main",
+"src/swarm_rescue/maps/walls_final_2025_26_01.py": "main",
+"src/swarm_rescue/maps/walls_final_2025_26_02.py": "main",
+"src/swarm_rescue/maps/walls_final_2025_26_03.py": "main",
+"src/swarm_rescue/maps/walls_intermediate_map_1.py": "main",
+"src/swarm_rescue/maps/walls_medium_01.py": "main",
+"src/swarm_rescue/maps/walls_medium_02.py": "main",
+"src/swarm_rescue/resources/__init__.py": "main",
+"src/swarm_rescue/simulation/__init__.py": "main",
+"src/swarm_rescue/simulation/collision_handlers.py": "main",
+"src/swarm_rescue/simulation/drone/__init__.py": "main",
+"src/swarm_rescue/simulation/drone/agent.py": "main",
+"src/swarm_rescue/simulation/drone/communicator.py": "main",
+"src/swarm_rescue/simulation/drone/controller.py": "main",
+"src/swarm_rescue/simulation/drone/device.py": "main",
+"src/swarm_rescue/simulation/drone/drone_abstract.py": "main",
+"src/swarm_rescue/simulation/drone/drone_base.py": "main",
+"src/swarm_rescue/simulation/drone/drone_motionless.py": "main",
+"src/swarm_rescue/simulation/drone/drone_part.py": "main",
+"src/swarm_rescue/simulation/drone/drone_sensors.py": "main",
+"src/swarm_rescue/simulation/drone/grasper.py": "main",
+"src/swarm_rescue/simulation/drone/interactive_anchored.py": "main",
+"src/swarm_rescue/simulation/drone/pocket_device.py": "main",
+"src/swarm_rescue/simulation/drone/sensor.py": "main",
+"src/swarm_rescue/simulation/elements/__init__.py": "main",
+"src/swarm_rescue/simulation/elements/disappearing_wall.py": "main",
+"src/swarm_rescue/simulation/elements/embodied.py": "main",
+"src/swarm_rescue/simulation/elements/entity.py": "main",
+"src/swarm_rescue/simulation/elements/interactive_zone.py": "main",
+"src/swarm_rescue/simulation/elements/normal_wall.py": "main",
+"src/swarm_rescue/simulation/elements/physical_element.py": "main",
+"src/swarm_rescue/simulation/elements/physical_entity.py": "main",
+"src/swarm_rescue/simulation/elements/rescue_center.py": "main",
+"src/swarm_rescue/simulation/elements/return_area.py": "main",
+"src/swarm_rescue/simulation/elements/scene_element.py": "main",
+"src/swarm_rescue/simulation/elements/sensor_disablers.py": "main",
+"src/swarm_rescue/simulation/elements/wounded_person.py": "main",
+"src/swarm_rescue/simulation/entity_registry.py": "main",
+"src/swarm_rescue/simulation/gui_map/__init__.py": "main",
+"src/swarm_rescue/simulation/gui_map/closed_playground.py": "main",
+"src/swarm_rescue/simulation/gui_map/gui_sr.py": "main",
+"src/swarm_rescue/simulation/gui_map/keyboard_controller.py": "main",
+"src/swarm_rescue/simulation/gui_map/map_abstract.py": "main",
+"src/swarm_rescue/simulation/gui_map/playground.py": "main",
+"src/swarm_rescue/simulation/gui_map/status_bar.py": "main",
+"src/swarm_rescue/simulation/gui_map/top_down_view.py": "main",
+"src/swarm_rescue/simulation/gui_map/window_icon.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/__init__.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/distance_sensor.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/drone_lidar.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/drone_semantic_sensor.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/external_sensor.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/ray_compute.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/ray_sensor.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/semantic_sensor.py": "main",
+"src/swarm_rescue/simulation/ray_sensors/uid_provider.py": "main",
+"src/swarm_rescue/simulation/reporting/__init__.py": "main",
+"src/swarm_rescue/simulation/reporting/data_saver.py": "main",
+"src/swarm_rescue/simulation/reporting/data_website_writer.py": "main",
+"src/swarm_rescue/simulation/reporting/evaluation.py": "main",
+"src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py": "main",
+"src/swarm_rescue/simulation/reporting/explored_map.py": "main",
+"src/swarm_rescue/simulation/reporting/result_path_creator.py": "main",
+"src/swarm_rescue/simulation/reporting/score_manager.py": "main",
+"src/swarm_rescue/simulation/reporting/screen_recorder.py": "main",
+"src/swarm_rescue/simulation/reporting/stats_computation.py": "main",
+"src/swarm_rescue/simulation/reporting/team_info.py": "main",
+"src/swarm_rescue/simulation/simulation_stepper.py": "main",
+"src/swarm_rescue/simulation/utils/__init__.py": "main",
+"src/swarm_rescue/simulation/utils/constants.py": "main",
+"src/swarm_rescue/simulation/utils/definitions.py": "main",
+"src/swarm_rescue/simulation/utils/fps_display.py": "main",
+"src/swarm_rescue/simulation/utils/grid.py": "main",
+"src/swarm_rescue/simulation/utils/misc_data.py": "main",
+"src/swarm_rescue/simulation/utils/mouse_measure.py": "main",
+"src/swarm_rescue/simulation/utils/path.py": "main",
+"src/swarm_rescue/simulation/utils/pose.py": "main",
+"src/swarm_rescue/simulation/utils/position.py": "main",
+"src/swarm_rescue/simulation/utils/shader_config.py": "main",
+"src/swarm_rescue/simulation/utils/sprite.py": "main",
+"src/swarm_rescue/simulation/utils/texture_cache.py": "main",
+"src/swarm_rescue/simulation/utils/timer.py": "iso",
+"src/swarm_rescue/simulation/utils/timer_spg.py": "main",
+"src/swarm_rescue/simulation/utils/true_state_guard.py": "main",
+"src/swarm_rescue/simulation/utils/uid.py": "main",
+"src/swarm_rescue/simulation/utils/utils.py": "main",
+"src/swarm_rescue/simulation/utils/utils_noise.py": "main",
+"src/swarm_rescue/simulation/utils/visu_noises.py": "main",
+"src/swarm_rescue/solutions/__init__.py": "main",
+"src/swarm_rescue/solutions/debug_view.py": "main",
+"src/swarm_rescue/solutions/drone.py": "main",
+"src/swarm_rescue/solutions/dump_maps.py": "main",
+"src/swarm_rescue/solutions/my_drone_eval.py": "main",
+"src/swarm_rescue/solutions/my_drone_lidar_communication.py": "main",
+"src/swarm_rescue/solutions/my_drone_motionless.py": "main",
+"src/swarm_rescue/solutions/my_drone_navigation.py": "main",
+"src/swarm_rescue/solutions/my_drone_random.py": "main",
+"src/swarm_rescue/solutions/swarm/__init__.py": "main",
+"src/swarm_rescue/solutions/swarm/brain.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_avoid.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_debug.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_drop.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_motion.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_plan.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_shift.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_tasks.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_world.py": "main",
+"src/swarm_rescue/solutions/swarm/brain_zones.py": "main",
+"src/swarm_rescue/solutions/swarm/comms.py": "main",
+"src/swarm_rescue/solutions/swarm/config.py": "main",
+"src/swarm_rescue/solutions/swarm/controller.py": "main",
+"src/swarm_rescue/solutions/swarm/estimator.py": "main",
+"src/swarm_rescue/solutions/swarm/fusion.py": "main",
+"src/swarm_rescue/solutions/swarm/geom.py": "main",
+"src/swarm_rescue/solutions/swarm/gridmap.py": "main",
+"src/swarm_rescue/solutions/swarm/keypoints.py": "main",
+"src/swarm_rescue/solutions/swarm/landmarks.py": "main",
+"src/swarm_rescue/solutions/swarm/missions.py": "main",
+"src/swarm_rescue/solutions/swarm/monitoring.py": "main",
+"src/swarm_rescue/solutions/swarm/network.py": "main",
+"src/swarm_rescue/solutions/swarm/pathing.py": "main",
+"src/swarm_rescue/solutions/swarm/perception.py": "main",
+"src/swarm_rescue/solutions/swarm/scanmatch.py": "main",
+"src/swarm_rescue/solutions/swarm/schema.py": "main",
+"src/swarm_rescue/solutions/swarm/tasks.py": "main",
+"src/swarm_rescue/solutions/swarm/teamplan.py": "main",
+"src/swarm_rescue/solutions/swarm/topo.py": "main",
+"src/swarm_rescue/solutions/swarm/tracker.py": "main",
+"src/swarm_rescue/solutions/swarm/traffic.py": "main",
+"src/swarm_rescue/solutions/swarm/world.py": "main",
+"src/swarm_rescue/solutions/swarm/zones.py": "main",
+"src/swarm_rescue/tools/__init__.py": "main",
+"src/swarm_rescue/tools/check_map.py": "main",
+"src/swarm_rescue/tools/image_cleaning.py": "main",
+"src/swarm_rescue/tools/image_to_map.py": "main",
+"src/swarm_rescue/tools/manual_pdf_generation.py": "main",
+"src/swarm_rescue/tools/opengl_info.py": "iso",
+"src/swarm_rescue/tools/progress_bar.py": "main",
+"src/swarm_rescue/tools/regenerate_data_website.py": "main",
+"src/swarm_rescue/tools/visu_images.py": "main",
+"src/swarm_rescue/tools/visualize_uid.py": "main",
+"tests/__init__.py": "main",
+"tests/bench_ray_compute.py": "main",
+"tests/conftest.py": "main",
+"tests/test_architecture_layers.py": "main",
+"tests/test_collision_damage_steps.py": "main",
+"tests/test_disappearing_wall_integration.py": "main",
+"tests/test_disappearing_wall_reset.py": "main",
+"tests/test_draw_debug_overlays.py": "main",
+"tests/test_draw_frame.py": "main",
+"tests/test_drone_death.py": "main",
+"tests/test_drone_distance_sensors.py": "main",
+"tests/test_entity_registry.py": "main",
+"tests/test_explored_map.py": "main",
+"tests/test_grid.py": "main",
+"tests/test_helpers.py": "main",
+"tests/test_integration_rescue_workflow.py": "main",
+"tests/test_keyboard_controller.py": "main",
+"tests/test_map_abstract_typing.py": "main",
+"tests/test_mouse_measure_coordinates.py": "main",
+"tests/test_mouse_measure_draw.py": "main",
+"tests/test_offscreen_clear.py": "main",
+"tests/test_participant_api.py": "main",
+"tests/test_playground_blend_state.py": "main",
+"tests/test_playground_collections_cache.py": "main",
+"tests/test_playground_entity_names.py": "main",
+"tests/test_playground_interactions.py": "main",
+"tests/test_playground_reset.py": "main",
+"tests/test_playground_views.py": "main",
+"tests/test_remove_comprehensive.py": "main",
+"tests/test_remove_protection.py": "main",
+"tests/test_seed_reproducibility.py": "main",
+"tests/test_sensor_consistency.py": "main",
+"tests/test_sensor_disablers.py": "main",
+"tests/test_sensor_disablers_correct_api.py": "main",
+"tests/test_sensor_ouput.py": "main",
+"tests/test_shader_config.py": "main",
+"tests/test_shutdown_after_close.py": "main",
+"tests/test_simulation_stepper.py": "main",
+"tests/test_status_bar.py": "main",
+"tests/test_timer.py": "iso",
+"tests/test_true_state_guard.py": "main",
+"tests/test_uid_provider.py": "main",
+"tests/test_utils.py": "main",
+"tests/test_utils_noise.py": "main",
+"tests/test_wall.py": "main",
+"tests/test_window_icon.py": "main",
+"tests/test_window_resize.py": "main",
+"tests/test_wounded_person_rescue_center.py": "main",
+"tests/test_wounded_rescue_robust.py": "main"
+},
 "hash": {
 "TD_slam/Code_ICP_GraphSLAM/icp.py": "4f0ea8794197",
 "TD_slam/Code_ICP_GraphSLAM/icpGraphSLAM.py": "49248ee32407",
@@ -1412,14 +1706,14 @@
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "92791c5e89b5",
 "TD_slam/make_pdf.py": "9ef5765d2503",
 "codegraph/__init__.py": "da39a3ee5e6b",
-"codegraph/build.py": "ec5592ce35c8",
-"codegraph/cluster.py": "83d332ae6fb5",
-"codegraph/describe.py": "6ffd94f77d76",
+"codegraph/build.py": "89d2864aa5c7",
+"codegraph/cluster.py": "104f1293a433",
+"codegraph/describe.py": "669988d2650f",
 "codegraph/exploration/__init__.py": "da39a3ee5e6b",
 "codegraph/exploration/compare_clustering.py": "2c51cb79f6da",
 "codegraph/exploration/history.py": "40b371f48f70",
 "codegraph/exploration/refile.py": "d6c9f05a6b37",
-"codegraph/extract.py": "ce8071d7718f",
+"codegraph/extract.py": "acb582c1d569",
 "codegraph/metrics.py": "11ae0ee4aac8",
 "codegraph/query.py": "b409c105edb2",
 "codegraph/tests/__init__.py": "da39a3ee5e6b",
@@ -1805,14 +2099,7 @@
 "codegraph/exploration/history.py",
 "codegraph/exploration/refile.py",
 "codegraph/metrics.py",
-"codegraph/tests/test_extract.py",
-"perf/night_plan.py",
-"perf/pose_errors.py",
-"perf/record_debug.py",
-"perf/report_run.py",
-"perf/time_budget.py",
-"perf/zone_events.py",
-"perf/zone_trace.py"
+"codegraph/tests/test_extract.py"
 ],
 "codegraph/metrics.py": [
 "codegraph/build.py",
@@ -2316,7 +2603,6 @@
 "perf/record_debug.py"
 ],
 "perf/night_plan.py": [
-"codegraph/extract.py",
 "perf/night_apres_collision.py",
 "perf/pose_errors.py",
 "perf/record_debug.py",
@@ -2357,7 +2643,6 @@
 "src/swarm_rescue/solutions/swarm/config.py"
 ],
 "perf/pose_errors.py": [
-"codegraph/extract.py",
 "perf/night_plan.py",
 "perf/record_debug.py",
 "perf/report_run.py",
@@ -2366,7 +2651,6 @@
 "perf/zone_trace.py"
 ],
 "perf/record_debug.py": [
-"codegraph/extract.py",
 "codegraph/v1/agent_graph_spec.py",
 "perf/analyze_run.py",
 "perf/batch.py",
@@ -2417,7 +2701,6 @@
 "src/swarm_rescue/solutions/debug_view.py"
 ],
 "perf/report_run.py": [
-"codegraph/extract.py",
 "perf/night_plan.py",
 "perf/pose_errors.py",
 "perf/record_debug.py",
@@ -2446,7 +2729,6 @@
 "src/swarm_rescue/simulation/utils/misc_data.py"
 ],
 "perf/time_budget.py": [
-"codegraph/extract.py",
 "perf/night_plan.py",
 "perf/opportunity.py",
 "perf/pose_errors.py",
@@ -2481,7 +2763,6 @@
 "perf/replay_bb.py"
 ],
 "perf/zone_events.py": [
-"codegraph/extract.py",
 "perf/night_plan.py",
 "perf/pose_errors.py",
 "perf/record_debug.py",
@@ -2490,7 +2771,6 @@
 "perf/zone_trace.py"
 ],
 "perf/zone_trace.py": [
-"codegraph/extract.py",
 "perf/night_plan.py",
 "perf/pose_errors.py",
 "perf/record_debug.py",

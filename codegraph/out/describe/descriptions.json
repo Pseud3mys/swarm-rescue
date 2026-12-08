@@ -1,99 +1,35 @@
 {
  "boxes": {
   "root": {
-   "resume": "Le dépôt entier : une simulation de sauvetage par drones, l'agent de l'essaim et ses outils de diagnostic, avec le recalage ICP pour le SLAM et le rapport PDF du projet."
+   "resume": "Fait tourner les parties simulées et le comportement de l'essaim qui s'y joue."
   },
   "a1": {
-   "name": "Simulation de sauvetage",
-   "resume": "Fait tourner la simulation de sauvetage : cartes de compétition et de test, corps physique et capteurs du drone, tests, exemples et bilans de partie."
+   "name": "Simulateur de partie",
+   "resume": "Fait tourner la partie simulée, du terrain aux drones. Sert aussi d'exemples pour écrire un contrôleur."
   },
   "a2": {
-   "name": "Diagnostic de l'essaim",
-   "resume": "Outils d'analyse des parties et agent de l'essaim : mesures, partage de carte, mission des drones et allocation des tâches. Ils servent au diagnostic de l'essaim."
+   "name": "Comportement de l'essaim",
+   "resume": "Le comportement de l'essaim, et les outils qui analysent ses parties."
   },
   "a4": {
-   "name": "Recalage ICP et SLAM",
-   "resume": "Recalage ICP, cartographie et localisation pour le TD de SLAM, avec les expériences qui les lancent."
-  },
-  "a3": {
-   "name": "Rapport PDF du projet",
-   "resume": "Produit le rapport PDF du projet à partir du Markdown, sans affichage."
-  },
-  "g9": {
-   "name": "Scripts SLAM par ICP",
-   "resume": "Scripts du TD de SLAM par ICP : recalage de scans, cartographie par graphe ou incrémentale, localisation et expériences. Le recalage icp.py sert de base aux autres."
-  },
-  "g10": {
-   "name": "Rapport PDF",
-   "resume": "Produit le PDF du rapport : transforme le Markdown en page HTML puis l'imprime sans affichage."
-  },
-  "g2": {
-   "name": "Analyses hors ligne",
-   "resume": "Outils hors simulateur qui analysent les parties, mesurent hésitations, chocs et transports, et rejouent la vidéo de debug. Ils servent au diagnostic de l'essaim."
-  },
-  "g5": {
-   "name": "Comportement de l'agent",
-   "resume": "Le comportement de l'agent : partage de carte, mission d'un drone, mouvement de l'essaim et allocation des tâches."
-  },
-  "g7": {
-   "name": "Carte du dépôt",
-   "resume": "Regroupe les fichiers du dépôt en boîtes stables, construit la carte avec ses noms et résumés, et vérifie la vue locale de lecture."
-  },
-  "g8": {
-   "name": "Rejeu et radio",
-   "resume": "Rejoue la mission sans simulateur pour comparer ses points à ceux de l'agent réel. Fournit aussi les décisions de groupe radio du modèle."
-  },
-  "g7.1": {
-   "name": "Regroupement et mesures",
-   "resume": "Regroupe les fichiers du dépôt en boîtes stables et fournit les outils qui les vérifient : extraction du graphe, découpage, mesures de santé et rejeu de l'historique git."
-  },
-  "g7.2": {
-   "name": "Descriptions et consultation",
-   "resume": "Assemble la carte, rédige ses noms et résumés avec un petit modèle, et offre son accès en ligne de commande ; couvre aussi les tests de ces descriptions."
-  },
-  "g7.3": {
-   "name": "Tests de vue locale",
-   "resume": "Tests de la vue locale : vérifient que le déroulé des méthodes suit l'ordre du code et que l'état des classes suit leurs attributs."
-  },
-  "g2.1": {
-   "name": "Bancs et analyses hors ligne",
-   "resume": "Outils hors ligne de l'agent : bancs de performance, analyses d'une partie et programmes des équipes pour le débogage."
-  },
-  "g2.2": {
-   "name": "Comparaisons et chocs",
-   "resume": "Outils d'analyse des parties : comparaisons, chocs, communications et modèle hors simulateur."
-  },
-  "g2.3": {
-   "name": "Mesures et rapports",
-   "resume": "Mesure et rapporte les parties : hésitations, opportunités de transport, erreur de pose, zones spéciales, budget de temps, ainsi que les plans et séries de nuit et la vidéo de debug."
-  },
-  "g2.4": {
-   "name": "Ancien graphe de l'agent",
-   "resume": "Ancien graphe de l'agent et sa spécification écrite à la main."
-  },
-  "g2.5": {
-   "name": "Analyse du journal",
-   "resume": "Analyse une partie à partir de son journal (embouteillages, blessés orphelins, distance par sauvetage) et enchaîne les expériences sur les cartes."
-  },
-  "g2.6": {
-   "name": "Rejeu et écriture vidéo",
-   "resume": "Reconstruit la vidéo de debug à partir de la boîte noire, et ouvre les enregistreurs vidéo H.264 ou MJPG."
+   "name": "Carte et relecture",
+   "resume": "Fait la carte du dépôt et relit les parties jouées. Le TD de SLAM par ICP reste à part."
   },
   "g1": {
-   "name": "Tests et affichage de simulation",
-   "resume": "Vérifie la simulation et son parcours de sauvetage, fournit les exemples et drones de démonstration, et fait avancer le terrain pas à pas avec affichage et commandes."
+   "name": "Tests et démonstrations",
+   "resume": "Vérifie la simulation et fournit les exemples de démonstration pour écrire un contrôleur."
   },
   "g3": {
-   "name": "Cartes et lanceurs de compétition",
-   "resume": "Les cartes du simulateur, des finales et compétitions aux cartes de test, avec leurs murs et le lanceur de la compétition."
+   "name": "Cartes et murs d'arène",
+   "resume": "Les cartes du simulateur, avec leurs murs."
   },
   "g4": {
-   "name": "Capteurs et physique du drone",
+   "name": "Corps simulé et capteurs",
    "resume": "Le corps simulé du drone et son monde : capteurs, pièces physiques, moteur de collisions et entités de la scène."
   },
   "g6": {
-   "name": "Bilans et rapports de partie",
-   "resume": "Bilans après partie : note, statistiques, rapports PDF et traitement des images de cartes."
+   "name": "Bilans et images",
+   "resume": "Bilans après partie et préparation des images de carte."
   },
   "g1.1": {
    "name": "Tests de sauvetage",
@@ -119,10 +55,6 @@
    "name": "Rendu par shaders",
    "resume": "Choix du rendu avec ou sans shaders."
   },
-  "g1.9": {
-   "name": "Chronomètre de précision",
-   "resume": "Chronomètre de précision avec pause et reprise."
-  },
   "g1.2.1": {
    "name": "Cartes de démonstration",
    "resume": "Exemples et cartes de démonstration du simulateur, avec portes, capteurs, zones perturbatrices et contrôleur du drone."
@@ -147,13 +79,45 @@
    "name": "Exemples de zones perturbées",
    "resume": "Exemples de zones perturbatrices, de GPS coupé et de blessés mobiles, avec le contrôleur des parties du drone."
   },
+  "g2": {
+   "name": "Bancs et analyse de parties",
+   "resume": "Outils hors simulateur qui analysent les parties et rejouent la vidéo de debug. Ils servent au diagnostic de l'essaim."
+  },
+  "g5": {
+   "name": "Comportement de l'agent",
+   "resume": "Le comportement de l'agent : partage de carte, mission d'un drone, mouvement de l'essaim et allocation des tâches."
+  },
+  "g8": {
+   "name": "Rejeu sans simulateur",
+   "resume": "Rejoue la mission sans simulateur pour comparer ses points à ceux de l'agent réel. Fournit aussi les décisions de groupe radio du modèle."
+  },
+  "g2.1": {
+   "name": "Bancs de performance",
+   "resume": "Outils hors ligne de l'agent pour mesurer et déboguer."
+  },
+  "g2.2": {
+   "name": "Comparaisons et chocs",
+   "resume": "Outils d'analyse des parties : comparaisons, chocs, communications et modèle hors simulateur."
+  },
+  "g2.3": {
+   "name": "Mesures et rapports",
+   "resume": "Mesure et rapporte les parties : hésitations, opportunités de transport, erreur de pose, zones spéciales, budget de temps, ainsi que les plans et séries de nuit et la vidéo de debug."
+  },
+  "g2.5": {
+   "name": "Analyse du journal",
+   "resume": "Analyse une partie à partir de son journal (embouteillages, blessés orphelins, distance par sauvetage) et enchaîne les expériences sur les cartes."
+  },
+  "g2.6": {
+   "name": "Rejeu et écriture vidéo",
+   "resume": "Reconstruit la vidéo de debug à partir de la boîte noire, et ouvre les enregistreurs vidéo H.264 ou MJPG."
+  },
   "g2.1.1": {
-   "name": "Banc de performance hors ligne",
+   "name": "Bancs de performance",
    "resume": "Regroupe les outils hors ligne de l'agent : banc de performance, tests de freinage, routage en couloir, retard des cartes et zones sans radio, avec les réglages centralisés."
   },
   "g2.1.2": {
-   "name": "Analyses de fin de partie",
-   "resume": "Analyses hors ligne d'une partie : passages des porteurs, goulots, tableaux avant après et fusion des cartes."
+   "name": "Analyses des cartes",
+   "resume": "Analyses hors ligne des cartes pour calibrer passages et fusion des cartes."
   },
   "g2.1.3": {
    "name": "Programmes d'équipe et débogage",
@@ -184,24 +148,32 @@
    "resume": "Logique de décision du groupe radio : exploration des frontières, transport des blessés, navettes et prévision des coéquipiers absents."
   },
   "g3.1": {
-   "name": "Cartes de compétition et tests",
+   "name": "Cartes de compétition",
    "resume": "Cartes utilisées par le simulateur : finales, compétition, tests de goulots et de portes, avec blessés, zones spéciales et centre de sauvetage."
   },
   "g3.2": {
-   "name": "Finales 2022-2024 et cartes moyennes",
+   "name": "Finale 2022 et moyennes",
    "resume": "Cartes de finale et moyennes avec leurs murs, et outils de vérification visuelle des cartes."
   },
   "g3.3": {
-   "name": "Lanceur et finales 2024-2026",
-   "resume": "Lanceur de la compétition et cartes finales 2024-2026 avec leurs murs et leur pose."
+   "name": "Finales 2024-2025 et pose",
+   "resume": "Cartes finales 2024-2025 avec leurs murs et leur pose, pour placer les drones et les blessés."
   },
   "g3.4": {
    "name": "Décors et murs d'arène",
    "resume": "Cartes et murs des finales 2023 à 2026, décors de test qui servent à construire les arènes de la simulation. Contient aussi un banc d'essai des rayons CPU et GPU."
   },
   "g3.5": {
-   "name": "Carte intermédiaire et graine aléatoire",
+   "name": "Carte intermédiaire et graine",
    "resume": "Carte intermédiaire 1, carte aléatoire à graine et drone immobile pour les tests de reproductibilité."
+  },
+  "g3.6": {
+   "name": "Lanceur et notes",
+   "resume": "Lance la compétition et calcule la note finale des équipes."
+  },
+  "g3.7": {
+   "name": "Première finale 2023-2024",
+   "resume": "Première carte finale 2023-2024 avec ses murs, pour le lanceur et les visualisations."
   },
   "g3.1.1": {
    "name": "Cartes de compétition",
@@ -276,12 +248,36 @@
    "resume": "Vérifie que retirer une entité du terrain est définitif, sans résurrection, et qu'un retrait répété ou un nettoyage n'a aucun effet."
   },
   "g6.1": {
-   "name": "Bilans et rapports de partie",
-   "resume": "Bilans de la partie : note finale, statistiques, rapports PDF et données du site."
+   "name": "Bilans et rapports",
+   "resume": "Produit les bilans de la partie, des rapports PDF aux données du site."
   },
   "g6.2": {
    "name": "Traitement d'images de carte",
-   "resume": "Traitement d'images de cartes : nettoyage, conversion en code et affichage."
+   "resume": "Prépare des images de cartes de test en code, hors simulation."
+  },
+  "g11": {
+   "name": "Analyse des parties jouées",
+   "resume": "Outils d'analyse hors simulation, pour lire les parties jouées et chronométrer les calculs."
+  },
+  "g7": {
+   "name": "Carte du dépôt",
+   "resume": "Regroupe les fichiers en boîtes stables et construit la carte du dépôt. Ses tests vérifient aussi la vue locale de lecture."
+  },
+  "g9": {
+   "name": "Scripts SLAM par ICP",
+   "resume": "Scripts du TD de SLAM par ICP, dont le recalage de scans sert de base aux autres."
+  },
+  "g7.1": {
+   "name": "Regroupement et mesures",
+   "resume": "Regroupe les fichiers du dépôt en boîtes stables et fournit les outils qui les vérifient : extraction du graphe, découpage, mesures de santé et rejeu de l'historique git."
+  },
+  "g7.2": {
+   "name": "Descriptions et consultation",
+   "resume": "Assemble la carte, rédige ses noms et résumés avec un petit modèle, et offre son accès en ligne de commande ; couvre aussi les tests de ces descriptions."
+  },
+  "g7.4": {
+   "name": "Ancien graphe de l'agent",
+   "resume": "Ancienne version de la page du graphe de l'agent, reliée à sa spécification écrite à la main."
   }
  },
  "files": {
@@ -323,15 +319,15 @@
   },
   "codegraph/build.py": {
    "titre": "Construction de la carte",
-   "resume": "Assemble la carte complète du dépôt : groupes, symboles et noms. Écrit le modèle JSON et la page HTML."
+   "resume": "Assemble la carte du dépôt et l'écrit en JSON et en page HTML."
   },
   "codegraph/cluster.py": {
-   "titre": "Regroupement des fichiers",
-   "resume": "Répartit les fichiers du dépôt en groupes et sous-groupes stables d'un commit à l'autre, avec leurs noms et leur importance."
+   "titre": "Hiérarchie des groupes",
+   "resume": "Répartit le dépôt en groupes stables d'un commit à l'autre."
   },
   "codegraph/describe.py": {
    "titre": "Descriptions de la carte",
-   "resume": "Produit les noms et résumés de la carte, de bas en haut, avec un petit modèle. Pilote l'ordre des tours, le cache, la vérification des réponses et la sortie."
+   "resume": "Produit les noms et résumés de la carte, de bas en haut, avec un petit modèle. Pilote les tours, vérifie les réponses et écrit le résultat."
   },
   "codegraph/exploration/__init__.py": {
    "titre": "Paquet d'exploration du code",
@@ -351,7 +347,7 @@
   },
   "codegraph/extract.py": {
    "titre": "Extraction du graphe de code",
-   "resume": "Lit tout le dépôt Python pour en tirer le graphe des fichiers et des symboles, qui alimente la carte. Sans dépendance, par l'arbre syntaxique."
+   "resume": "Lit tout le dépôt Python pour en tirer le graphe des fichiers et des symboles. Sans dépendance, par l'arbre syntaxique."
   },
   "codegraph/metrics.py": {
    "titre": "Mesures de découpage",
@@ -1571,7 +1567,8 @@
   "TD_slam/make_pdf.py::build_html": "Convertit le rapport Markdown en page HTML mise en forme, avec figures et code coloré.",
   "TD_slam/make_pdf.py::main": "Génère le PDF du rapport en imprimant la page HTML avec Chrome en mode sans affichage.",
   "codegraph/build.py::_git": "Lance une commande git sur le dépôt et renvoie sa sortie, ou du texte vide en cas d'échec.",
-  "codegraph/build.py::build": "Construit le modèle complet de la carte du dépôt : groupes, boîtes, symboles et noms.",
+  "codegraph/build.py::build": "Construit le modèle complet de la carte du dépôt, groupes et noms compris.",
+  "codegraph/build.py::render": "Assemble la page HTML de la carte à partir des fichiers du visualiseur et des données.",
   "codegraph/build.py::main": "Point d'entrée en ligne de commande : reconstruit la carte, écrit le modèle et la page HTML, puis affiche un résumé.",
   "codegraph/cluster.py::build_graph": "Construit le graphe de fichiers pondéré à partir des imports, usages et données partagées.",
   "codegraph/cluster.py::dir_partition": "Attribue chaque fichier à son dossier, à une profondeur donnée si besoin.",
@@ -1580,6 +1577,7 @@
   "codegraph/cluster.py::leiden": "Découpe les nœuds d'un graphe en groupes proches par Leiden, de façon reproductible, à partir d'une partition de départ optionnelle.",
   "codegraph/cluster.py::aggregate": "Réduit le graphe à un graphe de groupes, en additionnant les poids des liens entre groupes.",
   "codegraph/cluster.py::match_ids": "Donne aux nouveaux groupes les identifiants des anciens qu'ils recouvrent le plus, pour que les noms restent stables d'une exécution à l'autre.",
+  "codegraph/cluster.py::worlds": "Met à part les projets et les fichiers isolés avant le tri des groupes.",
   "codegraph/cluster.py::hierarchy": "Calcule la répartition des fichiers en groupes et sous-groupes, en partant de la partition précédente quand elle existe.",
   "codegraph/cluster.py::subdivide": "Découpe récursivement un groupe trop gros en sous-groupes, en partant des sous-groupes précédents, et renvoie pour chaque fichier la chaîne de ses sous-groupes.",
   "codegraph/cluster.py::pagerank_files": "Classe les fichiers par importance dans le graphe orienté des dépendances entre fichiers.",
@@ -1615,7 +1613,8 @@
   "codegraph/describe.py::Describer._docstring": "Renvoie le premier paragraphe de la docstring du module, ou du symbole défini à la ligne donnée.",
   "codegraph/describe.py::Describer._script_part": "Extrait la partie exécutable d'un fichier, hors définitions, pour montrer ce qu'il fait au lancement.",
   "codegraph/describe.py::Describer._ctx_f": "Construit le contexte d'un fichier : son contenu, ce qui l'utilise, ce qu'il utilise et ses voisins dans la boîte.",
-  "codegraph/describe.py::Describer._ctx_b": "Construit le contexte donné au modèle pour nommer et décrire une boîte à partir de ses sous-boîtes et de ses fichiers.",
+  "codegraph/describe.py::Describer.child_deps": "Compte les liens de code entre sous-boîtes, pour savoir de qui chacune dépend.",
+  "codegraph/describe.py::Describer._ctx_b": "Construit le contexte donné au modèle pour nommer et décrire une boîte, à partir de son contenu.",
   "codegraph/describe.py::Describer.packs": "Regroupe les tâches en paquets qui tiennent dans la limite de jetons, chacun avec les consignes en tête.",
   "codegraph/describe.py::Describer.validate": "Vérifie qu'une réponse a un résumé, un titre ou des noms corrects, et renvoie la version nettoyée ou la liste des défauts.",
   "codegraph/describe.py::Describer.ingest": "Lit les réponses du modèle, les vérifie et met à jour le cache ; les réponses valides sont acceptées, les autres renvoyées pour correction.",
@@ -1673,7 +1672,7 @@
   "codegraph/extract.py::Extractor._target": "Identifie le symbole du dépôt désigné par un nœud du code, qu'il s'agisse d'un nom, d'une méthode via self ou d'un module importé.",
   "codegraph/extract.py::Extractor._attr_type": "Donne la classe du dépôt stockée dans un attribut self, en la cherchant aussi chez les parents et les descendants.",
   "codegraph/extract.py::Extractor._type_attrs": "Calcule pour chaque classe les types de ses attributs self et la famille de classes liées par héritage.",
-  "codegraph/extract.py::Extractor.link": "Relie tous les symboles entre eux : héritages, utilisations, code au niveau des fichiers et données partagées.",
+  "codegraph/extract.py::Extractor.link": "Relie entre eux les symboles du dépôt, héritages compris.",
   "codegraph/extract.py::Extractor._runs_target": "Trouve le fichier du dépôt désigné par une commande de lancement, à partir de son chemin ou de son nom.",
   "codegraph/extract.py::Extractor._txt": "Rend une expression du code en texte court sur une seule ligne, pour l'affichage du déroulé.",
   "codegraph/extract.py::Extractor._targets": "Rassemble, dans l'ordre du code, les symboles du dépôt appelés ou utilisés dans une liste de nœuds, sans doublon.",
@@ -3202,9 +3201,9 @@
   "tests/test_wounded_rescue_robust.py::TestWoundedPersonRescueCenterRobust.test_multiple_drones_rescue_scenario": "Vérifie qu'un secours fonctionne avec plusieurs drones présents sur le terrain.",
   "tests/test_wounded_rescue_robust.py::TestEdgeCasesAndRobustness.test_rescue_already_removed_wounded_person": "Vérifie qu'un blessé déjà secouru peut être présenté de nouveau au centre sans faire planter la simulation.",
   "tests/test_wounded_rescue_robust.py::TestEdgeCasesAndRobustness.test_large_number_of_wounded_persons": "Vérifie qu'un grand nombre de blessés sont tous secourus et que la récompense totale est exacte.",
-  "codegraph/describe.py::Describer": "Prépare les descriptions de la carte : il rassemble le contexte de chaque élément, compose les paquets pour le modèle, valide ses réponses et assemble le résultat final.",
+  "codegraph/describe.py::Describer": "Prépare les descriptions de la carte, de la demande du modèle au résultat final.",
   "codegraph/extract.py::FileInfo": "Regroupe ce que l'extracteur sait d'un fichier du dépôt : chemin, source, hash, docstring, arbre syntaxique et éventuelle erreur de lecture.",
-  "codegraph/extract.py::Extractor": "Lit le dépôt Python, résout les imports et les appels entre fichiers et symboles, puis produit le graphe complet de la carte.",
+  "codegraph/extract.py::Extractor": "Lit le dépôt Python et produit le graphe des fichiers et symboles.",
   "codegraph/query.py::Q": "Offre les requêtes en ligne de commande sur la carte : arbre des boîtes, fiches de fichiers, voisinages, déroulé des fonctions et recherche.",
   "codegraph/v1/agent_graph.py::Module": "Représente un fichier analysé par l'ancien graphe de l'agent, avec ses imports, ses fonctions et ses classes.",
   "codegraph/v1/agent_graph.py::Index": "Retient les modules, classes et méthodes du dépôt avec les types de leurs attributs, pour résoudre les appels dans la version 1 de la carte.",

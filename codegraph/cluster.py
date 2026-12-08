@@ -186,37 +186,77 @@ def match_ids(new: dict, old: dict, prefix: str, taken: set | None = None) -> di
     return {n: out[c] for n, c in new.items()}
 
 
+def worlds(G: nx.Graph) -> dict:
+    """Ce qui est à part, avant tout tri. Le tri ne porte que sur la composante géante du graphe des fichiers (tous
+    les liens : imports, usages, lancements, mentions, fichiers de données partagés). Hors d'elle :
+      - un dossier du haut dont la plupart des fichiers sont hors de la géante est un projet à part, pris en entier ;
+      - les autres fichiers n'ont aucun lien avec la géante : isolés.
+    -> {fichier: "main" | "dir:<dossier>" | "iso"}"""
+    comps = sorted(nx.connected_components(G), key=len, reverse=True)
+    giant = comps[0] if comps else set()
+    top = lambda f: f.split("/", 1)[0] if "/" in f else None
+    out_n, all_n = Counter(), Counter()
+    for f in G:
+        all_n[top(f)] += 1
+        out_n[top(f)] += f not in giant
+    apart_dirs = {d for d in all_n if d and out_n[d] > all_n[d] / 2}
+    W = {f: f"dir:{top(f)}" if top(f) in apart_dirs else "main" if f in giant else "iso" for f in G}
+    by_dir = defaultdict(Counter)                       # __init__.py : un marqueur de paquet, il suit son dossier
+    for f, w in W.items():
+        if not f.endswith("__init__.py"):
+            by_dir[dir_of(f)][w] += 1
+    for f in W:
+        if f.endswith("__init__.py") and W[f] == "iso" and by_dir[dir_of(f)]:
+            W[f] = by_dir[dir_of(f)].most_common(1)[0][0]
+    return W
+
+
 def hierarchy(g: dict, state: dict | None = None) -> dict:
-    """-> {"B": {fichier: "gN"}, "A": {"gN": "aN"}, "method": texte, "moved": [fichiers qui ont changé de groupe]}"""
+    """-> {"B": {fichier: "gN"}, "A": {"gN": "aN"}, "apart": {"aN": "projet" | "isolé"}, "method": texte,
+    "moved": [fichiers qui ont changé de groupe]}"""
     state = state or {}
     G = build_graph(g)
     Gp = add_dir_prior(G, ALPHA_DIR)
-    oldB = {f: c for f, c in state.get("B", {}).items() if f in G}
+    W = worlds(G)
+    oldW = state.get("W", {})                           # un fichier qui change de monde repart de zéro
+    oldB = {f: c for f, c in state.get("B", {}).items() if f in G and oldW.get(f, W[f]) == W[f]}
     oldA = state.get("A", {})
+    fixed = None
+    if has_leiden() and oldB:
+        old_hash = state.get("hash", {})
+        touched = {f for f in G if old_hash.get(f) != g["files"][f]["hash"] or f not in oldB}
+        old_nb = state.get("nb", {})
+        touched |= {f for f in G if sorted(G.neighbors(f)) != old_nb.get(f, sorted(G.neighbors(f)))}
+        near = set(touched)
+        for f in touched:
+            near |= set(G.neighbors(f))
+        fixed = {f for f in G if f not in near and f in oldB}
+    main = [f for f in G if W[f] == "main"]
+    sub = Gp.subgraph(main)                             # le tri : sur la géante seulement
     if has_leiden():
-        fixed = None
-        if oldB:
-            old_hash = state.get("hash", {})
-            touched = {f for f in G if old_hash.get(f) != g["files"][f]["hash"] or f not in oldB}
-            old_nb = state.get("nb", {})
-            touched |= {f for f in G if sorted(G.neighbors(f)) != old_nb.get(f, sorted(G.neighbors(f)))}
-            near = set(touched)
-            for f in touched:
-                near |= set(G.neighbors(f))
-            fixed = {f for f in G if f not in near and f in oldB}
-        rawB = leiden(Gp, init=oldB or dir_partition(G.nodes), fixed=fixed)
-        method = "leiden (départ : " + ("partition précédente" if oldB else "dossiers") + ")"
+        rawB = leiden(sub, init={f: oldB[f] for f in main if f in oldB} or dir_partition(main),
+                      fixed=fixed and fixed & set(main))
     else:
-        rawB = louvain(Gp)
-        method = "louvain networkx (repli : pip install igraph leidenalg)"
+        rawB = louvain(sub)
+    rawB = {f: ("main", c) for f, c in rawB.items()}
+    rawB.update({f: (W[f],) for f in G if W[f] != "main"})  # à part : un groupe par projet, un pour les isolés
+    method = ("leiden (départ : " + ("partition précédente" if oldB else "dossiers") + ")") if has_leiden()         else "louvain networkx (repli : pip install igraph leidenalg)"
     B = match_ids(rawB, oldB, "g")
-    AG = aggregate(G, B)
+    AG = aggregate(Gp.subgraph(main), {f: B[f] for f in main})   # le tri du haut ne voit que la géante
     if has_leiden():
         initA = {c: oldA[c] for c in AG.nodes if c in oldA} or None
-        rawA = leiden(AG, init=initA, resolution=1.0)
+        rawA = {c: ("main", x) for c, x in leiden(AG, init=initA, resolution=1.0).items()}
     else:
-        rawA = louvain(AG)
-    A = match_ids(rawA, {c: a for c, a in oldA.items() if c in AG}, "a")
+        rawA = {c: ("main", x) for c, x in louvain(AG).items()}
+    for f, c in B.items():
+        if W[f] != "main":
+            rawA[c] = ("à part",)                       # une seule boîte du haut pour tout ce qui est à part
+    A = match_ids(rawA, {c: a for c, a in oldA.items() if c in rawA}, "a")
+    apart = {}                                          # {"aN": "à part", "gN": "projet" | "isolé"}
+    for f, c in B.items():
+        if W[f] != "main":
+            apart[A[c]] = "à part"
+            apart[c] = "isolé" if W[f] == "iso" else "projet"
     moved = sorted(f for f in B if f in oldB and oldB[f] != B[f])
     oldT = state.get("T", {})
     T = {}
@@ -224,13 +264,15 @@ def hierarchy(g: dict, state: dict | None = None) -> dict:
     for f, gid in B.items():
         members[gid].append(f)
     for gid, fs in members.items():
+        if any(W[f] == "iso" for f in fs):              # isolés : pas de sous-boîtes
+            continue
         T.update(subdivide(Gp, sorted(fs), gid, {f: oldT[f] for f in fs if f in oldT}))
-    return {"B": B, "A": A, "T": T, "method": method, "moved": moved, "G": G}
+    return {"B": B, "A": A, "T": T, "W": W, "apart": apart, "method": method, "moved": moved, "G": G}
 
 
 def new_state(g: dict, h: dict) -> dict:
     G = h["G"]
-    return {"B": h["B"], "A": h["A"], "T": h.get("T", {}), "hash": {f: g["files"][f]["hash"] for f in G},
+    return {"B": h["B"], "A": h["A"], "T": h.get("T", {}), "W": h.get("W", {}), "hash": {f: g["files"][f]["hash"] for f in G},
             "nb": {f: sorted(G.neighbors(f)) for f in G}}
 
 

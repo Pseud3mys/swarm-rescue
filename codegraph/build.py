@@ -7,6 +7,8 @@ JSON (pour les agents : codegraph/query.py) et une page (codegraph/carte.html).
 Réglages propres au dépôt : codegraph/config.json (facultatif)
   "names": {"g5": "Agent"}               nom donné à la main à un groupe (suit le groupe : identifiants stables)
   "views": [{"file": "...", "title": "...", "href": "..."}]   vue écrite à la main rattachée au groupe du fichier
+  "exclude": ["TD_slam"]                 dossiers retirés de la carte. Sans ce réglage, ce qui n'est relié au reste par
+                                         aucun lien de code est montré à part (projets à part, fichiers isolés).
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out"
 PAGE = HERE / "carte.html"
-VIEWER = HERE / "viewer"                     # page.html + style.css + core.js, flow_core.js, ui.js, flow_ui.js
+VIEWER = HERE / "viewer"                     # page.html + style.css + core.js, layout.js, flow_core.js, ui.js, flow_ui.js
 CONFIG = HERE / "config.json"
 
 
@@ -45,12 +47,16 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
         X.list_files = lambda root, _f=X.list_files: _f(root, git=False)
         M.cochange = lambda *a, **k: ({}, {})
         globals()["_git"] = lambda *a: ""
+    cfg = json.loads(CONFIG.read_text(encoding="utf8")) if CONFIG.exists() else {}
+    excl = tuple(d.strip("/") + "/" for d in cfg.get("exclude", []))
+    if excl:
+        import codegraph.extract as X
+        X.list_files = lambda root, _f=X.list_files, **k: [f for f in _f(root, **k) if not f.startswith(excl)]
     g = extract(ROOT)
     state_path = OUT / "state.json"
     state = {} if fresh else C.load_state(state_path)
     h = C.hierarchy(g, state)
-    B, A = h["B"], h["A"]
-    cfg = json.loads(CONFIG.read_text(encoding="utf8")) if CONFIG.exists() else {}
+    B, A, apart = h["B"], h["A"], h["apart"]
 
     def nm(cid, auto):                                         # config.json > automatique (petit modèle : à la fin)
         return cfg.get("names", {}).get(cid) or auto
@@ -116,14 +122,16 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
             if d == 0:
                 name, gid, parent = ROOT.name, None, None
             elif d == 1:
-                name, gid, parent = arch_out[cid]["name"], None, "root"
+                name, gid, parent = ("À part" if cid in apart else arch_out[cid]["name"]), None, "root"
             elif d == 2:
-                name, gid, parent = groups[cid]["name"], cid, p_[1]
+                name, gid, parent = ("Fichiers isolés" if apart.get(cid) == "isolé" else groups[cid]["name"]), cid, p_[1]
             else:
                 parent = p_[d - 1]
                 name = nm(cid, C.sub_name(fs, by_prefix[parent], pr_f, DG))
                 gid = p_[2]
             info(cid, fs, parent, name, gid, kids, direct)
+            if d in (1, 2) and cid in apart:
+                clusters[cid]["apart"] = apart[cid]
 
     # ---- vues écrites à la main rattachées
     for v in cfg.get("views", []):
@@ -162,7 +170,7 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
         "fedges": fedges, "sedges": sedges, "artifacts": dict(artifacts),
     }
     from codegraph.describe import apply_descriptions        # noms / résumés du petit modèle, s'il y en a
-    model["meta"]["described"] = apply_descriptions(model, fixed=set(cfg.get("names", {})))
+    model["meta"]["described"] = apply_descriptions(model, fixed=set(cfg.get("names", {})) | {c for c, k in apart.items() if k != "projet"})
     OUT.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps(C.new_state(g, h), ensure_ascii=False, indent=0, sort_keys=True),
                           encoding="utf8")
@@ -171,7 +179,7 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
 
 def render(model: dict) -> str:
     tpl = (VIEWER / "page.html").read_text(encoding="utf8")
-    for key, name in [("STYLE", "style.css"), ("CORE", "core.js"), ("FLOWCORE", "flow_core.js"),
+    for key, name in [("STYLE", "style.css"), ("CORE", "core.js"), ("LAYOUT", "layout.js"), ("FLOWCORE", "flow_core.js"),
                       ("UI", "ui.js"), ("FLOWUI", "flow_ui.js")]:
         tpl = tpl.replace(f"/*__{key}__*/\n", (VIEWER / name).read_text(encoding="utf8"))
     payload = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")

@@ -1,16 +1,16 @@
 {
 "b:a1": {
 "by": "reponse_01.txt",
-"h": "5d1687606ba8df12",
-"k": "89e05c2240ad8a7f",
+"h": "a6f068a5b3891e8d",
+"k": "a9e0c84a58436dea",
 "out": {
 "noms": {
-"g1": "Tests et affichage de simulation",
-"g3": "Cartes et lanceurs de compétition",
-"g4": "Capteurs et physique du drone",
-"g6": "Bilans et rapports de partie"
+"g1": "Tests et démonstrations",
+"g3": "Cartes et murs d'arène",
+"g4": "Corps simulé et capteurs",
+"g6": "Bilans et images"
 },
-"resume": "Fait tourner la simulation de sauvetage : cartes de compétition et de test, corps physique et capteurs du drone, tests, exemples et bilans de partie."
+"resume": "Fait tourner la partie simulée, du terrain aux drones. Sert aussi d'exemples pour écrire un contrôleur."
 },
 "own": [
 "examples/example_com_disabler.py",
@@ -139,7 +139,6 @@
 "src/swarm_rescue/simulation/utils/shader_config.py",
 "src/swarm_rescue/simulation/utils/sprite.py",
 "src/swarm_rescue/simulation/utils/texture_cache.py",
-"src/swarm_rescue/simulation/utils/timer.py",
 "src/swarm_rescue/simulation/utils/timer_spg.py",
 "src/swarm_rescue/simulation/utils/true_state_guard.py",
 "src/swarm_rescue/simulation/utils/uid.py",
@@ -154,7 +153,6 @@
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/regenerate_data_website.py",
 "src/swarm_rescue/tools/visu_images.py",
@@ -198,7 +196,6 @@
 "tests/test_shutdown_after_close.py",
 "tests/test_simulation_stepper.py",
 "tests/test_status_bar.py",
-"tests/test_timer.py",
 "tests/test_true_state_guard.py",
 "tests/test_uid_provider.py",
 "tests/test_utils.py",
@@ -248,7 +245,6 @@
 "src/swarm_rescue/simulation/utils/mouse_measure.py",
 "src/swarm_rescue/simulation/utils/path.py",
 "src/swarm_rescue/simulation/utils/shader_config.py",
-"src/swarm_rescue/simulation/utils/timer.py",
 "src/swarm_rescue/simulation/utils/timer_spg.py",
 "src/swarm_rescue/simulation/utils/true_state_guard.py",
 "src/swarm_rescue/simulation/utils/utils.py",
@@ -287,7 +283,6 @@
 "tests/test_shader_config.py",
 "tests/test_shutdown_after_close.py",
 "tests/test_status_bar.py",
-"tests/test_timer.py",
 "tests/test_true_state_guard.py",
 "tests/test_utils.py",
 "tests/test_wall.py",
@@ -341,6 +336,7 @@
 "src/swarm_rescue/simulation/elements/sensor_disablers.py",
 "src/swarm_rescue/simulation/elements/wounded_person.py",
 "src/swarm_rescue/simulation/reporting/evaluation.py",
+"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/utils/pose.py",
 "src/swarm_rescue/tools/check_map.py",
 "src/swarm_rescue/tools/visualize_uid.py",
@@ -401,14 +397,12 @@
 "src/swarm_rescue/simulation/reporting/data_saver.py",
 "src/swarm_rescue/simulation/reporting/data_website_writer.py",
 "src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py",
-"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/reporting/stats_computation.py",
 "src/swarm_rescue/simulation/reporting/team_info.py",
 "src/swarm_rescue/tools/__init__.py",
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/regenerate_data_website.py",
 "src/swarm_rescue/tools/visu_images.py"
@@ -417,47 +411,27 @@
 },
 "b:a2": {
 "by": "reponse_01.txt",
-"h": "2207c8abb0cc6e81",
-"k": "067bc9d266e1918e",
+"h": "84bf497a13157585",
+"k": "a61c6bab9993df4b",
 "out": {
 "noms": {
-"g2": "Analyses hors ligne",
+"g2": "Bancs et analyse de parties",
 "g5": "Comportement de l'agent",
-"g7": "Carte du dépôt",
-"g8": "Rejeu et radio"
+"g8": "Rejeu sans simulateur"
 },
-"resume": "Outils d'analyse des parties et agent de l'essaim : mesures, partage de carte, mission des drones et allocation des tâches. Ils servent au diagnostic de l'essaim."
+"resume": "Le comportement de l'essaim, et les outils qui analysent ses parties."
 },
 "own": [
-"codegraph/__init__.py",
-"codegraph/build.py",
-"codegraph/cluster.py",
-"codegraph/describe.py",
-"codegraph/exploration/__init__.py",
-"codegraph/exploration/compare_clustering.py",
-"codegraph/exploration/history.py",
-"codegraph/exploration/refile.py",
-"codegraph/extract.py",
-"codegraph/metrics.py",
-"codegraph/query.py",
-"codegraph/tests/__init__.py",
-"codegraph/tests/test_describe.py",
-"codegraph/tests/test_extract.py",
-"codegraph/v1/agent_graph.py",
-"codegraph/v1/agent_graph_spec.py",
 "perf/analyze_run.py",
 "perf/batch.py",
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/carry_pred.py",
 "perf/chokes_map.py",
 "perf/collision_why.py",
 "perf/compare_deep.py",
-"perf/compare_refs.py",
 "perf/compare_runs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/gossip_offline.py",
 "perf/graphe_temporel.py",
@@ -540,32 +514,18 @@
 "src/swarm_rescue/solutions/swarm/world.py",
 "src/swarm_rescue/solutions/swarm/zones.py"
 ],
-"prev": {
-"noms": {
-"g2": "Analyses hors ligne de parties",
-"g5": "Comportement de l'agent",
-"g7": "Carte du dépôt",
-"g8": "Rejeu des points et radio"
-},
-"resume": "Outils d'analyse des parties et agent de l'essaim : mesures, partage de carte, mission des drones et allocation des tâches. Ils servent au diagnostic de l'essaim."
-},
 "sig": {
 "g2": [
-"codegraph/v1/agent_graph.py",
-"codegraph/v1/agent_graph_spec.py",
 "perf/analyze_run.py",
 "perf/batch.py",
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/carry_pred.py",
 "perf/chokes_map.py",
 "perf/collision_why.py",
 "perf/compare_deep.py",
-"perf/compare_refs.py",
 "perf/compare_runs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/graphe_temporel.py",
 "perf/hesitations.py",
@@ -637,22 +597,6 @@
 "src/swarm_rescue/solutions/swarm/world.py",
 "src/swarm_rescue/solutions/swarm/zones.py"
 ],
-"g7": [
-"codegraph/__init__.py",
-"codegraph/build.py",
-"codegraph/cluster.py",
-"codegraph/describe.py",
-"codegraph/exploration/__init__.py",
-"codegraph/exploration/compare_clustering.py",
-"codegraph/exploration/history.py",
-"codegraph/exploration/refile.py",
-"codegraph/extract.py",
-"codegraph/metrics.py",
-"codegraph/query.py",
-"codegraph/tests/__init__.py",
-"codegraph/tests/test_describe.py",
-"codegraph/tests/test_extract.py"
-],
 "g8": [
 "perf/modele/__init__.py",
 "perf/modele/cli.py",
@@ -691,13 +635,15 @@
 },
 "b:a4": {
 "by": "reponse_01.txt",
-"h": "9586c32c62e63b5f",
-"k": "cea0de191cb136c9",
+"h": "236c67d1d1333c54",
+"k": "0650b76b071384fd",
 "out": {
 "noms": {
+"g11": "Analyse des parties jouées",
+"g7": "Carte du dépôt",
 "g9": "Scripts SLAM par ICP"
 },
-"resume": "Recalage ICP, cartographie et localisation pour le TD de SLAM, avec les expériences qui les lancent."
+"resume": "Fait la carte du dépôt et relit les parties jouées. Le TD de SLAM par ICP reste à part."
 },
 "own": [
 "TD_slam/Code_ICP_GraphSLAM/icp.py",
@@ -706,9 +652,64 @@
 "TD_slam/Code_ICP_GraphSLAM/icpLocalization.py",
 "TD_slam/Code_ICP_GraphSLAM/icpTest.py",
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py",
-"TD_slam/Code_ICP_GraphSLAM/run_experiments.py"
+"TD_slam/Code_ICP_GraphSLAM/run_experiments.py",
+"TD_slam/make_pdf.py",
+"codegraph/__init__.py",
+"codegraph/build.py",
+"codegraph/cluster.py",
+"codegraph/describe.py",
+"codegraph/exploration/__init__.py",
+"codegraph/exploration/compare_clustering.py",
+"codegraph/exploration/history.py",
+"codegraph/exploration/refile.py",
+"codegraph/extract.py",
+"codegraph/metrics.py",
+"codegraph/query.py",
+"codegraph/tests/__init__.py",
+"codegraph/tests/test_describe.py",
+"codegraph/tests/test_extract.py",
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py",
+"perf/carrier_passage.py",
+"perf/compare_refs.py",
+"perf/explo_fin.py",
+"src/swarm_rescue/simulation/utils/timer.py",
+"src/swarm_rescue/tools/opengl_info.py",
+"tests/test_timer.py"
 ],
+"prev": {
+"noms": {
+"g9": "Scripts SLAM par ICP"
+},
+"resume": "Recalage ICP, cartographie et localisation pour le TD de SLAM, avec les expériences qui les lancent."
+},
 "sig": {
+"g11": [
+"perf/carrier_passage.py",
+"perf/compare_refs.py",
+"perf/explo_fin.py",
+"src/swarm_rescue/simulation/utils/timer.py",
+"src/swarm_rescue/tools/opengl_info.py",
+"tests/test_timer.py"
+],
+"g7": [
+"codegraph/__init__.py",
+"codegraph/build.py",
+"codegraph/cluster.py",
+"codegraph/describe.py",
+"codegraph/exploration/__init__.py",
+"codegraph/exploration/compare_clustering.py",
+"codegraph/exploration/history.py",
+"codegraph/exploration/refile.py",
+"codegraph/extract.py",
+"codegraph/metrics.py",
+"codegraph/query.py",
+"codegraph/tests/__init__.py",
+"codegraph/tests/test_describe.py",
+"codegraph/tests/test_extract.py",
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py"
+],
 "g9": [
 "TD_slam/Code_ICP_GraphSLAM/icp.py",
 "TD_slam/Code_ICP_GraphSLAM/icpGraphSLAM.py",
@@ -716,14 +717,15 @@
 "TD_slam/Code_ICP_GraphSLAM/icpLocalization.py",
 "TD_slam/Code_ICP_GraphSLAM/icpTest.py",
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py",
-"TD_slam/Code_ICP_GraphSLAM/run_experiments.py"
+"TD_slam/Code_ICP_GraphSLAM/run_experiments.py",
+"TD_slam/make_pdf.py"
 ]
 }
 },
 "b:g1": {
 "by": "reponse_01.txt",
-"h": "8f447eec6f706032",
-"k": "4b2612cfc437fbe8",
+"h": "909d32810708155a",
+"k": "82c431df5dc14852",
 "out": {
 "noms": {
 "g1.1": "Tests de sauvetage",
@@ -731,10 +733,9 @@
 "g1.2": "Drones de démonstration",
 "g1.3": "Fenêtre de simulation",
 "g1.4": "Grille de cartographie",
-"g1.8": "Rendu par shaders",
-"g1.9": "Chronomètre de précision"
+"g1.8": "Rendu par shaders"
 },
-"resume": "Vérifie la simulation et son parcours de sauvetage, fournit les exemples et drones de démonstration, et fait avancer le terrain pas à pas avec affichage et commandes."
+"resume": "Vérifie la simulation et fournit les exemples de démonstration pour écrire un contrôleur."
 },
 "own": [
 "examples/example_com_disabler.py",
@@ -774,7 +775,6 @@
 "src/swarm_rescue/simulation/utils/mouse_measure.py",
 "src/swarm_rescue/simulation/utils/path.py",
 "src/swarm_rescue/simulation/utils/shader_config.py",
-"src/swarm_rescue/simulation/utils/timer.py",
 "src/swarm_rescue/simulation/utils/timer_spg.py",
 "src/swarm_rescue/simulation/utils/true_state_guard.py",
 "src/swarm_rescue/simulation/utils/utils.py",
@@ -813,7 +813,6 @@
 "tests/test_shader_config.py",
 "tests/test_shutdown_after_close.py",
 "tests/test_status_bar.py",
-"tests/test_timer.py",
 "tests/test_true_state_guard.py",
 "tests/test_utils.py",
 "tests/test_wall.py",
@@ -822,6 +821,18 @@
 "tests/test_wounded_person_rescue_center.py",
 "tests/test_wounded_rescue_robust.py"
 ],
+"prev": {
+"noms": {
+"g1.1": "Tests de sauvetage",
+"g1.10": "Garde-fou vérité terrain",
+"g1.2": "Drones de démonstration",
+"g1.3": "Fenêtre de simulation",
+"g1.4": "Grille de cartographie",
+"g1.8": "Rendu par shaders",
+"g1.9": "Chronomètre de précision"
+},
+"resume": "Vérifie la simulation et son parcours de sauvetage, fournit les exemples et drones de démonstration, et fait avancer le terrain pas à pas avec affichage et commandes."
+},
 "sig": {
 "g1.1": [
 "src/swarm_rescue/simulation/elements/disappearing_wall.py",
@@ -916,10 +927,6 @@
 "g1.8": [
 "src/swarm_rescue/simulation/utils/shader_config.py",
 "tests/test_shader_config.py"
-],
-"g1.9": [
-"src/swarm_rescue/simulation/utils/timer.py",
-"tests/test_timer.py"
 ]
 }
 },
@@ -1593,37 +1600,49 @@
 ],
 "sig": {}
 },
+"b:g11": {
+"by": "reponse_01.txt",
+"h": "ca75fc63703f04fc",
+"k": "6268d0a36d794b7d",
+"out": {
+"noms": {},
+"resume": "Outils d'analyse hors simulation, pour lire les parties jouées et chronométrer les calculs."
+},
+"own": [
+"perf/carrier_passage.py",
+"perf/compare_refs.py",
+"perf/explo_fin.py",
+"src/swarm_rescue/simulation/utils/timer.py",
+"src/swarm_rescue/tools/opengl_info.py",
+"tests/test_timer.py"
+],
+"sig": {}
+},
 "b:g2": {
 "by": "reponse_01.txt",
-"h": "bd155b6cb2cf57e1",
-"k": "ef4277dcb484cacf",
+"h": "2b8a57ecbf7e5160",
+"k": "80787a21dcdfd53c",
 "out": {
 "noms": {
-"g2.1": "Bancs et analyses hors ligne",
+"g2.1": "Bancs de performance",
 "g2.2": "Comparaisons et chocs",
 "g2.3": "Mesures et rapports",
-"g2.4": "Ancien graphe de l'agent",
 "g2.5": "Analyse du journal",
 "g2.6": "Rejeu et écriture vidéo"
 },
-"resume": "Outils hors simulateur qui analysent les parties, mesurent hésitations, chocs et transports, et rejouent la vidéo de debug. Ils servent au diagnostic de l'essaim."
+"resume": "Outils hors simulateur qui analysent les parties et rejouent la vidéo de debug. Ils servent au diagnostic de l'essaim."
 },
 "own": [
-"codegraph/v1/agent_graph.py",
-"codegraph/v1/agent_graph_spec.py",
 "perf/analyze_run.py",
 "perf/batch.py",
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/carry_pred.py",
 "perf/chokes_map.py",
 "perf/collision_why.py",
 "perf/compare_deep.py",
-"perf/compare_refs.py",
 "perf/compare_runs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/graphe_temporel.py",
 "perf/hesitations.py",
@@ -1659,15 +1678,23 @@
 "src/swarm_rescue/solutions/my_drone_motionless.py",
 "src/swarm_rescue/solutions/swarm/config.py"
 ],
+"prev": {
+"noms": {
+"g2.1": "Bancs et analyses hors ligne",
+"g2.2": "Comparaisons et chocs",
+"g2.3": "Mesures et rapports",
+"g2.4": "Ancien graphe de l'agent",
+"g2.5": "Analyse du journal",
+"g2.6": "Rejeu et écriture vidéo"
+},
+"resume": "Outils hors simulateur qui analysent les parties, mesurent hésitations, chocs et transports, et rejouent la vidéo de debug. Ils servent au diagnostic de l'essaim."
+},
 "sig": {
 "g2.1": [
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/chokes_map.py",
-"perf/compare_refs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/map_lag.py",
 "perf/map_screenshots.py",
@@ -1709,10 +1736,6 @@
 "perf/zone_events.py",
 "perf/zone_trace.py"
 ],
-"g2.4": [
-"codegraph/v1/agent_graph.py",
-"codegraph/v1/agent_graph_spec.py"
-],
 "g2.5": [
 "perf/analyze_run.py",
 "perf/batch.py"
@@ -1725,24 +1748,21 @@
 },
 "b:g2.1": {
 "by": "reponse_01.txt",
-"h": "8a02dd5f28b777a8",
-"k": "e03436b83d04e7de",
+"h": "f9f52ce18709f87f",
+"k": "34d3cc04067effc0",
 "out": {
 "noms": {
-"g2.1.1": "Banc de performance hors ligne",
-"g2.1.2": "Analyses de fin de partie",
+"g2.1.1": "Bancs de performance",
+"g2.1.2": "Analyses des cartes",
 "g2.1.3": "Programmes d'équipe et débogage"
 },
-"resume": "Outils hors ligne de l'agent : bancs de performance, analyses d'une partie et programmes des équipes pour le débogage."
+"resume": "Outils hors ligne de l'agent pour mesurer et déboguer."
 },
 "own": [
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/chokes_map.py",
-"perf/compare_refs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/map_lag.py",
 "perf/map_screenshots.py",
@@ -1760,6 +1780,14 @@
 "src/swarm_rescue/solutions/my_drone_motionless.py",
 "src/swarm_rescue/solutions/swarm/config.py"
 ],
+"prev": {
+"noms": {
+"g2.1.1": "Banc de performance hors ligne",
+"g2.1.2": "Analyses de fin de partie",
+"g2.1.3": "Programmes d'équipe et débogage"
+},
+"resume": "Outils hors ligne de l'agent : bancs de performance, analyses d'une partie et programmes des équipes pour le débogage."
+},
 "sig": {
 "g2.1.1": [
 "perf/bench.py",
@@ -1773,10 +1801,7 @@
 "src/swarm_rescue/solutions/swarm/config.py"
 ],
 "g2.1.2": [
-"perf/carrier_passage.py",
 "perf/chokes_map.py",
-"perf/compare_refs.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/map_screenshots.py",
 "src/swarm_rescue/solutions/my_drone_motionless.py"
@@ -1815,21 +1840,22 @@
 },
 "b:g2.1.2": {
 "by": "reponse_01.txt",
-"h": "2581773f6454ab9c",
-"k": "830f05495e83a148",
+"h": "cbef6df8b44845b2",
+"k": "239f0d11faf86144",
 "out": {
 "noms": {},
-"resume": "Analyses hors ligne d'une partie : passages des porteurs, goulots, tableaux avant après et fusion des cartes."
+"resume": "Analyses hors ligne des cartes pour calibrer passages et fusion des cartes."
 },
 "own": [
-"perf/carrier_passage.py",
 "perf/chokes_map.py",
-"perf/compare_refs.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/map_screenshots.py",
 "src/swarm_rescue/solutions/my_drone_motionless.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Analyses hors ligne d'une partie : passages des porteurs, goulots, tableaux avant après et fusion des cartes."
+},
 "sig": {}
 },
 "b:g2.1.3": {
@@ -1939,17 +1965,19 @@
 },
 "b:g3": {
 "by": "reponse_01.txt",
-"h": "3575f3cef9839d91",
-"k": "9dadc7f3cc216ddc",
+"h": "9881f4a98f982878",
+"k": "5dd78a507f36818a",
 "out": {
 "noms": {
-"g3.1": "Cartes de compétition et tests",
-"g3.2": "Finales 2022-2024 et cartes moyennes",
-"g3.3": "Lanceur et finales 2024-2026",
+"g3.1": "Cartes de compétition",
+"g3.2": "Finale 2022 et moyennes",
+"g3.3": "Finales 2024-2025 et pose",
 "g3.4": "Décors et murs d'arène",
-"g3.5": "Carte intermédiaire et graine aléatoire"
+"g3.5": "Carte intermédiaire et graine",
+"g3.6": "Lanceur et notes",
+"g3.7": "Première finale 2023-2024"
 },
-"resume": "Les cartes du simulateur, des finales et compétitions aux cartes de test, avec leurs murs et le lanceur de la compétition."
+"resume": "Les cartes du simulateur, avec leurs murs."
 },
 "own": [
 "perf/test_maps.py",
@@ -1996,12 +2024,23 @@
 "src/swarm_rescue/simulation/elements/sensor_disablers.py",
 "src/swarm_rescue/simulation/elements/wounded_person.py",
 "src/swarm_rescue/simulation/reporting/evaluation.py",
+"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/utils/pose.py",
 "src/swarm_rescue/tools/check_map.py",
 "src/swarm_rescue/tools/visualize_uid.py",
 "tests/bench_ray_compute.py",
 "tests/test_seed_reproducibility.py"
 ],
+"prev": {
+"noms": {
+"g3.1": "Cartes de compétition et tests",
+"g3.2": "Finales 2022-2024 et cartes moyennes",
+"g3.3": "Lanceur et finales 2024-2026",
+"g3.4": "Décors et murs d'arène",
+"g3.5": "Carte intermédiaire et graine aléatoire"
+},
+"resume": "Les cartes du simulateur, des finales et compétitions aux cartes de test, avec leurs murs et le lanceur de la compétition."
+},
 "sig": {
 "g3.1": [
 "perf/test_maps.py",
@@ -2023,25 +2062,19 @@
 ],
 "g3.2": [
 "src/swarm_rescue/maps/map_final_2022_23.py",
-"src/swarm_rescue/maps/map_final_2023_24_01.py",
 "src/swarm_rescue/maps/map_medium_01.py",
 "src/swarm_rescue/maps/map_medium_02.py",
 "src/swarm_rescue/maps/walls_final_2022_23.py",
-"src/swarm_rescue/maps/walls_final_2023_24_01.py",
 "src/swarm_rescue/maps/walls_medium_01.py",
 "src/swarm_rescue/maps/walls_medium_02.py",
 "src/swarm_rescue/tools/check_map.py",
 "src/swarm_rescue/tools/visualize_uid.py"
 ],
 "g3.3": [
-"src/swarm_rescue/__init__.py",
-"src/swarm_rescue/launcher.py",
 "src/swarm_rescue/maps/map_final_2024_25_02.py",
 "src/swarm_rescue/maps/map_final_2024_25_03.py",
-"src/swarm_rescue/maps/map_final_2025_26_02.py",
 "src/swarm_rescue/maps/walls_final_2024_25_02.py",
 "src/swarm_rescue/maps/walls_final_2024_25_03.py",
-"src/swarm_rescue/maps/walls_final_2025_26_02.py",
 "src/swarm_rescue/simulation/utils/pose.py"
 ],
 "g3.4": [
@@ -2061,6 +2094,17 @@
 "src/swarm_rescue/maps/walls_intermediate_map_1.py",
 "src/swarm_rescue/simulation/drone/drone_motionless.py",
 "tests/test_seed_reproducibility.py"
+],
+"g3.6": [
+"src/swarm_rescue/__init__.py",
+"src/swarm_rescue/launcher.py",
+"src/swarm_rescue/maps/map_final_2025_26_02.py",
+"src/swarm_rescue/maps/walls_final_2025_26_02.py",
+"src/swarm_rescue/simulation/reporting/score_manager.py"
+],
+"g3.7": [
+"src/swarm_rescue/maps/map_final_2023_24_01.py",
+"src/swarm_rescue/maps/walls_final_2023_24_01.py"
 ]
 }
 },
@@ -2158,19 +2202,17 @@
 },
 "b:g3.2": {
 "by": "reponse_01.txt",
-"h": "72153d85bd301d00",
-"k": "72a10044288ce8e0",
+"h": "8e1c80530a3160d1",
+"k": "d8e4115d54a47838",
 "out": {
 "noms": {},
 "resume": "Cartes de finale et moyennes avec leurs murs, et outils de vérification visuelle des cartes."
 },
 "own": [
 "src/swarm_rescue/maps/map_final_2022_23.py",
-"src/swarm_rescue/maps/map_final_2023_24_01.py",
 "src/swarm_rescue/maps/map_medium_01.py",
 "src/swarm_rescue/maps/map_medium_02.py",
 "src/swarm_rescue/maps/walls_final_2022_23.py",
-"src/swarm_rescue/maps/walls_final_2023_24_01.py",
 "src/swarm_rescue/maps/walls_medium_01.py",
 "src/swarm_rescue/maps/walls_medium_02.py",
 "src/swarm_rescue/tools/check_map.py",
@@ -2180,23 +2222,23 @@
 },
 "b:g3.3": {
 "by": "reponse_01.txt",
-"h": "495546f22a59f42e",
-"k": "61c32c94160f35d5",
+"h": "f2fdc8c1247e064b",
+"k": "3ed794d68bb63d46",
 "out": {
+"noms": {},
+"resume": "Cartes finales 2024-2025 avec leurs murs et leur pose, pour placer les drones et les blessés."
+},
+"own": [
+"src/swarm_rescue/maps/map_final_2024_25_02.py",
+"src/swarm_rescue/maps/map_final_2024_25_03.py",
+"src/swarm_rescue/maps/walls_final_2024_25_02.py",
+"src/swarm_rescue/maps/walls_final_2024_25_03.py",
+"src/swarm_rescue/simulation/utils/pose.py"
+],
+"prev": {
 "noms": {},
 "resume": "Lanceur de la compétition et cartes finales 2024-2026 avec leurs murs et leur pose."
 },
-"own": [
-"src/swarm_rescue/__init__.py",
-"src/swarm_rescue/launcher.py",
-"src/swarm_rescue/maps/map_final_2024_25_02.py",
-"src/swarm_rescue/maps/map_final_2024_25_03.py",
-"src/swarm_rescue/maps/map_final_2025_26_02.py",
-"src/swarm_rescue/maps/walls_final_2024_25_02.py",
-"src/swarm_rescue/maps/walls_final_2024_25_03.py",
-"src/swarm_rescue/maps/walls_final_2025_26_02.py",
-"src/swarm_rescue/simulation/utils/pose.py"
-],
 "sig": {}
 },
 "b:g3.4": {
@@ -2234,6 +2276,37 @@
 "src/swarm_rescue/maps/walls_intermediate_map_1.py",
 "src/swarm_rescue/simulation/drone/drone_motionless.py",
 "tests/test_seed_reproducibility.py"
+],
+"sig": {}
+},
+"b:g3.6": {
+"by": "reponse_01.txt",
+"h": "666c59536324ce9b",
+"k": "15f5ff498f2c458e",
+"out": {
+"noms": {},
+"resume": "Lance la compétition et calcule la note finale des équipes."
+},
+"own": [
+"src/swarm_rescue/__init__.py",
+"src/swarm_rescue/launcher.py",
+"src/swarm_rescue/maps/map_final_2025_26_02.py",
+"src/swarm_rescue/maps/walls_final_2025_26_02.py",
+"src/swarm_rescue/simulation/reporting/score_manager.py"
+],
+"sig": {}
+},
+"b:g3.7": {
+"by": "reponse_01.txt",
+"h": "4410fab1e3d66251",
+"k": "61ac56cdce85a257",
+"out": {
+"noms": {},
+"resume": "Première carte finale 2023-2024 avec ses murs, pour le lanceur et les visualisations."
+},
+"own": [
+"src/swarm_rescue/maps/map_final_2023_24_01.py",
+"src/swarm_rescue/maps/walls_final_2023_24_01.py"
 ],
 "sig": {}
 },
@@ -2645,39 +2718,43 @@
 },
 "b:g6": {
 "by": "reponse_01.txt",
-"h": "abf4bde31b2eccae",
-"k": "d2821162c1512ebc",
+"h": "ccd163ce0210055c",
+"k": "31e8d3b7266f8d4b",
 "out": {
 "noms": {
-"g6.1": "Bilans et rapports de partie",
+"g6.1": "Bilans et rapports",
 "g6.2": "Traitement d'images de carte"
 },
-"resume": "Bilans après partie : note, statistiques, rapports PDF et traitement des images de cartes."
+"resume": "Bilans après partie et préparation des images de carte."
 },
 "own": [
 "src/swarm_rescue/simulation/reporting/__init__.py",
 "src/swarm_rescue/simulation/reporting/data_saver.py",
 "src/swarm_rescue/simulation/reporting/data_website_writer.py",
 "src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py",
-"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/reporting/stats_computation.py",
 "src/swarm_rescue/simulation/reporting/team_info.py",
 "src/swarm_rescue/tools/__init__.py",
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/regenerate_data_website.py",
 "src/swarm_rescue/tools/visu_images.py"
 ],
+"prev": {
+"noms": {
+"g6.1": "Bilans et rapports de partie",
+"g6.2": "Traitement d'images de carte"
+},
+"resume": "Bilans après partie : note, statistiques, rapports PDF et traitement des images de cartes."
+},
 "sig": {
 "g6.1": [
 "src/swarm_rescue/simulation/reporting/__init__.py",
 "src/swarm_rescue/simulation/reporting/data_saver.py",
 "src/swarm_rescue/simulation/reporting/data_website_writer.py",
 "src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py",
-"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/reporting/stats_computation.py",
 "src/swarm_rescue/simulation/reporting/team_info.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
@@ -2687,7 +2764,6 @@
 "src/swarm_rescue/tools/__init__.py",
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/visu_images.py"
 ]
@@ -2695,54 +2771,60 @@
 },
 "b:g6.1": {
 "by": "reponse_01.txt",
-"h": "311390ddae0438d5",
-"k": "da85c357157dbd24",
+"h": "ad50482033bd69f2",
+"k": "6e31e4cd83634c94",
 "out": {
 "noms": {},
-"resume": "Bilans de la partie : note finale, statistiques, rapports PDF et données du site."
+"resume": "Produit les bilans de la partie, des rapports PDF aux données du site."
 },
 "own": [
 "src/swarm_rescue/simulation/reporting/__init__.py",
 "src/swarm_rescue/simulation/reporting/data_saver.py",
 "src/swarm_rescue/simulation/reporting/data_website_writer.py",
 "src/swarm_rescue/simulation/reporting/evaluation_pdf_report.py",
-"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/reporting/stats_computation.py",
 "src/swarm_rescue/simulation/reporting/team_info.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
 "src/swarm_rescue/tools/regenerate_data_website.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Bilans de la partie : note finale, statistiques, rapports PDF et données du site."
+},
 "sig": {}
 },
 "b:g6.2": {
 "by": "reponse_01.txt",
-"h": "79ca7710aee124c3",
-"k": "1984fb16c4558935",
+"h": "1102d2246626b21e",
+"k": "61b00884004637c0",
 "out": {
 "noms": {},
-"resume": "Traitement d'images de cartes : nettoyage, conversion en code et affichage."
+"resume": "Prépare des images de cartes de test en code, hors simulation."
 },
 "own": [
 "src/swarm_rescue/tools/__init__.py",
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/visu_images.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Traitement d'images de cartes : nettoyage, conversion en code et affichage."
+},
 "sig": {}
 },
 "b:g7": {
 "by": "reponse_01.txt",
-"h": "b46550062c46aca8",
-"k": "13dc90cdbc9113eb",
+"h": "61a37f52b68a9fd6",
+"k": "d63af31837e9fbaa",
 "out": {
 "noms": {
 "g7.1": "Regroupement et mesures",
 "g7.2": "Descriptions et consultation",
-"g7.3": "Tests de vue locale"
+"g7.4": "Ancien graphe de l'agent"
 },
-"resume": "Regroupe les fichiers du dépôt en boîtes stables, construit la carte avec ses noms et résumés, et vérifie la vue locale de lecture."
+"resume": "Regroupe les fichiers en boîtes stables et construit la carte du dépôt. Ses tests vérifient aussi la vue locale de lecture."
 },
 "own": [
 "codegraph/__init__.py",
@@ -2758,14 +2840,17 @@
 "codegraph/query.py",
 "codegraph/tests/__init__.py",
 "codegraph/tests/test_describe.py",
-"codegraph/tests/test_extract.py"
+"codegraph/tests/test_extract.py",
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py"
 ],
 "prev": {
 "noms": {
 "g7.1": "Regroupement et mesures",
-"g7.2": "Descriptions et consultation"
+"g7.2": "Descriptions et consultation",
+"g7.3": "Tests de vue locale"
 },
-"resume": "Regroupe les fichiers du dépôt en boîtes stables et construit la carte avec ses noms et résumés."
+"resume": "Regroupe les fichiers du dépôt en boîtes stables, construit la carte avec ses noms et résumés, et vérifie la vue locale de lecture."
 },
 "sig": {
 "g7.1": [
@@ -2782,11 +2867,13 @@
 "codegraph/build.py",
 "codegraph/describe.py",
 "codegraph/query.py",
-"codegraph/tests/test_describe.py"
-],
-"g7.3": [
 "codegraph/tests/__init__.py",
+"codegraph/tests/test_describe.py",
 "codegraph/tests/test_extract.py"
+],
+"g7.4": [
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py"
 ]
 }
 },
@@ -2819,9 +2906,9 @@
 "sig": {}
 },
 "b:g7.2": {
-"by": "reponse_02.txt",
-"h": "e0870fea8048a121",
-"k": "c43fa8531867bbd4",
+"by": "reponse_01.txt",
+"h": "3e3f9a240cad3d99",
+"k": "e8b602d3e3b6cd9e",
 "out": {
 "noms": {},
 "resume": "Assemble la carte, rédige ses noms et résumés avec un petit modèle, et offre son accès en ligne de commande ; couvre aussi les tests de ces descriptions."
@@ -2830,7 +2917,9 @@
 "codegraph/build.py",
 "codegraph/describe.py",
 "codegraph/query.py",
-"codegraph/tests/test_describe.py"
+"codegraph/tests/__init__.py",
+"codegraph/tests/test_describe.py",
+"codegraph/tests/test_extract.py"
 ],
 "sig": {}
 },
@@ -2845,6 +2934,20 @@
 "own": [
 "codegraph/tests/__init__.py",
 "codegraph/tests/test_extract.py"
+],
+"sig": {}
+},
+"b:g7.4": {
+"by": "reponse_01.txt",
+"h": "c09cc02890258512",
+"k": "7407f79124b5d3a5",
+"out": {
+"noms": {},
+"resume": "Ancienne version de la page du graphe de l'agent, reliée à sa spécification écrite à la main."
+},
+"own": [
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py"
 ],
 "sig": {}
 },
@@ -2936,12 +3039,12 @@
 "sig": {}
 },
 "b:g9": {
-"by": "reponse_04.txt",
-"h": "471a45834635f65d",
-"k": "f609bc34b223d0cb",
+"by": "reponse_01.txt",
+"h": "ef4cfef365f4c306",
+"k": "7fffc014fdcbb2ec",
 "out": {
 "noms": {},
-"resume": "Scripts du TD de SLAM par ICP : recalage de scans, cartographie par graphe ou incrémentale, localisation et expériences. Le recalage icp.py sert de base aux autres."
+"resume": "Scripts du TD de SLAM par ICP, dont le recalage de scans sert de base aux autres."
 },
 "own": [
 "TD_slam/Code_ICP_GraphSLAM/icp.py",
@@ -2950,22 +3053,26 @@
 "TD_slam/Code_ICP_GraphSLAM/icpLocalization.py",
 "TD_slam/Code_ICP_GraphSLAM/icpTest.py",
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py",
-"TD_slam/Code_ICP_GraphSLAM/run_experiments.py"
+"TD_slam/Code_ICP_GraphSLAM/run_experiments.py",
+"TD_slam/make_pdf.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Scripts du TD de SLAM par ICP : recalage de scans, cartographie par graphe ou incrémentale, localisation et expériences. Le recalage icp.py sert de base aux autres."
+},
 "sig": {}
 },
 "b:root": {
 "by": "reponse_01.txt",
-"h": "f8f984f299959dd6",
-"k": "50cad90c2da94596",
+"h": "920902e3910b8500",
+"k": "301debc0d085fd5f",
 "out": {
 "noms": {
-"a1": "Simulation de sauvetage",
-"a2": "Diagnostic de l'essaim",
-"a3": "Rapport PDF du projet",
-"a4": "Recalage ICP et SLAM"
+"a1": "Simulateur de partie",
+"a2": "Comportement de l'essaim",
+"a4": "Carte et relecture"
 },
-"resume": "Le dépôt entier : une simulation de sauvetage par drones, l'agent de l'essaim et ses outils de diagnostic, avec le recalage ICP pour le SLAM et le rapport PDF du projet."
+"resume": "Fait tourner les parties simulées et le comportement de l'essaim qui s'y joue."
 },
 "own": [
 "TD_slam/Code_ICP_GraphSLAM/icp.py",
@@ -3410,7 +3517,6 @@
 "src/swarm_rescue/simulation/utils/shader_config.py",
 "src/swarm_rescue/simulation/utils/sprite.py",
 "src/swarm_rescue/simulation/utils/texture_cache.py",
-"src/swarm_rescue/simulation/utils/timer.py",
 "src/swarm_rescue/simulation/utils/timer_spg.py",
 "src/swarm_rescue/simulation/utils/true_state_guard.py",
 "src/swarm_rescue/simulation/utils/uid.py",
@@ -3425,7 +3531,6 @@
 "src/swarm_rescue/tools/image_cleaning.py",
 "src/swarm_rescue/tools/image_to_map.py",
 "src/swarm_rescue/tools/manual_pdf_generation.py",
-"src/swarm_rescue/tools/opengl_info.py",
 "src/swarm_rescue/tools/progress_bar.py",
 "src/swarm_rescue/tools/regenerate_data_website.py",
 "src/swarm_rescue/tools/visu_images.py",
@@ -3469,7 +3574,6 @@
 "tests/test_shutdown_after_close.py",
 "tests/test_simulation_stepper.py",
 "tests/test_status_bar.py",
-"tests/test_timer.py",
 "tests/test_true_state_guard.py",
 "tests/test_uid_provider.py",
 "tests/test_utils.py",
@@ -3481,35 +3585,16 @@
 "tests/test_wounded_rescue_robust.py"
 ],
 "a2": [
-"codegraph/__init__.py",
-"codegraph/build.py",
-"codegraph/cluster.py",
-"codegraph/describe.py",
-"codegraph/exploration/__init__.py",
-"codegraph/exploration/compare_clustering.py",
-"codegraph/exploration/history.py",
-"codegraph/exploration/refile.py",
-"codegraph/extract.py",
-"codegraph/metrics.py",
-"codegraph/query.py",
-"codegraph/tests/__init__.py",
-"codegraph/tests/test_describe.py",
-"codegraph/tests/test_extract.py",
-"codegraph/v1/agent_graph.py",
-"codegraph/v1/agent_graph_spec.py",
 "perf/analyze_run.py",
 "perf/batch.py",
 "perf/bench.py",
 "perf/brake_offline.py",
-"perf/carrier_passage.py",
 "perf/carry_pred.py",
 "perf/chokes_map.py",
 "perf/collision_why.py",
 "perf/compare_deep.py",
-"perf/compare_refs.py",
 "perf/compare_runs.py",
 "perf/corridor_route.py",
-"perf/explo_fin.py",
 "perf/fusion_offline.py",
 "perf/gossip_offline.py",
 "perf/graphe_temporel.py",
@@ -3592,9 +3677,6 @@
 "src/swarm_rescue/solutions/swarm/world.py",
 "src/swarm_rescue/solutions/swarm/zones.py"
 ],
-"a3": [
-"TD_slam/make_pdf.py"
-],
 "a4": [
 "TD_slam/Code_ICP_GraphSLAM/icp.py",
 "TD_slam/Code_ICP_GraphSLAM/icpGraphSLAM.py",
@@ -3602,23 +3684,52 @@
 "TD_slam/Code_ICP_GraphSLAM/icpLocalization.py",
 "TD_slam/Code_ICP_GraphSLAM/icpTest.py",
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py",
-"TD_slam/Code_ICP_GraphSLAM/run_experiments.py"
+"TD_slam/Code_ICP_GraphSLAM/run_experiments.py",
+"TD_slam/make_pdf.py",
+"codegraph/__init__.py",
+"codegraph/build.py",
+"codegraph/cluster.py",
+"codegraph/describe.py",
+"codegraph/exploration/__init__.py",
+"codegraph/exploration/compare_clustering.py",
+"codegraph/exploration/history.py",
+"codegraph/exploration/refile.py",
+"codegraph/extract.py",
+"codegraph/metrics.py",
+"codegraph/query.py",
+"codegraph/tests/__init__.py",
+"codegraph/tests/test_describe.py",
+"codegraph/tests/test_extract.py",
+"codegraph/v1/agent_graph.py",
+"codegraph/v1/agent_graph_spec.py",
+"perf/carrier_passage.py",
+"perf/compare_refs.py",
+"perf/explo_fin.py",
+"src/swarm_rescue/simulation/utils/timer.py",
+"src/swarm_rescue/tools/opengl_info.py",
+"tests/test_timer.py"
 ]
 }
 },
 "c:codegraph/describe.py::Describer": {
 "by": "reponse_01.txt",
-"h": "18ea20411e9b7d89",
-"k": "e0a48bccb64f3146",
+"h": "413ecbd63d14a80a",
+"k": "5d280a43512dc8b9",
 "out": {
+"resume": "Prépare les descriptions de la carte, de la demande du modèle au résultat final."
+},
+"prev": {
 "resume": "Prépare les descriptions de la carte : il rassemble le contexte de chaque élément, compose les paquets pour le modèle, valide ses réponses et assemble le résultat final."
 }
 },
 "c:codegraph/extract.py::Extractor": {
 "by": "reponse_01.txt",
-"h": "47351813097a9cc1",
-"k": "2c4b3c2ed511125f",
+"h": "ae8d19db895dea3a",
+"k": "40726c55d9f61bb6",
 "out": {
+"resume": "Lit le dépôt Python et produit le graphe des fichiers et symboles."
+},
+"prev": {
 "resume": "Lit le dépôt Python, résout les imports et les appels entre fichiers et symboles, puis produit le graphe complet de la carte."
 }
 },
@@ -6489,28 +6600,40 @@
 }
 },
 "f:codegraph/build.py": {
-"by": "reponse_05.txt",
-"h": "9459507c5d452b39",
-"k": "f3e7b5c0304b47e0",
+"by": "reponse_01.txt",
+"h": "743695522a63cbea",
+"k": "342659171406098d",
 "out": {
+"resume": "Assemble la carte du dépôt et l'écrit en JSON et en page HTML.",
+"titre": "Construction de la carte"
+},
+"prev": {
 "resume": "Assemble la carte complète du dépôt : groupes, symboles et noms. Écrit le modèle JSON et la page HTML.",
 "titre": "Construction de la carte"
 }
 },
 "f:codegraph/cluster.py": {
-"by": "reponse_05.txt",
-"h": "5a572ebfc7b9a72a",
-"k": "eb64d7cd6017e5a8",
+"by": "reponse_01.txt",
+"h": "163511a95c61ef07",
+"k": "7f6c1777c7217513",
 "out": {
+"resume": "Répartit le dépôt en groupes stables d'un commit à l'autre.",
+"titre": "Hiérarchie des groupes"
+},
+"prev": {
 "resume": "Répartit les fichiers du dépôt en groupes et sous-groupes stables d'un commit à l'autre, avec leurs noms et leur importance.",
 "titre": "Regroupement des fichiers"
 }
 },
 "f:codegraph/describe.py": {
 "by": "reponse_01.txt",
-"h": "2bb8ac0f2dec6b7b",
-"k": "8c7f190168ecf17c",
+"h": "141d80f44d543679",
+"k": "e94b0fec9d21e0dc",
 "out": {
+"resume": "Produit les noms et résumés de la carte, de bas en haut, avec un petit modèle. Pilote les tours, vérifie les réponses et écrit le résultat.",
+"titre": "Descriptions de la carte"
+},
+"prev": {
 "resume": "Produit les noms et résumés de la carte, de bas en haut, avec un petit modèle. Pilote l'ordre des tours, le cache, la vérification des réponses et la sortie.",
 "titre": "Descriptions de la carte"
 }
@@ -6553,9 +6676,13 @@
 },
 "f:codegraph/extract.py": {
 "by": "reponse_01.txt",
-"h": "eb7a030e2eac2ffc",
-"k": "076c3e61f56d96ec",
+"h": "381296245e8d90d5",
+"k": "052b84f4d63efa61",
 "out": {
+"resume": "Lit tout le dépôt Python pour en tirer le graphe des fichiers et des symboles. Sans dépendance, par l'arbre syntaxique.",
+"titre": "Extraction du graphe de code"
+},
+"prev": {
 "resume": "Lit tout le dépôt Python pour en tirer le graphe des fichiers et des symboles, qui alimente la carte. Sans dépendance, par l'arbre syntaxique.",
 "titre": "Extraction du graphe de code"
 }
@@ -9469,9 +9596,12 @@
 },
 "s:codegraph/build.py::build": {
 "by": "reponse_01.txt",
-"h": "828fc4c7ff804a0a",
-"k": "5e99600e0cdeadc0",
+"h": "cb5588bc4c6d665b",
+"k": "bca552057697b38d",
 "out": {
+"resume": "Construit le modèle complet de la carte du dépôt, groupes et noms compris."
+},
+"prev": {
 "resume": "Construit le modèle complet de la carte du dépôt : groupes, boîtes, symboles et noms."
 }
 },
@@ -9481,6 +9611,14 @@
 "k": "111d2fc2dec96f36",
 "out": {
 "resume": "Point d'entrée en ligne de commande : reconstruit la carte, écrit le modèle et la page HTML, puis affiche un résumé."
+}
+},
+"s:codegraph/build.py::render": {
+"by": "reponse_01.txt",
+"h": "d0175eb866f2a396",
+"k": "ddfcd7572feda0ed",
+"out": {
+"resume": "Assemble la page HTML de la carte à partir des fichiers du visualiseur et des données."
 }
 },
 "s:codegraph/cluster.py::add_dir_prior": {
@@ -9549,8 +9687,8 @@
 },
 "s:codegraph/cluster.py::hierarchy": {
 "by": "reponse_01.txt",
-"h": "968e870adeef6c79",
-"k": "1834f49575c21b81",
+"h": "a7ddd6b43f5dba64",
+"k": "b60f3da27c84fe35",
 "out": {
 "resume": "Calcule la répartition des fichiers en groupes et sous-groupes, en partant de la partition précédente quand elle existe."
 }
@@ -9635,6 +9773,14 @@
 "resume": "Trouve pour chaque fichier les autres fichiers qui traitent du même sujet, d'après les noms, symboles et docstrings (similarité TF-IDF)."
 }
 },
+"s:codegraph/cluster.py::worlds": {
+"by": "reponse_01.txt",
+"h": "bb0aea16052a7772",
+"k": "8f7f837950ee96d9",
+"out": {
+"resume": "Met à part les projets et les fichiers isolés avant le tri des groupes."
+}
+},
 "s:codegraph/describe.py::Describer._attributes": {
 "by": "reponse_01.txt",
 "h": "7a2c26a266aa4447",
@@ -9653,9 +9799,12 @@
 },
 "s:codegraph/describe.py::Describer._ctx_b": {
 "by": "reponse_01.txt",
-"h": "c5b2e575a855a526",
-"k": "6666b84a9cca4c3f",
+"h": "5c715c8d0f535832",
+"k": "282a80501c092e3c",
 "out": {
+"resume": "Construit le contexte donné au modèle pour nommer et décrire une boîte, à partir de son contenu."
+},
+"prev": {
 "resume": "Construit le contexte donné au modèle pour nommer et décrire une boîte à partir de ses sous-boîtes et de ses fichiers."
 }
 },
@@ -9761,6 +9910,14 @@
 "k": "d45094d10010c5f1",
 "out": {
 "resume": "Donne à une boîte le nom attribué par sa boîte parente, ou le nom automatique de la carte à défaut."
+}
+},
+"s:codegraph/describe.py::Describer.child_deps": {
+"by": "reponse_01.txt",
+"h": "67e93022d4cc58cd",
+"k": "cd9d3f40e020b1a8",
+"out": {
+"resume": "Compte les liens de code entre sous-boîtes, pour savoir de qui chacune dépend."
 }
 },
 "s:codegraph/describe.py::Describer.compile": {
@@ -10284,10 +10441,13 @@
 }
 },
 "s:codegraph/extract.py::Extractor.link": {
-"by": "reponse_03.txt",
-"h": "3c51e6bcd73096fe",
-"k": "b10ea00d5bb734e2",
+"by": "reponse_01.txt",
+"h": "1ce234e7ca071901",
+"k": "f4a8a687c739f8f6",
 "out": {
+"resume": "Relie entre eux les symboles du dépôt, héritages compris."
+},
+"prev": {
 "resume": "Relie tous les symboles entre eux : héritages, utilisations, code au niveau des fichiers et données partagées."
 }
 },

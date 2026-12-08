@@ -169,33 +169,102 @@
   }
   // chaque niveau répond à une question ; la page commence par elle
   const QUESTION = {
-    "boîte": "Qu'est-ce que ce sous-système offre au reste du dépôt, et par où commence-t-il ?",
+    "boîte": "Que fait ce sous-système, de quoi est-il fait, qu'offre-t-il au reste et sur quoi s'appuie-t-il ?",
     "fichier": "Qu'apporte ce fichier, comment ses fonctions s'enchaînent, et par où commencer à le lire ?",
     "classe": "De quoi l'objet est fait, par où on y entre, comment ses méthodes s'enchaînent et quel état elles partagent ?",
     "méthode": "Que fait-elle, dans quel ordre, sous quelles conditions, et qui la déclenche ?",
     "fonction": "Que fait-elle, dans quel ordre, sous quelles conditions, et qui la déclenche ?",
   };
-  function flowSpec(ref) {
-    if (ref in CL) {                                         // boîte : points d'entrée, puis fichiers
-      const fs = under[ref] || [], inside = new Set(fs);
-      const syms = fs.flatMap(f => D.files[f].syms.filter(s => D.symbols[s].k !== "method"));
-      const score = {};
-      for (const s of syms) {
-        const src = D.symbols[s].k === "class" ? [s, ...methodsOf(s)] : [s];
-        const who = new Set(); for (const x of src) for (const [a] of sIn[x] || []) if (!inside.has(fileOfNode(a))) who.add(fileOfNode(a));
-        if (who.size) score[s] = who.size;
-      }
-      const entries = Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, 15)
-        .map(id => ({ id, why: `utilisée par ${score[id]} fichier${score[id] > 1 ? "s" : ""} hors de la boîte` }));
-      const scripts = fs.filter(f => (D.files[f].sk || []).length && !(fIn[f] || []).length)
-        .map(id => ({ id, why: "script : se lance seul" }));
-      const fo = fs.slice().sort((a, b) => ((fIn[b] || []).filter(([x]) => !inside.has(x)).length - (fIn[a] || []).filter(([x]) => !inside.has(x)).length) || (a < b ? -1 : 1))
-        .map(id => ({ id, why: `${(fIn[id] || []).filter(([x]) => !inside.has(x)).length} utilisateurs hors de la boîte` }));
-      return { kind: "boîte", question: QUESTION["boîte"], ref, sections: [
-        { title: "Points d'entrée", note: "ce que le reste du dépôt appelle ici", items: entries },
-        ...(scripts.length ? [{ title: "Scripts", note: "à lancer seuls ; leur code de module se lit comme une fonction", items: scripts }] : []),
-        { title: "Fichiers", note: "les plus utilisés de l'extérieur d'abord", items: fo }] };
+  // ============================================================== boîte (sous-système)
+  // De quoi elle est faite (ses parties : sous-boîtes et fichiers posés directement dedans), ce qu'elle offre au reste
+  // du dépôt, ce qu'elle utilise, et comment ses parties s'appuient les unes sur les autres.
+  const boxParts = cid => [...(CL[cid].children || []), ...(CL[cid].files || [])];
+  function sepOf(cid, b) {                                   // la boîte qui sépare le fichier b de la boîte cid
+    const pb = D.files[b].path, mine = CG.pathOf(cid);
+    let l = 0; while (l < pb.length && l < mine.length && pb[l] === mine[l]) l++;
+    return l < pb.length ? pb[l] : null;
+  }
+  function boxNeighbors(cid) {
+    const fs = under[cid] || [], inside = new Set(fs), uses = {}, usedBy = {};
+    for (const f of fs) {
+      for (const [b, w] of CG.fOut[f] || []) if (!inside.has(b)) { const x = sepOf(cid, b); if (x) uses[x] = (uses[x] || 0) + w; }
+      for (const [a, w] of fIn[f] || []) if (!inside.has(a)) { const x = sepOf(cid, a); if (x) usedBy[x] = (usedBy[x] || 0) + w; }
     }
+    const top = o => Object.keys(o).sort((a, b) => o[b] - o[a]).slice(0, 4);
+    return { uses: top(uses), usedBy: top(usedBy) };
+  }
+  function boxOffers(cid, n = 8) {                           // ce que le reste du dépôt appelle ici
+    const fs = under[cid] || [], inside = new Set(fs), score = {};
+    for (const s of fs.flatMap(f => D.files[f].syms.filter(s => D.symbols[s].k !== "method"))) {
+      const src = D.symbols[s].k === "class" ? [s, ...methodsOf(s)] : [s];
+      const who = new Set(); for (const x of src) for (const [a] of sIn[x] || []) if (!inside.has(fileOfNode(a))) who.add(fileOfNode(a));
+      if (who.size) score[s] = who.size;
+    }
+    return Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, n).map(id => ({ id, n: score[id] }));
+  }
+  // ---- schéma d'une boîte : les objets qui collaborent (pas les fichiers, déjà sur la carte). Une case = une classe,
+  // avec les mixins et bases qu'elle seule utilise (un seul objet à l'exécution), ou une fonction libre. Une flèche
+  // A → B porte les méthodes de B que A appelle : ce que chaque objet demande aux autres.
+  const label = calls => {                                    // « crée » seulement si rien d'autre n'est appelé
+    const m = calls.filter(c => c !== "création");
+    return !m.length ? "crée" : m.slice(0, 2).join(", ") + (m.length > 2 ? ` +${m.length - 2}` : "");
+  };
+  function collabGraph(cid, cap = 24) {
+    const isTest = f => /(^|\/)(tests?\/|test_[^/]*$|conftest\.py$)/.test(f);   // les tests ne font pas partie de la logique
+    const fs = new Set((under[cid] || []).filter(f => !isTest(f)));
+    const inBox = s => D.symbols[s] && fs.has(D.symbols[s].f);
+    const subs = {};                                          // classe -> classes de la boîte qui en héritent
+    for (const [a, b, , k] of D.sedges) if (k === "i" && inBox(a) && inBox(b)) (subs[b] = subs[b] || []).push(a);
+    const merged = c => { let x = c; for (let i = 0; i < 6 && subs[x] && subs[x].length === 1; i++) x = subs[x][0]; return x; };
+    const unitOf = s => { const S = D.symbols[s]; if (!S) return null; const c = S.k === "class" ? s : classOf(s); return c ? merged(c) : s; };
+    const E = {}, ext = {}, members = {};
+    for (const s of Object.keys(D.symbols)) {
+      if (!inBox(s)) continue;
+      const S = D.symbols[s], u = unitOf(s);
+      if (S.k === "class" && u !== s) (members[u] = members[u] || []).push(s);
+      for (const [a, , k] of sIn[s] || []) if (k !== "i" && !fs.has(fileOfNode(a)) && !isTest(fileOfNode(a))) (ext[u] = ext[u] || new Set()).add(fileOfNode(a));
+      if (S.k === "class") continue;
+      for (const st of S.sk || []) for (const t of st[4]) {
+        if (!inBox(t)) continue;
+        const v = unitOf(t);
+        if (!v || v === u) continue;
+        const e = E[u + ">" + v] = E[u + ">" + v] || { id: u + ">" + v, source: u, target: v, calls: [], raw: 0 };
+        const nm = D.symbols[t].k === "class" ? "création" : D.symbols[t].n;
+        if (!e.calls.includes(nm)) e.calls.push(nm);
+        e.raw++;
+      }
+    }
+    // les données : ce qu'on crée sans jamais rien lui demander (énumérations, enregistrements). Hors du schéma, en liste.
+    const asked = new Set(), acts = new Set();
+    for (const e of Object.values(E)) { acts.add(e.source); if (e.calls.some(c => c !== "création")) asked.add(e.target); }
+    const data = Object.keys(D.symbols).filter(s => inBox(s) && D.symbols[s].k === "class" && unitOf(s) === s && !asked.has(s) && !acts.has(s));
+    const dataSet = new Set(data);
+    for (const k of Object.keys(E)) if (dataSet.has(E[k].target) || dataSet.has(E[k].source)) delete E[k];
+    for (const d of data) delete ext[d];
+    const score = {};
+    for (const e of Object.values(E)) { score[e.source] = (score[e.source] || 0) + e.raw; score[e.target] = (score[e.target] || 0) + e.raw; }
+    for (const u in ext) score[u] = (score[u] || 0) + 3 * ext[u].size;
+    const ranked = Object.keys(score).sort((a, b) => score[b] - score[a]);
+    const keep = new Set(ranked.slice(0, cap));
+    const n = u => ext[u] ? ext[u].size : 0;
+    const ids = ranked.filter(u => keep.has(u)).sort((a, b) => n(b) - n(a));   // ce qui est utilisé de l'extérieur d'abord
+    const nodes = ids.map(u => {
+      const S = D.symbols[u], label = (n(u) ? "▶ " : "") + (S.k === "class" ? S.n : S.n + "()");
+      return Object.assign(CG.node(u, label, { minW: 70 }), { ref: u, kind: n(u) ? "entry" : "fn", ext: n(u),
+                                                            color: CG.color[D.files[S.f].g] || "#9aa3b2", members: members[u] || [] });
+    });
+    const edges = Object.values(E).filter(e => keep.has(e.source) && keep.has(e.target)).map(e => Object.assign(e, {
+      w: Math.min(4, 1 + Math.log1p(e.raw) / 2), n: label(e.calls) }));
+    return { mode: "layers", nodes, edges, hidden: ranked.length - ids.length, ids, members, data };
+  }
+  function boxSpec(cid) {
+    const fs = under[cid] || [];
+    const scripts = fs.filter(f => (D.files[f].sk || []).length && !(fIn[f] || []).length);
+    return Object.assign({ kind: "boîte", question: QUESTION["boîte"], ref: cid, parts: boxParts(cid), offers: boxOffers(cid),
+                           scripts, graph: collabGraph(cid), sections: [] }, boxNeighbors(cid));
+  }
+  function flowSpec(ref) {
+    if (ref in CL) return boxSpec(ref);
     if (ref in D.files) {                                    // fichier : schéma, code du module, ordre de lecture
       const ids = D.files[ref].syms.filter(s => D.symbols[s].k !== "method");
       const classes = ids.filter(s => D.symbols[s].k === "class");
@@ -217,5 +286,5 @@
              graph: S ? innerGraph(ref) : null, sections: [] };
   }
 
-  Object.assign(CG, { flowSpec, innerGraph, components, sharedState, context, steps, readingOrder, stateOf, callersOf, summaryOf, boxOf, classOf, methodsOf });
+  Object.assign(CG, { boxSpec, collabGraph, flowSpec, innerGraph, components, sharedState, context, steps, readingOrder, stateOf, callersOf, summaryOf, boxOf, classOf, methodsOf });
 })(CG);

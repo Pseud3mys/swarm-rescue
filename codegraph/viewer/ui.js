@@ -24,8 +24,11 @@
       { selector: "node[kind='extbox']:parent", style: { "background-color": "data(color)", "background-opacity": 0.06, "border-color": "data(color)", "border-style": "dashed" } },
       { selector: "node[kind='class']:parent", style: { "background-color": "#fff", "border-color": "#9aa3b2", "color": "#3b4250", "font-weight": 600 } },
       { selector: "edge", style: { "width": "data(w)", "line-color": "#9aa3b2", "target-arrow-color": "#9aa3b2", "target-arrow-shape": "triangle",
-          "arrow-scale": 0.7, "curve-style": "bezier", "opacity": 0.65 } },
+          "arrow-scale": 0.7, "curve-style": "bezier", "opacity": 0.65, "z-compound-depth": "top" } },
       { selector: "edge.ext", style: { "line-style": "dashed", "opacity": 0.45 } },
+      { selector: "edge.box", style: { "display": "none" } },          // pour la mise en page seulement
+      { selector: "edge.detail", style: { "display": "none" } },
+      { selector: "edge.detail.on", style: { "display": "element", "line-color": "#2f6feb", "target-arrow-color": "#2f6feb", "opacity": 0.85 } },
       { selector: "edge.text", style: { "line-style": "dotted", "line-color": "#b07aa1", "target-arrow-shape": "none", "opacity": 0.7 } },
       { selector: ".faded", style: { "opacity": 0.12 } },
       { selector: "node:selected", style: { "border-width": 3, "border-color": "#2f6feb" } },
@@ -34,7 +37,7 @@
   });
   const elk = new ELK();
   const hist = [];
-  let cur = null, k2 = false, drawToken = 0;
+  let cur = null, k2 = false, depth = 2, drawToken = 0;
 
   async function draw(spec) {
     const tok = ++drawToken;
@@ -42,6 +45,7 @@
     const el = $("#cy"), aspect = Math.max(0.8, Math.min(2.5, el.clientWidth / Math.max(1, el.clientHeight)));
     const laid = await elk.layout(CG.toElk(spec, aspect));
     if (tok !== drawToken) return;
+    if (spec.mode === "boxes") CG.relax(laid, spec);
     const pos = CG.positions(laid);
     cy.batch(() => {
       cy.elements().remove();
@@ -72,17 +76,16 @@
     if (view === "flow") {
       if (push && cur && !(cur.view === view && cur.arg === arg)) hist.push(cur);
       cur = { view, arg };
-      $("#flow").style.display = "block"; $("#b-map").style.display = ""; $("#b-read").style.display = "none";
-      $("#b-k2").style.display = "none"; $("#b-fit").style.display = "none";
+      $("#flow").style.display = "block"; tools("flow");
       crumbs(); UI.renderFlow(arg);
       if (arg in D.clusters) showCluster(arg); else if (arg in D.files) showFile(arg); else showSymbol(arg);
       $("#hint").textContent = "clic sur un nom : le déplier — Échap : retour";
       side();
       return;
     }
-    $("#flow").style.display = "none"; $("#b-map").style.display = "none"; $("#b-read").style.display = ""; $("#b-fit").style.display = "";
+    $("#flow").style.display = "none";
     let spec;
-    if (view === "cluster") { spec = CG.clusterView(arg || "root"); arg = spec.cid; }
+    if (view === "cluster") { spec = CG.clusterView(arg || "root", 8, depth); arg = spec.cid; }
     else if (view === "file") spec = CG.fileView(arg);
     else spec = CG.egoView(arg, k2 ? 2 : 1);
     if (push && cur && !(cur.view === view && cur.arg === arg)) hist.push(cur);
@@ -91,11 +94,18 @@
     draw(spec).then(() => { if (cur.view === view && cur.arg === arg) markOnScreen(); });
     if (view === "cluster") showCluster(arg); else if (view === "file") showFile(arg);
     else (arg in D.files ? showFile(arg) : showSymbol(arg));
-    $("#b-k2").style.display = view === "ego" ? "" : "none";
+    tools(view);
     const base = view === "ego" ? "à gauche ce qui l'utilise, à droite ce qu'il utilise ; pointillés violets : proches par le texte · Échap : retour"
                                 : "clic : détails · double-clic : entrer dans la boîte · Échap : retour";
     $("#hint").textContent = spec.hidden ? `${spec.hidden} lien(s) plus faibles masqués · ${base}` : base;
     side();
+  }
+  // barre : carte / lire dit où l'on est ; les réglages propres à une vue sont à la fin (ils ne poussent rien)
+  function tools(view) {
+    $("#b-map").classList.toggle("on", view !== "flow"); $("#b-read").classList.toggle("on", view === "flow");
+    $("#g-depth").style.display = view === "cluster" ? "" : "none";
+    $("#b-k2").parentNode.style.display = view === "ego" ? "" : "none";
+    $("#b-fit").parentNode.style.display = view === "flow" ? "none" : "";
   }
   function back() { if (hist.length) { const h = hist.pop(); go(h.view, h.arg, false); } }
 
@@ -272,8 +282,8 @@
   $("#tab-tree").onclick = () => setTab("tree");
   $("#tab-dirs").onclick = () => setTab("dirs");
   $("#tab-health").onclick = () => setTab("health");
-  $("#b-read").onclick = () => go("flow", cur ? (cur.view === "cluster" ? cur.arg : cur.arg) : "root");
-  $("#b-map").onclick = () => { const a = cur.arg; if (a in D.clusters) go("cluster", a); else go("file", a in D.files ? a : CG.fileOfNode(a)); };
+  $("#b-read").onclick = () => cur && cur.view !== "flow" && go("flow", cur ? (cur.view === "cluster" ? cur.arg : cur.arg) : "root");
+  $("#b-map").onclick = () => { if (!cur || cur.view !== "flow") return; const a = cur.arg; if (a in D.clusters) go("cluster", a); else go("file", a in D.files ? a : CG.fileOfNode(a)); };
   $("#b-back").onclick = back;
   $("#b-top").onclick = () => go("cluster", "root");
   $("#list").addEventListener("mouseover", e => {
@@ -282,6 +292,9 @@
   });
   $("#list").addEventListener("mouseleave", () => cy.nodes().removeClass("hl"));
   $("#b-fit").onclick = () => cy.fit(undefined, 24);
+  // niveaux montrés : un curseur ; entrer dans une boîte (double-clic) en consomme un
+  const setDepth = d => { depth = Math.max(2, Math.min(5, d)); $("#r-depth").value = depth; $("#v-depth").textContent = depth; };
+  $("#r-depth").oninput = () => { setDepth(+$("#r-depth").value); if (cur && cur.view === "cluster") go("cluster", cur.arg, false); };
   $("#b-k2").onclick = () => { k2 = !k2; $("#b-k2").classList.toggle("on", k2); if (cur && cur.view === "ego") go("ego", cur.arg, false); };
   document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement !== $("#q")) back(); });
   // bulle au clic simple : nom et description de l'élément, à côté de lui
@@ -310,6 +323,8 @@
     pop(e.target);
     const d = e.target.data();
     cy.elements().removeClass("faded");
+    cy.edges(".detail").removeClass("on");          // les liens case à case de ce qu'on a cliqué
+    e.target.union(e.target.descendants()).connectedEdges(".detail").addClass("on");
     const nb = e.target.closedNeighborhood().union(e.target.ancestors()).union(e.target.descendants());
     cy.elements().not(nb).not(nb.ancestors()).addClass("faded");
     document.querySelectorAll("#list .row.sel").forEach(r => r.classList.remove("sel"));
@@ -320,7 +335,7 @@
     else if (d.ref in D.files) showFile(d.ref);
     else showSymbol(d.ref);
   });
-  cy.on("tap", e => { if (e.target === cy) { cy.elements().removeClass("faded"); unpop(); } });
+  cy.on("tap", e => { if (e.target === cy) { cy.elements().removeClass("faded"); cy.edges(".detail").removeClass("on"); unpop(); } });
   cy.on("mouseover", "node", e => {
     const r = e.target.data("ref"); if (!r) return;
     const row = document.querySelector(`#list .row[data-ref="${CSS.escape(r)}"]`); if (row) row.classList.add("sel");
@@ -333,7 +348,7 @@
   cy.on("dbltap", "node", e => {
     const d = e.target.data();
     if (!d.ref) return;
-    if (d.ref in D.clusters) go("cluster", d.ref);
+    if (d.ref in D.clusters) { setDepth(depth - 1); go("cluster", d.ref); }
     else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "flow", d.ref);   // un fichier : sa lecture (schéma, déroulés)
     else go("flow", d.ref);
   });

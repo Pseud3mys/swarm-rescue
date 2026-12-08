@@ -19,7 +19,7 @@
   </header>
   <aside><div id="side">
     <input id="q" type="search" placeholder="chercher un fichier, une classe, une fonction…">
-    <div class="tabs"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button></div>
+    <div class="tabs seg"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button></div>
     <div id="list"></div>
   </div></aside>
   <div id="main">
@@ -28,12 +28,11 @@
     <div id="pop"></div>
     <div id="flow"></div>
     <div id="tools">
-      <button id="b-back" title="retour (Échap)">← retour</button>
-      <button id="b-top" title="vue d'ensemble">ensemble</button>
-      <button id="b-k2" title="voisinage : ajouter les voisins des voisins" style="display:none">+ voisins des voisins</button>
-      <button id="b-read" title="lire comment ça marche (vue locale)">lire</button>
-      <button id="b-map" title="revenir à la carte" style="display:none">carte</button>
-      <button id="b-fit" title="tout voir, même petit">tout voir</button>
+      <span class="seg"><button id="b-back" title="retour (Échap)">← retour</button><button id="b-top" title="vue d'ensemble">ensemble</button></span>
+      <span class="seg"><button id="b-map" class="on" title="la carte : les boîtes et leurs liens">carte</button><button id="b-read" title="lire comment ça marche (vue locale)">lire</button></span>
+      <span class="seg" id="g-depth" title="niveaux montrés dans chaque boîte ; entrer dans une boîte en retire un"><span class="lab">niveaux</span><input id="r-depth" type="range" min="2" max="5" value="2"><span class="lab val" id="v-depth">2</span></span>
+      <span class="seg"><button id="b-k2" title="voisinage : ajouter les voisins des voisins">voisins des voisins</button></span>
+      <span class="seg"><button id="b-fit" title="tout voir, même petit">tout voir</button></span>
     </div>
     <div id="hint">clic : détails · double-clic : entrer / voisinage · Échap : retour</div>
   </div>
@@ -44,6 +43,10 @@
 
 <script id="core">
 /*__CORE__*/
+</script>
+
+<script id="layout">
+/*__LAYOUT__*/
 </script>
 
 <script id="flowcore">

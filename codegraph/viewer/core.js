@@ -63,37 +63,81 @@ const CG = (function (D) {
     while (CL[cid] && CL[cid].children.length === 1 && CL[cid].files.length === 0) cid = CL[cid].children[0];
     return cid;
   }
-  const stems = K => K.central.slice(0, 2).map(f => base(f).replace(/\.py$/, "")).join(", ");
-  const leafLabel = K => `${shortLabel(K.name, 40)}\n${K.n} fichier${K.n > 1 ? "s" : ""} · ${(K.lines / 1000).toFixed(1)} k lignes\n${stems(K)}`;
+  // une boîte, à tous les niveaux : son nom, rien d'autre (sur deux lignes au plus)
+  function wrap(s, n = 24) {
+    const out = [""];
+    for (const w of String(s).split(" ")) {
+      const last = out[out.length - 1];
+      if (last && (last + " " + w).length > n) out.push(w); else out[out.length - 1] = last ? last + " " + w : w;
+    }
+    return out.length > 2 ? out[0] + "\n" + shortLabel(out.slice(1).join(" "), n) : out.join("\n");
+  }
+  const leafLabel = K => wrap(K.name);
 
-  function clusterView(cid0, capExt = 8) {
+  const fileOf = id => id.startsWith("F:") ? id.slice(2) : under[id.slice(2)][0];   // un fichier sous la case
+  // ordre de lecture d'une grille : partir de la case la plus liée, puis prendre chaque fois la plus liée aux deux
+  // dernières posées (voisines dans la grille), à défaut l'ordre d'origine
+  function seriate(ids, W) {
+    const left = ids.slice(), out = [];
+    const tot = id => ids.reduce((s, o) => s + W(id, o), 0);
+    let cur = left.reduce((b, id) => tot(id) > tot(b) ? id : b, left[0]);
+    while (left.length) {
+      left.splice(left.indexOf(cur), 1); out.push(cur);
+      if (!left.length) break;
+      const last = out.slice(-2), score = id => 2 * W(last[last.length - 1], id) + (last.length > 1 ? W(last[0], id) : 0);
+      cur = left.reduce((b, id) => score(id) > score(b) ? id : b, left[0]);
+    }
+    return out;
+  }
+  function clusterView(cid0, capExt = 8, depth = 2) {      // depth : niveaux montrés sous la boîte (2 par défaut)
     const cid = descend(cid0);
     const K = CL[cid], nodes = [], edges = [];
     const d0 = depthOf(cid), myPath = pathOf(cid);
     const rep = {};
-    const fileLeaf = (f, parent) => {
+    const lv = {}, par = {};                       // niveau de chaque case (1 = boîte du premier niveau) et parent
+    const put = (n, lvl) => { nodes.push(n); lv[n.id] = lvl; par[n.id] = n.parent; };
+    const fileLeaf = (f, parent, lvl) => {
       const F = D.files[f];
-      nodes.push(node("F:" + f, base(f) + (F.titre ? "\n" + shortLabel(F.titre, 34) : ""),
-                      { kind: "file", parent, color: color[F.g], ref: f, heat: F.health.score }));
+      put(node("F:" + f, base(f) + (F.titre ? "\n" + shortLabel(F.titre, 34) : ""),
+               { kind: "file", parent, color: color[F.g], ref: f, heat: F.health.score }), lvl);
       rep[f] = "F:" + f;
     };
-    for (const c of K.children) {
+    const addBox = (c, parent, lvl) => {          // une boîte au niveau lvl : dépliée tant que lvl < depth
       const C = CL[c];
-      nodes.push({ id: "C:" + c, label: `${shortLabel(C.name, 50)}  ·  ${C.n} f.`, kind: "box", parent: null, ref: c, color: clColor(c) });
-      for (const gc of C.children) {
-        nodes.push(node("C:" + gc, leafLabel(CL[gc]), { kind: "cluster", parent: "C:" + c, ref: gc, color: clColor(gc), minW: 130 }));
-        for (const f of under[gc]) rep[f] = "C:" + gc;
+      if (lvl >= depth && parent) {
+        put(node("C:" + c, leafLabel(C), { kind: "cluster", parent, ref: c, color: clColor(c), minW: 130 }), lvl);
+        for (const f of under[c]) rep[f] = "C:" + c;
+        return;
       }
-      for (const f of C.files) fileLeaf(f, "C:" + c);
-    }
-    for (const f of K.files) fileLeaf(f, null);
-    // liens internes, agrégés au niveau visible, élagués (3 plus forts par source, plus les très forts)
+      put({ id: "C:" + c, label: shortLabel(C.name, 50), kind: lvl === 1 ? "box" : "sub", parent, ref: c, color: clColor(c) }, lvl);
+      for (const gc of C.children) addBox(gc, "C:" + c, lvl + 1);
+      for (const f of C.files) fileLeaf(f, "C:" + c, lvl + 1);
+    };
+    for (const c of K.children) addBox(c, null, 1);
+    for (const f of K.files) fileLeaf(f, null, 1);
+    // Liens. Ils vont directement sur la bonne case, sans descendre plus bas que le niveau n-1 (n = niveaux montrés,
+    // au moins 2) : au-delà, le détail n'apparaît qu'au clic. Les traits de boîte à boîte, invisibles, servent à la
+    // mise en page (qui utilise au-dessus ; liées proches, sans lien écartées : voir relax).
+    const L = Math.max(2, depth - 1);
+    const att = id => { while (lv[id] > L) id = par[id]; return id; };
+    const topOf = id => { while (par[id]) id = par[id]; return id; };
     const inside = new Set(under[cid]);
-    const agg = {}, ext = {}, extTot = {};
+    const lnk = {}, det = {}, box = {}, ext = {}, extTot = {}, extTop = {}, wIn = {};
+    const add = (m, k, w) => { m[k] = (m[k] || 0) + w; };
     for (const f of under[cid]) {
       for (const [b, w] of fOut[f] || []) {
-        if (inside.has(b)) { if (rep[b] !== rep[f]) { const k = rep[f] + "|" + rep[b]; agg[k] = (agg[k] || 0) + w; } }
-        else addExt(f, b, w, "o");
+        if (!inside.has(b)) { addExt(f, b, w, "o"); continue; }
+        if (rep[b] === rep[f]) continue;
+        const a1 = att(rep[f]), b1 = att(rep[b]);
+        if (a1 !== b1) add(lnk, a1 + "|" + b1, w);
+        if (a1 !== rep[f] || b1 !== rep[b]) add(det, rep[f] + "|" + rep[b], w);
+        const ta = topOf(rep[f]), tb = topOf(rep[b]);
+        if (ta !== tb) add(box, ta + "|" + tb, w);
+        let x = rep[f], y = rep[b];                // pour ranger les cases : le poids va aux deux sœurs qui les portent
+        while (lv[x] > lv[y]) x = par[x];
+        while (lv[y] > lv[x]) y = par[y];
+        while (par[x] !== par[y]) { x = par[x]; y = par[y]; }
+        if (x !== y) { add(wIn, x + "|" + y, w); add(wIn, y + "|" + x, w); }
       }
       for (const [a, w] of fIn[f] || []) if (!inside.has(a)) addExt(f, a, w, "i");
     }
@@ -101,39 +145,65 @@ const CG = (function (D) {
       const pb = D.files[b].path;
       let l = 0; while (l < pb.length && l < myPath.length && pb[l] === myPath[l]) l++;
       const x = l < pb.length ? "C:" + pb[l] : "F:" + b;
-      const k = rep[f] + "|" + x + "|" + dirn;
-      ext[k] = (ext[k] || 0) + w; extTot[x] = (extTot[x] || 0) + w;
+      add(ext, att(rep[f]) + "|" + x + "|" + dirn, w); add(extTop, topOf(rep[f]) + "|" + x + "|" + dirn, w); add(extTot, x, w);
     }
-    const max = Math.max(1, ...Object.values(agg));
-    const bySrc = {};
-    for (const [k, w] of Object.entries(agg)) { const [a, b] = k.split("|"); (bySrc[a] = bySrc[a] || []).push([b, w]); }
+    const max = Math.max(1, ...Object.values(lnk));
     let hidden = 0;
-    for (const [a, lst] of Object.entries(bySrc)) {
-      lst.sort((x, y) => y[1] - x[1]);
-      lst.forEach(([b, w], i) => {
-        if (i < 3 || w >= 0.3 * max) edges.push({ id: `${a}->${b}`, source: a, target: b, w: 1 + 6 * Math.sqrt(w / max) });
-        else hidden++;
-      });
+    // 3 liens les plus forts par case, plus les très forts
+    const prune = (m, cls, scale) => {
+      const bySrc = {};
+      for (const [k, w] of Object.entries(m)) { const [a, b] = k.split("|"); (bySrc[a] = bySrc[a] || []).push([b, w]); }
+      for (const [a, lst] of Object.entries(bySrc)) {
+        lst.sort((x, y) => y[1] - x[1]);
+        lst.forEach(([b, w], i) => {
+          if (i < 3 || w >= 0.3 * max) edges.push({ id: `${a}->${b}`, source: a, target: b, w: 1 + scale * Math.sqrt(w / max), cls });
+          else if (cls !== "detail") hidden++;
+        });
+      }
+    };
+    // dans une boîte : 3 liens par case ; entre deux boîtes : les 3 plus forts, les autres au clic
+    const inBox = {}, between = {};
+    for (const [k, w] of Object.entries(lnk)) {
+      const [a, b] = k.split("|"), ta = topOf(a), tb = topOf(b);
+      if (ta === tb) inBox[k] = w; else { const p = ta < tb ? ta + "|" + tb : tb + "|" + ta; (between[p] = between[p] || []).push([a, b, w]); }
     }
+    prune(inBox, "", 5);
+    for (const lst of Object.values(between)) {
+      lst.sort((x, y) => y[2] - x[2]);
+      lst.forEach(([a, b, w], i) => edges.push({ id: `${a}->${b}`, source: a, target: b, w: 1 + (i < 3 ? 5 : 3) * Math.sqrt(w / max), cls: i < 3 ? "" : "detail" }));
+    }
+    prune(det, "detail", 3);
+    for (const [k, w] of Object.entries(box))
+      { const [a, b] = k.split("|"); edges.push({ id: `${a}=>${b}`, source: a, target: b, w: Math.sqrt(w / max), cls: "box" }); }
     const keepExt = Object.keys(extTot).sort((x, y) => extTot[y] - extTot[x]).slice(0, capExt);
     hidden += Object.keys(extTot).length - keepExt.length;
     for (const x of keepExt.slice().sort()) {
       const isC = x.startsWith("C:"), id = x.slice(2);
-      const label = isC ? `${shortLabel(CL[id].name, 40)}\n${CL[id].n} f. · hors de l'écran` : base(id);
-      nodes.push(node("X" + x, label, { kind: isC ? "extgroup" : "extfile", parent: null, ref: id, color: isC ? clColor(id) : color[D.files[id].g] }));
+      const label = isC ? `${wrap(CL[id].name)}\nhors de l'écran` : base(id);
+      put(node("X" + x, label, { kind: isC ? "extgroup" : "extfile", parent: null, ref: id, color: isC ? clColor(id) : color[D.files[id].g] }), 1);
     }
     const keepSet = new Set(keepExt);
+    for (const [k, w] of Object.entries(extTop)) {
+      const [t, x, d] = k.split("|"); if (!keepSet.has(x)) continue;
+      const [s, e] = d === "o" ? [t, "X" + x] : ["X" + x, t];
+      edges.push({ id: `${s}=>${e}`, source: s, target: e, w: Math.sqrt(w / max), cls: "box" });
+    }
     const extBy = {};
     for (const [k, w] of Object.entries(ext)) { const [r, x, d] = k.split("|"); if (keepSet.has(x)) (extBy[r] = extBy[r] || []).push([x, d, w]); }
     for (const [r, lst] of Object.entries(extBy)) {
       lst.sort((p, q) => q[2] - p[2]);
       lst.forEach(([x, d, w], i) => {
         if (i >= 2) { hidden++; return; }
-        if (d === "o") edges.push({ id: `${r}->X${x}`, source: r, target: "X" + x, w: 1 + 3 * Math.sqrt(w / max), cls: "ext" });
-        else edges.push({ id: `X${x}->${r}`, source: "X" + x, target: r, w: 1 + 3 * Math.sqrt(w / max), cls: "ext" });
+        const [s, e] = d === "o" ? [r, "X" + x] : ["X" + x, r];
+        edges.push({ id: `${s}->${e}`, source: s, target: e, w: 1 + 3 * Math.sqrt(w / max), cls: "ext" });
       });
     }
-    return { nodes, edges, hidden, cid };
+    // dans chaque boîte, les cases liées côte à côte (la grille se remplit dans l'ordre)
+    const order = {}, byParent = {};
+    nodes.forEach((n, i) => { order[n.id] = i; (byParent[n.parent || ""] = byParent[n.parent || ""] || []).push(n.id); });
+    for (const ids of Object.values(byParent)) seriate(ids, (a, b) => wIn[a + "|" + b] || 0).forEach((id, i) => order[id] = order[ids[0]] + i / 1000);
+    nodes.sort((p, q) => order[p.id] - order[q.id]);
+    return { nodes, edges, hidden, cid, mode: "boxes" };
   }
 
   function fileView(f, cap = 16) {
@@ -241,6 +311,7 @@ const CG = (function (D) {
   // deux mises en page, une seule allure :
   //   « pack »    vues d'ensemble, de groupe, de fichier : boîtes rangées en grille compacte aux proportions de
   //               l'écran (rectpacking), dans l'ordre stable des identifiants ; les liens sont dessinés par-dessus
+  //   « boîtes »  vue d'une boîte : la grille, cases liées côte à côte, puis relâchée (relax) : liées proches
   //   « couches » voisinage : appelants à gauche, appelés à droite (layered), voisins dans la boîte de leur groupe
   function toElk(spec, aspect = 1.5) {
     fixEmptyParents(spec.nodes);

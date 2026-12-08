@@ -355,6 +355,10 @@ class Extractor:
         # artefacts : motif de fichier de données cité (log_{tag}.json -> log_*.json), relie producteurs et lecteurs
         self.artifacts: dict[str, set] = defaultdict(set)
         for f in self.files.values():
+            # docstrings de fonctions et classes : des exemples. Celle du module dit ce que le script lit : gardée.
+            docs = {id(x.body[0].value) for x in ast.walk(f.tree)
+                    if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and x.body and isinstance(x.body[0], ast.Expr) and isinstance(x.body[0].value, ast.Constant)}
             for n in ast.walk(f.tree):
                 if not (isinstance(n, ast.Constant) and isinstance(n.value, str)):
                     continue
@@ -368,7 +372,7 @@ class Extractor:
                     tgt = self._runs_target(f, m.group(0))
                     if tgt and tgt != f.rel:
                         self.edges[(f.rel, tgt, "mentions")] += 1
-                for m in ARTIFACT.finditer(s):
+                for m in (() if id(n) in docs else ARTIFACT.finditer(s)):
                     pat = _artifact_pattern(m.group(0))
                     if pat:
                         self.artifacts[pat].add(f.rel)
