@@ -16,6 +16,9 @@
       { selector: "node[kind='cluster']", style: { "background-opacity": 0.28, "border-width": 2, "font-size": 12 } },
       { selector: "node[kind='center']", style: { "background-opacity": 0.55, "border-width": 3, "font-weight": 600 } },
       { selector: "node[kind='extgroup'], node[kind='extfile']", style: { "background-opacity": 0.08, "border-style": "dashed" } },
+      // rôle dans l'écran : foncé utilise les autres, clair (socle) est utilisé ; un seul réglage, l'intensité
+      { selector: "node[role='haut']", style: { "background-opacity": 0.42, "border-width": 2 } },
+      { selector: "node[role='socle']", style: { "background-opacity": 0.06, "border-opacity": 0.55, "color": "#6b7280" } },
       { selector: "node[kind='file'][heat >= 2]", style: { "border-width": 2, "border-color": "#d97706" } },
       { selector: ":parent", style: { "text-valign": "top", "text-halign": "center", "text-margin-y": -4, "background-color": "#f0f0ec",
           "background-opacity": 0.6, "border-color": "#cfcfc8", "border-width": 1, "font-size": 11, "color": "#667085", "padding": 8 } },
@@ -23,10 +26,12 @@
           "border-color": "data(color)", "border-width": 1.5, "color": "#3b4250" } },
       { selector: "node[kind='extbox']:parent", style: { "background-color": "data(color)", "background-opacity": 0.06, "border-color": "data(color)", "border-style": "dashed" } },
       { selector: "node[kind='class']:parent", style: { "background-color": "#fff", "border-color": "#9aa3b2", "color": "#3b4250", "font-weight": 600 } },
-      { selector: "edge", style: { "width": "data(w)", "line-color": "#9aa3b2", "target-arrow-color": "#9aa3b2", "target-arrow-shape": "triangle",
-          "arrow-scale": 0.7, "curve-style": "bezier", "opacity": 0.65, "z-compound-depth": "top" } },
+      { selector: "edge", style: { "events": "no", "width": "data(w)", "line-color": "#9aa3b2", "target-arrow-color": "#9aa3b2", "target-arrow-shape": "triangle",
+          "arrow-scale": 1.15, "curve-style": "bezier", "opacity": 0.65, "z-compound-depth": "top" } },
       { selector: "edge.ext", style: { "line-style": "dashed", "opacity": 0.45 } },
-      { selector: "edge.box", style: { "display": "none" } },          // pour la mise en page seulement
+      { selector: "edge.pair", style: { "control-point-step-size": 9 } },          // aller et retour : deux traits serrés
+      { selector: "edge.box, edge.tosocle", style: { "display": "none" } },
+      { selector: "edge.tosocle.on", style: { "display": "element", "line-color": "#2f6feb", "target-arrow-color": "#2f6feb", "opacity": 0.85 } },
       { selector: "edge.detail", style: { "display": "none" } },
       { selector: "edge.detail.on", style: { "display": "element", "line-color": "#2f6feb", "target-arrow-color": "#2f6feb", "opacity": 0.85 } },
       { selector: "edge.text", style: { "line-style": "dotted", "line-color": "#b07aa1", "target-arrow-shape": "none", "opacity": 0.7 } },
@@ -51,8 +56,7 @@
       cy.elements().remove();
       cy.add(spec.nodes.map(n => ({ group: "nodes", data: Object.assign({}, n, { parent: n.parent || undefined, color: n.color || "#9aa3b2" }),
                                     position: pos[n.id] })));
-      const ids = new Set(spec.nodes.map(n => n.id));
-      cy.add(spec.edges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ group: "edges", data: e, classes: e.cls || "" })));
+      cy.add(CG.drawEdges(spec).map(e => ({ group: "edges", data: e, classes: e.cls || "" })));
     });
     fitReadable();
     $("#busy").style.display = "none";
@@ -80,7 +84,7 @@
       crumbs(); UI.renderFlow(arg);
       if (arg in D.clusters) showCluster(arg); else if (arg in D.files) showFile(arg); else showSymbol(arg);
       $("#hint").textContent = "clic sur un nom : le déplier — Échap : retour";
-      side();
+      side(); toUrl();
       return;
     }
     $("#flow").style.display = "none";
@@ -98,7 +102,7 @@
     const base = view === "ego" ? "à gauche ce qui l'utilise, à droite ce qu'il utilise ; pointillés violets : proches par le texte · Échap : retour"
                                 : "clic : détails · double-clic : entrer dans la boîte · Échap : retour";
     $("#hint").textContent = spec.hidden ? `${spec.hidden} lien(s) plus faibles masqués · ${base}` : base;
-    side();
+    side(); toUrl();
   }
   // barre : carte / lire dit où l'on est ; les réglages propres à une vue sont à la fin (ils ne poussent rien)
   function tools(view) {
@@ -106,6 +110,23 @@
     $("#g-depth").style.display = view === "cluster" ? "" : "none";
     $("#b-k2").parentNode.style.display = view === "ego" ? "" : "none";
     $("#b-fit").parentNode.style.display = view === "flow" ? "none" : "";
+    $("#legend").style.display = view === "flow" ? "none" : "";
+    $("#legend").classList.toggle("ego", view === "ego");
+  }
+  // l'adresse de la page dit où l'on est : recharger la page y ramène
+  function toUrl() {
+    const q = new URLSearchParams({ v: cur.view, a: cur.arg || "root" });
+    if (cur.view === "cluster") q.set("n", depth);
+    if (cur.view === "ego" && k2) q.set("k", 2);
+    try { history.replaceState(null, "", "#" + q); } catch (err) { /* page sans adresse modifiable */ }
+  }
+  function fromUrl() {
+    const q = new URLSearchParams(location.hash.slice(1)), v = q.get("v"), a = q.get("a");
+    const known = a && (a in D.clusters || a in D.files || a in D.symbols);
+    if (!known || !["cluster", "file", "ego", "flow"].includes(v)) return ["cluster", "root"];
+    if (q.get("n")) depth = Math.max(2, Math.min(5, +q.get("n") || 2));
+    k2 = q.get("k") === "2";
+    return [v, a];
   }
   function back() { if (hist.length) { const h = hist.pop(); go(h.view, h.arg, false); } }
 
@@ -323,8 +344,8 @@
     pop(e.target);
     const d = e.target.data();
     cy.elements().removeClass("faded");
-    cy.edges(".detail").removeClass("on");          // les liens case à case de ce qu'on a cliqué
-    e.target.union(e.target.descendants()).connectedEdges(".detail").addClass("on");
+    cy.edges(".detail, .tosocle").removeClass("on");          // les liens case à case de ce qu'on a cliqué
+    e.target.union(e.target.descendants()).connectedEdges(".detail, .tosocle").addClass("on");
     const nb = e.target.closedNeighborhood().union(e.target.ancestors()).union(e.target.descendants());
     cy.elements().not(nb).not(nb.ancestors()).addClass("faded");
     document.querySelectorAll("#list .row.sel").forEach(r => r.classList.remove("sel"));
@@ -335,7 +356,7 @@
     else if (d.ref in D.files) showFile(d.ref);
     else showSymbol(d.ref);
   });
-  cy.on("tap", e => { if (e.target === cy) { cy.elements().removeClass("faded"); cy.edges(".detail").removeClass("on"); unpop(); } });
+  cy.on("tap", e => { if (e.target === cy) { cy.elements().removeClass("faded"); cy.edges(".detail, .tosocle").removeClass("on"); unpop(); } });
   cy.on("mouseover", "node", e => {
     const r = e.target.data("ref"); if (!r) return;
     const row = document.querySelector(`#list .row[data-ref="${CSS.escape(r)}"]`); if (row) row.classList.add("sel");
@@ -352,5 +373,42 @@
     else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "flow", d.ref);   // un fichier : sa lecture (schéma, déroulés)
     else go("flow", d.ref);
   });
-  go("cluster", "root", false);
+  // réglages gardés d'une visite à l'autre (si le navigateur le permet)
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (err) { return null; } }
+  // panneaux de gauche et de droite : on peut les fermer pour agrandir la carte (le choix est gardé)
+  const panes = { left: "noleft", right: "noright" };
+  const setPane = (k, show, redraw = true) => {
+    $("#app").classList.toggle(panes[k], !show); $("#b-" + k).classList.toggle("on", show);
+    store("cg.pane." + k, show ? "1" : "0");
+    if (!redraw) return;
+    cy.resize(); if (window.__fcy) window.__fcy.resize();
+    if (!cur || cur.view !== "flow") fitReadable();
+  };
+  for (const k of Object.keys(panes)) {
+    setPane(k, store("cg.pane." + k) !== "0", false);
+    $("#b-" + k).onclick = () => setPane(k, $("#app").classList.contains(panes[k]));
+  }
+  // légende des liens, repliable (le choix est gardé)
+  const line = (o = {}) => `<svg width="38" height="12"><line x1="2" y1="6" x2="29" y2="6" stroke="${o.c || "#9aa3b2"}" stroke-width="${o.w || 2}"` +
+    `${o.dash ? ` stroke-dasharray="${o.dash}"` : ""}/>${o.noArrow ? "" : `<path d="M28 1.5 L37 6 L28 10.5 z" fill="${o.c || "#9aa3b2"}"/>`}</svg>`;
+  const pair = `<svg width="38" height="12"><line x1="2" y1="3" x2="29" y2="3" stroke="#9aa3b2" stroke-width="3"/><path d="M28 0 L37 3 L28 6 z" fill="#9aa3b2"/>` +
+    `<line x1="9" y1="9.5" x2="36" y2="9.5" stroke="#9aa3b2" stroke-width="1"/><path d="M10 7 L2 9.5 L10 12 z" fill="#9aa3b2"/></svg>`;
+  const sq = (op, bw, bo = 1) => `<span class="sq" style="background:rgba(78,121,167,${op});border:${bw}px solid rgba(78,121,167,${bo})"></span>`;
+  $("#leg-body").innerHTML = [
+    [line({ w: 1 }) + line({ w: 4 }), "utilise (plus épais : plus souvent)"],
+    [pair, "s'utilisent l'un l'autre (un trait par sens)"],
+    [line({ dash: "4 3" }), "vers une boîte hors de l'écran"],
+    [line({ c: "#2f6feb" }), "liens de la case cliquée"],
+    [sq(0.42, 2) + sq(0.18, 1) + sq(0.06, 1, 0.55), "utilise · les deux · est utilisé"],
+    ["", "<span class='mute'>un fichier socle (clair) : ses liens au clic</span>"],
+    [sq(0.18, 2).replace(/border:[^"]*/, "border:2px solid #d97706"), "fichier à revoir"],
+    [line({ c: "#b07aa1", dash: "1.5 3", noArrow: 1 }), "proches par le texte", "ego"],
+  ].map(([k, t, c]) => `<div class="li ${c || ""}"><span class="k">${k}</span>${t}</div>`).join("");
+  const setLeg = show => { $("#legend").classList.toggle("closed", !show); store("cg.legend", show ? "1" : "0"); };
+  setLeg(store("cg.legend") !== "0");
+  $("#b-leg").onclick = () => setLeg($("#legend").classList.contains("closed"));
+
+  const [v0, a0] = fromUrl();
+  setDepth(depth); $("#b-k2").classList.toggle("on", k2);
+  go(v0, a0, false);
 })();

@@ -107,7 +107,7 @@
     { selector: "node[kind='entry']", style: { "border-width": 2.5, "font-weight": 600 } },
     { selector: "node[kind='fam']", style: { "border-style": "dashed", "background-opacity": 0.06 } },
     { selector: "node[kind='center']", style: { "border-width": 3, "border-color": "#2f6feb", "background-opacity": 0.35 } },
-    { selector: "edge", style: { "width": 1.3, "line-color": "#8b93a1", "target-arrow-color": "#8b93a1", "target-arrow-shape": "triangle",
+    { selector: "edge", style: { "events": "no", "width": 1.3, "line-color": "#8b93a1", "target-arrow-color": "#8b93a1", "target-arrow-shape": "triangle",
         "arrow-scale": 0.8, "curve-style": "bezier", "label": "data(n)", "font-size": 10, "color": "#3b4250",
         "text-background-color": "#fff", "text-background-opacity": 1, "text-background-padding": 1 } },
     { selector: "edge[raw]", style: { "width": "data(w)" } },

@@ -10,8 +10,19 @@ Object.assign(CG, (function () {
     const parOf = {}; spec.nodes.forEach(n => parOf[n.id] = n.parent || null);
     const chain = id => { const c = [id]; while (parOf[id]) { id = parOf[id]; c.push(id); } return c; };
     const W = {};
+    // les poids de tous les liens réels (pas seulement ceux qu'on dessine) : une boîte se range pareil, qu'on la
+    // regarde de l'intérieur ou du niveau au-dessus
+    if (spec.wIn) {
+      for (const [k, w] of Object.entries(spec.wIn)) {
+        const [a, b] = k.split("|");
+        if (!(a < b) || !(a in parOf)) continue;
+        const m = W[parOf[a] || ""] = W[parOf[a] || ""] || {};
+        m[k] = (m[k] || 0) + w;
+      }
+    }
     for (const e of spec.edges) {
       if (e.cls === "detail" || !(e.source in parOf) || !(e.target in parOf)) continue;
+      if (spec.wIn && !e.source.startsWith("X") && !e.target.startsWith("X")) continue;   // déjà comptés
       const ca = chain(e.source), cb = chain(e.target), sb = new Set(cb);
       const i = ca.findIndex(x => sb.has(x)), lca = i < 0 ? "" : ca[i];
       const a = i < 0 ? ca[ca.length - 1] : ca[i - 1], b = i < 0 ? cb[cb.length - 1] : cb[cb.indexOf(lca) - 1];
@@ -28,24 +39,46 @@ Object.assign(CG, (function () {
   //     lien + distance aux bouts extérieurs ; les colonnes prennent la largeur de leur plus grande case (alignement) ;
   //  2) léger relâchement : les cases liées se rapprochent (NEAR), celles sans lien gardent un écart (FAR) ;
   //  3) aucun chevauchement, à coup sûr.
+  // L'intérieur d'un rectangle ne bouge pas pour ses liens vers l'extérieur : on choisit seulement son orientation
+  // (tel quel, retourné gauche-droite, haut-bas, ou les deux) pour tourner chaque case du côté de ses partenaires.
+  function orient(T, A, O) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of T) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + n.width); y1 = Math.max(y1, n.y + n.height); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const P = T.map(n => ({ x: n.x + n.width / 2, y: n.y + n.height / 2, w: n.width, h: n.height }));
+    const size = P.reduce((s, p) => s + (p.w + p.h) / 2, 0) / P.length;
+    let best = null;
+    for (const [fx, fy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const Q = P.map(p => ({ x: cx + fx * (p.x - cx), y: cy + fy * (p.y - cy), w: p.w, h: p.h }));
+      let c = 0;
+      for (const [i, x, y, w] of A) {
+        c += w * Math.hypot(Q[i].x - x, Q[i].y - y);
+        for (let k = 0; k < Q.length; k++) if (k !== i) c += w * O.cross * size * hits(Q[i], { x, y }, Q[k]);
+      }
+      if (!best || c < best[0] - 1e-6) best = [c, fx, fy];
+    }
+    const [, fx, fy] = best;
+    T.forEach((n, i) => { n.x = cx + fx * (P[i].x - cx) - n.width / 2; n.y = cy + fy * (P[i].y - cy) - n.height / 2; });
+  }
+  function hits(a, b, c) {                          // le trait a-b passe-t-il dans la case c ?
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy; if (L2 < 1) return 0;
+    const t = ((c.x - a.x) * dx + (c.y - a.y) * dy) / L2; if (t <= 0 || t >= 1) return 0;
+    const L = Math.sqrt(L2), nx = -dy / L, ny = dx / L;
+    return Math.abs((c.x - a.x) * nx + (c.y - a.y) * ny) < Math.abs(nx) * c.w / 2 + Math.abs(ny) * c.h / 2 ? 1 : 0;
+  }
   function relaxSiblings(T, W, NEAR, FAR, O, A = [], ITER = 120) {
     if (!T.length) return;
     const k = T.length;
     const LAB = 22;                                  // le titre d'un rectangle est dessiné au-dessus de son cadre
     const P = T.map(n => { const l = n.children && n.children.length ? LAB : 0;
       return { x: n.x + n.width / 2, y: n.y - l + (n.height + l) / 2, w: n.width, h: n.height + l, l }; });
+    if (P.some(p => p.l)) { NEAR = Math.max(NEAR, O.nearBox); FAR = Math.max(FAR, O.farBox); }   // entre rectangles : place pour les liens
     const ix = {}; T.forEach((n, i) => ix[n.id] = i);
     const pairs = Object.entries(W || {}).map(([key, w]) => { const [a, b] = key.split("|"); return [ix[a], ix[b], w]; })
                                          .filter(([i, j]) => i != null && j != null);
     const linked = new Set(pairs.map(([i, j]) => Math.min(i, j) + "|" + Math.max(i, j)));
     const maxW = Math.max(1e-9, ...pairs.map(p => p[2]), ...A.map(a => a[3]));
     const gap = (a, b) => [Math.abs(b.x - a.x) - (a.w + b.w) / 2, Math.abs(b.y - a.y) - (a.h + b.h) / 2];
-    const hits = (a, b, c) => {                     // le trait a-b passe-t-il dans la case c ?
-      const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy; if (L2 < 1) return 0;
-      const t = ((c.x - a.x) * dx + (c.y - a.y) * dy) / L2; if (t <= 0 || t >= 1) return 0;
-      const L = Math.sqrt(L2), nx = -dy / L, ny = dx / L;
-      return Math.abs((c.x - a.x) * nx + (c.y - a.y) * ny) < Math.abs(nx) * c.w / 2 + Math.abs(ny) * c.h / 2 ? 1 : 0;
-    };
     const size = P.reduce((s, p) => s + (p.w + p.h) / 2, 0) / k;
     const cost = Q => {
       let c = 0;
@@ -69,8 +102,9 @@ Object.assign(CG, (function () {
         if (d < best) { best = d; cols = c; }
       }
       const rows = Math.ceil(k / cols), S = cols * rows;
-      // place de chaque case : on part de l'ordre actuel (lecture de la grille d'ELK, cases liées voisines)
-      const order = P.map((p, i) => i).sort((a, b) => (P[a].y - P[b].y) || (P[a].x - P[b].x));
+      // place de chaque case : on part de l'ordre de la vue (cases liées voisines), le même qu'on soit dans la boîte
+      // ou au-dessus : l'intérieur d'une boîte est dessiné pareil aux deux niveaux
+      const order = P.map((p, i) => i);
       const slot = new Array(k);
       order.forEach((i, s) => slot[i] = s);
       const cellW = mw + FAR, cellH = 2 * mh + FAR;          // les rangées plus espacées : place pour les liens
@@ -177,7 +211,7 @@ Object.assign(CG, (function () {
     }
   }
   function relax(laid, spec, O = {}) {                // même règle à tous les niveaux, écran compris
-    O = Object.assign({ near: 14, far: 40, pull: 0.12, aspect: 1.6, cross: 1, swap: true }, O);
+    O = Object.assign({ near: 14, far: 40, nearBox: 44, farBox: 60, pull: 0.12, aspect: 1.6, cross: 1, swap: true }, O);
     const W = siblingWeights(spec);
     const fit = (n, isRoot) => {                    // le rectangle prend la taille de son contenu
       const T = n.children || [];
@@ -220,7 +254,7 @@ Object.assign(CG, (function () {
           if (i === undefined || childOf(t) !== undefined || !abs[t]) continue;
           A.push([i, abs[t][0] + abs[t][2] / 2 - ox, abs[t][1] + abs[t][3] / 2 - oy, e.w || 1]);
         }
-        if (A.length) relaxSiblings(T, W[n.id], O.near, O.far, O, A, 0);
+        if (A.length) orient(T, A, O);
         fit(n, false);
       }
       for (const c of T) down(c, false);

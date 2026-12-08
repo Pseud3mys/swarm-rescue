@@ -89,6 +89,8 @@ const CG = (function (D) {
     }
     return out;
   }
+  const boxSize = box;                                      // (clusterView a sa propre variable box)
+  const SOCLE_USERS = 3;                                     // un socle utilisé par au moins 3 cases : liens entrants au survol
   function clusterView(cid0, capExt = 8, depth = 2) {      // depth : niveaux montrés sous la boîte (2 par défaut)
     const cid = descend(cid0);
     const K = CL[cid], nodes = [], edges = [];
@@ -198,12 +200,28 @@ const CG = (function (D) {
         edges.push({ id: `${s}->${e}`, source: s, target: e, w: 1 + 3 * Math.sqrt(w / max), cls: "ext" });
       });
     }
+    // Rôle de chaque fichier dans cet écran, d'après tous ses liens (même non tracés) : « haut » utilise surtout,
+    // « socle » est surtout utilisé, « cœur » les deux. Un socle dit par combien il est utilisé. Seuls les fichiers :
+    // un fichier utilisé partout est un outil (il peut s'effacer) ; une boîte utilisée partout est le sujet même.
+    const io = {}, users = {};
+    const bump = (id, k, w) => { (io[id] = io[id] || [0, 0])[k] += w; };
+    const used = (id, by) => (users[id] = users[id] || new Set()).add(by);
+    for (const [k, w] of Object.entries(lnk)) { const [a, b] = k.split("|"); bump(a, 1, w); bump(b, 0, w); used(b, a); }
+    for (const [k, w] of Object.entries(ext)) { const [r, x, d] = k.split("|"); bump(r, d === "o" ? 1 : 0, w); if (d === "i") used(r, x); }
+    const isParent = new Set(nodes.map(n => n.parent).filter(Boolean));
+    for (const n of nodes) {
+      if (n.kind !== "file" || !io[n.id]) continue;
+      const [i, o] = io[n.id], r = i / (i + o);
+      n.role = r > 0.75 ? "socle" : r < 0.25 ? "haut" : "cœur";
+      const u = users[n.id] ? users[n.id].size : 0;
+      if (n.role === "socle" && u >= SOCLE_USERS) { n.users = u; n.label += `\nutilisé par ${u}`; Object.assign(n, boxSize(n.label, n.minW)); }
+    }
     // dans chaque boîte, les cases liées côte à côte (la grille se remplit dans l'ordre)
     const order = {}, byParent = {};
     nodes.forEach((n, i) => { order[n.id] = i; (byParent[n.parent || ""] = byParent[n.parent || ""] || []).push(n.id); });
     for (const ids of Object.values(byParent)) seriate(ids, (a, b) => wIn[a + "|" + b] || 0).forEach((id, i) => order[id] = order[ids[0]] + i / 1000);
     nodes.sort((p, q) => order[p.id] - order[q.id]);
-    return { nodes, edges, hidden, cid, mode: "boxes" };
+    return { nodes, edges, hidden, cid, mode: "boxes", wIn };
   }
 
   function fileView(f, cap = 16) {
@@ -357,6 +375,21 @@ const CG = (function (D) {
     return pos;
   }
 
-  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions, node,
+  // Les traits tels qu'on les dessine (la mise en page, elle, voit tous les liens) : deux cases qui s'utilisent l'une
+  // l'autre ont deux traits côte à côte, chacun de son épaisseur ; les liens qui entrent dans un socle n'apparaissent
+  // qu'au survol.
+  function drawEdges(spec) {
+    const ids = new Set(spec.nodes.map(n => n.id)), socle = new Set(spec.nodes.filter(n => n.users).map(n => n.id));
+    const es = spec.edges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => Object.assign({}, e));
+    const shown = e => e.cls === "" || e.cls === "ext", key = new Set();
+    for (const e of es) if (shown(e)) key.add(e.source + "|" + e.target);
+    return es.map(e => {
+      if (shown(e) && key.has(e.target + "|" + e.source)) e.cls = (e.cls + " pair").trim();
+      else if (shown(e) && socle.has(e.target)) e.cls = (e.cls + " tosocle").trim();
+      return e;
+    });
+  }
+
+  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, drawEdges, descend, pathOf, under, fileView, egoView, toElk, positions, node, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions, node,
            base, dir, fileOfNode, symLabel, groupIds, archIds, gnum };
 })(DATA);
