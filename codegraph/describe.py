@@ -107,8 +107,10 @@ def stem(path: str) -> str:
 # =====================================================================================================================
 class Describer:
     def __init__(self, model: dict, sources: dict | None = None, cache: dict | None = None,
-                 scope: str | None = None):
+                 scope: str | None = None, strict: bool = False):
         self.m, self.C, self.F, self.S = model, model["clusters"], model["files"], model["symbols"]
+        self.strict = strict          # True : toute variation du contexte fait redemander (sinon : contenu propre)
+        self._keys: dict = {}
         self.sources = dict(sources or {})
         self.cache: dict = cache if cache is not None else {}
         self._text, self._ast = {}, {}
@@ -263,9 +265,39 @@ class Describer:
             self._memo[jid] = sha(self.render(jid, extras=False))
         return self._memo[jid]
 
+    def key(self, jid: str) -> str:
+        """Empreinte du contenu propre de la tâche, insensible au voisinage : code de la fonction ou de la classe
+        (sans lignes vides ni décalage), texte du fichier, composition de la boîte (ses fichiers, ses sous-boîtes).
+        Si elle n'a pas bougé depuis la dernière réponse, on garde la réponse même si le contexte a changé
+        (numéros de ligne, résumés voisins, liens) : seul ce qui a vraiment changé est redemandé."""
+        if jid in self._keys:
+            return self._keys[jid]
+        j = self.jobs[jid]
+        k, ref = j["k"], j["ref"]
+        if k in "sc":
+            s = self.S[ref]
+            lines = self.source(s["f"])[s["l"] - 1: s["e"]]
+        elif k == "f":
+            lines = self.source(ref)
+        else:
+            lines = [json.dumps([sorted(self.under[ref]), sorted(self.C[ref]["files"]),
+                                 {x: sorted(self.under[x]) for x in self.C[ref]["children"]}])]
+        self._keys[jid] = sha("\n".join(x.strip() for x in lines if x.strip()))
+        return self._keys[jid]
+
     def done(self, jid: str) -> bool:
         e = self.cache.get(jid)
-        return bool(e and "out" in e and e.get("h") == self.hash(jid))
+        if not (e and "out" in e):
+            return False
+        if e.get("h") == self.hash(jid):
+            return True
+        return (not self.strict and e.get("by") != "repli" and e.get("k") is not None
+                and e["k"] == self.key(jid))
+
+    def kept(self) -> list[str]:
+        """Tâches gardées par l'empreinte de contenu alors que leur contexte a changé."""
+        return [j for j in self.jobs if self.in_scope(j) and self.done(j)
+                and self.cache[j].get("h") != self.hash(j)]
 
     def ready(self) -> list[str]:
         return [j for j in self.jobs if self.in_scope(j) and not self.done(j)
@@ -608,7 +640,7 @@ class Describer:
             h = self.hash(jid)
             if clean is not None:
                 prev = e.get("out")
-                self.cache[jid] = {"h": h, "out": clean, "by": by}
+                self.cache[jid] = {"h": h, "k": self.key(jid), "out": clean, "by": by}
                 if self.jobs[jid]["k"] == "b":            # contenu nommé : le nom suit les fichiers, pas l'identifiant
                     cid = self.jobs[jid]["ref"]
                     self.cache[jid]["own"] = sorted(self.under[cid])
@@ -674,7 +706,8 @@ class Describer:
                    for j in ids if not self.done(j))
         skipped = sum(1 for s in self.S if self.S[s]["k"] != "class" and "s:" + s not in self.jobs
                       and (self.scope is None or self.S[s]["f"] in {self.jobs[j]["ref"] for j in ids if j.startswith("f:")}))
-        return {"tâches": dict(by), "faites": dict(done), "prêtes": len(rdy), "symboles sans tâche": skipped,
+        return {"tâches": dict(by), "faites": dict(done), "gardées (contenu identique, contexte changé)": len(self.kept()),
+                "prêtes": len(rdy), "symboles sans tâche": skipped,
                 "jetons restants (entrée, sans les consignes)": tin, "jetons restants (sortie, estim.)": tout,
                 "paquets du tour prêt": len(self.packs(rdy)) if rdy else 0}
 
@@ -873,6 +906,42 @@ def load_cache(path: Path | None = None) -> dict:
     return json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
 
 
+PRICE_IN, PRICE_OUT = 0.10, 0.50            # $ par million de jetons (Haiku 5.5), pour l'équivalent API
+
+
+def git_head() -> str:
+    import subprocess
+    try:
+        h = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout
+        return h.strip() + ("+" if dirty.strip() else "")
+    except OSError:
+        return "?"
+
+
+def log_round(packs: int, chars_in: int, chars_out: int, stats: dict, out: Path | None = None):
+    """Journal des tours (out/describe/journal.jsonl) : taille réelle des paquets et des réponses, commit du dépôt."""
+    import time
+    out = out or OUT
+    out.mkdir(parents=True, exist_ok=True)
+    rec = {"date": time.strftime("%Y-%m-%d %H:%M"), "commit": git_head(), "paquets": packs,
+           "jetons_entree": round(chars_in / CHARS_PER_TOKEN), "jetons_sortie": round(chars_out / CHARS_PER_TOKEN),
+           "stats": stats}
+    with open(out / "journal.jsonl", "a", encoding="utf8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def journal_cost(out: Path | None = None) -> dict:
+    p = (out or OUT) / "journal.jsonl"
+    if not p.exists():
+        return {}
+    recs = [json.loads(x) for x in p.read_text(encoding="utf8").splitlines() if x.strip()]
+    tin, tout = sum(r["jetons_entree"] for r in recs), sum(r["jetons_sortie"] for r in recs)
+    return {"tours": len(recs), "paquets": sum(r["paquets"] for r in recs), "jetons entrée": tin,
+            "jetons sortie": tout, "équivalent API ($)": round(tin / 1e6 * PRICE_IN + tout / 1e6 * PRICE_OUT, 3),
+            "dernier commit nommé": recs[-1]["commit"]}
+
+
 def save(d: Describer, out: Path | None = None):
     out = out or OUT
     out.mkdir(parents=True, exist_ok=True)
@@ -931,6 +1000,8 @@ def main(argv=None) -> int:
     for n in ("status", "next", "run", "show", "import"):
         p = sub.add_parser(n)
         p.add_argument("--scope", default=None, help="id de boîte (ex. g5) : seulement ce qui est dessous")
+        p.add_argument("--strict", action="store_true",
+                       help="redemander dès que le contexte change (par défaut : seulement si le contenu propre change)")
         if n == "next":
             p.add_argument("--print", action="store_true", help="affiche le premier paquet (à copier dans un chat)")
             p.add_argument("--tokens", type=int, default=PACK_TOKENS)
@@ -943,10 +1014,12 @@ def main(argv=None) -> int:
                            help="fichiers de réponses ; par défaut out/describe/paquets/reponse_*.txt")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf8", errors="replace")
-    d = Describer(load_model(), cache=load_cache(), scope=a.scope)
+    d = Describer(load_model(), cache=load_cache(), scope=a.scope, strict=a.strict)
     if a.cmd == "status":
         for k, v in d.status().items():
             print(f"{k} : {v}")
+        for k, v in journal_cost().items():
+            print(f"journal, {k} : {v}")
     elif a.cmd == "next":
         r = d.ready()
         if not r:
@@ -975,9 +1048,16 @@ def main(argv=None) -> int:
         files = a.files or sorted(pdir.glob("reponse_*.txt"))
         if not files:
             print("aucune réponse trouvée")
+        cin = cout = 0
         for f in files:
-            stats.update(d.ingest(f.read_text(encoding="utf8"), expected=man.get(f.name), by=f.name))
+            txt = f.read_text(encoding="utf8")
+            stats.update(d.ingest(txt, expected=man.get(f.name), by=f.name))
+            pk = f.with_name(f.name.replace("reponse_", "paquet_").replace(".txt", ".md"))
+            cin += len(pk.read_text(encoding="utf8")) if pk.exists() else 0
+            cout += len(txt)
         print(dict(stats))
+        if files:
+            log_round(len(files), cin, cout, dict(stats))
         save(d)
         print(f"reste {len(d.pending())} tâches, {len(d.ready())} prêtes")
     elif a.cmd == "run":

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carte du code</title>
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.35.0/dist/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.12.2/lib/elk.bundled.js"></script>
+<style>
+/*__STYLE__*/
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Carte du code</h1>
+    <div id="crumbs"></div>
+    <div id="meta"></div>
+  </header>
+  <aside><div id="side">
+    <input id="q" type="search" placeholder="chercher un fichier, une classe, une fonction…">
+    <div class="tabs"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button></div>
+    <div id="list"></div>
+  </div></aside>
+  <div id="main">
+    <div id="cy"></div>
+    <div id="busy">mise en page…</div>
+    <div id="pop"></div>
+    <div id="flow"></div>
+    <div id="tools">
+      <button id="b-back" title="retour (Échap)">← retour</button>
+      <button id="b-top" title="vue d'ensemble">ensemble</button>
+      <button id="b-k2" title="voisinage : ajouter les voisins des voisins" style="display:none">+ voisins des voisins</button>
+      <button id="b-read" title="lire comment ça marche (vue locale)">lire</button>
+      <button id="b-map" title="revenir à la carte" style="display:none">carte</button>
+      <button id="b-fit" title="tout voir, même petit">tout voir</button>
+    </div>
+    <div id="hint">clic : détails · double-clic : entrer / voisinage · Échap : retour</div>
+  </div>
+  <aside id="details"></aside>
+</div>
+
+<script id="data">const DATA = /*__DATA__*/null;</script>
+
+<script id="core">
+/*__CORE__*/
+</script>
+
+<script id="flowcore">
+/*__FLOWCORE__*/
+</script>
+
+<script id="ui">
+/*__UI__*/
+</script>
+
+<script id="flowui">
+/*__FLOWUI__*/
+</script>
+</body>
+</html>

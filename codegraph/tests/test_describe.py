@@ -165,6 +165,29 @@ def test_increment_remonte_le_chemin(full, model):
     assert "précédent :" in d3.render("s:" + sid)
 
 
+def test_increment_contenu_identique(full, model):
+    """Le voisinage change (un nouvel appelant), pas le code : la réponse est gardée ; en mode strict, redemandée."""
+    d, _, _ = full
+    sid = _deep_method(model, d)
+    other = next(x for x in model["symbols"] if x != sid and model["symbols"][x]["k"] == "function"
+                 and x not in d.callers[sid])
+    m2 = copy.deepcopy(model)
+    m2["sedges"].append([other, sid, 1, "u"])
+    d2 = D.Describer(m2, cache=copy.deepcopy(d.cache))
+    assert d2.hash("s:" + sid) != d.hash("s:" + sid)          # le contexte a bien changé
+    assert "s:" + sid in d2.kept() and d2.pending() == []
+    d3 = D.Describer(m2, cache=copy.deepcopy(d.cache), strict=True)
+    assert "s:" + sid in d3.pending()
+
+
+def test_journal_et_cout(tmp_path):
+    D.log_round(3, 35000, 3500, {"acceptées": 10}, out=tmp_path)
+    D.log_round(1, 7000, 700, {"acceptées": 2}, out=tmp_path)
+    c = D.journal_cost(tmp_path)
+    assert c["tours"] == 2 and c["paquets"] == 4 and c["jetons entrée"] == 12000 and c["jetons sortie"] == 1200
+    assert c["équivalent API ($)"] == round(12000e-6 * D.PRICE_IN + 1200e-6 * D.PRICE_OUT, 3)
+
+
 def test_lecture_robuste():
     txt = """Bien sûr ! Voici :
 ```json

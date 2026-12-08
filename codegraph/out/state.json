@@ -33,6 +33,7 @@
 "codegraph/query.py": "g7",
 "codegraph/tests/__init__.py": "g7",
 "codegraph/tests/test_describe.py": "g7",
+"codegraph/tests/test_extract.py": "g7",
 "codegraph/v1/agent_graph.py": "g2",
 "codegraph/v1/agent_graph_spec.py": "g2",
 "examples/example_com_disabler.py": "g1",
@@ -368,10 +369,13 @@
 "g7.2"
 ],
 "codegraph/tests/__init__.py": [
-"g7.2"
+"g7.3"
 ],
 "codegraph/tests/test_describe.py": [
 "g7.2"
+],
+"codegraph/tests/test_extract.py": [
+"g7.3"
 ],
 "codegraph/v1/agent_graph.py": [
 "g2.4"
@@ -1408,18 +1412,19 @@
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "92791c5e89b5",
 "TD_slam/make_pdf.py": "9ef5765d2503",
 "codegraph/__init__.py": "da39a3ee5e6b",
-"codegraph/build.py": "c66bcfe68674",
+"codegraph/build.py": "ec5592ce35c8",
 "codegraph/cluster.py": "83d332ae6fb5",
-"codegraph/describe.py": "9e6b47bd741d",
+"codegraph/describe.py": "34292d832585",
 "codegraph/exploration/__init__.py": "da39a3ee5e6b",
 "codegraph/exploration/compare_clustering.py": "2c51cb79f6da",
 "codegraph/exploration/history.py": "40b371f48f70",
 "codegraph/exploration/refile.py": "d6c9f05a6b37",
 "codegraph/extract.py": "ce8071d7718f",
 "codegraph/metrics.py": "11ae0ee4aac8",
-"codegraph/query.py": "ba3c02b7ba95",
+"codegraph/query.py": "b409c105edb2",
 "codegraph/tests/__init__.py": "da39a3ee5e6b",
-"codegraph/tests/test_describe.py": "62bac52ad71e",
+"codegraph/tests/test_describe.py": "f7b5e6d14513",
+"codegraph/tests/test_extract.py": "5a93188dfa57",
 "codegraph/v1/agent_graph.py": "ac91d27cd356",
 "codegraph/v1/agent_graph_spec.py": "266a509c9d43",
 "examples/example_com_disabler.py": "134691ac19ef",
@@ -1800,6 +1805,7 @@
 "codegraph/exploration/history.py",
 "codegraph/exploration/refile.py",
 "codegraph/metrics.py",
+"codegraph/tests/test_extract.py",
 "perf/night_plan.py",
 "perf/pose_errors.py",
 "perf/record_debug.py",
@@ -1820,6 +1826,9 @@
 "codegraph/tests/__init__.py": [],
 "codegraph/tests/test_describe.py": [
 "codegraph/describe.py"
+],
+"codegraph/tests/test_extract.py": [
+"codegraph/extract.py"
 ],
 "codegraph/v1/agent_graph.py": [
 "codegraph/v1/agent_graph_spec.py",

@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out"
 PAGE = HERE / "carte.html"
-TEMPLATE = HERE / "viewer" / "template.html"
+VIEWER = HERE / "viewer"                     # page.html + style.css + core.js, flow_core.js, ui.js, flow_ui.js
 CONFIG = HERE / "config.json"
 
 
@@ -170,7 +170,10 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
 
 
 def render(model: dict) -> str:
-    tpl = TEMPLATE.read_text(encoding="utf8")
+    tpl = (VIEWER / "page.html").read_text(encoding="utf8")
+    for key, name in [("STYLE", "style.css"), ("CORE", "core.js"), ("FLOWCORE", "flow_core.js"),
+                      ("UI", "ui.js"), ("FLOWUI", "flow_ui.js")]:
+        tpl = tpl.replace(f"/*__{key}__*/\n", (VIEWER / name).read_text(encoding="utf8"))
     payload = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return tpl.replace("/*__DATA__*/null", payload)
 
