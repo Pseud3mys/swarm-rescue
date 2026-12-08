@@ -106,6 +106,5 @@
   #legend > button { border:none; background:none; padding:3px 10px; color:var(--mute); font-size:12px; }
   #legend.closed #leg-body { display:none; }
   #leg-body { padding:0 0 6px; } #legend .li { display:flex; align-items:center; gap:8px; padding:1px 10px; }
-  #legend .li.ego { display:none; } #legend.ego .li.ego { display:flex; }
   #legend .k { display:inline-flex; gap:3px; align-items:center; min-width:80px; }
   #legend .sq { display:inline-block; width:16px; height:11px; border-radius:3px; }

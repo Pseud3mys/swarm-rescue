@@ -25,11 +25,11 @@
       { selector: "node[kind='box']:parent", style: { "font-size": 13, "font-weight": 600, "background-color": "data(color)", "background-opacity": 0.07,
           "border-color": "data(color)", "border-width": 1.5, "color": "#3b4250" } },
       { selector: "node[kind='extbox']:parent", style: { "background-color": "data(color)", "background-opacity": 0.06, "border-color": "data(color)", "border-style": "dashed" } },
+      { selector: "node[kind='file']:parent", style: { "background-color": "#fff", "background-opacity": 0.7, "border-color": "data(color)", "color": "#3b4250", "font-weight": 600 } },
       { selector: "node[kind='class']:parent", style: { "background-color": "#fff", "border-color": "#9aa3b2", "color": "#3b4250", "font-weight": 600 } },
       { selector: "edge", style: { "events": "no", "width": "data(w)", "line-color": "#9aa3b2", "target-arrow-color": "#9aa3b2", "target-arrow-shape": "triangle",
-          "arrow-scale": 1.15, "curve-style": "bezier", "opacity": 0.65, "z-compound-depth": "top" } },
+          "arrow-scale": 1.15, "curve-style": "straight", "opacity": 0.65, "z-compound-depth": "top" } },
       { selector: "edge.ext", style: { "line-style": "dashed", "opacity": 0.45 } },
-      { selector: "edge.pair", style: { "control-point-step-size": 9 } },          // aller et retour : deux traits serrés
       { selector: "edge.box, edge.tosocle", style: { "display": "none" } },
       { selector: "edge.tosocle.on", style: { "display": "element", "line-color": "#2f6feb", "target-arrow-color": "#2f6feb", "opacity": 0.85 } },
       { selector: "edge.detail", style: { "display": "none" } },
@@ -58,18 +58,35 @@
                                     position: pos[n.id] })));
       cy.add(CG.drawEdges(spec).map(e => ({ group: "edges", data: e, classes: e.cls || "" })));
     });
+    cy.edges(".pair").forEach(placePair);           // après l'ajout : la taille des cases est alors connue
     fitReadable();
     $("#busy").style.display = "none";
   }
 
+  // aller et retour : deux traits droits côte à côte, chacun décalé de son côté (à gauche de son sens), qui
+  // partent et arrivent au bord des cases (les courbes de cytoscape dépassent leur cible quand les cases sont proches)
+  function placePair(e) {
+    const a = e.source(), b = e.target(), pa = a.position(), pb = b.position();
+    let ux = pb.x - pa.x, uy = pb.y - pa.y; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+    const d = 2 + (e.data("w") || 1) / 2, ox = uy * d, oy = -ux * d;
+    const end = (n, sx, sy, k) => {                // sortie de la case, depuis son centre décalé, dans le sens (sx, sy)
+      const hw = n.outerWidth() / 2, hh = n.outerHeight() / 2, x0 = k * ox, y0 = k * oy;
+      let t = Infinity;
+      if (Math.abs(sx) > 1e-6) t = Math.min(t, ((sx > 0 ? hw : -hw) - x0) / sx);
+      if (Math.abs(sy) > 1e-6) t = Math.min(t, ((sy > 0 ? hh : -hh) - y0) / sy);
+      return `${(x0 + t * sx).toFixed(1)}px ${(y0 + t * sy).toFixed(1)}px`;
+    };
+    e.style({ "source-endpoint": end(a, ux, uy, 1), "target-endpoint": end(b, -ux, -uy, 1) });
+  }
   // cadrer, mais jamais au point de rendre le texte illisible : en dessous de 0,55 on garde 0,55 et on montre le
   // haut à gauche (le reste se parcourt à la souris)
   function fitReadable() {
     cy.fit(undefined, 24);
+    cy.panBy({ x: 0, y: 14 }); cy.zoom({ level: cy.zoom() * 0.96, renderedPosition: { x: cy.width() / 2, y: cy.height() } });   // place pour la barre du haut
     if (cy.zoom() < 0.55) {
       const bb = cy.elements().boundingBox();
       cy.zoom(0.55);
-      cy.pan({ x: 24 - bb.x1 * 0.55, y: 24 - bb.y1 * 0.55 });
+      cy.pan({ x: 24 - bb.x1 * 0.55, y: 48 - bb.y1 * 0.55 });
     }
   }
 
@@ -89,7 +106,10 @@
     }
     $("#flow").style.display = "none";
     let spec;
-    if (view === "cluster") { spec = CG.clusterView(arg || "root", 8, depth); arg = spec.cid; }
+    if (view === "cluster") {                    // le curseur va jusqu'au dernier niveau utile de cette boîte
+      const mx = CG.maxDepth(arg || "root"); $("#r-depth").max = mx; if (depth > mx) setDepth(mx);
+      spec = CG.clusterView(arg || "root", 8, depth); arg = spec.cid;
+    }
     else if (view === "file") spec = CG.fileView(arg);
     else spec = CG.egoView(arg, k2 ? 2 : 1);
     if (push && cur && !(cur.view === view && cur.arg === arg)) hist.push(cur);
@@ -99,8 +119,9 @@
     if (view === "cluster") showCluster(arg); else if (view === "file") showFile(arg);
     else (arg in D.files ? showFile(arg) : showSymbol(arg));
     tools(view);
-    const base = view === "ego" ? "à gauche ce qui l'utilise, à droite ce qu'il utilise ; pointillés violets : proches par le texte · Échap : retour"
-                                : "clic : détails · double-clic : entrer dans la boîte · Échap : retour";
+    const base = view === "ego" ? "à gauche ce qui l'utilise, à droite ce qu'il utilise · Échap : retour"
+               : view === "file" ? "clic : détails · double-clic : lire · Échap : retour"
+               : "clic : détails · double-clic : entrer dans la boîte · Échap : retour";
     $("#hint").textContent = spec.hidden ? `${spec.hidden} lien(s) plus faibles masqués · ${base}` : base;
     side(); toUrl();
   }
@@ -111,7 +132,7 @@
     $("#b-k2").parentNode.style.display = view === "ego" ? "" : "none";
     $("#b-fit").parentNode.style.display = view === "flow" ? "none" : "";
     $("#legend").style.display = view === "flow" ? "none" : "";
-    $("#legend").classList.toggle("ego", view === "ego");
+    if (view !== "flow") legend(view);
   }
   // l'adresse de la page dit où l'on est : recharger la page y ramène
   function toUrl() {
@@ -124,7 +145,7 @@
     const q = new URLSearchParams(location.hash.slice(1)), v = q.get("v"), a = q.get("a");
     const known = a && (a in D.clusters || a in D.files || a in D.symbols);
     if (!known || !["cluster", "file", "ego", "flow"].includes(v)) return ["cluster", "root"];
-    if (q.get("n")) depth = Math.max(2, Math.min(5, +q.get("n") || 2));
+    if (q.get("n")) depth = Math.max(1, Math.min(12, +q.get("n") || 2));
     k2 = q.get("k") === "2";
     return [v, a];
   }
@@ -155,7 +176,7 @@
   const symLink = s => `<span class="go" data-go="flow:${esc(s)}">${esc(CG.symLabel(s))}</span>`;
   const clLink = c => `<span class="go" data-go="cluster:${esc(c)}"><span class="sw" style="background:${D.clusters[c].g ? CG.color[D.clusters[c].g] : "#9aa3b2"}"></span>${esc(c === "root" ? D.meta.repo : D.clusters[c].name)}</span>`;
   const groupLink = g => clLink(g);
-  Object.assign(UI, { $, esc, clLink, symLink, fileLink, go, cur: () => cur });
+  Object.assign(UI, { $, esc, clLink, symLink, fileLink, go, cur: () => cur, cy });
   function list(items, n = 12) {
     if (!items.length) return `<div class="mute small">aucun</div>`;
     return `<ul class="l">${items.slice(0, n).map(([h, v]) => `<li>${h}<span class="n">${v ?? ""}</span></li>`).join("")}</ul>` +
@@ -314,7 +335,7 @@
   $("#list").addEventListener("mouseleave", () => cy.nodes().removeClass("hl"));
   $("#b-fit").onclick = () => cy.fit(undefined, 24);
   // niveaux montrés : un curseur ; entrer dans une boîte (double-clic) en consomme un
-  const setDepth = d => { depth = Math.max(2, Math.min(5, d)); $("#r-depth").value = depth; $("#v-depth").textContent = depth; };
+  function setDepth(d) { depth = Math.max(1, Math.min(+$("#r-depth").max || 12, d)); $("#r-depth").value = depth; $("#v-depth").textContent = depth; }
   $("#r-depth").oninput = () => { setDepth(+$("#r-depth").value); if (cur && cur.view === "cluster") go("cluster", cur.arg, false); };
   $("#b-k2").onclick = () => { k2 = !k2; $("#b-k2").classList.toggle("on", k2); if (cur && cur.view === "ego") go("ego", cur.arg, false); };
   document.addEventListener("keydown", e => { if (e.key === "Escape" && document.activeElement !== $("#q")) back(); });
@@ -345,9 +366,16 @@
     const d = e.target.data();
     cy.elements().removeClass("faded");
     cy.edges(".detail, .tosocle").removeClass("on");          // les liens case à case de ce qu'on a cliqué
-    e.target.union(e.target.descendants()).connectedEdges(".detail, .tosocle").addClass("on");
-    const nb = e.target.closedNeighborhood().union(e.target.ancestors()).union(e.target.descendants());
-    cy.elements().not(nb).not(nb.ancestors()).addClass("faded");
+    const inner = e.target.union(e.target.descendants());
+    if (e.target.isParent()) {                     // un grand carré : les liens entre ce qu'il contient, rien d'autre
+      const ed = inner.connectedEdges().filter(x => inner.contains(x.source()) && inner.contains(x.target()));
+      ed.filter(".detail, .tosocle").addClass("on");
+      cy.elements().not(inner).not(ed).not(e.target.ancestors()).addClass("faded");
+    } else {
+      inner.connectedEdges(".detail, .tosocle").addClass("on");
+      const nb = e.target.closedNeighborhood().union(e.target.ancestors());
+      cy.elements().not(nb).not(nb.ancestors()).addClass("faded");
+    }
     document.querySelectorAll("#list .row.sel").forEach(r => r.classList.remove("sel"));
     if (!d.ref) return;
     const row = document.querySelector(`#list .row[data-ref="${CSS.escape(d.ref)}"]`);
@@ -394,16 +422,26 @@
   const pair = `<svg width="38" height="12"><line x1="2" y1="3" x2="29" y2="3" stroke="#9aa3b2" stroke-width="3"/><path d="M28 0 L37 3 L28 6 z" fill="#9aa3b2"/>` +
     `<line x1="9" y1="9.5" x2="36" y2="9.5" stroke="#9aa3b2" stroke-width="1"/><path d="M10 7 L2 9.5 L10 12 z" fill="#9aa3b2"/></svg>`;
   const sq = (op, bw, bo = 1) => `<span class="sq" style="background:rgba(78,121,167,${op});border:${bw}px solid rgba(78,121,167,${bo})"></span>`;
-  $("#leg-body").innerHTML = [
-    [line({ w: 1 }) + line({ w: 4 }), "utilise (plus épais : plus souvent)"],
-    [pair, "s'utilisent l'un l'autre (un trait par sens)"],
-    [line({ dash: "4 3" }), "vers une boîte hors de l'écran"],
-    [line({ c: "#2f6feb" }), "liens de la case cliquée"],
-    [sq(0.42, 2) + sq(0.18, 1) + sq(0.06, 1, 0.55), "utilise · les deux · est utilisé"],
-    ["", "<span class='mute'>un fichier socle (clair) : ses liens au clic</span>"],
-    [sq(0.18, 2).replace(/border:[^"]*/, "border:2px solid #d97706"), "fichier à revoir"],
-    [line({ c: "#b07aa1", dash: "1.5 3", noArrow: 1 }), "proches par le texte", "ego"],
-  ].map(([k, t, c]) => `<div class="li ${c || ""}"><span class="k">${k}</span>${t}</div>`).join("");
+  // les mots suivent la vue : la carte parle de fichiers qui s'utilisent, un fichier de fonctions qui s'appellent
+  const LEG = {
+    cluster: { v: "utilise", vv: "s'utilisent", out: "vers une boîte hors de l'écran", r: "est utilisé", soc: "un fichier socle (clair)", heat: 1 },
+    file: { v: "appelle", vv: "s'appellent", out: "vers un autre fichier", r: "est appelée", soc: "une fonction outil (claire)", cls: 1 },
+    ego: { v: "utilise", vv: "s'utilisent", text: 1 },
+  };
+  function legend(view) {
+    const L = LEG[view] || LEG.cluster;
+    $("#leg-body").innerHTML = [
+      [line({ w: 1 }) + line({ w: 4 }), `${L.v} (plus épais : plus souvent)`],
+      [pair, `${L.vv} l'un l'autre (un trait par sens)`],
+      L.out && [line({ dash: "4 3" }), L.out],
+      [line({ c: "#2f6feb" }), "liens de la case cliquée"],
+      L.soc && [sq(0.42, 2) + sq(0.18, 1) + sq(0.06, 1, 0.55), `${L.v} · les deux · ${L.r}`],
+      L.soc && ["", `<span class='mute'>${L.soc} : ses liens au clic</span>`],
+      L.cls && [`<span class="sq" style="background:#fff;border:1px solid #9aa3b2;width:26px"></span>`, "une classe et ses méthodes"],
+      L.heat && [sq(0.18, 2).replace(/border:[^"]*/, "border:2px solid #d97706"), "fichier à revoir"],
+      L.text && [line({ c: "#b07aa1", dash: "1.5 3", noArrow: 1 }), "proches par le texte"],
+    ].filter(Boolean).map(([k, t]) => `<div class="li"><span class="k">${k}</span>${t}</div>`).join("");
+  }
   const setLeg = show => { $("#legend").classList.toggle("closed", !show); store("cg.legend", show ? "1" : "0"); };
   setLeg(store("cg.legend") !== "0");
   $("#b-leg").onclick = () => setLeg($("#legend").classList.contains("closed"));

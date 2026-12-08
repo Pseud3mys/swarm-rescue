@@ -89,8 +89,61 @@ const CG = (function (D) {
     }
     return out;
   }
-  const boxSize = box;                                      // (clusterView a sa propre variable box)
-  const SOCLE_USERS = 3;                                     // un socle utilisé par au moins 3 cases : liens entrants au survol
+  // Rôle d'une case dans l'écran, d'après tous ses liens (même non tracés) : « haut » utilise surtout, « socle » est
+  // surtout utilisé, « cœur » les deux. Un socle utilisé par au moins 3 cases le dit, et ses liens entrants ne se
+  // dessinent qu'au clic (voir drawEdges). links : [de, vers, poids], de / vers pouvant être hors de l'écran.
+  const SOCLE_USERS = 3;
+  function markRoles(nodes, links, ok, word) {
+    const io = {}, users = {};
+    const bump = (id, k, w) => { (io[id] = io[id] || [0, 0])[k] += w; };
+    for (const [a, b, w] of links) { bump(a, 1, w); bump(b, 0, w); (users[b] = users[b] || new Set()).add(a); }
+    for (const n of nodes) {
+      if (!ok(n) || !io[n.id]) continue;
+      const [i, o] = io[n.id], r = i / (i + o);
+      n.role = r > 0.75 ? "socle" : r < 0.25 ? "haut" : "cœur";
+      const u = users[n.id] ? users[n.id].size : 0;
+      if (n.role === "socle" && u >= SOCLE_USERS) { n.users = u; n.label += `\n${word} par ${u}`; Object.assign(n, box(n.label, n.minW)); }
+    }
+  }
+  // ordre de départ des cases sœurs : liées côte à côte (poids porté par les deux sœurs qui contiennent les bouts)
+  function seriateSiblings(nodes, edges) {
+    const par = {}, w = {};
+    for (const n of nodes) par[n.id] = n.parent || "";
+    const chain = id => { const c = []; while (id) { c.push(id); id = par[id]; } return c; };
+    for (const e of edges) {
+      if (!(e.source in par) || !(e.target in par)) continue;
+      const ca = chain(e.source), cb = chain(e.target), sb = new Set(cb), i = ca.findIndex(x => sb.has(x));
+      const a = i < 0 ? ca[ca.length - 1] : ca[i - 1], b = i < 0 ? cb[cb.length - 1] : cb[cb.indexOf(ca[i]) - 1];
+      if (!a || !b || a === b) continue;
+      w[a + "|" + b] = (w[a + "|" + b] || 0) + (e.w || 1); w[b + "|" + a] = (w[b + "|" + a] || 0) + (e.w || 1);
+    }
+    const order = {}, byParent = {};
+    nodes.forEach((n, i) => { order[n.id] = i; (byParent[par[n.id]] = byParent[par[n.id]] || []).push(n.id); });
+    for (const ids of Object.values(byParent)) seriate(ids, (a, b) => w[a + "|" + b] || 0).forEach((id, i) => order[id] = order[ids[0]] + i / 1000);
+    nodes.sort((p, q) => order[p.id] - order[q.id]);
+  }
+  const MAX_CASES = 400;
+  function viewSize(cid, d) {
+    let n = 0;
+    const file = (f, lvl) => {
+      n++;
+      const F = D.files[f], syms = F.syms || [];
+      if (!(lvl < d && (syms.length || sOut[f]))) return;
+      const classes = new Set(syms.filter(x => D.symbols[x].k === "class"));
+      for (const x of syms) { const S = D.symbols[x]; if (S.k === "class" || !(S.k === "method" && classes.has(f + "::" + S.q.split(".")[0])) || lvl + 1 < d) n++; }
+      if (sOut[f]) n++;
+    };
+    const bx = (c, lvl) => { n++; if (lvl >= d) return; for (const g of CL[c].children) bx(g, lvl + 1); for (const f of CL[c].files) file(f, lvl + 1); };
+    const C = CL[descend(cid)];
+    for (const c of C.children) bx(c, 1);
+    for (const f of C.files) file(f, 1);
+    return n;
+  }
+  function maxDepth(cid) {                        // le curseur va jusque-là
+    let d = 1, n = viewSize(cid, 1);
+    while (d < 12) { const m = viewSize(cid, d + 1); if (m === n || m > MAX_CASES) break; d++; n = m; }
+    return d;
+  }
   function clusterView(cid0, capExt = 8, depth = 2) {      // depth : niveaux montrés sous la boîte (2 par défaut)
     const cid = descend(cid0);
     const K = CL[cid], nodes = [], edges = [];
@@ -98,15 +151,32 @@ const CG = (function (D) {
     const rep = {};
     const lv = {}, par = {};                       // niveau de chaque case (1 = boîte du premier niveau) et parent
     const put = (n, lvl) => { nodes.push(n); lv[n.id] = lvl; par[n.id] = n.parent; };
+    // Un fichier au niveau lvl < depth s'ouvre : ses classes et fonctions au niveau suivant, puis les méthodes d'une
+    // classe si la profondeur le permet (même découpe que boîtes → fichiers, un cran plus bas).
+    const repS = {}, opened = new Set();
     const fileLeaf = (f, parent, lvl) => {
-      const F = D.files[f];
-      put(node("F:" + f, base(f) + (F.titre ? "\n" + shortLabel(F.titre, 34) : ""),
+      const F = D.files[f], syms = F.syms || [], P = "F:" + f;
+      const open = lvl < depth && (syms.length > 0 || !!sOut[f]);
+      put(node(P, open ? base(f) : base(f) + (F.titre ? "\n" + shortLabel(F.titre, 34) : ""),
                { kind: "file", parent, color: color[F.g], ref: f, heat: F.health.score }), lvl);
-      rep[f] = "F:" + f;
+      rep[f] = P;
+      if (!open) return;
+      opened.add(f);
+      const classes = new Set(syms.filter(x => D.symbols[x].k === "class"));
+      for (const x of classes) { put(node("S:" + x, "class " + D.symbols[x].q, { kind: "class", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
+      for (const x of syms) {
+        const S = D.symbols[x]; if (S.k === "class") continue;
+        const cls = S.k === "method" ? f + "::" + S.q.split(".")[0] : null;
+        if (cls && classes.has(cls)) {
+          if (lvl + 1 < depth) { put(node("S:" + x, S.n + "()", { kind: "sym", parent: "S:" + cls, ref: x, color: color[F.g] }), lvl + 2); repS[x] = "S:" + x; }
+          else repS[x] = "S:" + cls;
+        } else { put(node("S:" + x, (S.k === "method" ? S.n : S.q) + "()", { kind: "sym", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
+      }
+      if (sOut[f]) { const m = f + "::<module>"; put(node("S:" + m, "(code du module)", { kind: "sym", parent: P, ref: m, color: color[F.g] }), lvl + 1); repS[f] = "S:" + m; }
     };
     const addBox = (c, parent, lvl) => {          // une boîte au niveau lvl : dépliée tant que lvl < depth
       const C = CL[c];
-      if (lvl >= depth && parent) {
+      if (lvl >= depth) {
         put(node("C:" + c, leafLabel(C), { kind: "cluster", parent, ref: c, color: clColor(c), minW: 130 }), lvl);
         for (const f of under[c]) rep[f] = "C:" + c;
         return;
@@ -119,35 +189,50 @@ const CG = (function (D) {
     for (const f of K.files) fileLeaf(f, null, 1);
     // Liens. Ils vont directement sur la bonne case, sans descendre plus bas que le niveau n-1 (n = niveaux montrés,
     // au moins 2) : au-delà, le détail n'apparaît qu'au clic. Les traits de boîte à boîte, invisibles, servent à la
-    // mise en page (qui utilise au-dessus ; liées proches, sans lien écartées : voir relax).
+    // mise en page (qui utilise au-dessus ; liées proches, sans lien écartées : voir relax). Un fichier ouvert parle
+    // par ses appels (symbole à symbole) ; ce qu'il utilise sans appel (import, mention) part du fichier lui-même.
     const L = Math.max(2, depth - 1);
     const att = id => { while (lv[id] > L) id = par[id]; return id; };
     const topOf = id => { while (par[id]) id = par[id]; return id; };
     const inside = new Set(under[cid]);
     const lnk = {}, det = {}, box = {}, ext = {}, extTot = {}, extTop = {}, wIn = {};
     const add = (m, k, w) => { m[k] = (m[k] || 0) + w; };
+    const link = (p, q, w) => {                   // de la case p à la case q
+      if (p === q) return;
+      const a1 = att(p), b1 = att(q);
+      if (a1 !== b1) add(lnk, a1 + "|" + b1, w);
+      if (a1 !== p || b1 !== q) add(det, p + "|" + q, w);
+      const ta = topOf(p), tb = topOf(q);
+      if (ta !== tb) add(box, ta + "|" + tb, w);
+      let x = p, y = q;                           // pour ranger les cases : le poids va aux deux sœurs qui les portent
+      while (lv[x] > lv[y]) x = par[x];
+      while (lv[y] > lv[x]) y = par[y];
+      while (par[x] !== par[y]) { x = par[x]; y = par[y]; }
+      if (x !== y) { add(wIn, x + "|" + y, w); add(wIn, y + "|" + x, w); }
+    };
     for (const f of under[cid]) {
-      for (const [b, w] of fOut[f] || []) {
-        if (!inside.has(b)) { addExt(f, b, w, "o"); continue; }
-        if (rep[b] === rep[f]) continue;
-        const a1 = att(rep[f]), b1 = att(rep[b]);
-        if (a1 !== b1) add(lnk, a1 + "|" + b1, w);
-        if (a1 !== rep[f] || b1 !== rep[b]) add(det, rep[f] + "|" + rep[b], w);
-        const ta = topOf(rep[f]), tb = topOf(rep[b]);
-        if (ta !== tb) add(box, ta + "|" + tb, w);
-        let x = rep[f], y = rep[b];                // pour ranger les cases : le poids va aux deux sœurs qui les portent
-        while (lv[x] > lv[y]) x = par[x];
-        while (lv[y] > lv[x]) y = par[y];
-        while (par[x] !== par[y]) { x = par[x]; y = par[y]; }
-        if (x !== y) { add(wIn, x + "|" + y, w); add(wIn, y + "|" + x, w); }
+      const byCall = new Set(), fromCall = new Set();
+      if (opened.has(f)) for (const x of [...D.files[f].syms, f]) {     // f : le code du module
+        const from = repS[x] || rep[f];
+        for (const [t, w] of sOut[x] || []) {
+          const b = fileOfNode(t); if (!D.files[b]) continue;
+          byCall.add(b);
+          if (!inside.has(b)) addExt(from, b, w, "o");
+          else link(from, opened.has(b) ? repS[t] || rep[b] : rep[b], w);
+        }
+        for (const [a, w] of sIn[x] || []) { const b = fileOfNode(a); if (D.files[b] && !inside.has(b)) { fromCall.add(b); addExt(from, b, w, "i"); } }
       }
-      for (const [a, w] of fIn[f] || []) if (!inside.has(a)) addExt(f, a, w, "i");
+      for (const [b, w] of fOut[f] || []) {
+        if (byCall.has(b)) continue;
+        if (!inside.has(b)) addExt(rep[f], b, w, "o"); else link(rep[f], rep[b], w);
+      }
+      for (const [a, w] of fIn[f] || []) if (!inside.has(a) && !fromCall.has(a)) addExt(rep[f], a, w, "i");
     }
-    function addExt(f, b, w, dirn) {             // la plus grande boîte qui sépare b de l'écran
+    function addExt(p, b, w, dirn) {             // la plus grande boîte qui sépare b de l'écran ; p : la case d'ici
       const pb = D.files[b].path;
       let l = 0; while (l < pb.length && l < myPath.length && pb[l] === myPath[l]) l++;
       const x = l < pb.length ? "C:" + pb[l] : "F:" + b;
-      add(ext, att(rep[f]) + "|" + x + "|" + dirn, w); add(extTop, topOf(rep[f]) + "|" + x + "|" + dirn, w); add(extTot, x, w);
+      add(ext, att(p) + "|" + x + "|" + dirn, w); add(extTop, topOf(p) + "|" + x + "|" + dirn, w); add(extTot, x, w);
     }
     const max = Math.max(1, ...Object.values(lnk));
     let hidden = 0;
@@ -200,22 +285,11 @@ const CG = (function (D) {
         edges.push({ id: `${s}->${e}`, source: s, target: e, w: 1 + 3 * Math.sqrt(w / max), cls: "ext" });
       });
     }
-    // Rôle de chaque fichier dans cet écran, d'après tous ses liens (même non tracés) : « haut » utilise surtout,
-    // « socle » est surtout utilisé, « cœur » les deux. Un socle dit par combien il est utilisé. Seuls les fichiers :
-    // un fichier utilisé partout est un outil (il peut s'effacer) ; une boîte utilisée partout est le sujet même.
-    const io = {}, users = {};
-    const bump = (id, k, w) => { (io[id] = io[id] || [0, 0])[k] += w; };
-    const used = (id, by) => (users[id] = users[id] || new Set()).add(by);
-    for (const [k, w] of Object.entries(lnk)) { const [a, b] = k.split("|"); bump(a, 1, w); bump(b, 0, w); used(b, a); }
-    for (const [k, w] of Object.entries(ext)) { const [r, x, d] = k.split("|"); bump(r, d === "o" ? 1 : 0, w); if (d === "i") used(r, x); }
-    const isParent = new Set(nodes.map(n => n.parent).filter(Boolean));
-    for (const n of nodes) {
-      if (n.kind !== "file" || !io[n.id]) continue;
-      const [i, o] = io[n.id], r = i / (i + o);
-      n.role = r > 0.75 ? "socle" : r < 0.25 ? "haut" : "cœur";
-      const u = users[n.id] ? users[n.id].size : 0;
-      if (n.role === "socle" && u >= SOCLE_USERS) { n.users = u; n.label += `\nutilisé par ${u}`; Object.assign(n, boxSize(n.label, n.minW)); }
-    }
+    // rôle des fichiers (seuls les fichiers : une boîte utilisée partout est le sujet même, elle ne s'efface pas)
+    const links = Object.entries(lnk).map(([k, w]) => [...k.split("|"), w]);
+    for (const [k, w] of Object.entries(ext)) { const [r, x, d] = k.split("|"); links.push(d === "o" ? [r, x, w] : [x, r, w]); }
+    markRoles(nodes, links, n => n.kind === "file", "utilisé");
+    markRoles(nodes, links, n => n.kind === "sym", "appelée");
     // dans chaque boîte, les cases liées côte à côte (la grille se remplit dans l'ordre)
     const order = {}, byParent = {};
     nodes.forEach((n, i) => { order[n.id] = i; (byParent[n.parent || ""] = byParent[n.parent || ""] || []).push(n.id); });
@@ -224,21 +298,20 @@ const CG = (function (D) {
     return { nodes, edges, hidden, cid, mode: "boxes", wIn };
   }
 
-  function fileView(f, cap = 16) {
+  function fileView(f, cap = 10) {
     const F = D.files[f], nodes = [], edges = [];
     const own = new Set(F.syms);
     const modId = f + "::<module>";
-    nodes.push({ id: "P:" + f, label: f, kind: "dir", parent: null });
     const classes = new Set(F.syms.filter(s => D.symbols[s].k === "class"));
     for (const s of F.syms) {
       const S = D.symbols[s];
-      if (S.k === "class") nodes.push({ id: "S:" + s, label: "class " + S.q, kind: "class", parent: "P:" + f, ref: s });
+      if (S.k === "class") nodes.push({ id: "S:" + s, label: "class " + S.q, kind: "class", parent: null, ref: s });
       else {
         const cls = S.k === "method" ? f + "::" + S.q.split(".")[0] : null;
-        nodes.push(node("S:" + s, S.k === "method" ? S.n + "()" : S.q + "()", { kind: "sym", parent: cls && classes.has(cls) ? "S:" + cls : "P:" + f, ref: s, color: color[F.g] }));
+        nodes.push(node("S:" + s, S.k === "method" ? S.n + "()" : S.q + "()", { kind: "sym", parent: cls && classes.has(cls) ? "S:" + cls : null, ref: s, color: color[F.g] }));
       }
     }
-    if (sOut[f]) { nodes.push(node("S:" + modId, "(code du module)", { kind: "sym", parent: "P:" + f, ref: modId, color: color[F.g] })); own.add(modId); }
+    if (sOut[f]) { nodes.push(node("S:" + modId, "(code du module)", { kind: "sym", parent: null, ref: modId, color: color[F.g] })); own.add(modId); }
     const src = s => s === f ? modId : s;
     // pour qu'un lien vers une classe vide reste visible : les classes sans méthode sont des feuilles
     const ext = {};
@@ -249,7 +322,7 @@ const CG = (function (D) {
     for (const s of own) {
       const sid = s === modId ? f : s;
       for (const [t, w] of sOut[sid] || []) {
-        if (own.has(t)) edges.push({ id: `S:${src(sid)}->S:${t}`, source: "S:" + src(sid), target: "S:" + t, w: 1 + Math.min(3, w) });
+        if (own.has(t)) edges.push({ id: `S:${src(sid)}->S:${t}`, source: "S:" + src(sid), target: "S:" + t, w: 1 + Math.min(3, w), n: w, cls: "" });
         else addExt(src(sid), fileOfNode(t), w, "o");
       }
       for (const [a, w] of sIn[sid] || []) {
@@ -257,21 +330,23 @@ const CG = (function (D) {
       }
     }
     const keep = new Set(Object.keys(extW).sort((x, y) => extW[y] - extW[x]).slice(0, cap));
-    const groupsSeen = new Set();
-    for (const b of [...keep].sort()) {
-      const g = D.files[b] ? D.files[b].g : null;
-      if (!g) continue;
-      if (!groupsSeen.has(g)) { groupsSeen.add(g); nodes.push({ id: "XG:" + g, label: D.groups[g].name, kind: "extbox", parent: null, color: color[g] }); }
-      nodes.push(node("X:" + b, base(b), { kind: "extfile", parent: "XG:" + g, color: color[g], ref: b }));
-    }
-    for (const [k, w] of Object.entries(ext)) {
-      const [s, b, d] = k.split("|");
-      if (!keep.has(b) || !D.files[b]) continue;
-      if (d === "o") edges.push({ id: `S:${s}->X:${b}`, source: "S:" + s, target: "X:" + b, w: 1 + Math.min(3, w / 2), cls: "ext" });
-      else edges.push({ id: `X:${b}->S:${s}`, source: "X:" + b, target: "S:" + s, w: 1 + Math.min(3, w / 2), cls: "ext" });
+    // les autres fichiers : une case chacun, posée au bord du côté de ceux qui l'appellent (voir relax) ; chaque
+    // fonction garde ses 2 liens les plus forts vers l'extérieur, les autres apparaissent au clic
+    for (const b of [...keep].sort()) if (D.files[b]) nodes.push(node("X:" + b, base(b), { kind: "extfile", parent: null, color: color[D.files[b].g], ref: b }));
+    const extBy = {};
+    for (const [k, w] of Object.entries(ext)) { const [s, b, d] = k.split("|"); if (keep.has(b) && D.files[b]) (extBy[s] = extBy[s] || []).push([b, d, w]); }
+    for (const [s, lst] of Object.entries(extBy)) {
+      lst.sort((p, q) => q[2] - p[2]);
+      lst.forEach(([b, d, w], i) => {
+        const [a, z] = d === "o" ? ["S:" + s, "X:" + b] : ["X:" + b, "S:" + s];
+        edges.push({ id: `${a}->${z}`, source: a, target: z, w: 1 + Math.min(3, w / 2), n: w, cls: i < 2 ? "ext" : "detail" });
+      });
     }
     fixEmptyParents(nodes);
-    return { nodes, edges, hidden: Object.keys(extW).length - keep.size };
+    // rôle des fonctions et méthodes (les classes, comme les boîtes, ne s'effacent pas) ; liées côte à côte
+    markRoles(nodes, edges.map(e => [e.source, e.target, e.n]), n => n.kind === "sym", "appelée");
+    seriateSiblings(nodes, edges);
+    return { nodes, edges, hidden: Object.keys(extW).length - keep.size, mode: "boxes" };
   }
 
   // voisinage à k sauts d'un fichier ou d'un symbole, voisins rangés dans la boîte de leur groupe
@@ -381,15 +456,15 @@ const CG = (function (D) {
   function drawEdges(spec) {
     const ids = new Set(spec.nodes.map(n => n.id)), socle = new Set(spec.nodes.filter(n => n.users).map(n => n.id));
     const es = spec.edges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => Object.assign({}, e));
-    const shown = e => e.cls === "" || e.cls === "ext", key = new Set();
+    const shown = e => !e.cls || e.cls === "ext", key = new Set();
     for (const e of es) if (shown(e)) key.add(e.source + "|" + e.target);
     return es.map(e => {
-      if (shown(e) && key.has(e.target + "|" + e.source)) e.cls = (e.cls + " pair").trim();
-      else if (shown(e) && socle.has(e.target)) e.cls = (e.cls + " tosocle").trim();
+      if (shown(e) && key.has(e.target + "|" + e.source)) e.cls = ((e.cls || "") + " pair").trim();
+      else if (shown(e) && socle.has(e.target)) e.cls = ((e.cls || "") + " tosocle").trim();
       return e;
     });
   }
 
-  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, drawEdges, descend, pathOf, under, fileView, egoView, toElk, positions, node, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions, node,
+  return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, maxDepth, drawEdges, descend, pathOf, under, fileView, egoView, toElk, positions, node, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions, node,
            base, dir, fileOfNode, symLabel, groupIds, archIds, gnum };
 })(DATA);
