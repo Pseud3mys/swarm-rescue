@@ -295,7 +295,8 @@ def test_cout_du_depot(full):
 def test_titres_de_fichiers_departages(model):
     """Deux fichiers sœurs avec le même titre (vu avec Haiku sur g7.1) : la boîte doit les départager."""
     d = D.Describer(model, cache={})
-    box = next(c for c, K in model["clusters"].items() if len(K["files"]) >= 2 and not K["children"])
+    box = next(c for c, K in model["clusters"].items() if len(K["files"]) >= 2 and not K["children"]
+               and len({D.stem(f) for f in K["files"]}) == len(K["files"]))     # pas deux __init__.py
     f1, f2 = model["clusters"][box]["files"][:2]
     for f in model["clusters"][box]["files"]:
         d.cache["f:" + f] = {"h": d.hash("f:" + f), "out": {"titre": "Titre " + D.stem(f), "resume": "Un fichier."}}

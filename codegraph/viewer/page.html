@@ -19,7 +19,7 @@
   </header>
   <aside><div id="side">
     <input id="q" type="search" placeholder="chercher un fichier, une classe, une fonction…">
-    <div class="tabs seg"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button></div>
+    <div class="tabs seg"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button><button id="tab-changes" title="ce qui a changé : travail en cours, commits">Changements</button></div>
     <div id="list"></div>
   </div></aside>
   <div id="main">
@@ -33,6 +33,7 @@
       <span class="seg" id="g-depth" title="niveaux montrés dans chaque boîte ; entrer dans une boîte en retire un"><span class="lab">niveaux</span><input id="r-depth" type="range" min="1" max="12" value="2"><span class="lab val" id="v-depth">2</span></span>
       <span class="seg"><button id="b-k2" title="voisinage : ajouter les voisins des voisins">voisins des voisins</button></span>
       <span class="seg"><button id="b-fit" title="tout voir, même petit">tout voir</button></span>
+      <span class="seg"><button id="b-docs" class="on" title="montrer / cacher les docs sur la carte">docs</button></span>
       <span class="seg"><button id="b-left" class="on" title="montrer / cacher la liste de gauche">liste</button><button id="b-right" class="on" title="montrer / cacher les détails à droite">détails</button></span>
     </div>
     <div id="legend"><button id="b-leg" title="montrer / cacher la légende">légende</button><div id="leg-body"></div></div>
@@ -61,6 +62,11 @@
 
 <script id="flowui">
 /*__FLOWUI__*/
+</script>
+
+<script src="out/changes.js"></script>
+<script id="changesui">
+/*__CHANGESUI__*/
 </script>
 </body>
 </html>

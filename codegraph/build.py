@@ -180,8 +180,11 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
 def render(model: dict) -> str:
     tpl = (VIEWER / "page.html").read_text(encoding="utf8")
     for key, name in [("STYLE", "style.css"), ("CORE", "core.js"), ("LAYOUT", "layout.js"), ("FLOWCORE", "flow_core.js"),
-                      ("UI", "ui.js"), ("FLOWUI", "flow_ui.js")]:
+                      ("UI", "ui.js"), ("FLOWUI", "flow_ui.js"),
+                      ("CHANGESUI", "changes_ui.js")]:
         tpl = tpl.replace(f"/*__{key}__*/\n", (VIEWER / name).read_text(encoding="utf8"))
+    from codegraph.docmap import page_model
+    model = page_model(model)                          # la page montre aussi les docs, par sections
     payload = json.dumps(model, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return tpl.replace("/*__DATA__*/null", payload)
 
@@ -195,6 +198,9 @@ def main(argv=None) -> int:
     m = build(a.fresh, use_git=not a.no_git)
     (OUT / "model.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf8")
     a.out.write_text(render(m), encoding="utf8")
+    if not a.no_git:
+        from codegraph import changes
+        changes.write_js()                               # l'onglet Changements de la page
     n_h = sum(1 for f in m["files"].values() if f["health"]["score"] > 0)
     print(f"{len(m['files'])} fichiers, {len(m['symbols'])} symboles, {len(m['groups'])} groupes dans "
           f"{len(m['archs'])} blocs ({m['meta']['method']}) ; {len(m['meta']['moved'])} fichier(s) ont changé de "

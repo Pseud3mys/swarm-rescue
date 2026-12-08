@@ -1,13 +1,35 @@
 """La carte en ligne de commande, pour les agents (Claude Code ...) et les terminaux : mêmes boîtes que la page.
+Des niveaux de lecture : partir du haut, puis zoomer sur ce qui intéresse ; chaque sortie finit par « zoomer : ».
 
-    python -m codegraph.query tree [--depth 3]          # l'arbre des boîtes, avec les fichiers représentatifs
-    python -m codegraph.query box <id | nom>            # une boîte : contenu, représentants, liens vers ses voisines
-    python -m codegraph.query file <chemin | nom.py>    # un fichier : place, rôle, utilise / utilisé par, symboles, santé
-    python -m codegraph.query ego <fichier | fichier::Symbole> [-k 2]   # voisinage, rangé par boîte
-    python -m codegraph.query search <texte>            # fichiers et symboles
-    python -m codegraph.query flow <fichier::Symbole | fichier | boîte> [-d 2]   # lecture : déroulé, état, ordre
+  Le haut
+    overview [-l 1|2|3]            l'architecture : boîtes, descriptions, liens entre boîtes, docs de chaque boîte
+    tree [--depth 3]               l'arbre des boîtes seul
+  Une partie
+    box <id | nom>                 une boîte : contenu, points d'entrée, voisines, docs
+    context <fichier | Classe.méthode | fonction>   tout ce qui l'entoure : où, résumé, utilise / utilisé par
+                                   rangés par boîte, docs qui en parlent, derniers commits
+    search <mots>                  noms, descriptions et docs (sans accents, plusieurs mots)
+  Le détail
+    flow <symbole | fichier | boîte> [-d 2]   le déroulé dans l'ordre du code (si, boucles), état d'une classe
+    ego <fichier | fichier::Symbole> [-k 2]   voisinage brut
+    file <chemin | nom.py>         fiche d'un fichier
+  Avant de changer
+    impact <x> [-k 3]              ce qui dépend de x, par saut et par boîte
+    path <A> <B>                   chemins d'appel de A vers B
+    writes <attribut>              qui écrit / lit self.<attribut>
+  Le temps
+    history <x> [-n 8]             commits qui ont touché x (le pourquoi)
+    cochange <fichier>             fichiers changés en même temps
+    changes [commit | a..b] [-n N] [--since DATE] [chemin | boîte]
+                                   ce qui a changé (par défaut : le travail non commité), par boîte,
+                                   et ce qui est à vérifier ; impact --diff en est l'alias
+  La doc (dans le graphe : chaque doc est rangée dans la boîte du code qu'elle cite)
+    docs                           les docs, rangées par boîte
+    docs-for <x>                   les sections de doc qui citent x
+    check                          vérifications : carte en retard, noms cités introuvables, docs isolées,
+                                   éclatées, mêlées, code central sans doc
 
-Lit codegraph/out/model.json ; le reconstruit (python -m codegraph.build) s'il manque.
+Lit codegraph/out/model.json (python -m codegraph.build pour le refaire) ; la doc est relue à chaque appel.
 """
 from __future__ import annotations
 
@@ -15,8 +37,13 @@ import argparse
 import json
 import math
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
+
+from codegraph.around import Around
+from codegraph.changes import ChangeCommands
+from codegraph.docs import cut
+from codegraph.doccmds import DocCommands
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "out" / "model.json"
@@ -34,9 +61,10 @@ def fw(k: dict) -> float:
         + (0.5 if k.get("mentions") else 0.0)
 
 
-class Q:
+class Q(Around, DocCommands, ChangeCommands):
     def __init__(self, m: dict):
         self.m = m
+        self._docs = None
         self.C = m["clusters"]
         self.F = m["files"]
         self.S = m["symbols"]
@@ -127,6 +155,23 @@ class Q:
             print("utilise : " + " ; ".join(f"{lab(x)} ({w:.1f})" for x, w in sorted(o.items(), key=lambda t: -t[1])[:8]))
         if i:
             print("utilisé par : " + " ; ".join(f"{lab(x)} ({w:.1f})" for x, w in sorted(i.items(), key=lambda t: -t[1])[:8]))
+        score = Counter()
+        for f in inside:
+            for x in self.F[f]["syms"]:
+                if self.S[x]["k"] != "method":
+                    srcs = [x] + (self.methods(x) if self.S[x]["k"] == "class" else [])
+                    who = {a.split("::")[0] for m in srcs for a, _, _ in self.sin[m]} - inside
+                    if who:
+                        score[x] = len(who)
+        if score:
+            print("points d'entrée (utilisés hors de la boîte, par nombre de fichiers) :")
+            for x, n in score.most_common(8):
+                print(f"  {n:>2}  " + self.one(x))
+        D = self.docs()
+        mine = [d for d in D.docs.values() if d["box"] in self.under_boxes(c)]
+        if mine:
+            print("docs rangées ici : " + " ; ".join(f"{d['path']} « {cut(d['title'], 40)} »" for d in mine[:8]))
+        self.zoom("box <sous-boîte>", "context <fichier | symbole>", f"flow {c}", f"impact {c}", f"history {c}")
 
     def file(self, q: str):
         f = self.find_file(q)
@@ -311,35 +356,70 @@ class Q:
         print("déroulé :")
         self.print_steps(self.steps(r), 1, depth, (r,))
 
-    def search(self, q: str):
-        ql = q.lower()
-        hits = [(2 + Path(f).name.lower().startswith(ql), f, "fichier") for f in self.F if ql in f.lower()]
-        hits += [(1 + s["n"].lower().startswith(ql), sid, s["k"]) for sid, s in self.S.items() if ql in s["q"].lower()]
-        for _, x, k in sorted(hits, key=lambda t: (-t[0], len(t[1])))[:30]:
-            print(f"{k:<8} {x}")
-
-
 def main(argv=None) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("tree")
     t.add_argument("--depth", type=int, default=3)
-    for name in ("box", "file", "search"):
+    for name in ("overview", "start"):
+        sub.add_parser(name).add_argument("-l", "--level", type=int, default=2)
+    for name in ("box", "file", "context", "writes", "docs-for", "cochange"):
         sub.add_parser(name).add_argument("q")
+    sub.add_parser("search").add_argument("q", nargs="+")
+    ch = sub.add_parser("changes")
+    ch.add_argument("what", nargs="*", help="wip, un commit, a..b ; rien = le travail en cours, sinon le dernier commit")
+    ch.add_argument("-n", type=int)
+    ch.add_argument("--since")
+    for name in ("docs", "check", "docs-check"):
+        sub.add_parser(name)
     fl = sub.add_parser("flow")
     fl.add_argument("q")
     fl.add_argument("-d", type=int, default=1, help="profondeur de dépliage des appels")
     e = sub.add_parser("ego")
     e.add_argument("q")
     e.add_argument("-k", type=int, default=1)
+    im = sub.add_parser("impact")
+    im.add_argument("q")
+    im.add_argument("-k", type=int, default=3)
+    pa = sub.add_parser("path")
+    pa.add_argument("a")
+    pa.add_argument("b")
+    hi = sub.add_parser("history")
+    hi.add_argument("q")
+    hi.add_argument("-n", type=int, default=8)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["impact"] and "--diff" in argv:          # impact --diff [quoi] = changes [quoi]
+        argv = ["changes"] + [x for x in argv[1:] if x != "--diff"]
     a = ap.parse_args(argv)
     q = Q(load())
     if a.cmd == "tree":
         q.tree(a.depth)
+    elif a.cmd in ("overview", "start"):
+        q.overview(a.level)
     elif a.cmd == "ego":
         q.ego(a.q, a.k)
     elif a.cmd == "flow":
         q.flow(a.q, a.d)
+    elif a.cmd == "impact":
+        q.impact(a.q, a.k)
+    elif a.cmd == "path":
+        q.path(a.a, a.b)
+    elif a.cmd == "history":
+        q.history(a.q, a.n)
+    elif a.cmd == "changes":
+        q.changes(a.what, a.n, a.since)
+    elif a.cmd == "search":
+        q.search(" ".join(a.q))
+    elif a.cmd == "docs":
+        q.docs_list()
+    elif a.cmd == "docs-for":
+        q.docs_for(a.q)
+    elif a.cmd in ("check", "docs-check"):
+        q.check()
     else:
         getattr(q, a.cmd)(a.q)
     return 0

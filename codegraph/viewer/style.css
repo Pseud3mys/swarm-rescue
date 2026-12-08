@@ -108,3 +108,22 @@
   #leg-body { padding:0 0 6px; } #legend .li { display:flex; align-items:center; gap:8px; padding:1px 10px; }
   #legend .k { display:inline-flex; gap:3px; align-items:center; min-width:80px; }
   #legend .sq { display:inline-block; width:16px; height:11px; border-radius:3px; }
+  /* onglet Changements */
+  .cpre { display:flex; flex-wrap:wrap; gap:4px; } .cpre button { padding:2px 7px; font-size:12px; }
+  .csets { max-height:34vh; overflow:auto; border:1px solid var(--line); border-radius:6px; margin:4px 0; }
+  .crow { display:flex; gap:6px; align-items:baseline; padding:2px 6px; cursor:pointer; white-space:nowrap; font-size:12px; }
+  .crow:hover { background:#f4f0ff; } .crow.on { background:#ede7fe; }
+  .crow input { margin:0; flex:none; } .crow code { color:#6d28d9; flex:none; } .crow .cd { color:var(--mute); flex:none; }
+  .crow .nm { overflow:hidden; text-overflow:ellipsis; }
+  .chead { margin:8px 0 2px; font-weight:600; color:#3b4250; display:flex; gap:6px; align-items:center; } .chead a { cursor:pointer; color:inherit; }
+  .csyms { padding:0 0 3px 24px; font-size:11.5px; line-height:1.5; }
+  .cs { font:11px Consolas, monospace; } .cs.sa { color:#15803d; } .cs.sc { color:#6d28d9; } .cs.sd { color:#b91c1c; text-decoration:line-through; }
+  .cnote { border-left:3px solid #7c3aed; background:#f6f2ff; padding:4px 8px; margin-bottom:8px; font-size:12.5px; }
+  .tl-h { display:flex; justify-content:space-between; align-items:center; margin:8px 0 3px; } .tl-h .seg button { padding:1px 8px; font-size:12px; }
+  svg.tl { display:block; cursor:crosshair; user-select:none; } svg.tl g:hover path { opacity:.75; }
+  .tl-ax { display:flex; justify-content:space-between; color:var(--mute); font-size:11px; width:266px; margin-bottom:4px; }
+  .crow.cur { outline:1px solid #7c3aed; outline-offset:-1px; }
+  .cnav { display:flex; justify-content:space-between; margin-bottom:8px; } .cnav button { font-size:12px; padding:2px 8px; }
+  .cbody { white-space:pre-wrap; font-size:12.5px; line-height:1.45; color:#374151; background:#fafaf7; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; }
+  .ctitles { border:1px solid var(--line); border-radius:6px; margin:6px 0; max-height:30vh; overflow:auto; }
+  .cbody .cpt { padding-left:12px; text-indent:-10px; margin-top:2px; } .cbody .cpt::before { content:"• "; color:#7c3aed; }

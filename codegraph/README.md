@@ -152,11 +152,39 @@ Verdict :
 ## 5. v2 : utilisation
 
     python -m codegraph.build [--fresh] [--no-git]     # modèle (out/model.json) et page codegraph/carte.html
-    python -m codegraph.query tree | box | file | ego | search | flow ...   # la même carte en ligne de commande
+    python -m codegraph.query overview | box | context | impact | changes ...   # la carte en ligne de commande (liste : section agent)
     python -m codegraph.describe status | next | import | run | show       # noms et résumés par un petit modèle
 
 Leiden demande `igraph` et `leidenalg`. Sans eux, la construction retombe sur Louvain, qui donne une autre partition.
-La page charge cytoscape et ELK depuis un CDN, il faut donc internet. Noms et résumés : voir `describe_agent.md`.
+La page charge cytoscape et ELK depuis un CDN, il faut donc internet.
+
+- **Les docs sont sur la carte** ([docmap.py](docmap.py)) : chaque doc est une case grise (jamais la couleur d'une
+  boîte de code), dans la boîte où `docs.py` la range. Ses grandes sections (##) sont ses « fonctions » ; une section
+  de plus de 60 lignes avec des sous-sections s'ouvre comme une classe. Les liens vont de chaque section au code
+  qu'elle cite, donc le voisinage d'une fonction montre les sections qui en parlent. Le bouton « docs » les ôte.
+- **L'onglet « Changements »** lit `out/changes.js`, refait à chaque construction (ou par
+  `python -m codegraph.changes`, puis « relire »). À gauche, on choisit : préréglages, frise des lignes changées
+  (par jour ou par heure ; clic sur un jour, Maj+clic jusqu'à un autre), liste des commits. ← → passent d'un commit
+  à l'autre, Maj étend. À droite, le commit en entier (titre court, message), ses fichiers par boîte avec les
+  fonctions et sections touchées, et ce qui est à vérifier. Sur la carte, ce qui a changé est cerné de violet, et
+  ce qui l'utilise est en pointillé. Noms et résumés : voir `describe_agent.md`.
+
+**Pour l'agent** (skill [.claude/skills/codegraph/SKILL.md](../.claude/skills/codegraph/SKILL.md)), par niveaux de
+lecture ; chaque sortie finit par les commandes pour zoomer (`python -m codegraph.query -h` pour tout) :
+
+| Quand | Commande | Ce qu'elle donne |
+|---|---|---|
+| début de tâche | `overview -l 1` / `-l 2` | parties, docs d'entrée, travail récent (git) ; `-l 2` déplie les parties actives |
+| une partie | `box <id>` | contenu, points d'entrée, voisines, docs |
+| un élément | `context <fichier \| Classe.méthode \| module.nom>` | où, utilise / utilisé par par boîte, appels par nom non résolus, docs, commits |
+| avant de changer | `impact`, `path`, `writes`, `history`, `cochange` | ce qui dépend de x, chemins d'appel, état partagé, le pourquoi |
+| la doc | `docs`, `docs-for <x>`, `search <mots>`, `check` | docs rangées par boîte, sections qui citent x, vérifications |
+| ce qui a changé | `changes [commit \| a..b] [-n N] [--since DATE] [chemin \| boîte]` | par défaut le travail non commité ; par boîte, fonctions + ~ -, et ce qui est à vérifier |
+
+Code : [query.py](query.py) (commandes, lecture locale), [around.py](around.py) (niveaux, contexte, impact),
+[timeline.py](timeline.py) (git : fraîcheur, travail récent, historique), [calls.py](calls.py) (appels par nom non
+résolus), [docs.py](docs.py) (la doc dans le graphe) et [doccmds.py](doccmds.py) (ses commandes, `search`),
+[changes.py](changes.py) (ce qui a changé ; `python -m codegraph.changes` refait `out/changes.js` pour la page). Caches dans `out/` (docs, renvois, appels par nom, activité), refaits quand un fichier change.
 
 ## 6. Deux vues : la carte (vue de haut) et la lecture (vue locale)
 

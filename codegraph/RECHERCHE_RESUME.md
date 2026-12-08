@@ -117,5 +117,9 @@ Ce résumé suit RECHERCHE.md : quand une section change là-bas, la ligne qui l
 | 4 | Les changements récents sur la carte : un commit, une session, depuis une date | moyenne |
 | 5 | Les fonctions qui ont tourné pendant une partie, d'après le profileur | petite à moyenne |
 
+État (2026-12-08) : 1 existait déjà ; 2 et 3 faits côté CLI et testés (moins d'appels d'outils, justesse égale ou
+meilleure après corrections) ; 4 fait (CLI `changes`, onglet « Changements » de la carte, flèches entre commits) ; les
+docs sont sur la carte, par sections (fin du 2). Détail : [C6](RECHERCHE.md#c6-théorique-ou-utile-et-la-taille-des-chantiers).
+
 Plus tard ou théorique ici : `tests-for`, l'ensemble de travail à la Code Bubbles, le serveur MCP, le diff regroupé
 par un modèle. Le détail et les raisons : [C6](RECHERCHE.md#c6-théorique-ou-utile-et-la-taille-des-chantiers). Ce qui reste à chercher : [4](RECHERCHE.md#4-à-creuser-au-prochain-tour).

@@ -3,3 +3,9 @@ out/model.json
 out/history.json
 __pycache__/
 out/describe/paquets/
+out/docrefs.json
+out/docs.pickle
+out/activity.txt
+out/calls.json
+out/changes_cache.json
+out/changes.js

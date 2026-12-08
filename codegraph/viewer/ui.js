@@ -19,6 +19,7 @@
       // rôle dans l'écran : foncé utilise les autres, clair (socle) est utilisé ; un seul réglage, l'intensité
       { selector: "node[role='haut']", style: { "background-opacity": 0.42, "border-width": 2 } },
       { selector: "node[role='socle']", style: { "background-opacity": 0.06, "border-opacity": 0.55, "color": "#6b7280" } },
+      { selector: "node[doc = 1]", style: { "shape": "cut-rectangle", "font-style": "italic", "background-opacity": 0.1, "border-style": "solid" } },     // une doc
       { selector: "node[kind='file'][heat >= 2]", style: { "border-width": 2, "border-color": "#d97706" } },
       { selector: ":parent", style: { "text-valign": "top", "text-halign": "center", "text-margin-y": -4, "background-color": "#f0f0ec",
           "background-opacity": 0.6, "border-color": "#cfcfc8", "border-width": 1, "font-size": 11, "color": "#667085", "padding": 8 } },
@@ -44,7 +45,16 @@
   const hist = [];
   let cur = null, k2 = false, depth = 2, drawToken = 0;
 
+  // les docs : jamais la couleur d'une boîte de code (gris « papier »), et un bouton pour les ôter de la carte
+  const DOC = "#6b7280";
+  const isDoc = r => !!r && ((D.files[r] || {}).kind === "doc" || !!(D.symbols[r] || {}).doc
+    || (r.endsWith("::<module>") && (D.files[CG.fileOfNode(r)] || {}).kind === "doc"));
+  let showDocs = store("cg.docs") !== "0";
   async function draw(spec) {
+    if (!showDocs) {
+      const keep = spec.nodes.filter(n => !isDoc(n.ref)), ids = new Set(keep.map(n => n.id));
+      spec = Object.assign({}, spec, { nodes: keep, edges: spec.edges.filter(e => ids.has(e.source) && ids.has(e.target)) });
+    }
     const tok = ++drawToken;
     $("#busy").style.display = "block";
     const el = $("#cy"), aspect = Math.max(0.8, Math.min(2.5, el.clientWidth / Math.max(1, el.clientHeight)));
@@ -54,12 +64,13 @@
     const pos = CG.positions(laid);
     cy.batch(() => {
       cy.elements().remove();
-      cy.add(spec.nodes.map(n => ({ group: "nodes", data: Object.assign({}, n, { parent: n.parent || undefined, color: n.color || "#9aa3b2" }),
+      cy.add(spec.nodes.map(n => ({ group: "nodes", data: Object.assign({}, n, { parent: n.parent || undefined, color: isDoc(n.ref) ? DOC : n.color || "#9aa3b2", doc: isDoc(n.ref) ? 1 : 0 }),
                                     position: pos[n.id] })));
       cy.add(CG.drawEdges(spec).map(e => ({ group: "edges", data: e, classes: e.cls || "" })));
     });
     cy.edges(".pair").forEach(placePair);           // après l'ajout : la taille des cases est alors connue
     fitReadable();
+    if (UI.onDraw) UI.onDraw();                    // marques posées par d'autres modules (changements)
     $("#busy").style.display = "none";
   }
 
@@ -263,7 +274,7 @@
     }
     function rowF(f, d) {
       const F = D.files[f];
-      return `<div class="row file${f === curFile ? " here" : ""}" data-go="file:${esc(f)}" data-ref="${esc(f)}" style="${pad(d)}" title="${esc(f + (F.titre ? "\n" + F.titre : "") + (F.resume ? "\n" + F.resume : ""))}"><span class="car"></span><span class="sw" style="background:${CG.color[F.g]};opacity:.45"></span><span class="nm">${esc(CG.base(f))}</span><span class="ct">${F.lines}</span></div>`;
+      return `<div class="row file${f === curFile ? " here" : ""}" data-go="file:${esc(f)}" data-ref="${esc(f)}" style="${pad(d)}" title="${esc(f + (F.titre ? "\n" + F.titre : "") + (F.resume ? "\n" + F.resume : ""))}"><span class="car"></span><span class="sw" style="background:${F.kind === "doc" ? DOC : CG.color[F.g]};opacity:.45"></span><span class="nm">${esc(CG.base(f))}</span><span class="ct">${F.lines}</span></div>`;
     }
     $("#list").innerHTML = `<div class="tree">${rowC("root", 0)}</div>`;
     const h = $("#list .row.here"); if (h) h.scrollIntoView({ block: "nearest" });
@@ -302,14 +313,14 @@
     for (const f of Object.keys(D.files).sort()) { let t = tree; const p = f.split("/"); for (const d of p.slice(0, -1)) t = t[d + "/"] = t[d + "/"] || {}; t[p[p.length - 1]] = f; }
     const pad = d => `padding-left:${6 + d * 13}px`;
     const rec = (t, d, prefix) => Object.keys(t).sort((a, b) => (b.endsWith("/") - a.endsWith("/")) || (a < b ? -1 : 1)).map(k => {
-      if (typeof t[k] === "string") { const f = t[k]; return `<div class="row file${f === curFile ? " here" : ""}" data-go="flow:${esc(f)}" data-ref="${esc(f)}" style="${pad(d)}" title="${esc(D.files[f].titre || "")}"><span class="car"></span><span class="sw" style="background:${CG.color[D.files[f].g]};opacity:.45"></span><span class="nm">${esc(k)}</span><span class="ct">${D.files[f].lines}</span></div>`; }
+      if (typeof t[k] === "string") { const f = t[k]; return `<div class="row file${f === curFile ? " here" : ""}" data-go="flow:${esc(f)}" data-ref="${esc(f)}" style="${pad(d)}" title="${esc(D.files[f].titre || "")}"><span class="car"></span><span class="sw" style="background:${D.files[f].kind === "doc" ? DOC : CG.color[D.files[f].g]};opacity:.45"></span><span class="nm">${esc(k)}</span><span class="ct">${D.files[f].lines}</span></div>`; }
       const full = prefix + k, open = curFile && curFile.startsWith(full);
       return `<details${open ? " open" : ""}><summary class="row dirrow" style="${pad(d)}"><span class="nm">${esc(k)}</span></summary>${rec(t[k], d + 1, full)}</details>`;
     }).join("");
     $("#list").innerHTML = `<div class="tree ftree">${rec(tree, 0, "")}</div>`;
     const h = $("#list .row.here"); if (h) h.scrollIntoView({ block: "nearest" });
   }
-  function side() { const q = $("#q").value.trim(); if (q) sideSearch(q); else if (tab === "tree") sideTree(); else if (tab === "dirs") sideDirs(); else sideHealth(); }
+  function side() { const q = $("#q").value.trim(); if (q) sideSearch(q); else if (tab === "tree") sideTree(); else if (tab === "dirs") sideDirs(); else if (tab === "changes" && UI.sideChanges) UI.sideChanges(); else sideHealth(); }
 
   // ---- événements
   document.addEventListener("click", e => {
@@ -320,10 +331,11 @@
     go(v.slice(0, i), v.slice(i + 1) || null);
   });
   $("#q").addEventListener("input", side);
-  const setTab = t => { tab = t; for (const x of ["tree", "dirs", "health"]) $("#tab-" + x).classList.toggle("on", x === t); side(); };
+  const setTab = t => { tab = t; for (const x of ["tree", "dirs", "health", "changes"]) $("#tab-" + x).classList.toggle("on", x === t); side(); };
   $("#tab-tree").onclick = () => setTab("tree");
   $("#tab-dirs").onclick = () => setTab("dirs");
   $("#tab-health").onclick = () => setTab("health");
+  $("#tab-changes").onclick = () => setTab("changes");
   $("#b-read").onclick = () => cur && cur.view !== "flow" && go("flow", cur ? (cur.view === "cluster" ? cur.arg : cur.arg) : "root");
   $("#b-map").onclick = () => { if (!cur || cur.view !== "flow") return; const a = cur.arg; if (a in D.clusters) go("cluster", a); else go("file", a in D.files ? a : CG.fileOfNode(a)); };
   $("#b-back").onclick = back;
@@ -334,6 +346,8 @@
   });
   $("#list").addEventListener("mouseleave", () => cy.nodes().removeClass("hl"));
   $("#b-fit").onclick = () => cy.fit(undefined, 24);
+  $("#b-docs").classList.toggle("on", showDocs);
+  $("#b-docs").onclick = () => { showDocs = !showDocs; store("cg.docs", showDocs ? "1" : "0"); $("#b-docs").classList.toggle("on", showDocs); if (cur && cur.view !== "flow") go(cur.view, cur.arg, false); };
   // niveaux montrés : un curseur ; entrer dans une boîte (double-clic) en consomme un
   function setDepth(d) { depth = Math.max(1, Math.min(+$("#r-depth").max || 12, d)); $("#r-depth").value = depth; $("#v-depth").textContent = depth; }
   $("#r-depth").oninput = () => { setDepth(+$("#r-depth").value); if (cur && cur.view === "cluster") go("cluster", cur.arg, false); };
@@ -398,7 +412,9 @@
     const d = e.target.data();
     if (!d.ref) return;
     if (d.ref in D.clusters) { setDepth(depth - 1); go("cluster", d.ref); }
+    else if (d.ref in D.files && D.files[d.ref].kind === "doc") go(cur.view === "file" && cur.arg === d.ref ? "ego" : "file", d.ref);
     else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "flow", d.ref);   // un fichier : sa lecture (schéma, déroulés)
+    else if (D.symbols[d.ref] && D.symbols[d.ref].doc) go("ego", d.ref);       // une section : ce qu'elle cite
     else go("flow", d.ref);
   });
   // réglages gardés d'une visite à l'autre (si le navigateur le permet)

@@ -1031,6 +1031,49 @@ Ordre proposé :
 
 Cinq chantiers, petits ou moyens, chacun utile seul.
 
+**Fait le 2026-12-08 (2 et 3, côté CLI).** Commandes `overview -l 1/2/3`, `context`, `impact`, `docs`, `docs-for`,
+`search`, `check` (et `path`, `writes`, `history`, `cochange`), skill `.claude/skills/codegraph/SKILL.md` avec la
+consigne d'écriture. Test : 5 vraies questions, un sous-agent Haiku avec et un sans.
+
+| | Sans | Avec, 1er tour | Avec, 2e tour (Q1, Q3, Q4) |
+|---|---|---|---|
+| appels d'outils (Q1 à Q5) | 8, 7, 5, 19, 5 | 10, 7, 6, 10, 3 | 7, –, 5, 12, – |
+| jetons (milliers) | 57, 67, 47, 61, 51 | 52, 52, 52, 57, 48 | 53, –, 53, 59, – |
+| justesse | bonne | moins complète sur Q3, fausse sur Q4 | égale (Q1, Q4), meilleure (Q3) |
+
+Ce que le 1er tour a appris, corrigé avant le 2e :
+- un appel sur un objet de type inconnu (`grid.cost_to()`, un rappel du simulateur) n'est pas dans le graphe. Il
+  est maintenant listé à part, « appelé aussi par nom » ;
+- `brain._replan` (module.nom) n'était pas reconnu ;
+- `impact` coupait sa liste ;
+- la ligne « carte en retard » gênait tous les agents : elle ne parle plus que des fichiers liés à l'élément.
+
+Gain modeste en jetons : un sous-agent vide part déjà de ~30 000 jetons de contexte. Le gain est surtout en appels
+et en justesse. Reste du chantier 2 : les docs sur la carte.
+
+**Fait le 2026-12-08 (4).** `changes` : le travail non commité (par défaut), un commit, une plage, `-n`, `--since`,
+un chemin ou une boîte ; par boîte, fonctions ajoutées, modifiées, supprimées ; « à vérifier » : ce qui utilise le
+code changé sans avoir changé, et les docs qui en parlent. `impact --diff` en est l'alias. Sur la carte, l'onglet
+« Changements » : préréglages (en cours, dernier commit, aujourd'hui, 7 jours, depuis ma visite), un ensemble ou une
+plage (Maj+clic) ; ce qui a changé est cerné de violet, ce qui l'utilise en pointillé. Les commits sont lus une
+fois par projet (~35 s, puis en cache) ; le relevé est refait à chaque construction ou par
+`python -m codegraph.changes`.
+
+3e série (12 sous-agents Haiku : sans outil, avec la skill, avec la skill et `overview -l 1` donné au départ) :
+
+| appels / milliers de jetons | Q1 retour à la base | Q3 si PlanGrid change | Q6 depuis le 01/12 | Q7 travail en cours |
+|---|---|---|---|---|
+| sans | 10 / 53 | 7 / 60 | 11 / 103 | 5 / 53 |
+| skill | 7 / 52 | 5 / 48 | 9 / 56 | 5 / 50 |
+| skill + overview | 8 / 52 | 5 / 49 | 14 / 78 | 5 / 51 |
+
+- Justesse égale sur Q1 et Q7. Sur Q3, la version sans outil, qui lit tout, liste en plus les attributs lus
+  directement (`g.free`, `g._dist`) : la carte ne relie pas les lectures d'attributs (limite écrite dans la skill).
+- Q6 a montré un défaut : `--since 2026-12-01` prenait l'heure du moment, donc la journée du 01/12 manquait. Corrigé.
+  La version sans outil, qui passe par git, a lu deux fois plus de jetons.
+- L'overview donné au départ n'apporte rien de mesurable. Donc pas de hook de démarrage : la skill suffit, et
+  l'agent lance `overview` quand il en a besoin.
+
 ---
 
 ## 4. À creuser au prochain tour

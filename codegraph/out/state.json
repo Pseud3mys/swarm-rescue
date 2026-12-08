@@ -2,12 +2,12 @@
 "A": {
 "g1": "a1",
 "g11": "a4",
+"g12": "a4",
 "g2": "a2",
 "g3": "a1",
 "g4": "a1",
 "g5": "a2",
 "g6": "a1",
-"g7": "a4",
 "g8": "a2",
 "g9": "a4"
 },
@@ -20,22 +20,32 @@
 "TD_slam/Code_ICP_GraphSLAM/readDatasets.py": "g9",
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "g9",
 "TD_slam/make_pdf.py": "g9",
-"codegraph/__init__.py": "g7",
-"codegraph/build.py": "g7",
-"codegraph/cluster.py": "g7",
-"codegraph/describe.py": "g7",
-"codegraph/exploration/__init__.py": "g7",
-"codegraph/exploration/compare_clustering.py": "g7",
-"codegraph/exploration/history.py": "g7",
-"codegraph/exploration/refile.py": "g7",
-"codegraph/extract.py": "g7",
-"codegraph/metrics.py": "g7",
-"codegraph/query.py": "g7",
-"codegraph/tests/__init__.py": "g7",
-"codegraph/tests/test_describe.py": "g7",
-"codegraph/tests/test_extract.py": "g7",
-"codegraph/v1/agent_graph.py": "g7",
-"codegraph/v1/agent_graph_spec.py": "g7",
+"codegraph/__init__.py": "g12",
+"codegraph/around.py": "g12",
+"codegraph/build.py": "g12",
+"codegraph/calls.py": "g12",
+"codegraph/changes.py": "g12",
+"codegraph/cluster.py": "g12",
+"codegraph/describe.py": "g12",
+"codegraph/doccmds.py": "g12",
+"codegraph/docmap.py": "g12",
+"codegraph/docs.py": "g12",
+"codegraph/exploration/__init__.py": "g12",
+"codegraph/exploration/compare_clustering.py": "g12",
+"codegraph/exploration/history.py": "g12",
+"codegraph/exploration/refile.py": "g12",
+"codegraph/extract.py": "g12",
+"codegraph/metrics.py": "g12",
+"codegraph/query.py": "g12",
+"codegraph/tests/__init__.py": "g12",
+"codegraph/tests/test_changes.py": "g12",
+"codegraph/tests/test_describe.py": "g12",
+"codegraph/tests/test_docs.py": "g12",
+"codegraph/tests/test_extract.py": "g12",
+"codegraph/tests/test_query_cli.py": "g12",
+"codegraph/timeline.py": "g12",
+"codegraph/v1/agent_graph.py": "g12",
+"codegraph/v1/agent_graph_spec.py": "g12",
 "examples/example_com_disabler.py": "g1",
 "examples/example_disablers.py": "g1",
 "examples/example_disappearing_walls.py": "g1",
@@ -65,6 +75,7 @@
 "perf/compare_runs.py": "g2",
 "perf/corridor_route.py": "g2",
 "perf/explo_fin.py": "g11",
+"perf/explo_trous.py": "g2",
 "perf/fusion_offline.py": "g2",
 "perf/gossip_offline.py": "g5",
 "perf/graphe_temporel.py": "g2",
@@ -336,52 +347,82 @@
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": [],
 "TD_slam/make_pdf.py": [],
 "codegraph/__init__.py": [
-"g7.1"
+"g12.2"
+],
+"codegraph/around.py": [
+"g12.1"
 ],
 "codegraph/build.py": [
-"g7.2"
+"g12.3"
+],
+"codegraph/calls.py": [
+"g12.1"
+],
+"codegraph/changes.py": [
+"g12.3"
 ],
 "codegraph/cluster.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/describe.py": [
-"g7.2"
+"g12.3"
+],
+"codegraph/doccmds.py": [
+"g12.1"
+],
+"codegraph/docmap.py": [
+"g12.3"
+],
+"codegraph/docs.py": [
+"g12.1"
 ],
 "codegraph/exploration/__init__.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/exploration/compare_clustering.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/exploration/history.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/exploration/refile.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/extract.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/metrics.py": [
-"g7.1"
+"g12.2"
 ],
 "codegraph/query.py": [
-"g7.2"
+"g12.1"
 ],
 "codegraph/tests/__init__.py": [
-"g7.2"
+"g12.1"
+],
+"codegraph/tests/test_changes.py": [
+"g12.3"
 ],
 "codegraph/tests/test_describe.py": [
-"g7.2"
+"g12.3"
+],
+"codegraph/tests/test_docs.py": [
+"g12.1"
 ],
 "codegraph/tests/test_extract.py": [
-"g7.2"
+"g12.2"
+],
+"codegraph/tests/test_query_cli.py": [
+"g12.1"
+],
+"codegraph/timeline.py": [
+"g12.1"
 ],
 "codegraph/v1/agent_graph.py": [
-"g7.4"
+"g12.4"
 ],
 "codegraph/v1/agent_graph_spec.py": [
-"g7.4"
+"g12.4"
 ],
 "examples/example_com_disabler.py": [
 "g1.2",
@@ -487,6 +528,10 @@
 "g2.2"
 ],
 "perf/corridor_route.py": [
+"g2.1",
+"g2.1.1"
+],
+"perf/explo_trous.py": [
 "g2.1",
 "g2.1.1"
 ],
@@ -1391,9 +1436,15 @@
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "dir:TD_slam",
 "TD_slam/make_pdf.py": "dir:TD_slam",
 "codegraph/__init__.py": "dir:codegraph",
+"codegraph/around.py": "dir:codegraph",
 "codegraph/build.py": "dir:codegraph",
+"codegraph/calls.py": "dir:codegraph",
+"codegraph/changes.py": "dir:codegraph",
 "codegraph/cluster.py": "dir:codegraph",
 "codegraph/describe.py": "dir:codegraph",
+"codegraph/doccmds.py": "dir:codegraph",
+"codegraph/docmap.py": "dir:codegraph",
+"codegraph/docs.py": "dir:codegraph",
 "codegraph/exploration/__init__.py": "dir:codegraph",
 "codegraph/exploration/compare_clustering.py": "dir:codegraph",
 "codegraph/exploration/history.py": "dir:codegraph",
@@ -1402,8 +1453,12 @@
 "codegraph/metrics.py": "dir:codegraph",
 "codegraph/query.py": "dir:codegraph",
 "codegraph/tests/__init__.py": "dir:codegraph",
+"codegraph/tests/test_changes.py": "dir:codegraph",
 "codegraph/tests/test_describe.py": "dir:codegraph",
+"codegraph/tests/test_docs.py": "dir:codegraph",
 "codegraph/tests/test_extract.py": "dir:codegraph",
+"codegraph/tests/test_query_cli.py": "dir:codegraph",
+"codegraph/timeline.py": "dir:codegraph",
 "codegraph/v1/agent_graph.py": "dir:codegraph",
 "codegraph/v1/agent_graph_spec.py": "dir:codegraph",
 "examples/example_com_disabler.py": "main",
@@ -1435,6 +1490,7 @@
 "perf/compare_runs.py": "main",
 "perf/corridor_route.py": "main",
 "perf/explo_fin.py": "iso",
+"perf/explo_trous.py": "main",
 "perf/fusion_offline.py": "main",
 "perf/gossip_offline.py": "main",
 "perf/graphe_temporel.py": "main",
@@ -1706,19 +1762,29 @@
 "TD_slam/Code_ICP_GraphSLAM/run_experiments.py": "92791c5e89b5",
 "TD_slam/make_pdf.py": "9ef5765d2503",
 "codegraph/__init__.py": "da39a3ee5e6b",
-"codegraph/build.py": "89d2864aa5c7",
+"codegraph/around.py": "d3e54f79b897",
+"codegraph/build.py": "9cefd4d8e057",
+"codegraph/calls.py": "142cac8bdedc",
+"codegraph/changes.py": "3b5454c4e4f6",
 "codegraph/cluster.py": "104f1293a433",
 "codegraph/describe.py": "669988d2650f",
+"codegraph/doccmds.py": "84cb1ae768ba",
+"codegraph/docmap.py": "32d663dc6f7e",
+"codegraph/docs.py": "8d4a79fbc6db",
 "codegraph/exploration/__init__.py": "da39a3ee5e6b",
 "codegraph/exploration/compare_clustering.py": "2c51cb79f6da",
 "codegraph/exploration/history.py": "40b371f48f70",
 "codegraph/exploration/refile.py": "d6c9f05a6b37",
 "codegraph/extract.py": "acb582c1d569",
 "codegraph/metrics.py": "11ae0ee4aac8",
-"codegraph/query.py": "b409c105edb2",
+"codegraph/query.py": "aac28c7c85c2",
 "codegraph/tests/__init__.py": "da39a3ee5e6b",
-"codegraph/tests/test_describe.py": "f7b5e6d14513",
+"codegraph/tests/test_changes.py": "e30c02bc237a",
+"codegraph/tests/test_describe.py": "23a225e89e92",
+"codegraph/tests/test_docs.py": "4b3f6eaae4e9",
 "codegraph/tests/test_extract.py": "5a93188dfa57",
+"codegraph/tests/test_query_cli.py": "bae3d8a31432",
+"codegraph/timeline.py": "921b4078261d",
 "codegraph/v1/agent_graph.py": "ac91d27cd356",
 "codegraph/v1/agent_graph_spec.py": "266a509c9d43",
 "examples/example_com_disabler.py": "134691ac19ef",
@@ -1750,6 +1816,7 @@
 "perf/compare_runs.py": "34ed0faf1c98",
 "perf/corridor_route.py": "078e8976bb4c",
 "perf/explo_fin.py": "564911b84bf9",
+"perf/explo_trous.py": "17ae6b429c2a",
 "perf/fusion_offline.py": "21c60c74f076",
 "perf/gossip_offline.py": "a66c0c7427de",
 "perf/graphe_temporel.py": "e7ed1cca493e",
@@ -2055,12 +2122,32 @@
 "codegraph/cluster.py",
 "codegraph/extract.py"
 ],
+"codegraph/around.py": [
+"codegraph/calls.py",
+"codegraph/docs.py",
+"codegraph/query.py",
+"codegraph/timeline.py"
+],
 "codegraph/build.py": [
+"codegraph/changes.py",
 "codegraph/cluster.py",
 "codegraph/describe.py",
+"codegraph/docmap.py",
 "codegraph/extract.py",
 "codegraph/metrics.py",
-"codegraph/query.py"
+"codegraph/query.py",
+"codegraph/timeline.py"
+],
+"codegraph/calls.py": [
+"codegraph/around.py"
+],
+"codegraph/changes.py": [
+"codegraph/build.py",
+"codegraph/describe.py",
+"codegraph/docmap.py",
+"codegraph/docs.py",
+"codegraph/query.py",
+"codegraph/tests/test_changes.py"
 ],
 "codegraph/cluster.py": [
 "codegraph/__init__.py",
@@ -2073,8 +2160,34 @@
 ],
 "codegraph/describe.py": [
 "codegraph/build.py",
+"codegraph/changes.py",
+"codegraph/docmap.py",
 "codegraph/query.py",
-"codegraph/tests/test_describe.py"
+"codegraph/tests/test_changes.py",
+"codegraph/tests/test_describe.py",
+"codegraph/timeline.py"
+],
+"codegraph/doccmds.py": [
+"codegraph/docs.py",
+"codegraph/query.py",
+"codegraph/timeline.py"
+],
+"codegraph/docmap.py": [
+"codegraph/build.py",
+"codegraph/changes.py",
+"codegraph/describe.py",
+"codegraph/docs.py",
+"codegraph/query.py",
+"codegraph/timeline.py"
+],
+"codegraph/docs.py": [
+"codegraph/around.py",
+"codegraph/changes.py",
+"codegraph/doccmds.py",
+"codegraph/docmap.py",
+"codegraph/query.py",
+"codegraph/tests/test_docs.py",
+"codegraph/timeline.py"
 ],
 "codegraph/exploration/__init__.py": [],
 "codegraph/exploration/compare_clustering.py": [
@@ -2107,15 +2220,43 @@
 "codegraph/extract.py"
 ],
 "codegraph/query.py": [
+"codegraph/around.py",
 "codegraph/build.py",
-"codegraph/describe.py"
+"codegraph/changes.py",
+"codegraph/describe.py",
+"codegraph/doccmds.py",
+"codegraph/docmap.py",
+"codegraph/docs.py",
+"codegraph/tests/test_query_cli.py",
+"codegraph/timeline.py"
 ],
 "codegraph/tests/__init__.py": [],
+"codegraph/tests/test_changes.py": [
+"codegraph/changes.py",
+"codegraph/describe.py",
+"codegraph/tests/test_describe.py"
+],
 "codegraph/tests/test_describe.py": [
-"codegraph/describe.py"
+"codegraph/describe.py",
+"codegraph/tests/test_changes.py"
+],
+"codegraph/tests/test_docs.py": [
+"codegraph/docs.py"
 ],
 "codegraph/tests/test_extract.py": [
 "codegraph/extract.py"
+],
+"codegraph/tests/test_query_cli.py": [
+"codegraph/query.py"
+],
+"codegraph/timeline.py": [
+"codegraph/around.py",
+"codegraph/build.py",
+"codegraph/describe.py",
+"codegraph/doccmds.py",
+"codegraph/docmap.py",
+"codegraph/docs.py",
+"codegraph/query.py"
 ],
 "codegraph/v1/agent_graph.py": [
 "codegraph/v1/agent_graph_spec.py",
@@ -2336,6 +2477,7 @@
 ],
 "perf/bench.py": [
 "perf/chokes_map.py",
+"perf/explo_trous.py",
 "perf/fusion_offline.py",
 "perf/opportunity.py",
 "perf/oracle_run.py",
@@ -2417,6 +2559,10 @@
 "src/swarm_rescue/solutions/swarm/world.py"
 ],
 "perf/explo_fin.py": [],
+"perf/explo_trous.py": [
+"perf/bench.py",
+"src/swarm_rescue/solutions/drone.py"
+],
 "perf/fusion_offline.py": [
 "perf/bench.py",
 "perf/inatteignables.py",
@@ -4459,6 +4605,7 @@
 "codegraph/v1/agent_graph.py",
 "codegraph/v1/agent_graph_spec.py",
 "perf/bench.py",
+"perf/explo_trous.py",
 "perf/oracle_run.py",
 "perf/plot_estimator.py",
 "perf/record_debug.py",

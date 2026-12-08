@@ -46,7 +46,11 @@ const CG = (function (D) {
     return Object.assign({ id, label, w: b.w, h: b.h }, opt);
   }
   const shortLabel = (s, n = 38) => s.length > n ? s.slice(0, n - 1) + "…" : s;
-  const symLabel = s => { const x = D.symbols[s]; return x ? (x.k === "class" ? x.q : x.q + "()") : (s.endsWith("::<module>") ? "(code du module)" : s.split("::").pop()); };
+  const symLabel = s => { const x = D.symbols[s]; return x ? (x.doc ? x.n : x.k === "class" ? x.q : x.q + "()") : (s.endsWith("::<module>") ? modLabel(fileOfNode(s)) : s.split("::").pop()); };
+  // une section de doc se montre par son titre ; une classe « class X », une fonction « f() »
+  const clsLabel = S => S.doc ? S.n : "class " + S.q;
+  const fnLabel = (S, short) => S.doc ? S.n : (short ? S.n : S.q) + "()";
+  const modLabel = f => D.files[f] && D.files[f].kind === "doc" ? "(début)" : "(code du module)";
 
   // ============================================================== vue récursive
   // Un écran = une boîte (le dépôt, un bloc, un groupe, un sous-groupe) et ses DEUX niveaux suivants : ses
@@ -158,21 +162,21 @@ const CG = (function (D) {
       const F = D.files[f], syms = F.syms || [], P = "F:" + f;
       const open = lvl < depth && (syms.length > 0 || !!sOut[f]);
       put(node(P, open ? base(f) : base(f) + (F.titre ? "\n" + shortLabel(F.titre, 34) : ""),
-               { kind: "file", parent, color: color[F.g], ref: f, heat: F.health.score }), lvl);
+               { kind: "file", parent, color: color[F.g], ref: f, heat: F.health.score, doc: F.kind === "doc" ? 1 : 0 }), lvl);
       rep[f] = P;
       if (!open) return;
       opened.add(f);
       const classes = new Set(syms.filter(x => D.symbols[x].k === "class"));
-      for (const x of classes) { put(node("S:" + x, "class " + D.symbols[x].q, { kind: "class", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
+      for (const x of classes) { put(node("S:" + x, clsLabel(D.symbols[x]), { kind: "class", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
       for (const x of syms) {
         const S = D.symbols[x]; if (S.k === "class") continue;
         const cls = S.k === "method" ? f + "::" + S.q.split(".")[0] : null;
         if (cls && classes.has(cls)) {
-          if (lvl + 1 < depth) { put(node("S:" + x, S.n + "()", { kind: "sym", parent: "S:" + cls, ref: x, color: color[F.g] }), lvl + 2); repS[x] = "S:" + x; }
+          if (lvl + 1 < depth) { put(node("S:" + x, fnLabel(S, true), { kind: "sym", parent: "S:" + cls, ref: x, color: color[F.g] }), lvl + 2); repS[x] = "S:" + x; }
           else repS[x] = "S:" + cls;
-        } else { put(node("S:" + x, (S.k === "method" ? S.n : S.q) + "()", { kind: "sym", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
+        } else { put(node("S:" + x, fnLabel(S, S.k === "method"), { kind: "sym", parent: P, ref: x, color: color[F.g] }), lvl + 1); repS[x] = "S:" + x; }
       }
-      if (sOut[f]) { const m = f + "::<module>"; put(node("S:" + m, "(code du module)", { kind: "sym", parent: P, ref: m, color: color[F.g] }), lvl + 1); repS[f] = "S:" + m; }
+      if (sOut[f]) { const m = f + "::<module>"; put(node("S:" + m, modLabel(f), { kind: "sym", parent: P, ref: m, color: color[F.g] }), lvl + 1); repS[f] = "S:" + m; }
     };
     const addBox = (c, parent, lvl) => {          // une boîte au niveau lvl : dépliée tant que lvl < depth
       const C = CL[c];
@@ -305,13 +309,13 @@ const CG = (function (D) {
     const classes = new Set(F.syms.filter(s => D.symbols[s].k === "class"));
     for (const s of F.syms) {
       const S = D.symbols[s];
-      if (S.k === "class") nodes.push({ id: "S:" + s, label: "class " + S.q, kind: "class", parent: null, ref: s });
+      if (S.k === "class") nodes.push({ id: "S:" + s, label: clsLabel(S), kind: "class", parent: null, ref: s });
       else {
         const cls = S.k === "method" ? f + "::" + S.q.split(".")[0] : null;
-        nodes.push(node("S:" + s, S.k === "method" ? S.n + "()" : S.q + "()", { kind: "sym", parent: cls && classes.has(cls) ? "S:" + cls : null, ref: s, color: color[F.g] }));
+        nodes.push(node("S:" + s, fnLabel(S, S.k === "method"), { kind: "sym", parent: cls && classes.has(cls) ? "S:" + cls : null, ref: s, color: color[F.g] }));
       }
     }
-    if (sOut[f]) { nodes.push(node("S:" + modId, "(code du module)", { kind: "sym", parent: null, ref: modId, color: color[F.g] })); own.add(modId); }
+    if (sOut[f]) { nodes.push(node("S:" + modId, modLabel(f), { kind: "sym", parent: null, ref: modId, color: color[F.g] })); own.add(modId); }
     const src = s => s === f ? modId : s;
     // pour qu'un lien vers une classe vide reste visible : les classes sans méthode sont des feuilles
     const ext = {};
@@ -332,7 +336,7 @@ const CG = (function (D) {
     const keep = new Set(Object.keys(extW).sort((x, y) => extW[y] - extW[x]).slice(0, cap));
     // les autres fichiers : une case chacun, posée au bord du côté de ceux qui l'appellent (voir relax) ; chaque
     // fonction garde ses 2 liens les plus forts vers l'extérieur, les autres apparaissent au clic
-    for (const b of [...keep].sort()) if (D.files[b]) nodes.push(node("X:" + b, base(b), { kind: "extfile", parent: null, color: color[D.files[b].g], ref: b }));
+    for (const b of [...keep].sort()) if (D.files[b]) nodes.push(node("X:" + b, base(b), { kind: "extfile", parent: null, color: color[D.files[b].g], ref: b, doc: D.files[b].kind === "doc" ? 1 : 0 }));
     const extBy = {};
     for (const [k, w] of Object.entries(ext)) { const [s, b, d] = k.split("|"); if (keep.has(b) && D.files[b]) (extBy[s] = extBy[s] || []).push([b, d, w]); }
     for (const [s, lst] of Object.entries(extBy)) {
@@ -383,7 +387,7 @@ const CG = (function (D) {
       const f = fileOf(x);
       if (!D.files[f]) continue;
       const g = D.files[f].g;
-      if (!groupsSeen.has(g)) { groupsSeen.add(g); nodes.push({ id: "XG:" + g, label: D.groups[g].name, kind: "extbox", parent: null, color: color[g] }); }
+      if (!groupsSeen.has(g)) { groupsSeen.add(g); nodes.push({ id: "XG:" + g, label: D.groups[g] ? D.groups[g].name : "Docs générales", kind: "extbox", parent: null, color: color[g] }); }
       nodes.push(node("E:" + x, shortLabel(label(x), 48), { kind: x === id ? "center" : (isFile ? "extfile" : "sym"), parent: "XG:" + g, color: color[g], ref: x, hop }));
     }
     const ids = new Set(nodes.map(n => n.id));
