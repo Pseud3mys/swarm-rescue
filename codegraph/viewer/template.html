@@ -26,6 +26,23 @@
          box-shadow:0 4px 14px rgba(0,0,0,.12); padding:8px 10px; font-size:12.5px; display:none; pointer-events:none; }
   #pop b { font-size:13.5px; } #pop .t { color:var(--acc); font-weight:600; margin-top:2px; }
   #pop .d { margin-top:4px; line-height:1.35; } #pop .h { margin-top:5px; color:var(--mute); font-size:11px; }
+  #flow { position:absolute; inset:0; overflow:auto; padding:16px 22px 40px; background:#fbfbf9; display:none; font-size:13px; }
+  #flow h2 { font-size:17px; word-break:normal; } #flow .kindtag { color:var(--mute); font-size:12px; font-weight:400; margin-left:6px; }
+  #flow .sec { margin-top:16px; } #flow .sec > h3 { margin-bottom:2px; } #flow .note { color:var(--mute); font-size:12px; margin-bottom:6px; }
+  .st { display:flex; align-items:baseline; gap:6px; padding:1px 0; line-height:1.45; }
+  .st .ln { color:#b3b9c4; font-size:11px; width:44px; text-align:right; flex:none; font-variant-numeric:tabular-nums; }
+  .st .kw { color:#8a5a00; font-weight:600; flex:none; } .st code { font:12px Consolas, monospace; color:#2b2f36; background:#f1f1ec; padding:0 4px; border-radius:3px; }
+  .st .sm { color:var(--mute); font-size:12px; } .st.ctl code { background:none; color:#6b4f12; }
+  .tg { display:inline-block; cursor:pointer; color:var(--acc); border:1px solid #d7e2fb; background:#f4f8ff; border-radius:10px; padding:0 7px; font-size:12px; white-space:nowrap; }
+  .tg:hover { background:#e6efff; } .tg.open { background:#dbe7ff; } .tg .sw { margin-right:3px; }
+  .tg.ext { border-color:#e3e3dc; background:#f6f6f2; color:#4b5563; }
+  .sub { border-left:2px solid #dbe7ff; margin:2px 0 4px 26px; padding-left:8px; }
+  .sub .lead { color:#4b5563; font-size:12px; margin:2px 0; font-style:italic; }
+  .fitem { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; padding:2px 0; }
+  .fitem .why { color:var(--mute); font-size:11.5px; } .fitem .sm { color:var(--mute); font-size:12px; }
+  table.state { border-collapse:collapse; font-size:12px; margin-top:4px; } table.state td, table.state th { border-bottom:1px solid var(--line); padding:2px 8px; text-align:left; vertical-align:top; }
+  table.state th { color:var(--mute); font-weight:600; } table.state td:first-child { font-family:Consolas, monospace; }
+  .ftree .dirrow { font-weight:600; color:#3b4250; }
   #hint { position:absolute; bottom:8px; left:10px; color:var(--mute); font-size:12px; background:rgba(247,247,245,.85); padding:2px 6px; border-radius:6px; }
   #tools { position:absolute; top:8px; right:10px; display:flex; gap:6px; }
   button, .btn { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:3px 9px; cursor:pointer; color:var(--ink); }
@@ -82,17 +99,20 @@
   </header>
   <aside><div id="side">
     <input id="q" type="search" placeholder="chercher un fichier, une classe, une fonction…">
-    <div class="tabs"><button id="tab-tree" class="on">Arbre</button><button id="tab-health">À revoir</button></div>
+    <div class="tabs"><button id="tab-tree" class="on" title="les boîtes trouvées d'après le code (sens)">Boîtes</button><button id="tab-dirs" title="les dossiers, tels qu'ils sont rangés">Dossiers</button><button id="tab-health">À revoir</button></div>
     <div id="list"></div>
   </div></aside>
   <div id="main">
     <div id="cy"></div>
     <div id="busy">mise en page…</div>
     <div id="pop"></div>
+    <div id="flow"></div>
     <div id="tools">
       <button id="b-back" title="retour (Échap)">← retour</button>
       <button id="b-top" title="vue d'ensemble">ensemble</button>
       <button id="b-k2" title="voisinage : ajouter les voisins des voisins" style="display:none">+ voisins des voisins</button>
+      <button id="b-read" title="lire comment ça marche (vue locale)">lire</button>
+      <button id="b-map" title="revenir à la carte" style="display:none">carte</button>
       <button id="b-fit" title="tout voir, même petit">tout voir</button>
     </div>
     <div id="hint">clic : détails · double-clic : entrer / voisinage · Échap : retour</div>
@@ -391,8 +411,112 @@ const CG = (function (D) {
     return pos;
   }
 
+  // ============================================================== vue locale : lire un mécanisme
+  // La carte (vue d'ensemble) dit où sont les choses ; la vue locale dit comment elles marchent. On lit le squelette
+  // d'une fonction (ses appels vers le dépôt dans l'ordre du source, avec les si / boucles autour) et on déplie un
+  // appel sur place quand on en a besoin (lecture « au besoin », comme le font la plupart des développeurs). Une
+  // classe : son état (qui écrit / lit chaque attribut) et ses méthodes dans l'ordre de lecture. Un fichier : ses
+  // définitions dans l'ordre de lecture. Une boîte : ses points d'entrée, puis ses fichiers.
+  const summaryOf = r => {
+    if (r in CL) return CL[r].desc || "";
+    if (r in D.files) return D.files[r].resume || D.files[r].doc || "";
+    const S = D.symbols[r]; return S ? (S.r || S.d || "") : "";
+  };
+  const boxOf = r => { const F = D.files[r in D.files ? r : fileOfNode(r)]; return F ? F.path[F.path.length - 1] : null; };
+  const classOf = t => { const i = t.indexOf("::"); if (i < 0) return null; const q = t.slice(i + 2); return q.includes(".") ? t.slice(0, i + 2) + q.split(".")[0] : null; };
+  const methodsOf = c => (D.files[fileOfNode(c)] || { syms: [] }).syms.filter(x => x.startsWith(c + "."));
+  function steps(ref) {
+    if (ref in D.files) return D.files[ref].sk || [];
+    const S = D.symbols[ref]; if (!S) return [];
+    if (S.k === "class") { const i = D.symbols[ref + ".__init__"]; return (i && i.sk) || []; }
+    return S.sk || [];
+  }
+  // ordre de lecture d'un ensemble de définitions : d'abord ce que le code du module appelle, puis les points
+  // d'entrée (appelés de l'extérieur de l'ensemble, les plus appelés d'abord), chacun suivi en profondeur de ce qu'il
+  // appelle dans l'ensemble, dans l'ordre des appels ; à la fin, ce que rien n'appelle ici.
+  function readingOrder(ids, seed = []) {
+    const set = new Set(ids);
+    const lift = t => set.has(t) ? t : (classOf(t) && set.has(classOf(t)) ? classOf(t) : null);
+    const callees = id => {
+      const out = [], src = D.symbols[id] && D.symbols[id].k === "class" ? methodsOf(id) : [id];
+      for (const s of src) for (const st of steps(s)) for (const t of st[4]) { const x = lift(t); if (x && x !== id && !out.includes(x)) out.push(x); }
+      return out;
+    };
+    const ext = id => {
+      const src = D.symbols[id] && D.symbols[id].k === "class" ? [id, ...methodsOf(id)] : [id];
+      const who = new Set();
+      for (const s of src) for (const [a] of sIn[s] || []) if (!lift(a) && !(a in D.files && seed.length && a === fileOfNode(id))) who.add(a);
+      return who.size;
+    };
+    const out = [], seen = new Set();
+    const visit = (id, why, from) => {
+      if (seen.has(id)) return; seen.add(id); out.push({ id, why, from });
+      for (const c of callees(id)) visit(c, "appelée par", id);
+    };
+    for (const st of seed) for (const t of st[4]) { const x = lift(t); if (x) visit(x, "code du module", null); }
+    const entries = ids.map(id => [id, ext(id)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    for (const [id, n] of entries) visit(id, `entrée : ${n} appelant${n > 1 ? "s" : ""} hors d'ici`, null);
+    for (const id of ids) visit(id, "rien ne l'appelle ici", null);
+    return out;
+  }
+  // état d'une classe et de sa famille (bases, mixins assemblés avec elle) : attribut -> écrivains, lecteurs
+  function stateOf(c) {
+    const fam = [c], add = x => { if (D.symbols[x] && !fam.includes(x)) fam.push(x); };
+    for (const [b, , k] of sOut[c] || []) if (k === "i") add(b);
+    for (const [a, , k] of sIn[c] || []) if (k === "i") { add(a); for (const [b, , k2] of sOut[a] || []) if (k2 === "i") add(b); }
+    const st = {};
+    for (const x of fam) for (const [attr, [w, r]] of Object.entries(D.symbols[x].st || {})) {
+      const e = st[attr] = st[attr] || { w: [], r: [] };
+      const nm = m => (x === c ? "" : D.symbols[x].n + ".") + m;
+      for (const m of w) if (!e.w.includes(nm(m))) e.w.push(nm(m));
+      for (const m of r) if (!e.r.includes(nm(m))) e.r.push(nm(m));
+    }
+    return { fam, st };
+  }
+  function callersOf(ref) {
+    const src = D.symbols[ref] && D.symbols[ref].k === "class" ? [ref, ...methodsOf(ref)] : [ref];
+    const c = {};
+    for (const s of src) for (const [a, w] of sIn[s] || []) if (!src.includes(a)) c[a] = (c[a] || 0) + w;
+    return Object.entries(c).sort((x, y) => y[1] - x[1]).map(x => x[0]);
+  }
+  function flowSpec(ref) {
+    if (ref in CL) {                                         // boîte : points d'entrée, puis fichiers
+      const fs = under[ref] || [], inside = new Set(fs);
+      const syms = fs.flatMap(f => D.files[f].syms.filter(s => D.symbols[s].k !== "method"));
+      const score = {};
+      for (const s of syms) {
+        const src = D.symbols[s].k === "class" ? [s, ...methodsOf(s)] : [s];
+        const who = new Set(); for (const x of src) for (const [a] of sIn[x] || []) if (!inside.has(fileOfNode(a))) who.add(fileOfNode(a));
+        if (who.size) score[s] = who.size;
+      }
+      const entries = Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, 15)
+        .map(id => ({ id, why: `utilisée par ${score[id]} fichier${score[id] > 1 ? "s" : ""} hors de la boîte` }));
+      const scripts = fs.filter(f => (D.files[f].sk || []).length && !(fIn[f] || []).length)
+        .map(id => ({ id, why: "script : se lance seul" }));
+      const fo = fs.slice().sort((a, b) => ((fIn[b] || []).filter(([x]) => !inside.has(x)).length - (fIn[a] || []).filter(([x]) => !inside.has(x)).length) || (a < b ? -1 : 1))
+        .map(id => ({ id, why: `${(fIn[id] || []).filter(([x]) => !inside.has(x)).length} utilisateurs hors de la boîte` }));
+      return { kind: "boîte", ref, sections: [
+        { title: "Points d'entrée", note: "ce que le reste du dépôt appelle ici", items: entries },
+        ...(scripts.length ? [{ title: "Scripts", note: "à lancer seuls ; leur code de module se lit comme une fonction", items: scripts }] : []),
+        { title: "Fichiers", note: "les plus utilisés de l'extérieur d'abord", items: fo }] };
+    }
+    if (ref in D.files) {                                    // fichier : code du module puis définitions
+      const ids = D.files[ref].syms.filter(s => D.symbols[s].k !== "method");
+      return { kind: "fichier", ref, steps: D.files[ref].sk || [],
+               sections: [{ title: "Ordre de lecture", note: "ce que le module lance, puis les points d'entrée et ce qu'ils appellent", items: readingOrder(ids, D.files[ref].sk || []) }] };
+    }
+    const S = D.symbols[ref];
+    if (S && S.k === "class") {
+      const ms = methodsOf(ref), { fam, st } = stateOf(ref);
+      return { kind: "classe", ref, family: fam.filter(x => x !== ref), state: st, steps: steps(ref), callers: callersOf(ref),
+               sections: [{ title: "Méthodes dans l'ordre de lecture", note: "__init__ (l'état de départ) est en haut ; puis les points d'entrée et ce qu'ils appellent", items: readingOrder(ms.filter(m => !m.endsWith(".__init__"))) }] };
+    }
+    return { kind: S ? (S.k === "method" ? "méthode" : "fonction") : "?", ref, steps: steps(ref), callers: callersOf(ref), sections: [] };
+  }
+
   return { D, color, fOut, fIn, sOut, sIn, gEdge, clusterView, descend, pathOf, under, fileView, egoView, toElk, positions,
-           base, dir, fileOfNode, symLabel, groupIds, archIds, gnum };
+           base, dir, fileOfNode, symLabel, groupIds, archIds, gnum,
+           flowSpec, steps, readingOrder, stateOf, callersOf, summaryOf, boxOf, classOf };
 })(DATA);
 </script>
 
@@ -409,8 +533,9 @@ const CG = (function (D) {
     container: $("#cy"), wheelSensitivity: 0.25, minZoom: 0.05, maxZoom: 3,
     style: [
       { selector: "node", style: { "label": "data(label)", "font-size": 11, "text-wrap": "wrap", "text-valign": "center", "text-halign": "center",
-          "shape": "round-rectangle", "width": "data(w)", "height": "data(h)", "background-color": "data(color)", "background-opacity": 0.18,
+          "shape": "round-rectangle", "background-color": "data(color)", "background-opacity": 0.18,
           "border-width": 1, "border-color": "data(color)", "color": "#1f2328" } },
+      { selector: "node[w]", style: { "width": "data(w)", "height": "data(h)" } },
       { selector: "node[kind='cluster']", style: { "background-opacity": 0.28, "border-width": 2, "font-size": 12 } },
       { selector: "node[kind='center']", style: { "background-opacity": 0.55, "border-width": 3, "font-weight": 600 } },
       { selector: "node[kind='extgroup'], node[kind='extfile']", style: { "background-opacity": 0.08, "border-style": "dashed" } },
@@ -467,6 +592,18 @@ const CG = (function (D) {
     $("#pop").style.display = "none";
     if (view === "overview") { view = "cluster"; arg = "root"; }
     if (view === "group") view = "cluster";
+    if (view === "flow") {
+      if (push && cur && !(cur.view === view && cur.arg === arg)) hist.push(cur);
+      cur = { view, arg };
+      $("#flow").style.display = "block"; $("#b-map").style.display = ""; $("#b-read").style.display = "none";
+      $("#b-k2").style.display = "none"; $("#b-fit").style.display = "none";
+      crumbs(); renderFlow(arg);
+      if (arg in D.clusters) showCluster(arg); else if (arg in D.files) showFile(arg); else showSymbol(arg);
+      $("#hint").textContent = "▸ : déplier l'appel sur place · ↗ : lire cet élément · carte : revenir au plan · Échap : retour";
+      side();
+      return;
+    }
+    $("#flow").style.display = "none"; $("#b-map").style.display = "none"; $("#b-read").style.display = ""; $("#b-fit").style.display = "";
     let spec;
     if (view === "cluster") { spec = CG.clusterView(arg || "root"); arg = spec.cid; }
     else if (view === "file") spec = CG.fileView(arg);
@@ -488,24 +625,26 @@ const CG = (function (D) {
   // le dernier niveau de l'arbre où se trouve l'écran courant
   function screenCluster() {
     if (!cur) return "root";
-    if (cur.view === "cluster") return cur.arg;
+    if (cur.view === "cluster" || cur.arg in D.clusters) return cur.arg;
     const f = cur.arg in D.files ? cur.arg : CG.fileOfNode(cur.arg);
     return D.files[f] ? D.files[f].path[D.files[f].path.length - 1] : "root";
   }
   function crumbs() {
     const cl = screenCluster();
     const parts = CG.pathOf(cl).map(c => `<a data-go="cluster:${esc(c)}">${esc(c === "root" ? D.meta.repo : D.clusters[c].name)}</a>`);
-    if (cur.view !== "cluster") {
+    if (cur.view !== "cluster" && !(cur.arg in D.clusters)) {
       const f = cur.arg in D.files ? cur.arg : CG.fileOfNode(cur.arg);
       parts.push(`<a data-go="file:${esc(f)}">${esc(CG.base(f))}</a>`);
+      if (cur.view === "flow" && !(cur.arg in D.files)) parts.push(`<a data-go="flow:${esc(cur.arg)}">${esc(CG.symLabel(cur.arg))}</a>`);
       if (cur.view === "ego") parts.push(`voisinage${cur.arg in D.files ? "" : " de " + esc(CG.symLabel(cur.arg))}${k2 ? " (2 sauts)" : ""}`);
     }
+    if (cur.view === "flow") parts.push("lecture");
     $("#crumbs").innerHTML = parts.join(" › ");
   }
 
   // ---- panneau de détails
   const fileLink = f => `<span class="go" data-go="file:${esc(f)}"><span class="sw" style="background:${CG.color[D.files[f].g]}"></span>${esc(CG.base(f))}</span>`;
-  const symLink = s => `<span class="go" data-go="ego:${esc(s)}">${esc(CG.symLabel(s))}</span>`;
+  const symLink = s => `<span class="go" data-go="flow:${esc(s)}">${esc(CG.symLabel(s))}</span>`;
   const clLink = c => `<span class="go" data-go="cluster:${esc(c)}"><span class="sw" style="background:${D.clusters[c].g ? CG.color[D.clusters[c].g] : "#9aa3b2"}"></span>${esc(c === "root" ? D.meta.repo : D.clusters[c].name)}</span>`;
   const groupLink = g => clLink(g);
   function list(items, n = 12) {
@@ -533,6 +672,7 @@ const CG = (function (D) {
     $("#details").innerHTML = `<h2>${esc(isRoot ? D.meta.repo : K.name)}</h2>
       <div class="mute small">${isRoot ? "dépôt entier" : esc(c) + " · dans " + CG.pathOf(c).slice(0, -1).map(clLink).join(" › ")}</div>
       ${K.desc ? `<div class="doc">${esc(K.desc)}</div>` : ""}${views}${moved}
+      <div><button data-go="flow:${esc(c)}">lire</button></div>
       <div class="kpi"><div><b>${K.n}</b> fichiers</div><div><b>${(K.lines / 1000).toFixed(1)}</b> k lignes</div>${isRoot ? `<div><b>${Object.keys(D.symbols).length}</b> symboles</div>` : ""}</div>
       ${isRoot ? `<div class="small mute">Boîtes trouvées automatiquement d'après les liens entre fichiers (imports, appels), avec une légère préférence pour garder ensemble les fichiers d'un même dossier ; elles restent stables d'une génération à l'autre. Noms et résumés : écrits par un petit modèle quand il y en a (codegraph/describe.py), sinon tirés des dossiers et des fichiers. Double-clic sur une boîte : elle devient l'écran et se redivise.</div>` : ""}
       <h3>Contenu</h3>${list(K.children.map(x => [clLink(x), D.clusters[x].n + " f."]).concat(K.files.map(f => [fileLink(f), D.files[f].lines + " l."])), 30)}
@@ -553,7 +693,7 @@ const CG = (function (D) {
       ${F.titre ? `<div class="sub"><b>${esc(F.titre)}</b></div>` : ""}${F.resume ? `<div class="doc">${esc(F.resume)}</div>` : ""}${F.doc && F.doc !== F.resume ? `<div class="doc">${esc(F.doc)}</div>` : ""}${F.error ? `<div class="reason">${esc(F.error)}</div>` : ""}
       <div class="kpi"><div><b>${F.lines}</b> lignes</div><div>rôle <b>${F.role}</b></div><div>dépendu <b>#${F.rank}</b></div><div><b>${H.units}</b> unités</div>
         ${H.cohesion != null ? `<div>cohésion <b>${H.cohesion}</b></div>` : ""}<div><b>${H.commits}</b> commits</div></div>
-      <div><button data-go="ego:${esc(f)}">voisinage</button> <button data-go="file:${esc(f)}">intérieur</button></div>
+      <div><button data-go="flow:${esc(f)}">lire</button> <button data-go="ego:${esc(f)}">voisinage</button> <button data-go="file:${esc(f)}">intérieur</button></div>
       ${H.reasons.length ? "<h3>Rangement : à revoir ?</h3>" + H.reasons.map(r => `<div class="reason">${esc(r)}</div>`).join("") : ""}
       <h3>Utilise</h3>${list(outs.map(([b, w, k]) => [fileLink(b), kinds(k)]))}
       <h3>Utilisé par</h3>${list(ins.map(([a, w, k]) => [fileLink(a), kinds(k)]))}
@@ -570,11 +710,88 @@ const CG = (function (D) {
     const methods = S && S.k === "class" ? D.files[f].syms.filter(x => x.startsWith(s + ".")).map(x => [symLink(x), "l." + D.symbols[x].l]) : [];
     $("#details").innerHTML = `<h2>${esc(CG.symLabel(s))}</h2><div class="mute small">${S ? S.k + " · " : ""}${fileLink(f)}${S ? " · l." + S.l + "-" + S.e + " · " + vs(f, S.l) : ""}</div>
       ${S && S.r ? `<div class="doc">${esc(S.r)}</div>` : ""}${S && S.d && S.d !== S.r ? `<div class="doc">${esc(S.d)}</div>` : ""}
-      <div><button data-go="ego:${esc(s)}">voisinage</button> <button data-go="file:${esc(f)}">fichier</button></div>
+      <div><button data-go="flow:${esc(s)}">lire</button> <button data-go="ego:${esc(s)}">voisinage</button> <button data-go="file:${esc(f)}">fichier</button></div>
       ${methods.length ? "<h3>Méthodes</h3>" + list(methods, 60) : ""}
       <h3>Appelle / utilise</h3>${list(outs.map(([x, w, k]) => [lbl(x), k === "i" ? "hérite" : ""]), 20)}
       <h3>Appelé par</h3>${list(ins.map(([x, w, k]) => [lbl(x), k === "i" ? "hérite" : ""]), 20)}`;
   }
+
+  // ---- vue locale : lecture
+  const fcol = r => { const f = r in D.files ? r : CG.fileOfNode(r); return D.files[f] ? CG.color[D.files[f].g] : "#9aa3b2"; };
+  function chip(t, from) {
+    const ext = from && CG.boxOf(t) !== CG.boxOf(from);
+    const where = ext && CG.boxOf(t) ? ` · ${D.clusters[CG.boxOf(t)].name}` : "";
+    const sum = CG.summaryOf(t);
+    return `<span class="tg${ext ? " ext" : ""}" data-x="${esc(t)}" title="${esc((sum || "pas de description") + where)}"><span class="sw" style="background:${fcol(t)}"></span>▸ ${esc(CG.symLabel(t))}${esc(where)}</span>`;
+  }
+  const jump = r => `<span class="go" data-go="flow:${esc(r)}" title="lire cet élément">↗</span>`;
+  function stepsHTML(sk, from, stack) {
+    if (!sk.length) return `<div class="lead">aucun appel vers le dépôt</div>`;
+    return sk.map(([d, kind, text, line, tg]) => {
+      const ctl = kind !== "appel" && kind !== "renvoie";
+      const kw = ctl ? kind === "sinon" ? "sinon" : text.split(" ")[0] + (text.startsWith("sinon si") ? " si" : "") : (kind === "renvoie" ? "renvoie" : "");
+      const body = ctl ? text.slice(kw.length).trim() : text;
+      const first = tg[0] ? CG.summaryOf(tg[0]) : "";
+      return `<div class="st${ctl ? " ctl" : ""}" style="padding-left:${d * 18}px"><span class="ln">l.${line}</span>${kw ? `<span class="kw">${esc(kw)}</span>` : ""}` +
+        (body ? `<code>${esc(body)}</code>` : "") + tg.map(t => chip(t, from)).join(" ") +
+        (!ctl && first ? `<span class="sm">— ${esc(first.length > 110 ? first.slice(0, 109) + "…" : first)}</span>` : "") +
+        `</div><div class="slot" data-stack="${esc(stack.join("|"))}"></div>`;
+    }).join("");
+  }
+  function expandChip(el) {
+    const t = el.dataset.x, row = el.closest(".st, .fitem"), slot = row.nextElementSibling;
+    if (!slot || !slot.classList.contains("slot")) return;
+    const box = slot.querySelector(`:scope > .sub[data-x="${CSS.escape(t)}"]`);
+    if (box) { box.remove(); el.classList.remove("open"); return; }
+    const stack = (slot.dataset.stack || "").split("|").filter(Boolean);
+    let html;
+    if (stack.includes(t)) html = `<div class="lead">↺ déjà ouvert plus haut (appel récursif)</div>`;
+    else {
+      const S = D.symbols[t];
+      const lead = CG.summaryOf(t);
+      const st = S && S.k === "class" ? `<div class="lead">classe — ${S.k === "class" ? "à la création (__init__) :" : ""}</div>` : "";
+      html = `<div class="lead">${esc(lead || "pas de description")} ${jump(t)}</div>` + st + stepsHTML(CG.steps(t), t, stack.concat([t]));
+    }
+    slot.insertAdjacentHTML("beforeend", `<div class="sub" data-x="${esc(t)}">${html}</div>`);
+    el.classList.add("open");
+  }
+  function itemsHTML(items, from) {
+    return items.map(({ id, why }) => {
+      const label = id in D.files ? CG.base(id) : CG.symLabel(id);
+      const sum = CG.summaryOf(id);
+      const clickable = id in D.files ? `<span class="go" data-go="flow:${esc(id)}">${esc(label)}</span>` : chip(id, null);
+      return `<div class="fitem">${clickable} ${jump(id)} <span class="why">${esc(why)}</span>${sum ? `<span class="sm">— ${esc(sum.length > 140 ? sum.slice(0, 139) + "…" : sum)}</span>` : ""}</div><div class="slot" data-stack=""></div>`;
+    }).join("");
+  }
+  function renderFlow(ref) {
+    const F = CG.flowSpec(ref), el = $("#flow");
+    const title = ref in D.clusters ? D.clusters[ref].name : ref in D.files ? CG.base(ref) : CG.symLabel(ref);
+    const box = CG.boxOf(ref) || ref;
+    const where = (ref in D.clusters ? CG.pathOf(ref).slice(1, -1) : CG.pathOf(box).slice(1)).map(clLink).join(" › ");
+    const fileTitle = ref in D.files && D.files[ref].titre ? ` — ${esc(D.files[ref].titre)}` : "";
+    let html = `<h2>${esc(title)}${fileTitle}<span class="kindtag">${esc(F.kind)}</span></h2>` +
+      (where ? `<div class="small mute">dans ${where}</div>` : "") +
+      (CG.summaryOf(ref) ? `<div class="doc">${esc(CG.summaryOf(ref))}</div>` : "");
+    if (F.callers && F.callers.length)
+      html += `<div class="small"><b>appelée par</b> ${F.callers.slice(0, 10).map(c => c in D.symbols ? `<span class="go" data-go="flow:${esc(c)}">${esc(CG.symLabel(c))}</span>` : `<span class="go" data-go="flow:${esc(c)}">${esc(CG.base(c))} (module)</span>`).join(", ")}${F.callers.length > 10 ? ` (+${F.callers.length - 10})` : ""}</div>`;
+    if (F.family && F.family.length) html += `<div class="small"><b>famille</b> ${F.family.map(x => `<span class="go" data-go="flow:${esc(x)}">${esc(CG.symLabel(x))}</span>`).join(", ")}</div>`;
+    if (F.state && Object.keys(F.state).length) {
+      const rows = Object.entries(F.state).sort((a, b) => (b[1].r.length + b[1].w.length) - (a[1].r.length + a[1].w.length));
+      html += `<div class="sec"><h3>État</h3><div class="note">les attributs de l'objet : qui les écrit, qui les lit (classe et sa famille)</div><table class="state"><tr><th>attribut</th><th>écrit dans</th><th>lu dans</th></tr>` +
+        rows.slice(0, 60).map(([a, e]) => `<tr><td>${esc(a)}</td><td>${esc(e.w.join(", "))}</td><td>${esc(e.r.slice(0, 8).join(", "))}${e.r.length > 8 ? ` (+${e.r.length - 8})` : ""}</td></tr>`).join("") + `</table></div>`;
+    }
+    if (F.steps && F.steps.length)
+      html += `<div class="sec"><h3>${ref in D.files ? "Ce que lance le module" : F.kind === "classe" ? "À la création (__init__)" : "Déroulé"}</h3><div class="note">les appels vers le dépôt dans l'ordre du code, avec les conditions et boucles autour ; ▸ pour déplier</div>${stepsHTML(F.steps, ref, [ref])}</div>`;
+    else if (!(ref in D.clusters) && F.kind !== "classe" && F.kind !== "fichier") html += `<div class="sec"><div class="note">aucun appel vers d'autres fonctions du dépôt</div></div>`;
+    for (const s of F.sections) if (s.items.length)
+      html += `<div class="sec"><h3>${esc(s.title)}</h3><div class="note">${esc(s.note)}</div>${itemsHTML(s.items.slice(0, 60), ref)}${s.items.length > 60 ? `<div class="mute small">+ ${s.items.length - 60}</div>` : ""}</div>`;
+    el.innerHTML = html;
+    el.scrollTop = 0;
+  }
+  $("#flow").addEventListener("click", e => {
+    const t = e.target.closest(".tg[data-x]");
+    if (t) { e.stopPropagation(); expandChip(t); }
+  });
 
   // ---- liste de gauche
   let tab = "tree";
@@ -625,7 +842,21 @@ const CG = (function (D) {
     res.sort((a, b) => b[3] - a[3] || a[1].length - b[1].length);
     $("#list").innerHTML = res.slice(0, 60).map(([go, n, k]) => `<div class="res" data-go="${esc(go)}">${esc(n)}<span class="k">${esc(k)}</span></div>`).join("") || `<div class="mute">rien</div>`;
   }
-  function side() { const q = $("#q").value.trim(); if (q) sideSearch(q); else if (tab === "tree") sideTree(); else sideHealth(); }
+  // les dossiers tels qu'ils sont rangés (l'autre arborescence) ; ouverts sur le fichier courant
+  function sideDirs() {
+    const curFile = cur && cur.arg && !(cur.arg in D.clusters) ? (cur.arg in D.files ? cur.arg : CG.fileOfNode(cur.arg)) : null;
+    const tree = {};
+    for (const f of Object.keys(D.files).sort()) { let t = tree; const p = f.split("/"); for (const d of p.slice(0, -1)) t = t[d + "/"] = t[d + "/"] || {}; t[p[p.length - 1]] = f; }
+    const pad = d => `padding-left:${6 + d * 13}px`;
+    const rec = (t, d, prefix) => Object.keys(t).sort((a, b) => (b.endsWith("/") - a.endsWith("/")) || (a < b ? -1 : 1)).map(k => {
+      if (typeof t[k] === "string") { const f = t[k]; return `<div class="row file${f === curFile ? " here" : ""}" data-go="flow:${esc(f)}" data-ref="${esc(f)}" style="${pad(d)}" title="${esc(D.files[f].titre || "")}"><span class="car"></span><span class="sw" style="background:${CG.color[D.files[f].g]};opacity:.45"></span><span class="nm">${esc(k)}</span><span class="ct">${D.files[f].lines}</span></div>`; }
+      const full = prefix + k, open = curFile && curFile.startsWith(full);
+      return `<details${open ? " open" : ""}><summary class="row dirrow" style="${pad(d)}"><span class="nm">${esc(k)}</span></summary>${rec(t[k], d + 1, full)}</details>`;
+    }).join("");
+    $("#list").innerHTML = `<div class="tree ftree">${rec(tree, 0, "")}</div>`;
+    const h = $("#list .row.here"); if (h) h.scrollIntoView({ block: "nearest" });
+  }
+  function side() { const q = $("#q").value.trim(); if (q) sideSearch(q); else if (tab === "tree") sideTree(); else if (tab === "dirs") sideDirs(); else sideHealth(); }
 
   // ---- événements
   document.addEventListener("click", e => {
@@ -636,8 +867,12 @@ const CG = (function (D) {
     go(v.slice(0, i), v.slice(i + 1) || null);
   });
   $("#q").addEventListener("input", side);
-  $("#tab-tree").onclick = () => { tab = "tree"; $("#tab-tree").classList.add("on"); $("#tab-health").classList.remove("on"); side(); };
-  $("#tab-health").onclick = () => { tab = "health"; $("#tab-health").classList.add("on"); $("#tab-tree").classList.remove("on"); side(); };
+  const setTab = t => { tab = t; for (const x of ["tree", "dirs", "health"]) $("#tab-" + x).classList.toggle("on", x === t); side(); };
+  $("#tab-tree").onclick = () => setTab("tree");
+  $("#tab-dirs").onclick = () => setTab("dirs");
+  $("#tab-health").onclick = () => setTab("health");
+  $("#b-read").onclick = () => go("flow", cur ? (cur.view === "cluster" ? cur.arg : cur.arg) : "root");
+  $("#b-map").onclick = () => { const a = cur.arg; if (a in D.clusters) go("cluster", a); else go("file", a in D.files ? a : CG.fileOfNode(a)); };
   $("#b-back").onclick = back;
   $("#b-top").onclick = () => go("cluster", "root");
   $("#list").addEventListener("mouseover", e => {
@@ -658,7 +893,7 @@ const CG = (function (D) {
     else { const S = D.symbols[r]; name = CG.symLabel(r); kind = S ? `${S.k} · ${CG.base(S.f)} l.${S.l}` : ""; desc = S ? (S.r || S.d || "") : ""; }
     el.innerHTML = `<b>${esc(name)}</b><div class="mute small">${esc(kind)}</div>${title ? `<div class="t">${esc(title)}</div>` : ""}` +
       `<div class="d">${desc ? esc(desc) : '<span class="mute">pas encore de description</span>'}</div>` +
-      `<div class="h">double-clic : ${r in D.clusters ? "entrer" : r in D.files ? "voir l'intérieur" : "voisinage"}</div>`;
+      `<div class="h">double-clic : ${r in D.clusters ? "entrer" : r in D.files ? "voir l'intérieur" : "lire"}</div>`;
     el.style.display = "block";
     try {
       const bb = n.renderedBoundingBox(), W = $("#main").clientWidth, H = $("#main").clientHeight;
@@ -699,7 +934,7 @@ const CG = (function (D) {
     if (!d.ref) return;
     if (d.ref in D.clusters) go("cluster", d.ref);
     else if (d.ref in D.files) go(cur.view === "file" && cur.arg === d.ref ? "ego" : "file", d.ref);
-    else go("ego", d.ref);
+    else go("flow", d.ref);
   });
   go("cluster", "root", false);
 })();

@@ -228,6 +228,95 @@ class Extractor:
                 return r
         return None
 
+    def _target(self, n, f: FileInfo, al: dict, own_cls: str | None) -> str | None:
+        """Le symbole du dépôt que désigne ce nœud (nom, self.méthode, module.fonction, Classe.méthode), ou None."""
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            return self._lookup(f.rel, n.id)
+        if not isinstance(n, ast.Attribute):
+            return None
+        v = n.value
+        if isinstance(v, ast.Name):
+            if v.id in ("self", "cls") and own_cls:
+                return self._find_method(own_cls, n.attr)
+            if v.id in al and al[v.id][0] == "mod":
+                return self._lookup(al[v.id][1], n.attr)
+            c = self._lookup(f.rel, v.id)                                  # Classe.methode_statique
+            if c and self.symbols[c]["kind"] == "class":
+                return self._find_method(c, n.attr)
+            return None
+        if isinstance(v, ast.Attribute) and isinstance(v.value, ast.Name) and v.value.id == "self" and own_cls:
+            typ = self._attr_type(own_cls, v.attr)                         # self.ekf.predict -> EKF.predict
+            if typ:
+                return self._find_method(typ, n.attr)
+        if isinstance(v, ast.Attribute):                                   # paquet.module.fonction
+            chain = []
+            x = v
+            while isinstance(x, ast.Attribute):
+                chain.append(x.attr)
+                x = x.value
+            if isinstance(x, ast.Name):
+                mod = al.get(".".join([x.id] + chain[::-1]))
+                if mod and mod[0] == "mod":
+                    return self._lookup(mod[1], n.attr)
+        return None
+
+    def _attr_type(self, cls_sid: str, attr: str) -> str | None:
+        """Classe du dépôt rangée dans self.attr : cherchée dans la classe, ses bases, et les classes qui en héritent
+        (un mixin utilise les attributs posés par la classe qui l'assemble)."""
+        for c in self._family.get(cls_sid, [cls_sid]):
+            t = self.attr_types.get(c, {}).get(attr)
+            if t:
+                return t
+        return None
+
+    def _type_attrs(self):
+        self.attr_types: dict[str, dict] = defaultdict(dict)
+        for sid, s in self.symbols.items():
+            if s["kind"] != "class":
+                continue
+            f = self.files[s["file"]]
+            for x in ast.walk(s["_node"]):
+                tgt, val = None, None
+                if isinstance(x, ast.Assign) and len(x.targets) == 1:
+                    tgt, val = x.targets[0], x.value
+                elif isinstance(x, ast.AnnAssign):
+                    tgt, val = x.target, x.annotation
+                if not (isinstance(tgt, ast.Attribute) and isinstance(tgt.value, ast.Name) and tgt.value.id == "self"):
+                    continue
+                if isinstance(val, ast.Call):
+                    val = val.func
+                c = None
+                if isinstance(val, ast.Name):
+                    c = self._lookup(f.rel, val.id)
+                elif isinstance(val, ast.Attribute) and isinstance(val.value, ast.Name):
+                    al = self.imports[f.rel].get(val.value.id)
+                    if al and al[0] == "mod":
+                        c = self._lookup(al[1], val.attr)
+                if c and self.symbols[c]["kind"] == "class":
+                    self.attr_types[sid].setdefault(tgt.attr, c)
+        anc = {}
+
+        def ancestors(c, seen=()):
+            if c in anc:
+                return anc[c]
+            out = [c]
+            for b in self.bases.get(c, []):
+                if b not in seen:
+                    out += [x for x in ancestors(b, seen + (c,)) if x not in out]
+            anc[c] = out
+            return out
+        desc = defaultdict(list)
+        for c in self.bases:
+            for a in ancestors(c):
+                if a != c:
+                    desc[a].append(c)
+        self._family = {}
+        for c in self.bases:
+            fam = list(ancestors(c))
+            for d in desc[c]:
+                fam += [x for x in ancestors(d) if x not in fam]
+            self._family[c] = fam
+
     def link(self):
         self.bases = {}
         for sid, s in self.symbols.items():
@@ -235,6 +324,7 @@ class Extractor:
                 self.bases[sid] = self._class_bases(self.files[s["file"]], s["_node"])
                 for b in self.bases[sid]:
                     self.edges[(sid, b, "inherits")] += 1
+        self._type_attrs()
         for sid, s in list(self.symbols.items()):
             f = self.files[s["file"]]
             al = self.imports[f.rel]
@@ -243,31 +333,7 @@ class Extractor:
             body = node.body if s["kind"] != "class" else [n for n in node.body
                                                             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
             for n in (x for st in body for x in ast.walk(st)):
-                tgt = None
-                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
-                    tgt = self._lookup(f.rel, n.id)
-                elif isinstance(n, ast.Attribute):
-                    v = n.value
-                    if isinstance(v, ast.Name):
-                        if v.id in ("self", "cls") and own_cls:
-                            tgt = self._find_method(own_cls, n.attr)
-                        elif v.id in al and al[v.id][0] == "mod":
-                            tgt = self._lookup(al[v.id][1], n.attr)
-                        else:
-                            c = self._lookup(f.rel, v.id)                  # Classe.methode_statique
-                            if c and self.symbols[c]["kind"] == "class":
-                                tgt = self._find_method(c, n.attr)
-                    elif isinstance(v, ast.Attribute):                     # paquet.module.fonction
-                        chain = []
-                        x = v
-                        while isinstance(x, ast.Attribute):
-                            chain.append(x.attr)
-                            x = x.value
-                        if isinstance(x, ast.Name):
-                            dotted = ".".join([x.id] + chain[::-1])
-                            mod = al.get(dotted)
-                            if mod and mod[0] == "mod":
-                                tgt = self._lookup(mod[1], n.attr)
+                tgt = self._target(n, f, al, own_cls)
                 if tgt and tgt != sid:
                     self.edges[(sid, tgt, "uses")] += 1
         # module : code au niveau du fichier (scripts) -> symboles utilisés
@@ -323,11 +389,123 @@ class Extractor:
         return same[0] if len(same) == 1 else None
 
     # ------------------------------------------------------------------ sortie
+    # ------------------------------------------------------------------ passe 3 : squelettes (vue locale)
+    # Le squelette d'une fonction : ses appels vers le dépôt dans l'ordre du source, avec les conditions et boucles qui
+    # les entourent ; ce qui ne contient aucun appel du dépôt est omis. Pas : [profondeur, sorte, texte, ligne, cibles].
+    SK_MAX = 120
+
+    @staticmethod
+    def _txt(node, n: int = 90) -> str:
+        try:
+            t = ast.unparse(node)
+        except Exception:
+            return "…"
+        t = " ".join(t.split("\n")[0].split())
+        return t if len(t) <= n else t[: n - 1] + "…"
+
+    def _targets(self, nodes, f, al, own_cls, sid) -> list[str]:
+        found = []
+        for n in nodes:
+            for x in ast.walk(n):
+                if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                t = self._target(x, f, al, own_cls)
+                if t and t != sid:
+                    found.append((getattr(x, "lineno", 0), getattr(x, "col_offset", 0), t))
+        out = []
+        for _, _, t in sorted(found):
+            if t not in out:
+                out.append(t)
+        return out
+
+    def _skel(self, stmts, f, al, own_cls, sid, depth, out):
+        def block(kind, text, line, expr_nodes, bodies):
+            i = len(out)
+            out.append([depth, kind, text, line, self._targets(expr_nodes, f, al, own_cls, sid)])
+            for b in bodies:
+                self._skel(b, f, al, own_cls, sid, depth + 1, out)
+            if len(out) == i + 1 and not out[i][4]:
+                out.pop()                                            # bloc sans appel : omis
+        for st in stmts:
+            if len(out) >= self.SK_MAX:
+                return
+            if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)):
+                continue
+            if isinstance(st, ast.If):
+                block("si", "si " + self._txt(st.test, 70), st.lineno, [st.test], [st.body])
+                orelse = st.orelse
+                while len(orelse) == 1 and isinstance(orelse[0], ast.If):
+                    e = orelse[0]
+                    block("si", "sinon si " + self._txt(e.test, 66), e.lineno, [e.test], [e.body])
+                    orelse = e.orelse
+                if orelse:
+                    block("sinon", "sinon", orelse[0].lineno, [], [orelse])
+            elif isinstance(st, (ast.For, ast.AsyncFor)):
+                block("boucle", f"pour {self._txt(st.target, 30)} dans {self._txt(st.iter, 50)}", st.lineno,
+                      [st.iter], [st.body])
+            elif isinstance(st, ast.While):
+                block("boucle", "tant que " + self._txt(st.test, 70), st.lineno, [st.test], [st.body])
+            elif isinstance(st, (ast.With, ast.AsyncWith)):
+                block("avec", "avec " + ", ".join(self._txt(i.context_expr, 40) for i in st.items), st.lineno,
+                      [i.context_expr for i in st.items], [st.body])
+            elif isinstance(st, ast.Try) or type(st).__name__ == "TryStar":
+                block("essai", "essai", st.lineno, [], [st.body])
+                for h in st.handlers:
+                    block("erreur", "si erreur " + (self._txt(h.type, 50) if h.type else ""), h.lineno, [], [h.body])
+                if st.finalbody:
+                    block("fin", "à la fin", st.finalbody[0].lineno, [], [st.finalbody])
+            elif type(st).__name__ == "Match":
+                block("si", "selon " + self._txt(st.subject, 60), st.lineno, [st.subject],
+                      [c.body for c in st.cases])
+            else:
+                t = self._targets([st], f, al, own_cls, sid)
+                if t:
+                    kind = "renvoie" if isinstance(st, ast.Return) else "appel"
+                    out.append([depth, kind, self._txt(st), st.lineno, t])
+
+    def flows(self):
+        for sid, s in self.symbols.items():
+            f = self.files[s["file"]]
+            al = self.imports[f.rel]
+            node = s["_node"]
+            if s["kind"] == "class":
+                methods = {n.name for n in node.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                st: dict = {}                                        # attribut -> [écrivains, lecteurs]
+                for m in node.body:
+                    if not isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        continue
+                    for x in ast.walk(m):
+                        if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "self" \
+                                and x.attr not in methods:
+                            w = isinstance(x.ctx, (ast.Store, ast.Del))
+                            e = st.setdefault(x.attr, [[], []])
+                            if m.name not in e[0 if w else 1]:
+                                e[0 if w else 1].append(m.name)
+                    for x in ast.walk(m):                            # self.x += ... : lu et écrit
+                        if isinstance(x, ast.AugAssign) and isinstance(x.target, ast.Attribute) \
+                                and isinstance(x.target.value, ast.Name) and x.target.value.id == "self":
+                            e = st.setdefault(x.target.attr, [[], []])
+                            if m.name not in e[1]:
+                                e[1].append(m.name)
+                s["st"] = st
+                continue
+            own_cls = f"{f.rel}::{s['_cls']}" if s["_cls"] else None
+            out: list = []
+            self._skel(node.body, f, al, own_cls, sid, 0, out)
+            s["sk"] = out
+        self.module_sk = {}
+        for f in self.files.values():
+            out = []
+            self._skel(f.tree.body, f, self.imports[f.rel], None, None, 0, out)
+            if out:
+                self.module_sk[f.rel] = out
+
     def run(self) -> dict:
         self.scan()
         self.link()
+        self.flows()
         files = {rel: {"id": rel, "dir": f.dir, "lines": f.lines, "doc": f.doc, "hash": f.hash,
-                       "error": f.error} for rel, f in self.files.items()}
+                       "error": f.error, "sk": self.module_sk.get(rel, [])} for rel, f in self.files.items()}
         syms = {sid: {k: v for k, v in s.items() if not k.startswith("_")} for sid, s in self.symbols.items()}
         edges = [{"src": a, "dst": b, "kind": k, "w": w} for (a, b, k), w in sorted(self.edges.items())]
         return {"root": self.root.name, "files": files, "symbols": syms, "edges": edges}

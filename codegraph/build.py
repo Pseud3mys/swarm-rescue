@@ -141,9 +141,10 @@ def build(fresh: bool = False, use_git: bool = True) -> dict:
     for f, info in g["files"].items():
         files[f] = {"g": B[f], "path": path[f], "role": role.get(f, "isolé"), "lines": info["lines"], "doc": info["doc"], "pr": round(pr_f.get(f, 0), 6),
                     "rank": rank_f.get(f), "syms": sorted(syms_by_file[f], key=lambda s: g["symbols"][s]["line"]),
-                    "text": nb_text.get(f, []), "health": health[f], "error": info["error"]}
+                    "text": nb_text.get(f, []), "health": health[f], "error": info["error"], "sk": info.get("sk", [])}
     symbols = {sid: {"n": s["name"], "q": s["qual"], "k": s["kind"], "l": s["line"], "e": s["end"], "d": s["doc"],
-                     "f": s["file"], "pr": round(pr_s.get(sid, 0), 6)} for sid, s in g["symbols"].items()}
+                     "f": s["file"], "pr": round(pr_s.get(sid, 0), 6),
+                     **({"sk": s["sk"]} if s.get("sk") else {}), **({"st": s["st"]} if s.get("st") else {})} for sid, s in g["symbols"].items()}
     fg = file_graph(g)
     fedges = [[a, b, dict(k)] for (a, b), k in sorted(fg.items()) if not b.startswith("artifact:")]
     sedges = [[e["src"], e["dst"], e["w"], e["kind"][0]] for e in g["edges"] if e["kind"] in ("uses", "inherits")]

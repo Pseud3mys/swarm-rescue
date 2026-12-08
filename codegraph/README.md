@@ -146,7 +146,69 @@ Verdict :
 - Usage réaliste dans l'outil : une liste « peut-être mal rangé / à scinder » dans le panneau d'un fichier, jamais
   une réorganisation appliquée.
 
-## 5. v2
+## 5. v2 : utilisation
 
-(à venir dans ce dossier : vue d'ensemble du dépôt entier → groupes → fichiers → symboles, vue latérale, CLI pour les
-agents)
+    python -m codegraph.build [--fresh] [--no-git]     # modèle (out/model.json) et page codegraph/carte.html
+    python -m codegraph.query tree | box | file | ego | search | flow ...   # la même carte en ligne de commande
+    python -m codegraph.describe status | next | import | run | show       # noms et résumés par un petit modèle
+
+Leiden demande `igraph` et `leidenalg`. Sans eux, la construction retombe sur Louvain, qui donne une autre partition.
+La page charge cytoscape et ELK depuis un CDN, il faut donc internet. Noms et résumés : voir `describe_agent.md`.
+
+## 6. Deux vues : la carte (vue de haut) et la lecture (vue locale)
+
+**Ce que dit la recherche sur la compréhension du code.**
+- On alterne deux façons de lire. Du haut vers le bas, on part d'une hypothèse sur ce que fait le code et on la
+  vérifie grâce à des repères (Brooks). Du bas vers le haut, on lit le code pour en construire le sens (Shneiderman,
+  Pennington). Les experts mêlent les deux (von Mayrhauser et Vans). La connaissance du domaine pousse vers le haut ;
+  un code ou un langage peu connu pousse vers le bas.
+- La plupart des développeurs lisent « au besoin » : ils ne suivent que ce qui touche leur tâche, plutôt que tout le
+  code de façon systématique (Littman ; Koenemann et Robertson, 1991). Lire au besoin va vite, mais expose à des
+  contresens.
+- Leurs questions portent sur la structure : qui appelle ceci, d'où vient cette valeur, que se passe-t-il ensuite
+  (Sillito, Murphy et De Volder, 44 types de questions, 2006 et 2008).
+- Les outils qui aident partagent une idée : montrer des morceaux de code reliés par des chemins d'appel, plutôt que
+  des fichiers entiers. C'est le cas de Code Bubbles, Code Canvas et Debugger Canvas (60 à 90 % du temps passé à lire
+  et à naviguer). D'autres déroulent des traces d'exécution en diagramme de séquence (EXTRAVIS).
+- Les visites guidées générées partent des points d'entrée et suivent les appels en largeur. Rédigées par un modèle,
+  leurs explications sont souvent redondantes ou trop terre à terre (Balfroid et coll., 2024-2025).
+- Côté agents : des requêtes structurelles exposées en MCP (chemin d'appels, impact, moyeux) coûtent environ dix fois
+  moins de jetons que la lecture de fichiers, pour une qualité un peu inférieure (Codebase-Memory, arXiv 2603.27277).
+
+**Ce qu'on en tire : deux vues seulement.**
+- **La carte**, vue de haut, comme une image. Elle répond à « où sont les choses, qu'est-ce qui va ensemble » et sert
+  à la lecture du haut vers le bas : boîtes, noms, liens.
+- **La lecture**, vue de côté, linéaire. Elle répond à « comment ça marche ». C'est le **déroulé** d'une fonction : ses
+  appels vers le dépôt, dans l'ordre du code, avec les conditions et boucles qui les entourent ; le reste est omis.
+  Chaque appel porte son résumé et se **déplie sur place** (lecture au besoin), aussi profond qu'on veut, sans perdre
+  le fil. Une **classe** montre son état : quel attribut est écrit où et lu où, en comptant sa famille, c'est-à-dire
+  les mixins assemblés avec elle. Elle montre aussi ses méthodes dans l'**ordre de lecture** : points d'entrée d'abord,
+  puis ce qu'ils appellent. Un **fichier** montre ce que lance son module, puis ses définitions dans l'ordre de
+  lecture. Une **boîte** montre ses points d'entrée, ce que le reste du dépôt appelle chez elle.
+- On passe de l'une à l'autre par le bouton « lire » ou « carte », par un double-clic sur un symbole, et par le fil
+  d'Ariane, qui garde la place dans la carte pendant la lecture.
+- **Deux arborescences** dans le panneau de gauche : « Boîtes », le sens trouvé d'après le code, et « Dossiers », le
+  rangement tel qu'il est.
+- Pour les agents : `python -m codegraph.query flow <symbole | fichier | boîte> [-d 2]` donne la même lecture en
+  texte.
+
+**Comment c'est extrait.** Le squelette est tiré de l'AST, sans exécuter le code. Les appels `self.x.m()` sont
+résolus grâce au type de `self.x`, tiré de `self.x = Classe(...)` ou d'une annotation, dans la classe, ses bases ou
+les classes qui l'assemblent. Un appel sur une variable locale dont le type est inconnu n'est pas suivi. C'est la
+limite principale.
+
+**Pistes.**
+- Une trace réelle d'un pas de l'agent (`sys.setprofile`), pour ne garder que ce qui s'exécute vraiment et compter
+  les passages.
+- Le suivi d'une valeur : où elle est écrite, où elle est lue, au-delà de `self`.
+- Une visite guidée écrite par le petit modèle à partir du déroulé, plutôt que du code brut.
+
+Sources : [Koenemann et Robertson 1991](https://www.cs.kent.edu/~jmaletic/cs69995-PC/papers/koenemann-1991.pdf),
+[von Mayrhauser et Vans](https://www.cs.kent.edu/~jmaletic/cs69995-PC/papers/von_mayrhauser97.pdf),
+[Storey (éléments cognitifs)](https://dblp.uni-trier.de/rec/journals/jss/StoreyFM99.html),
+[Sillito et coll.](https://bibtex.github.io/FSE-2006-SillitoMV.html),
+[Code Bubbles](https://www.eecs.ucf.edu/~jjl/pubs/ICSE0289.pdf),
+[Debugger Canvas](https://microsoft.com/en-us/research/wp-content/uploads/2016/02/p1064-213-deline.pdf),
+[EXTRAVIS](https://repository.tudelft.nl/file/File_ea876e14-005c-4e9b-be0c-eeb32160f3e2?preview=1),
+[visites guidées générées](https://researchportal.unamur.be/en/publications/towards-llm-generated-code-tours-for-onboarding),
+[Codebase-Memory](https://arxiv.org/abs/2603.27277).

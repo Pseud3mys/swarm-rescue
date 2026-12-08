@@ -5,6 +5,7 @@
     python -m codegraph.query file <chemin | nom.py>    # un fichier : place, rôle, utilise / utilisé par, symboles, santé
     python -m codegraph.query ego <fichier | fichier::Symbole> [-k 2]   # voisinage, rangé par boîte
     python -m codegraph.query search <texte>            # fichiers et symboles
+    python -m codegraph.query flow <fichier::Symbole | fichier | boîte> [-d 2]   # lecture : déroulé, état, ordre
 
 Lit codegraph/out/model.json ; le reconstruit (python -m codegraph.build) s'il manque.
 """
@@ -177,6 +178,139 @@ class Q:
             for it in items:
                 print("   " + it)
 
+    # ------------------------------------------------------------------ lecture (vue locale)
+    def summary(self, r: str) -> str:
+        if r in self.C:
+            return self.C[r].get("desc", "")
+        if r in self.F:
+            return self.F[r].get("resume") or self.F[r].get("doc", "")
+        x = self.S.get(r)
+        return (x.get("r") or x.get("d", "")) if x else ""
+
+    def steps(self, r: str) -> list:
+        if r in self.F:
+            return self.F[r].get("sk", [])
+        x = self.S.get(r)
+        if not x:
+            return []
+        if x["k"] == "class":
+            return self.S.get(r + ".__init__", {}).get("sk", [])
+        return x.get("sk", [])
+
+    def label(self, r: str) -> str:
+        if r in self.S:
+            return self.S[r]["q"] + ("" if self.S[r]["k"] == "class" else "()")
+        return Path(r).name if r in self.F else r
+
+    def methods(self, c: str) -> list:
+        return [x for x in self.F[self.S[c]["f"]]["syms"] if x.startswith(c + ".")]
+
+    def reading_order(self, ids: list, seed: list = ()) -> list:
+        ids_set = set(ids)
+
+        def lift(t):
+            if t in ids_set:
+                return t
+            f, _, q = t.partition("::")
+            c = f + "::" + q.split(".")[0] if "." in q else None
+            return c if c in ids_set else None
+
+        def src(i):
+            return [i] + self.methods(i) if self.S[i]["k"] == "class" else [i]
+        out, seen = [], set()
+
+        def visit(i, why):
+            if i in seen:
+                return
+            seen.add(i)
+            out.append((i, why))
+            for m in src(i):
+                for st in self.steps(m):
+                    for t in st[4]:
+                        x = lift(t)
+                        if x and x != i:
+                            visit(x, "appelée par " + self.label(i))
+        for st in seed:
+            for t in st[4]:
+                x = lift(t)
+                if x:
+                    visit(x, "code du module")
+        ext = {i: len({a for m in src(i) for a, _, _ in self.sin[m] if not lift(a)}) for i in ids}
+        for i in sorted((i for i in ids if ext[i]), key=lambda i: -ext[i]):
+            visit(i, f"entrée ({ext[i]} appelants hors d'ici)")
+        for i in ids:
+            visit(i, "rien ne l'appelle ici")
+        return out
+
+    def print_steps(self, sk: list, indent: int, depth: int, stack: tuple):
+        for d, kind, text, line, tg in sk:
+            pad = "  " * (indent + d)
+            names = ", ".join(self.label(t) for t in tg)
+            if kind in ("appel", "renvoie"):
+                summ = self.summary(tg[0]) if tg else ""
+                print(f"{pad}l.{line:<5} {text}" + (f"   → {names}" if names else "") + (f"  — {summ[:100]}" if summ else ""))
+            else:
+                print(f"{pad}l.{line:<5} [{text}]" + (f"   → {names}" if names else ""))
+            if depth > 1:
+                for t in tg:
+                    if t in stack:
+                        print(f"{pad}    ↺ {self.label(t)} (déjà ouvert)")
+                    elif self.steps(t):
+                        print(f"{pad}    ┌ {self.label(t)}")
+                        self.print_steps(self.steps(t), indent + d + 2, depth - 1, stack + (t,))
+
+    def flow(self, q: str, depth: int):
+        r = q if (q in self.C or q in self.S) else (self.find_file(q) if "::" not in q else None)
+        if r is None:
+            hits = [x for x in self.S if x.endswith("::" + q) or x.endswith("." + q)]
+            r = min(hits, key=len) if hits else self.find_cluster(q)
+        if r is None:
+            return print(f"rien pour « {q} »")
+        print(f"{self.label(r) if r not in self.C else self.name(r)}  ({'boîte' if r in self.C else 'fichier' if r in self.F else self.S[r]['k']})")
+        if self.summary(r):
+            print(f"« {self.summary(r)} »")
+        if r in self.C:
+            inside = set(self.under[r])
+            score = {}
+            for f in inside:
+                for x in self.F[f]["syms"]:
+                    if self.S[x]["k"] == "method":
+                        continue
+                    srcs = [x] + self.methods(x) if self.S[x]["k"] == "class" else [x]
+                    who = {a.split("::")[0] for m in srcs for a, _, _ in self.sin[m]} - inside
+                    if who:
+                        score[x] = len(who)
+            print("points d'entrée (utilisés hors de la boîte) :")
+            for x in sorted(score, key=lambda x: -score[x])[:15]:
+                print(f"  {self.label(x):<40} {score[x]:>2} fichiers  — {self.summary(x)[:90]}")
+            return
+        if r in self.F:
+            if self.steps(r):
+                print("ce que lance le module :")
+                self.print_steps(self.steps(r), 1, depth, (r,))
+            print("ordre de lecture :")
+            for i, why in self.reading_order([x for x in self.F[r]["syms"] if self.S[x]["k"] != "method"], self.steps(r)):
+                print(f"  {self.label(i):<40} {why}  — {self.summary(i)[:80]}")
+            return
+        callers = [a for a, _, _ in sorted(self.sin[r], key=lambda t: -t[1])]
+        if callers:
+            print("appelée par : " + ", ".join(self.label(a) for a in callers[:8]))
+        if self.S[r]["k"] == "class":
+            st = self.S[r].get("st", {})
+            if st:
+                print("état (attribut : écrit dans | lu dans) :")
+                for a, (w, rd) in sorted(st.items(), key=lambda t: -(len(t[1][0]) + len(t[1][1])))[:25]:
+                    print(f"  {a:<24} {', '.join(w)} | {', '.join(rd[:6])}")
+            if self.steps(r):
+                print("à la création (__init__) :")
+                self.print_steps(self.steps(r), 1, depth, (r,))
+            print("méthodes dans l'ordre de lecture :")
+            for i, why in self.reading_order([m for m in self.methods(r) if not m.endswith(".__init__")]):
+                print(f"  {self.label(i):<40} {why}  — {self.summary(i)[:80]}")
+            return
+        print("déroulé :")
+        self.print_steps(self.steps(r), 1, depth, (r,))
+
     def search(self, q: str):
         ql = q.lower()
         hits = [(2 + Path(f).name.lower().startswith(ql), f, "fichier") for f in self.F if ql in f.lower()]
@@ -192,6 +326,9 @@ def main(argv=None) -> int:
     t.add_argument("--depth", type=int, default=3)
     for name in ("box", "file", "search"):
         sub.add_parser(name).add_argument("q")
+    fl = sub.add_parser("flow")
+    fl.add_argument("q")
+    fl.add_argument("-d", type=int, default=1, help="profondeur de dépliage des appels")
     e = sub.add_parser("ego")
     e.add_argument("q")
     e.add_argument("-k", type=int, default=1)
@@ -201,6 +338,8 @@ def main(argv=None) -> int:
         q.tree(a.depth)
     elif a.cmd == "ego":
         q.ego(a.q, a.k)
+    elif a.cmd == "flow":
+        q.flow(a.q, a.d)
     else:
         getattr(q, a.cmd)(a.q)
     return 0
