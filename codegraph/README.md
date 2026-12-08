@@ -6,6 +6,9 @@ qui ressemblent à ce qu'un humain voit (« l'agent », « l'agent et ses outils
 **ne bougent pas** d'un commit à l'autre. Le dossier est la base d'un projet plus large : rien n'y dépend du drone,
 sauf la v1.
 
+**Recherche** (ce qui aide l'humain et l'agent, ce qui manque à VS Code, l'ordre des chantiers) :
+[le résumé](RECHERCHE_RESUME.md), qui pointe vers le détail dans [RECHERCHE.md](RECHERCHE.md).
+
 | Dossier / fichier | Rôle |
 |---|---|
 | `extract.py` | graphe du dépôt entier par l'AST (stdlib) : fichiers, symboles ; imports, usages, héritages, lancements, mentions, artefacts de données |
