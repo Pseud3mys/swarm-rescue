@@ -148,7 +148,7 @@ def gains(P, g, F, vu):
 def explorer(P, g, vu=None):
     """Affectation hongroise drones libres x tâches ; renvoie (drones sans tâche, tâches)."""
     ar, p, st, pos, tgt = P.ar, P.p, P.st, P.pos, P.tgt
-    cand = [i for i in g if st[i] not in ("GOTO_WOUNDED", "CARRY", "NAVETTE")]
+    cand = [i for i in g if st[i] not in ("GOTO_WOUNDED", "CARRY", "NAVETTE", "PORTE")]
     if not cand:
         return [], []
     redirige = vu is not None and P.p.get("pred") == 2
@@ -174,6 +174,19 @@ def explorer(P, g, vu=None):
 
     def back(i, c, d):
         return max(0.0, 0.5 * (float(ar.bdist[pos[i]]) - float(ar.bdist[c]) + d))
+    # rester groupés (coh, px par px) : une frontière à plus de 0,8 x la portée radio de tout AUTRE drone du groupe coûte
+    # coh x l'excès (positions actuelles des coéquipiers : approximation, ils bougent aussi)
+    coh = float(p.get("coh", 0.0))
+    eloigne = None
+    if coh > 0 and len(g) > 1 and P.rng < 1e5:
+        G = np.array([ar.px[pos[j]] for j in g], float)
+        FP = np.array([ar.px[c] for c, _ in F], float)
+        D = np.hypot(G[:, None, 0] - FP[None, :, 0], G[:, None, 1] - FP[None, :, 1])     # coéquipier x frontière
+        gi = {j: k for k, j in enumerate(g)}
+
+        def eloigne(i, b):
+            col = np.delete(D[:, b], gi[i])
+            return coh * max(0.0, float(col.min()) - 0.8 * P.rng)
     C = np.full((len(cand), len(F) + len(cand)), np.inf)
     for a, i in enumerate(cand):
         for b, (c, x) in enumerate(F):
@@ -198,6 +211,8 @@ def explorer(P, g, vu=None):
                 C[a, b] = d + p["dfs"] * back(i, c, d) + x - garde - p.get("loin", 0.0) * float(ar.bdist[c])
                 if 0 < pk[b] <= p.get("pmax", 0) and d <= p["prange"]:   # finir la pièce : petite poche à côté
                     C[a, b] -= p["pb"]
+                if eloigne is not None:
+                    C[a, b] += eloigne(i, b)
         C[a, len(F) + a] = p["xc"]                      # ne pas explorer
     C[~np.isfinite(C)] = 1e12
     rows, cols = linear_sum_assignment(C)

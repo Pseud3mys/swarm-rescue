@@ -38,6 +38,21 @@ trouvés (chemin critique), au lieu de la pénalité opp :
   lpt     1 : un porteur fait ses blessés des plus lointains aux plus proches (0 : les plus proches d'abord)
   relais  1 : un explorateur qui porte un blessé le dépose et le confie au premier drone libre à portée radio
   carte_parfaite  contrôle : les cartes (pas les blessés) sont partagées par tous à chaque pas, quelle que soit la radio
+Relais topologique (relais.py, V9) : exploration d'abord, les blessés remontent de croisement en croisement
+  rt      1 : un blessé dont la branche est finie est porté au croisement pas fini le plus proche (premier ancêtre, dans
+          l'arbre des chemins depuis la base, dont la branche a encore au moins umin cases pas vues) ; branche finie
+          jusqu'à la base : à la base ; tout exploré (pour le groupe) : transport de V8 vers la base
+  rmin    distance minimale (px) au croisement pour lancer un relais     rmax    drones en relais à la fois par groupe
+  rlib    1 : les drones sans frontière ramènent à la base les blessés qui attendent (au lieu d'attendre la fin)
+  rprox   > 0 : seul un drone à moins de rprox px du blessé (celui qui quitte la zone finie) le relaie ; personne ne
+          traverse la carte pour un relais
+  rmsg    1 : le blessé posé au croisement est un message « la branche d'où je viens est finie » : un drone qui le voit
+          ajoute cette branche à sa carte (dans l'agent : un blessé posé contre le mur de l'entrée, à reconnaître)
+  finir   1 : finir les pièces avant d'en sortir. L'exploration (relais topo) n'est finie que sans frontière (avant :
+          moins de 30 cases inconnues, qui laissait un coin avec un blessé) ; un explorateur à moins de rfin px d'une
+          frontière n'est pas pris pour un relais
+  coh     rester groupés : une frontière à plus de 0,8 x la portée radio de tout coéquipier du groupe coûte coh x
+          l'excès (px par px) ; sans effet en radio infinie
 Position (exploration.suiveurs)
   suiv    un drone libre se place à recul px derrière l'explorateur qui a le plus d'inconnu devant lui (branche d'au
           moins smin cases) : il porte ce que l'explorateur trouve
@@ -55,7 +70,7 @@ P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
           tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0,
-          poche=0, pmax=250, prange=400.0, pb=800.0, fmin=0)
+          poche=0, pmax=250, prange=400.0, pb=800.0, fmin=0, rt=0, umin=20, rmin=100.0, rmax=99, coh=0.0, rlib=0, rprox=0.0, rmsg=0, finir=0, rfin=300.0)
 # Versions : chacune est un modèle complet (mêmes étapes, decision.py), chaque version ajoute un principe à la précédente.
 VERSIONS = {
     "V0": dict(),                                           # première version : pénalité opp, frontières, postes
@@ -74,6 +89,18 @@ VERSIONS = {
     "V7": dict(tb=1, loin=1.0, poche=1),                    # V6 + finir la pièce (petites poches à côté d'abord)
     "V8": dict(tb=1, loin=1.0, fmin=20),                    # V6 + petites frontières (1-2 cases) comptées si elles ouvrent
                                                             # sur au moins 20 cases d'inconnu, comme l'agent réel
+    "V9": dict(tb=1, loin=1.0, fmin=20, rt=1),             # V8 + relais topologique (2026-12-09, essai) : exploration
+                                                            # d'abord, blessés relayés au croisement pas fini le plus
+                                                            # proche, à la base seulement quand tout est exploré
+    "V9g": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0),   # V9 + rester groupés (radio 250)
+    "V9b": dict(tb=1, loin=1.0, fmin=20, rt=1, rlib=1),    # V9 + les drones sans frontière ramènent les blessés qui
+                                                            # attendent, sans attendre la fin de l'exploration
+    "V9bg": dict(tb=1, loin=1.0, fmin=20, rt=1, rlib=1, coh=1.0),   # V9b + rester groupés
+    "V9m": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1),   # V9g, mais c'est le drone qui quitte
+                                                            # la zone finie qui emporte ses blessés au croisement, et le
+                                                            # blessé posé dit aux drones qui passent que la branche est finie
+    "V9f": dict(tb=1, loin=1.0, fmin=20, rt=1, finir=1),   # V9 + finir les pièces avant d'en sortir
+    "V9mf": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1),   # V9m + finir les pièces
     "V3-sans-filtre": dict(tb=1, abs=1, eng=1, pred=0, nav=1, nmin=0.0, nmax=4, suiv=1),   # contrôle : V3 sans laisser
                                                             # les frontières prévues couvertes par des absents
 }

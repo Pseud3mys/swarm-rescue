@@ -42,11 +42,13 @@ def chemin_critique(P, g):
     return t + U / (r * E) + ret, E
 
 
-def ordonnancer(P, M, jobs, cu=None, E=1, interdit=(), nreal=None):
+def ordonnancer(P, M, jobs, cu=None, E=1, interdit=(), nreal=None, W=None):
     """M : [(drone ou None = absent, libre à, lieu ou None = base, pénalité, blessé actuel, retour à sa zone ou None,
     messager ou None)] ;
-    renvoie la file de chaque machine. cu : fin des inconnus (tb=1)."""
-    ar, p, W, v1, v2, t = P.ar, P.p, P.W, P.v1, P.v2, P.t
+    renvoie la file de chaque machine. cu : fin des inconnus (tb=1). W : position des blessés telle que le groupe la
+    croit (défaut : la vraie)."""
+    ar, p, v1, v2, t = P.ar, P.p, P.v1, P.v2, P.t
+    W = P.W if W is None else W
     bd = {q: float(ar.bdist[W[q]]) for q in jobs}
     pj = {q: bd[q] / v1 + bd[q] / v2 + 2 * HAND for q in jobs}            # aller-retour depuis la base (pas)
     first = {(m, q): (bd[q] if loc is None else dist(ar, loc, W[q])) / v1 + bd[q] / v2 + 2 * HAND
@@ -180,8 +182,9 @@ def transport(P, g, pred=None):
     ar, p, st, t = P.ar, P.p, P.st, P.t
     i0 = g[0]
     away = [P.last[i0][j] for j in range(P.nd) if j not in g]
-    claimed = {a[4] for a in away if a[2] in ("GOTO_WOUNDED", "CARRY") and t - a[0] < 1000}
-    claimed |= {P.q_of[i] for i in g if st[i] == "CARRY"}
+    claimed = {a[4] for a in away if a[2] in ("GOTO_WOUNDED", "CARRY", "PORTE") and t - a[0] < 1000}
+    claimed |= {P.q_of[i] for i in g if st[i] in ("CARRY", "PORTE")}
+    Wg = P.wpos[i0]                                     # où le groupe croit les blessés
     jobs = [q for q in range(P.nw) if P.stat[i0, q] == 2 and not P.gone[i0, q] and q not in claimed]
     if not jobs:
         for i in g:
@@ -211,7 +214,7 @@ def transport(P, g, pred=None):
     interdit = set()
     if p.get("eng"):                                    # engagement : seul le groupe responsable confie, et une fois
         interdit = {q for q in jobs if P.own_id[i0, q] >= 0 and P.own_id[i0, q] not in g}
-    order = ordonnancer(P, M, jobs, cu, E, interdit=interdit, nreal=nreal)
+    order = ordonnancer(P, M, jobs, cu, E, interdit=interdit, nreal=nreal, W=Wg)
     if p.get("eng"):
         for k in range(nreal, len(M)):
             for q in order[k]:
@@ -229,11 +232,12 @@ def transport(P, g, pred=None):
                 sent.add(m)
                 P.stats["messager : départ"] += 1
     for (i, *_), S in zip(M, order):
-        if i is None or st[i] in ("CARRY", "NAVETTE"):
+        if i is None or st[i] in ("CARRY", "NAVETTE", "PORTE"):
             continue
         if S:
             if st[i] != "GOTO_WOUNDED":
                 P.relayeur[i] = st[i] == "EXPLORE"         # relais : un explorateur confiera son blessé en chemin
-            st[i], P.tgt[i], P.q_of[i] = "GOTO_WOUNDED", P.W[S[0]], S[0]
+            st[i], P.tgt[i], P.q_of[i] = "GOTO_WOUNDED", int(Wg[S[0]]), S[0]
+            P.dest.pop(i, None)                         # à la base
         elif st[i] == "GOTO_WOUNDED":
             st[i], P.q_of[i] = "IDLE", None

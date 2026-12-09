@@ -85,6 +85,11 @@ plus tôt en moyenne), santé +0,5 (en partie flatteur : le modèle ne compte ni
 +0,2. Entre les versions de coordination du modèle, 0,1 point au plus ; ni le partage d'information ni un partage
 parfait des cartes n'y gagnent. Détail : `perf/modele/ETAT.md`, « Pour reprendre ».
 
+**Exploration d'abord (2026-12-09)** : dans le modèle (V9mf) comme dans l'agent (`opp_cost`), on trouve plus tôt, mais
+on ne ramène pas plus tôt. En radio 250, le trouveur est seul à savoir dans 48 à 67 % des découvertes de l'agent, et le
+blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait qu'il y a un blessé à ramener
+(`docs/paquet_A.md`, § 2 ; `perf/modele/ETAT.md`, « Exploration d'abord »).
+
 ## 3. Les documents, et dans quel ordre les lire
 
 | Document | Contenu | Statut |
@@ -186,7 +191,8 @@ Statut de la preuve entre crochets. Détail dans le document cité.
 Diagnostics ou idées qui ont l'air prometteurs mais que les mesures n'ont pas confirmés.
 
 - **Le partage d'information comme goulot** (paquet A, messagers, navettes, relais, plan partagé, suiveurs) : rien
-  de mesurable dans le modèle en radio 250 ; suiveurs et relais en chaîne déjà retirés de l'agent.
+  de mesurable dans le modèle en radio 250 ; suiveurs et relais en chaîne déjà retirés de l'agent. Exception mesurée le
+  2026-12-09 : avec `opp_cost`, le retour des blessés trouvés par un explorateur isolé (`docs/paquet_A.md`, § 2).
 - **`opp_cost`** (coût d'opportunité d'un blessé) : 2 graines en radio infinie sur F02, -40 % d'exploration, un blessé
   jamais pris ; désactivé (`docs/OPTIONS.md`).
 - **`wounded_cost`** (routes autour des blessés) : actif, mais M02 g7 moins bon avec (une graine) ; à rejouer.

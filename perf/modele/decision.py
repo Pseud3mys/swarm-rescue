@@ -19,6 +19,7 @@ from __future__ import annotations
 from . import navette, prediction
 from .exploration import explorer, postes, suiveurs
 from .monde import dist
+from .relais import libres_a_la_base, relais
 from .transport import transport
 
 
@@ -27,8 +28,13 @@ def decide(P, g):
     if p.get("nav") or p.get("tb"):
         navette.revenues(P, g)
     pred = prediction.predire(P, g) if (p.get("pred") or p.get("nav") or p.get("tb")) else None
-    transport(P, g, pred)
+    if p.get("rt"):                                     # relais topologique (V9) : exploration d'abord, relais aux croisements
+        relais(P, g, pred)
+    else:
+        transport(P, g, pred)
     rest, _ = explorer(P, g, pred[0] if pred is not None and (p.get("pred") or p.get("info")) else None)
+    if p.get("rt") and p.get("rlib") and rest:          # V9b : les drones sans frontière ramènent les blessés qui attendent
+        rest = libres_a_la_base(P, g, rest)
     if p.get("nav"):
         while rest:                                     # plusieurs mises à jour possibles, une par absent
             n = len(rest)

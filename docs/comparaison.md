@@ -128,6 +128,17 @@ en début de partie, et ce qui se passe sur F01 entre la découverte du dernier 
 - Blessés immobiles ; décisions tous les 5 pas, prises en commun par chaque groupe radio (consensus parfait).
 - Le modèle a eu un défaut de frontières jusqu'au 2026-12-07 (V0 à V7) : une pièce vue en biais pouvait être ignorée
   longtemps ; V8 le corrige (`perf/modele/ETAT.md`).
+- **Décision : pas les mêmes règles que l'agent** (lu dans le code, 2026-12-09) :
+
+  | | Modèle réel (V8) | Agent réel |
+  |---|---|---|
+  | Qui décide | chaque groupe radio, en commun, sur des événements | chaque drone, enchère sur les tâches (`tasks.py`) |
+  | Exploration | affectation hongroise des frontières (biais `loin`, `dfs`) | enchère par coût de chemin, zones regroupées à 150 px, revue tous les 10 pas |
+  | Transport | plan des blessés connus (plus longs d'abord, échanges, chemin critique) | enchère, bonus de 80 px pour un blessé |
+  | Drones libres | postés sur les chemins explorateurs -> base | garés à leur place de départ |
+  | Radio | tout en commun à 250 px, au même pas | échange par petits paquets (40 cases par pas) |
+
+  Les postes existent dans toutes les versions du modèle ; l'agent n'en a aucun.
 
 **Agent oracle**
 - Carte injectée (92 % des cases « mur » d'une vraie partie retrouvées), blessés libres injectés tous les 2 pas,
@@ -153,6 +164,9 @@ Par ordre de points en jeu ; détail et statut : `docs/README.md`, § 5.
    grosses pour être partagées ?) avant d'y toucher.
 4. **F01 après la découverte du dernier blessé** : 2556 pas entre « connu » et « ramené » chez l'agent, 1500 dans le
    modèle.
+5. **Exploration d'abord** (2026-12-09) : `opp_cost` dans l'agent et V9 dans le modèle trouvent plus tôt, mais le
+   retour devient le goulot ; en radio 250, le trouveur est souvent seul à savoir (`docs/paquet_A.md`, § 2 ;
+   `perf/modele/ETAT.md`, « Exploration d'abord »).
 
 ## 7. Refaire ce document
 

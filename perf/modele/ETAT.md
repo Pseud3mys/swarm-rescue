@@ -36,6 +36,9 @@ simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher). Ce fich
 3. **Ce qui n'a rien donné** (options gardées, à 0) : plan partagé (V2), suiveurs (V3), tout en pas (V4), relais (V5),
    messager, `wm`, `lpt` (porteur : le plus loin d'abord), `poche` (finir la pièce, V7), navette, prédiction.
    Raison commune : le dernier sauvé dépend de sa **découverte**, pas du transport ni de la vitesse de l'information.
+   Nuance (2026-12-09) : en radio infinie, V8 trouve le dernier blessé 300 à 400 pas plus tôt sur F01, F02 et F03
+   (dernier ramené 160 à 430 pas plus tôt). La vitesse de l'information compte donc pour la découverte ; aucune règle
+   de partage essayée en radio 250 n'a su en tirer ce gain.
 4. **Défaut du modèle corrigé le 2026-12-07 : les petites frontières** (`fmin=20`, dans V8). Le modèle ignorait les
    frontières de 1 ou 2 cases tant qu'il en restait une plus grande ; l'entrée d'une pièce vue en biais en fait une. Sur
    F01, la pièce du haut (2 blessés) restait ignorée de 900 à 2500 pas. Corrigé comme l'agent réel (frontière jugée
@@ -58,6 +61,9 @@ simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher). Ce fich
    son retard sur le modèle réel vient surtout de la **découverte du dernier blessé** (F02 +1300 pas, F03 +530, M02 +350),
    sauf sur F01 (après la découverte : +1050) : `docs/comparaison.md`, § 4. (Écrit d'abord ici « l'agent perd en
    exécution, pas en recherche » : vrai seulement pour les oracles.) Une graine pour l'agent.
+7. **Exploration d'abord (V9, 2026-12-09)** : relayer les blessés de croisement en croisement fait trouver le dernier
+   blessé bien plus tôt (V9mf, radio 250 : F02 -706 pas), mais le dernier ramené reste au niveau de V8 (1,244 contre
+   1,252) : le retour devient le goulot. Section « Exploration d'abord » en bas.
 
 ### Commits
 `70eb3f3` (série e9db78b de l'autre chat, `perf/oracle_run.py`, paquet A), `e203cf1` (option `poche`, V7). V8 (petites
@@ -273,3 +279,65 @@ Correction (`fmin`) : un groupe de 1 ou 2 cases compte s'il ouvre sur au moins `
 - Contrôle `carte_parfaite` refait avec `fmin=20` (6 drones) : 3864 -> 4133 pas en moyenne (F01 3605 -> 4607). Le gain
   mesuré avant venait du défaut ; partager les cartes n'a pas de gain démontré.
 - Le vrai agent n'a pas ce défaut (`pathing.frontiers` juge la région inconnue derrière la frontière, depuis le 01/12).
+
+## Exploration d'abord : relais topologique (V9, 2026-12-09)
+Demande de l'utilisateur : « explorer d'abord (en restant un peu groupés pour ne pas perdre la radio) ; au bout d'une
+branche, ramener en relais les blessés au croisement le plus proche pas fini ; une zone fermée finie, ses blessés à son
+entrée ; tout fini, à la base ». Puis : « c'est en quittant la zone que le drone doit bouger le blessé, pour ne plus y
+revenir », « le blessé posé sert de message : branche finie », « ils doivent finir les pièces avant d'en sortir ».
+Code : `perf/modele/relais.py` ; options `rt`, `coh`, `rprox`, `rmsg`, `finir` et versions V9 à V9mf :
+`perf/modele/reglages.py`.
+
+**Versions** (toutes = V8 + `rt=1`) : V9g = + rester groupés (`coh`) ; V9m = + c'est le drone sur place qui emporte
+(`rprox=400`) + message (`rmsg`) + `coh` ; V9f / V9mf = V9 / V9m + finir les pièces (`finir`).
+
+**Défaut trouvé dans V9, corrigé par `finir`** (F02, graine 0, radio 250, vidéo V9) : le blessé n° 13 est trouvé au
+pas 3825 (V8 : 1835). Au pas 1490 un drone est à 120 px de lui ; il ne reste au groupe que 15 cases inconnues, le coin
+du blessé. Règle de V9 : moins de 30 cases inconnues = exploration finie, phase finale ; le drone part porter un autre
+blessé. Avec `finir` : fini = plus aucune frontière (garde-fou : moins de 30 cases sans changement depuis 300 pas), et
+un explorateur à moins de 300 px d'une frontière n'est pas pris pour un relais. Même partie : blessé trouvé à 1560,
+dernier sauvé 5345 -> 3620. (Le seuil de 30 cases existe aussi dans `chemin_critique`, donc dans V8 ; pas touché.)
+
+**Résultats** (4 cartes x 3 graines, 10 drones) : tout trouvé -> dernier ramené, en pas (moyennes).
+
+| Radio 250 | V8 | V9 | V9f | V9m | V9mf |
+|---|---|---|---|---|---|
+| M02 | 470 -> 972 | 497 -> 983 | 482 -> 993 | 517 -> 1025 | 508 -> 1043 |
+| F01 | 1437 -> 3038 | 2567 -> 4058 | 2452 -> 3962 | 1092 -> 2793 | 1093 -> 2792 |
+| F02 | 2843 -> 4183 | 3173 -> 6460 | 1612 -> 5322 | 2327 -> 4192 | 2137 -> 3862 |
+| F03 | 1897 -> 2833 | 2592 -> 3488 | 2287 -> 3115 | 1668 -> 2882 | 1570 -> 3037 |
+| dernier / oracle | **1,252** | 1,620 (1 non sauvé) | 1,476 (1 non sauvé) | 1,250 | **1,244** |
+
+| Radio infinie | V8 | V9 | V9f | V9m | V9mf |
+|---|---|---|---|---|---|
+| M02 | 527 -> 1048 | 558 -> 1072 | 503 -> 1035 | 558 -> 1072 | 513 -> 1003 |
+| F01 | 1128 -> 2657 | 1155 -> 2657 | 1855 -> 3352 | 1130 -> 4623 | 1130 -> 2657 |
+| F02 | 2438 -> 3750 | 1663 -> 3790 | 1937 -> 3728 | 1628 -> 3702 | 2882 -> 4340 |
+| F03 | 1492 -> 2675 | 2543 -> 3333 | 2135 -> 2993 | 1945 -> 2863 | 1973 -> 2997 |
+| dernier / oracle | **1,183** | 1,266 | 1,281 | 1,401 (1 non sauvé) | 1,255 |
+
+- **On trouve plus tôt** : en radio 250, V9mf trouve le dernier blessé avant V8 sur les 3 grandes cartes (F01 -344,
+  F02 -706, F03 -327 pas).
+- **On ne ramène pas plus tôt** : dernier ramené au niveau de V8 (1,244 contre 1,252). Le retour devient le goulot :
+  sur F02, 1725 pas entre « tout trouvé » et « tout ramené » (V8 : 1340). Les blessés attendent aux croisements et tout
+  repart d'un coup en phase finale.
+- `finir` seul (V9f) ne suffit pas : sans `coh` ni `rprox`, les relais tirent les explorateurs loin.
+- Non expliqué : V9mf en radio infinie sur F02 trouve tard (2882 contre 1628 pour V9m) ; 3 graines, peut-être du bruit.
+- Variantes de V9bg (V9 + `coh` + `rlib`), radio 250 : limiter les relais à 2 ou 4 à la fois est pire (1,56) ; ne
+  relayer que si le croisement est à plus de 300 px aide un peu (1,347 contre 1,368).
+- Messages (`rmsg`), vidéo V9mf : 16 blessés posés comme message, 4 lus par un drone qui passait.
+
+**Pour l'agent** (rien de codé) : le message doit se lire sans radio. Un blessé au milieu d'un passage ne dit rien (il y
+en a naturellement) ; le signe proposé par l'utilisateur : un ou plusieurs blessés posés vraiment contre un mur =
+« cette branche est finie ».
+
+**Suite** (demande de l'utilisateur, 2026-12-09, pas commencée) :
+1. Évoluer vers quelque chose de dynamique : ramener plus tôt les blessés (par exemple ceux dont le croisement est déjà
+   près de la base) au lieu d'attendre la phase finale, décidé par une mesure de coût global bien calibrée. Ça doit
+   servir aussi pour des cartes plus grandes.
+2. Juger en radio 250. Rester groupés (`coh`) aide ; la radio infinie ne sert qu'à voir s'il y a un problème de radio
+   avec le premier explorateur.
+3. Regarder l'anomalie de V9mf en radio infinie sur F02.
+
+Vidéos (F02, radio 250, graine 0) : `debug_export/modele/videos/V9_F02_r250_seed0.mp4`, `V9bg_...`, `V9mf_...`, avec
+leurs chiffres dans le `.txt` du même nom. Dernier sauvé : V9 5310, V9bg 5060, V9mf 3540 (V8 : 4170).

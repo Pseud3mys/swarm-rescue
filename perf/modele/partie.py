@@ -44,6 +44,11 @@ class Partie:
         self.stat = np.zeros((nd, self.nw), int)
         self.gone = np.zeros((nd, self.nw), bool)
         self.gver = np.zeros((nd, self.nw), int)            # version de « pris » (relais : le blessé déposé redevient libre)
+        self.wpos = np.tile(np.array(self.W, int), (nd, 1))  # où le drone i croit le blessé q (déplacé par les relais) ;
+                                                            # suit la version gver la plus récente qu'il connaît
+        self.dest = {}                                      # relais topo (rt) : drone -> case de dépose du blessé qu'il va prendre
+        self.ustable = {}                                   # relais topo (finir) : groupe -> (cases inconnues, depuis quand)
+        self.msg = {}                                       # rmsg : blessé posé -> cases de la branche finie d'où il vient
         self.last = [[(0, self.starts[j], "IDLE", self.starts[j], None) for j in range(nd)] for _ in range(nd)]
         self.taken, self.found, self.saved = {}, {}, {}
         self.dead, self.lostw = set(), set()
@@ -107,6 +112,8 @@ class Partie:
                 self.stat[g] = self.stat[g].max(0)
                 v = self.gver[g].max(0)                         # la nouvelle la plus récente l'emporte
                 self.gone[g] = (self.gone[g] & (self.gver[g] == v)).any(0)
+                kv = np.argmax(self.gver[g], 0)                 # et la position qui va avec
+                self.wpos[g] = self.wpos[g][kv, np.arange(self.nw)]
                 self.gver[g] = v
                 for j in range(self.nd):
                     b = max((last[i][j] for i in g), key=lambda x: x[0])
@@ -156,15 +163,26 @@ class Partie:
                 self.world[new] = True
             for q in range(self.nw):
                 if self.near[q][self.pos[i]]:
+                    m = self.msg.get(q)
+                    if m is not None and q not in self.taken and not seen[i, m].all():   # message lu : branche finie
+                        seen[i, m] = True
+                        self.stats["relais topo : messages lus"] += 1
+                        event = True
                     if q in self.taken:
                         self.gone[i, q] = True
                     elif stat[i, q] < 2:
                         stat[i, q] = 2
+                        self.wpos[i, q] = W[q]
                         if q not in self.found:
                             self.found[q], self.finder[q] = self.t, i
                         event = True
+                    elif self.gone[i, q] or self.wpos[i, q] != W[q]:   # revu ailleurs ou libre (déposé par un relais)
+                        self.gone[i, q], self.wpos[i, q] = False, W[q]
+                        self.gver[i, q] = self.gver[:, q].max()          # je le vois : je sais le plus récent
+                        event = True
                 elif stat[i, q] == 0 and q not in self.taken and seen[i, W[q]] and W[q] in new:
                     stat[i, q] = 1
+                    self.wpos[i, q] = W[q]
                     event = True
         if self.t97 is None and (self.world & self.Z.reach).sum() >= 0.97 * self.nr:
             self.t97 = self.t
@@ -192,16 +210,22 @@ class Partie:
             if self.busy[i] > t or i in self.dead:
                 continue
             f = (ar.bdist, ar.bpred) if st[i] == "CARRY" else field(ar, tgt[i])
-            sp = self.v0 if st[i] == "EXPLORE" else self.v2 if st[i] == "CARRY" else self.v1
+            sp = self.v0 if st[i] == "EXPLORE" else self.v2 if st[i] in ("CARRY", "PORTE") else self.v1
             self.acc[i] = R.move(ar, pos, i, f, self.acc[i] + sp * self.jit[i] * DT, 0.0, self.trav)
             if st[i] == "GOTO_WOUNDED" and pos[i] == tgt[i]:
                 q = q_of[i]
-                if q in self.taken:
+                if q in self.taken or self.W[q] != tgt[i]:      # pris, ou plus là (déplacé par un relais que j'ignore)
                     self.gone[i, q], st[i], q_of[i], self.busy[i] = True, "IDLE", None, t + DT
+                    self.dest.pop(i, None)
                 else:
                     a = self.aff_cur[i]
                     self.aff[q] = (i, a[1] if a is not None and a[0] == q else t)
                     self.taken[q], self.gone[i, q], st[i], self.busy[i] = t, True, "CARRY", t + HAND
+                    d = self.dest.pop(i, None)
+                    if d is not None:                           # relais topo : vers le croisement, pas vers la base
+                        st[i], tgt[i] = "PORTE", d
+            elif st[i] == "PORTE" and pos[i] == tgt[i]:
+                self.deposer(i)
             elif st[i] == "CARRY" and self.p.get("relais") and self.relayeur[i] and self.relayer(i):
                 pass
             elif st[i] == "CARRY" and ar.bpred[pos[i]] < 0:
@@ -218,9 +242,32 @@ class Partie:
                     continue
                 if not Z.reach[pos[i]]:
                     pos[i] = int(ok[np.argmin(np.hypot(*(Z.px[ok] - Z.px[pos[i]]).T))])
-                if st[i] != "CARRY" and not np.isfinite(Z.field(tgt[i])[0][pos[i]]):
+                if st[i] == "PORTE" and not np.isfinite(Z.field(tgt[i])[0][pos[i]]):
+                    st[i] = "CARRY"                         # croisement devenu inaccessible : à la base
+                elif st[i] not in ("CARRY", "PORTE") and not np.isfinite(Z.field(tgt[i])[0][pos[i]]):
                     st[i], tgt[i], q_of[i] = "IDLE", pos[i], None
+                    self.dest.pop(i, None)
             self.gkey = None
+
+    def deposer(self, i):
+        """Relais topo (rt) : le porteur pose le blessé au croisement (sa cible) ; le blessé redevient libre, connu là par
+        le porteur (version gver suivante : son groupe l'apprend au prochain échange, les autres au contact)."""
+        t, q, c = self.t, self.q_of[i], self.pos[i]
+        if self.p.get("rmsg"):                              # le blessé laissé dit « la branche d'où je viens est finie »
+            from .relais import message
+            m = message(self, i, self.W[q], c)
+            if m is not None and len(m):
+                self.msg[q] = m
+                self.stats["relais topo : messages posés"] += 1
+        self.W[q] = c
+        self.wcell = set(self.W)
+        self.near[q] = np.isin(np.arange(self.N), self.Z.see(c, SEM))
+        del self.taken[q]
+        self.gver[i, q] = self.gver[:, q].max() + 1
+        self.gone[i, q], self.stat[i, q], self.wpos[i, q] = False, 2, c
+        self.st[i], self.q_of[i], self.tgt[i], self.busy[i] = "IDLE", None, c, t + HAND
+        self.gkey = None
+        self.stats["relais topo : déposes"] += 1
 
     def relayer(self, i):
         """Relais (V5) : l'explorateur qui porte un blessé le dépose dès qu'un drone libre est à portée radio, le lui
@@ -242,6 +289,7 @@ class Partie:
         del self.taken[q]
         self.gone[[i, j], q] = False
         self.gver[[i, j], q] = self.gver[:, q].max() + 1
+        self.wpos[[i, j], q] = c
         self.stat[[i, j], q] = 2
         self.st[i], self.q_of[i], self.tgt[i], self.busy[i] = "IDLE", None, pos[i], t + HAND
         self.relayeur[i] = False
@@ -254,7 +302,8 @@ class Partie:
         if self.log is not None:
             self.log.death(self.t, i, self.pos[i], self.st[i])
         self.dead.add(i)
-        if self.st[i] == "CARRY":
+        self.dest.pop(i, None)
+        if self.st[i] in ("CARRY", "PORTE"):
             self.lostw.add(self.q_of[i])
             self.gone[:, self.q_of[i]] = True
         self.st[i], self.q_of[i], self.tgt[i] = "DEAD", None, self.pos[i]

@@ -6,6 +6,15 @@
 > 0,1 point, et même un partage parfait des cartes n'a pas de gain démontré (contrôle refait le 2026-12-07). L'agent réel perd surtout en
 > exécution (trafic, répartition) : `docs/serie_e9db78b_2026-12-04.md`, § 6. Les postes (§ 3) n'ont pas été mesurés
 > seuls. Ne pas coder ce paquet sans nouvelle mesure qui le justifie. Point d'entrée du projet : `docs/README.md`.
+>
+> **Revu le 2026-12-09.** La pause a raison sur la cause du retard de l'agent sans `opp_cost` : ce n'est pas la radio.
+> En radio infinie, l'agent trouve toujours tard l'est de F02 (dernier blessé connu vers 3800 à 4000, contre 2843 pour
+> le modèle en radio 250) ; il garde peu d'explorateurs en milieu de partie. Deux nuances :
+> 1. « La vitesse de l'information ne compte pas » est trop fort. Dans le modèle, la radio infinie fait trouver le
+>    dernier blessé 300 à 400 pas plus tôt.
+> 2. Avec `opp_cost`, la radio devient la limite, mais pour le retour, pas pour la découverte (§ 2, « radio 250 »).
+>
+> Le modèle a des postes dans toutes ses versions ; l'agent n'en a aucun.
 
 Document unique. Il remplace les v1, v2 et v3 (`paquet_A_connexite*.md`, dans l'historique git).
 Résultats des corrections : `git show b7b7828:docs/recap_2026-12-02.md` (supprimé). Options : `docs/OPTIONS.md`.
@@ -62,6 +71,32 @@ Une partie par ligne, donc des ordres de grandeur. Portée radio : 250 px. « Re
 - **La radio infinie seule change peu la fin** : F02 g7 sans `opp_cost`, dernier sauvetage 5418, contre 5392 en radio normale (codes un peu différents). Les 10e et 15e blessés sont pris 260 et 330 pas plus tôt. L'information ne vaut que si la répartition s'en sert : **postes + partage + `opp_cost` corrigé vont ensemble**, mais chacun se mesure à son tour.
 
 **Cible sur F02 :** la découverte rapide d'`opp_cost` sans l'attente, donc un 5e sauvetage vers 1650 **et** un dernier vers 4500 ou mieux.
+
+### `opp_cost` et radio 250 (F02, 2026-12-09)
+
+Question de l'utilisateur : avec `opp_cost`, on trouve plus vite, mais l'explorateur est isolé et personne ne sait,
+donc tout le monde réexplore ? Agent réel, F02 avec zones, parties `debug_export/opp_cost_r250_2026-12-09/` (code du
+09/12) ; parties en radio infinie : `debug_export/corrections_2026-12-02/opp_cost/` (code du 02/12, un peu différent).
+
+| Pas | Radio inf, sans opp (g7 / g11) | Radio inf, opp (g11) | Radio 250, opp (g7 / g11) |
+|---|---|---|---|
+| 10e blessé connu | 1300 / 1390 | 700 | 810 / 770 |
+| Dernier blessé connu | 3810 / 4060 | 3440 | 3640 / 3630 |
+| 5e sauvé | 1649 / 1597 | 1690 | 2364 / 2372 |
+| Dernier sauvé | 5418 / 5531 | 4647 | 5459 / 4936 |
+
+- **La découverte tient** en radio 250 : presque aussi vite qu'en radio infinie, bien mieux que sans `opp_cost`.
+- **Le retour perd.** Le trouveur est seul à connaître le blessé dans 48 à 67 % des découvertes. Il se passe alors 700 à
+  800 pas avant que quelqu'un parte (490 quand il est relié).
+- Un drone connaît moins de blessés que le mieux informé 42 à 57 % des pas (radio infinie : 2,5 %).
+- Le trouveur ramène lui-même son blessé dans 14 % des cas.
+- Réexploration (pas d'exploration à moins de 100 px d'un passage d'un autre drone, murs ignorés) : 75 à 78 %, contre
+  65 % en radio infinie avec `opp_cost`.
+
+**Conclusion : l'hypothèse est en partie vraie.** L'explorateur isolé ne ralentit presque pas la découverte, et la
+réexploration reste modérée. Ce qui coûte, c'est que personne d'autre ne sait qu'il y a un blessé à ramener.
+Même leçon dans le modèle (`perf/modele/ETAT.md`, « Exploration d'abord ») : trouver plus tôt ne suffit pas, le retour
+devient le goulot.
 
 ## 3. Les postes : où attendent les drones libres
 
@@ -129,6 +164,12 @@ Un drone qui se déplace déjà accepte un petit détour pour passer à portée 
 2. **ce drone est assez près** (`opp_wait`, 600 px de chemin, environ 150 pas).
 
 Sinon il le prend lui-même, comme sans l'option. Avec les postes, la condition 2 devient souvent vraie. Sans eux, on retombe sur le comportement actuel, donc le risque est faible. Cas de g11 (blessé jamais pris) : cause toujours inconnue, ces conditions ne le règlent pas forcément.
+
+**Le blessé posé comme message, sans radio** (idée de l'utilisateur, 2026-12-09 ; essayé dans le modèle, `rmsg`,
+`perf/modele/ETAT.md`, « Exploration d'abord ») : le drone qui quitte une branche finie emporte ses blessés au
+croisement et les pose **vraiment contre un mur**, un ou plusieurs. Un drone qui passe sans avoir croisé l'explorateur
+lit « cette branche est finie, pas besoin d'y aller ». Un blessé au milieu d'un passage ne dit rien : il y en a
+naturellement. Le signe doit donc se reconnaître à sa forme. Rien de codé dans l'agent.
 
 ### 4.4 Navette dédiée (`RELAY`, en dernier)
 Un drone posté qui détient une nouvelle **utile à quelqu'un d'autre** fait l'aller-retour jusqu'au premier point de contact (poste suivant ou base), puis revient.
