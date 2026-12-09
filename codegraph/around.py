@@ -13,10 +13,15 @@ from codegraph.docs import cut
 from codegraph.timeline import HOT, Timeline
 
 class Around(Timeline, Calls):
-    def resolve(self, q: str):
-        """(genre, id) pour une boîte, un fichier ou un symbole ; tolère « Classe.méthode », « fichier.py », un nom."""
+    def resolve(self, q: str, docs: bool = False):
+        """(genre, id) pour une boîte, un fichier ou un symbole ; tolère « Classe.méthode », « fichier.py », un nom.
+        Avec docs : aussi une doc ou une section (« ZONES.md », « README.md::5. Pistes »), genre « doc »."""
         if q in self.C:
             return "box", q
+        if docs and (q.endswith(".md") or ".md::" in q):
+            d = self.find_doc(q)
+            if d:
+                return "doc", d
         if q in self.F:
             return "file", q
         if q in self.S:
@@ -62,9 +67,9 @@ class Around(Timeline, Calls):
         c = self.find_cluster(q)
         return ("box", c) if c else (None, None)
 
-    def find(self, q: str):
+    def find(self, q: str, docs: bool = False):
         """resolve, avec le message quand rien ne correspond (les homonymes sont déjà listés par resolve)."""
-        kind, x = self.resolve(q)
+        kind, x = self.resolve(q, docs)
         if kind is None:
             print(f"rien pour « {q} » ; essayer : search {q}")
         return (kind, x) if x else (None, None)
@@ -187,11 +192,13 @@ class Around(Timeline, Calls):
 
     # ------------------------------------------------------------------ tout ce qui entoure un élément
     def context(self, q: str):
-        kind, x = self.find(q)
+        kind, x = self.find(q, docs=True)
         if not x:
             return
         if kind == "box":
             return self.box(x)
+        if kind == "doc":
+            return self.doc_context(x)
         print(self.one(x) if kind == "sym" else f"{x}  ({self.F[x]['lines']} lignes)")
         f = x if kind == "file" else self.S[x]["f"]
         st = self.fresh(near={f} | {b for b, _, _ in self.fout[f]} | {a for a, _, _ in self.fin[f]})
@@ -230,11 +237,14 @@ class Around(Timeline, Calls):
         syms = {x} if kind == "sym" else set()
         if kind == "sym" and self.S[x]["k"] == "class":
             syms |= set(self.methods(x))
-        self._docs_lines(files, syms, 6)
+        hits = self._docs_lines(files, syms, 6)
+        self._code_to_docs(f)
         self._history_lines([f], 3)
+        self._to_read(x, kind, in_l, hits)
         if st:
             print(st)
-        z = [f"flow {self.label(x).rstrip('()')}" if kind == "sym" else f"flow {Path(x).name}",
+        z = ([f"code {self.label(x).rstrip('()')}"] if kind == "sym" else []) + [
+             f"flow {self.label(x).rstrip('()')}" if kind == "sym" else f"flow {Path(x).name}",
              f"impact {self.label(x).rstrip('()') if kind == 'sym' else Path(x).name}", f"docs-for {Path(f).name}",
              f"cochange {Path(f).name}", f"lire : {self.where(x)}"]
         self.zoom(*z)
@@ -262,10 +272,11 @@ class Around(Timeline, Calls):
         hits = self.docs().about(files, syms)
         if not hits:
             print("docs : aucune ne le cite")
-            return
+            return []
         print(f"docs qui en parlent ({len(hits)} sections) :")
         for s, sc in hits[:n]:
             print(f"  {s['doc']}:{s['l']}  {cut(s['h'], 50)} — {cut(s.get('first', ''), 70)}")
+        return hits
 
     # ------------------------------------------------------------------ chemins, impact
     def path(self, a: str, b: str):

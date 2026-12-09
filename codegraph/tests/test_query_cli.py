@@ -94,6 +94,33 @@ def test_module_dot_symbol(capsys, Q):
     assert out.startswith(Q.S[m]["q"])
 
 
+def test_context_on_a_doc_matches_the_map(capsys, Q):
+    """context sur une doc donne les liens de la carte (page_model) : code cité, docs liées ; et un fichier de code
+    qui nomme une doc la montre (« renvoie aux docs »)."""
+    P = Q.pm()
+    doc = next(p for p, x in P["files"].items() if x.get("kind") == "doc"
+               and any(a in [p] + x["syms"] and b in Q.S for a, b, _, _ in P["sedges"]))
+    out = run(capsys, "context", doc)
+    assert "(section de doc)" in out or "lignes, doc" in out
+    assert "cite (code)" in out and "zoomer :" in out
+    src = next((a for a, b, _ in P["fedges"] if a in Q.F and P["files"].get(b, {}).get("kind") == "doc"), None)
+    if src:
+        assert "renvoie aux docs" in run(capsys, "context", src)
+
+
+def test_code_serves_body_callees_and_call_sites(capsys, Q):
+    """code : le corps numéroté, puis appelés et appelants découpés, sous le budget ; context finit par « à lire »."""
+    x = next(s for s in sorted(Q.S, key=lambda s: -len(Q.sin[s])) if Q.S[s]["k"] == "method"
+             and any(k == "u" and b in Q.S for b, _, k in Q.sout[s]))
+    name = Q.label(x).rstrip("()")
+    out = run(capsys, "code", name)
+    l = Q.S[x]["l"]
+    assert f"{l:5} " in out and "zoomer :" in out
+    assert "-- appelé" in out or "-- appelant" in out
+    assert len(out.splitlines()) < 260
+    assert "à lire ensuite" in run(capsys, "context", name)
+
+
 def test_unresolved_calls_by_name(Q):
     """Un appel « obj.methode() » dont le type est inconnu est retrouvé par son nom (index des appels)."""
     idx = Q.call_index()

@@ -82,3 +82,42 @@ def test_code_du_module():
     F = _g()["files"]
     sk = F["pkg/moteur.py"]["sk"]
     assert sk[0][1] == "si" and sk[1][4][:1] == ["pkg/moteur.py::Moteur"]
+
+
+TYPES = {
+    "pkg/__init__.py": "",
+    "pkg/grille.py": "class Grille:\n    def frontieres(self):\n        return []\n\n    def get(self):\n        return 0\n",
+    "pkg/usage.py": '''import numpy as np
+from typing import Optional
+from pkg.grille import Grille
+
+
+def annote(g: Grille):
+    return g.get()
+
+
+def optionnel(g: Optional[Grille] = None):
+    return g.get()
+
+
+def construit():
+    g = Grille()
+    return g.get()
+
+
+def inconnu(x):
+    x.frontieres()
+    x.get()
+    np.frontieres()
+''',
+}
+
+
+def test_objets_locaux_types_et_methode_unique():
+    """grid: Grille, Optional[Grille], g = Grille() relient g.get() ; un nom de méthode unique (frontieres) est relié
+    même sur un objet inconnu, sauf sur un module importé (np) ; un nom courant (get) ne l'est jamais par devinette."""
+    uses = {(e["src"], e["dst"]) for e in extract(sources=TYPES)["edges"] if e["kind"] == "uses"}
+    for fn in ("annote", "optionnel", "construit"):
+        assert (f"pkg/usage.py::{fn}", "pkg/grille.py::Grille.get") in uses
+    assert ("pkg/usage.py::inconnu", "pkg/grille.py::Grille.frontieres") in uses
+    assert ("pkg/usage.py::inconnu", "pkg/grille.py::Grille.get") not in uses

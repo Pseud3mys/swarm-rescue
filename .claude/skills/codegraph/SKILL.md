@@ -1,6 +1,6 @@
 ---
 name: codegraph
-description: Carte du dépôt en ligne de commande (boîtes de code, liens, docs rangées avec leur code, historique git). À utiliser au début d'une tâche pour voir l'architecture et où le travail récent a lieu ; avant de modifier du code, pour voir tout ce qui l'entoure (appelants, appelés, docs qui en parlent, commits) et ce qui en dépend ; avant d'écrire ou de compléter une doc ; après un changement, pour vérifier la doc. Préférer à une exploration par grep et lectures de fichiers quand la question porte sur « où », « qui utilise », « qu'est-ce qui casse si », « quelle doc ».
+description: Carte du dépôt en ligne de commande (boîtes de code, liens, docs rangées avec leur code, historique git). À utiliser au début d'une tâche pour voir l'architecture et où le travail récent a lieu ; avant de modifier du code, pour voir tout ce qui l'entoure (appelants, appelés, docs qui en parlent, commits) et ce qui en dépend ; avant d'écrire ou de compléter une doc ; après un changement, pour vérifier la doc. Préférer à une exploration par grep et lectures de fichiers quand la question porte sur « où », « qui utilise », « qu'est-ce qui casse si », « quelle doc ». Geste de base : `context <nom>` dès qu'un nom de code ou de doc est connu.
 ---
 
 # codegraph : la carte du dépôt, par niveaux de lecture
@@ -10,12 +10,32 @@ Toutes les commandes se lancent depuis la racine du dépôt :
 Chaque sortie est courte (une ligne par élément) et finit par `zoomer :`, les commandes pour descendre d'un niveau.
 Les chemins affichés sont ceux à passer à Read ; `fichier.py:42` donne la ligne.
 
+## Le geste de base : `context` sur un nom
+
+Ce que l'outil apporte, grep ne le donne pas : le **voisinage** d'un élément. Dès qu'un nom de fichier, de fonction,
+de classe ou de doc apparaît (dans la demande, une doc, un grep), lancer `context <nom>` plutôt que de chercher ses
+appelants et ses docs à la main. Puis `context` sur les voisins qui comptent (n+1), `impact` avant de proposer un
+changement.
+
+## La carte choisit quoi lire, le code conclut
+
+Les noms et résumés de la carte valent ce qu'ils valent : un petit résumé pour un grand morceau de code, écrit par un
+petit modèle. Ils disent où regarder, pas ce que fait le code. Donc :
+1. `context <nom>` finit par « à lire ensuite » : des plages exactes (le corps, les appels chez les appelants, les
+   sections de doc). Les lire, avec Read par plages ou avec `code`.
+2. `code <symbole>` sert le vrai code : le corps, les appelés courts en entier, les lignes d'appel chez les appelants
+   (`--callers` : tous), et avec `--state` les lignes qui écrivent l'état que le symbole touche. C'est le moyen le
+   moins cher de lire ensemble plusieurs morceaux reliés (une règle posée ici, refusée là).
+3. Toute affirmation sur ce que fait le code (une cause, un bug, un risque) s'appuie sur une ligne lue, citée en
+   `fichier:ligne`, jamais sur un résumé de la carte.
+4. Une revue ou une recherche de bug : la carte dit où creuser (état partagé par beaucoup de méthodes, code central,
+   changé récemment, `check`) ; ensuite, lire en profondeur, voisin par voisin.
+
 ## Au début d'une tâche
 
-1. `overview -l 1` (20 lignes) : les grandes parties et leurs sous-parties, les docs d'entrée, les 5 derniers
-   commits. `[actif : N]` = fichiers changés dans les 40 derniers commits.
-2. `overview -l 2` (~80 lignes) si la tâche touche une partie active : ses liens, ses docs, ses fichiers centraux.
-3. `box <id>` sur la partie concernée, puis `context` sur le fichier ou le symbole.
+1. Un nom est déjà connu : `context <nom>` directement.
+2. Sinon : `overview -l 1` (20 lignes), les grandes parties, les docs d'entrée, les derniers commits ; puis
+   `box <id>` sur la partie concernée, ou `search <mots>` pour trouver un premier nom.
 
 Si la première ligne dit « carte en retard », les liens des fichiers cités peuvent manquer : le dire, et lire ces
 fichiers directement (ou refaire la carte : `python -m codegraph.build`, ~30 s).
@@ -45,8 +65,7 @@ Au besoin :
 
 ## Chercher
 
-- `search <mots>` : noms, descriptions des fichiers et symboles, titres et premières phrases des docs.
-  Sans accents, plusieurs mots ; les mots vides (« de », « sans »…) sont ignorés.
+- `search <mots>` : seulement pour trouver un premier nom (noms, descriptions, titres de doc). Ensuite `context`.
 
 ## Avant d'écrire ou de compléter une doc
 
@@ -76,10 +95,11 @@ Signaler à l'utilisateur ce qui concerne le changement ; ne pas tout corriger d
 
 ## Limites
 
-- Le graphe vient de l'analyse statique. Un appel sur un objet dont le type est inconnu (`grid.cost_to()` quand
-  `grid` est un paramètre, `drone.control()` appelé par le simulateur) n'est pas relié : `context` et `impact` le
-  listent à part, « appelé aussi par nom », à vérifier en lisant la ligne. Les lectures d'attributs d'un autre objet
-  (`grid.free`) n'y sont pas : un grep `\.free\b` les complète.
+- Le graphe vient de l'analyse statique. `obj.m()` est relié quand `obj` est typé (paramètre annoté,
+  `obj = Classe(...)`, `self.obj`) ou que `m` n'existe qu'une fois dans le dépôt. Sinon (`drone.control()` appelé
+  par le simulateur, nom courant) : listé à part, « appelé aussi par nom », à vérifier en lisant la ligne. Les
+  lectures d'attributs d'un autre objet (`grid.free`) n'y sont pas : un grep `\.free\b` les complète.
 - Les données échangées par messages (radio) ne sont pas des appels : suivre le chemin avec `path` jusqu'à l'envoi,
   puis `context` sur la fonction qui reçoit.
-- Les descriptions de boîtes et de fichiers sont écrites à la construction de la carte ; le code fait foi.
+- Les descriptions de boîtes, fichiers et symboles sont écrites à la construction de la carte, en résumé ; le code
+  fait foi.

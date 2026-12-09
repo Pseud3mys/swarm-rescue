@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 CALL = re.compile(r"\.([A-Za-z_]\w*)\s*\(")      # « .nom( » : un appel de méthode, résolu ou non
+MANY = 15                                         # au-delà, un nom appelé par nom est un homonyme courant
 
 
 class Calls:
@@ -64,7 +65,7 @@ class Calls:
         home = s["f"]                                 # seulement là où l'objet peut arriver : fichiers liés, même dossier
         near = {home} | {b for b, _, _ in self.fout[home]} | {a for a, _, _ in self.fin[home]}
         here = str(Path(home).parent)
-        out = []
+        out, self._too_common = [], {}
         for m in ms:
             n = self.S[m]["n"]
             if n.startswith("__") or self.S[m]["k"] != "method":
@@ -74,13 +75,19 @@ class Calls:
             override = any(b + "." + n in self.S for b in bases)
             if defs[n] > 3 and not override:
                 continue
+            anywhere = override and defs[n] <= 3          # rappel du cadre au nom rare : le simulateur peut l'appeler
+            mine = []
             for f, l in self.call_index().get(n, []):
-                if not override and f not in near and str(Path(f).parent) != here:
+                if not anywhere and f not in near and str(Path(f).parent) != here:
                     continue
                 e = self.enclosing(f, l)
                 if e in known or e in ms or (e and e.startswith(cls + ".")):
                     continue
-                out.append((f, l, e, n))
+                mine.append((f, l, e, n))
+            if len(mine) > MANY:                          # reset(), pre_step() : des homonymes partout, pas un lien
+                self._too_common[n] = len(mine)
+            else:
+                out += mine
         return out
 
     def _bases(self, c: str) -> list:
@@ -94,6 +101,10 @@ class Calls:
 
     def _name_call_lines(self, x: str, known: set, n: int = 12):
         calls = self.name_calls(x, known)
+        common = getattr(self, "_too_common", {})
+        if common:
+            print("noms trop courants pour être suivis par nom : "
+                  + ", ".join(f".{k}() ({v} appels)" for k, v in sorted(common.items(), key=lambda t: -t[1])))
         if not calls:
             return
         byf = defaultdict(list)

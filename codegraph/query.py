@@ -8,6 +8,7 @@ Des niveaux de lecture : partir du haut, puis zoomer sur ce qui intéresse ; cha
     box <id | nom>                 une boîte : contenu, points d'entrée, voisines, docs
     context <fichier | Classe.méthode | fonction>   tout ce qui l'entoure : où, résumé, utilise / utilisé par
                                    rangés par boîte, docs qui en parlent, derniers commits
+    code <symbole> [--callers] [--state]  son vrai code et, découpés, ses appelés courts, ses appels, son état écrit
     search <mots>                  noms, descriptions et docs (sans accents, plusieurs mots)
   Le détail
     flow <symbole | fichier | boîte> [-d 2]   le déroulé dans l'ordre du code (si, boucles), état d'une classe
@@ -44,6 +45,8 @@ from codegraph.around import Around
 from codegraph.changes import ChangeCommands
 from codegraph.docs import cut
 from codegraph.doccmds import DocCommands
+from codegraph.doclayer import DocLayer
+from codegraph.readcode import ReadCode
 
 HERE = Path(__file__).resolve().parent
 MODEL = HERE / "out" / "model.json"
@@ -61,7 +64,7 @@ def fw(k: dict) -> float:
         + (0.5 if k.get("mentions") else 0.0)
 
 
-class Q(Around, DocCommands, ChangeCommands):
+class Q(Around, DocCommands, ChangeCommands, DocLayer, ReadCode):
     def __init__(self, m: dict):
         self.m = m
         self._docs = None
@@ -385,6 +388,10 @@ def main(argv=None) -> int:
     im = sub.add_parser("impact")
     im.add_argument("q")
     im.add_argument("-k", type=int, default=3)
+    co = sub.add_parser("code")
+    co.add_argument("q")
+    co.add_argument("--callers", action="store_true")
+    co.add_argument("--state", action="store_true")
     pa = sub.add_parser("path")
     pa.add_argument("a")
     pa.add_argument("b")
@@ -406,6 +413,8 @@ def main(argv=None) -> int:
         q.flow(a.q, a.d)
     elif a.cmd == "impact":
         q.impact(a.q, a.k)
+    elif a.cmd == "code":
+        q.code(a.q, a.callers, a.state)
     elif a.cmd == "path":
         q.path(a.a, a.b)
     elif a.cmd == "history":

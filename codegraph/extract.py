@@ -27,6 +27,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from codegraph.localtypes import imported_names, local_env, unique_methods
+
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "__pycache__", "node_modules", "build", "dist", ".tox", ".mypy_cache", ".pytest_cache"}
 SRC_ROOTS = ("src",)                       # dossiers qui jouent le rôle de racine d'import (layout src/)
@@ -228,8 +230,21 @@ class Extractor:
                 return r
         return None
 
-    def _target(self, n, f: FileInfo, al: dict, own_cls: str | None) -> str | None:
-        """Le symbole du dépôt que désigne ce nœud (nom, self.méthode, module.fonction, Classe.méthode), ou None."""
+    def _target(self, n, f: FileInfo, al: dict, own_cls: str | None, env: dict | None = None) -> str | None:
+        """Le symbole du dépôt que désigne ce nœud (nom, self.méthode, module.fonction, Classe.méthode, objet local
+        typé), ou None. Pour un appel obj.m(...) non résolu : la méthode m si elle est seule de ce nom (localtypes)."""
+        if isinstance(n, ast.Call):
+            fn = n.func
+            if not isinstance(fn, ast.Attribute) or self._target(fn, f, al, own_cls, env):
+                return None                                            # déjà relié par le nœud fn lui-même
+            root = fn.value
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in self._imported[f.rel]:
+                return None                                            # np.where(...), plt.plot(...)
+            if isinstance(root, ast.Call) and getattr(root.func, "id", "") == "super":
+                return None                                            # super().on_draw() : la base, hors dépôt
+            return self._unique.get(fn.attr)
         if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
             return self._lookup(f.rel, n.id)
         if not isinstance(n, ast.Attribute):
@@ -238,6 +253,8 @@ class Extractor:
         if isinstance(v, ast.Name):
             if v.id in ("self", "cls") and own_cls:
                 return self._find_method(own_cls, n.attr)
+            if env and v.id in env:                                    # grid: PlanGrid ; g = PlanGrid(...)
+                return self._find_method(env[v.id], n.attr)
             if v.id in al and al[v.id][0] == "mod":
                 return self._lookup(al[v.id][1], n.attr)
             c = self._lookup(f.rel, v.id)                                  # Classe.methode_statique
@@ -325,15 +342,19 @@ class Extractor:
                 for b in self.bases[sid]:
                     self.edges[(sid, b, "inherits")] += 1
         self._type_attrs()
+        self._unique = unique_methods(self)
+        self._imported = {r: imported_names(fi.tree) for r, fi in self.files.items()}
+        self._envs = {}
         for sid, s in list(self.symbols.items()):
             f = self.files[s["file"]]
             al = self.imports[f.rel]
             own_cls = f"{f.rel}::{s['_cls']}" if s["_cls"] else None
             node = s["_node"]
+            env = self._envs[sid] = local_env(self, f, node)
             body = node.body if s["kind"] != "class" else [n for n in node.body
                                                             if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
             for n in (x for st in body for x in ast.walk(st)):
-                tgt = self._target(n, f, al, own_cls)
+                tgt = self._target(n, f, al, own_cls, env)
                 if tgt and tgt != sid:
                     self.edges[(sid, tgt, "uses")] += 1
         # module : code au niveau du fichier (scripts) -> symboles utilisés
@@ -413,7 +434,7 @@ class Extractor:
             for x in ast.walk(n):
                 if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     continue
-                t = self._target(x, f, al, own_cls)
+                t = self._target(x, f, al, own_cls, self._envs.get(sid))
                 if t and t != sid:
                     found.append((getattr(x, "lineno", 0), getattr(x, "col_offset", 0), t))
         out = []

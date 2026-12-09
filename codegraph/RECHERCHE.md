@@ -1074,6 +1074,31 @@ fois par projet (~35 s, puis en cache) ; le relevé est refait à chaque constru
 - L'overview donné au départ n'apporte rien de mesurable. Donc pas de hook de démarrage : la skill suffit, et
   l'agent lance `overview` quand il en a besoin.
 
+**Fait le 2026-12-09 : 4e série, vraies tâches en cours, Sonnet.** Trois pistes ouvertes de docs/README.md
+(sorties après la dépose, retour selon le temps réel, portes), lecture seule, une relance chacune ; plus une revue
+ouverte (bugs, incohérences, doc contre code). Trois façons : skill présente sans rien dire, consigne d'une ligne
+(« passe d'abord par la skill codegraph »), interdiction.
+
+| appels / milliers de jetons, 1er tour | T1 dépose | T2 temps réel | T3 portes | revue ouverte |
+|---|---|---|---|---|
+| skill présente, rien dit | 10 / 54 | 9 / 49 | 20 / 62 | – |
+| consigne d'une ligne | 8 / 55 | 7 / 47 | 8 / 57 | 40 / 170 |
+| sans codegraph | 14 / 59 | 15 / 60 | 14 / 86 | 63 / 316 |
+
+- **Sans consigne, aucun agent n'ouvre la skill** (0 sur 3), alors que sa description est dans leur liste (vérifié
+  dans les traces). C'est le constat de Roehm (A1) côté agent.
+- Avec la consigne : 30 à 50 % d'appels en moins, justesse égale sur T1 et T2. Mais les agents s'en servent comme
+  d'un grep (`search`, un `context`, puis grep) ; sur T3, la recherche rate la doc (piste 9) et l'agent n'en cite
+  aucune.
+- Revue ouverte : la carte ne sert qu'à s'orienter ; elle ne dit pas ce qui est faux. La version sans outil, deux
+  fois plus chère, a trouvé le bug le plus grave (verdict « non sauvé » après la dépose jamais appliqué).
+- Corrigé après la série : la skill met `context <nom>` en geste de base ; appels sur un objet local typé
+  (`grid: PlanGrid`, `g = PlanGrid()`) ou à nom de méthode unique reliés (les 8 appelants de `frontiers` étaient
+  hors du graphe, donc hors d'`impact`) ; homonymes courants (`reset`, `pre_step`) écartés ; `context` sur une doc ou
+  une section donne les mêmes liens que la carte (même modèle, `page_model`), et un fichier de code montre les docs
+  qu'il nomme.
+- Reste à décider : une ligne dans un CLAUDE.md du dépôt, puisque la skill seule n'est pas ouverte.
+
 ---
 
 ## 4. À creuser au prochain tour
