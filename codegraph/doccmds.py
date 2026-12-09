@@ -17,7 +17,13 @@ STOP = set("le la les un une des du de d l au aux et ou en a dans sur sous sans 
 
 def plain(s: str) -> str:
     """Minuscules sans accents, pour chercher « securite » dans « sécurité »."""
-    return "".join(ch for ch in unicodedata.normalize("NFKD", (s or "").lower()) if not unicodedata.combining(ch))
+    s = (s or "").lower().translate(_FR)
+    if s.isascii():
+        return s
+    return "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))
+
+
+_FR = str.maketrans("àâäáãéèêëíìîïóòôöõúùûüçñÿ", "aaaaaeeeeiiiiooooouuuucny")
 
 
 

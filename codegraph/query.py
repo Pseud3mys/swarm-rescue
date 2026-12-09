@@ -9,7 +9,10 @@ Des niveaux de lecture : partir du haut, puis zoomer sur ce qui intéresse ; cha
     context <fichier | Classe.méthode | fonction>   tout ce qui l'entoure : où, résumé, utilise / utilisé par
                                    rangés par boîte, docs qui en parlent, derniers commits
     code <symbole> [--callers] [--state]  son vrai code et, découpés, ses appelés courts, ses appels, son état écrit
-    search <mots>                  noms, descriptions et docs (sans accents, plusieurs mots)
+    refs <symbole>                 ses vraies références, au format de grep (chemin:ligne: code  [bloc a-b]),
+                                   puis les lignes des docs reliées
+    search <mots>                  un concept : commentaires, docstrings et lignes de doc ramenés aux symboles,
+                                   liens du graphe entre eux, noms du code qui vont avec (format de grep)
   Le détail
     flow <symbole | fichier | boîte> [-d 2]   le déroulé dans l'ordre du code (si, boucles), état d'une classe
     ego <fichier | fichier::Symbole> [-k 2]   voisinage brut
@@ -17,7 +20,9 @@ Des niveaux de lecture : partir du haut, puis zoomer sur ce qui intéresse ; cha
   Avant de changer
     impact <x> [-k 3]              ce qui dépend de x, par saut et par boîte
     path <A> <B>                   chemins d'appel de A vers B
-    writes <attribut>              qui écrit / lit self.<attribut>
+    state <attr | Classe.attr>     un état dans tout le dépôt, au format de grep : écrit, remis à zéro,
+                                   modifié, lu (par self dans la classe et sa famille, ou par un autre objet)
+    writes <attribut>              qui écrit / lit self.<attribut>, par classe
   Le temps
     history <x> [-n 8]             commits qui ont touché x (le pourquoi)
     cochange <fichier>             fichiers changés en même temps
@@ -43,9 +48,11 @@ from pathlib import Path
 
 from codegraph.around import Around
 from codegraph.changes import ChangeCommands
+from codegraph.concepts import Concepts
 from codegraph.docs import cut
 from codegraph.doccmds import DocCommands
 from codegraph.doclayer import DocLayer
+from codegraph.grepview import GrepView
 from codegraph.readcode import ReadCode
 
 HERE = Path(__file__).resolve().parent
@@ -64,7 +71,7 @@ def fw(k: dict) -> float:
         + (0.5 if k.get("mentions") else 0.0)
 
 
-class Q(Around, DocCommands, ChangeCommands, DocLayer, ReadCode):
+class Q(Around, Concepts, DocCommands, ChangeCommands, DocLayer, ReadCode, GrepView):
     def __init__(self, m: dict):
         self.m = m
         self._docs = None
@@ -370,7 +377,7 @@ def main(argv=None) -> int:
     t.add_argument("--depth", type=int, default=3)
     for name in ("overview", "start"):
         sub.add_parser(name).add_argument("-l", "--level", type=int, default=2)
-    for name in ("box", "file", "context", "writes", "docs-for", "cochange"):
+    for name in ("box", "file", "context", "writes", "docs-for", "cochange", "refs", "state"):
         sub.add_parser(name).add_argument("q")
     sub.add_parser("search").add_argument("q", nargs="+")
     ch = sub.add_parser("changes")

@@ -178,13 +178,14 @@ lecture ; chaque sortie finit par les commandes pour zoomer (`python -m codegrap
 | une partie | `box <id>` | contenu, points d'entrée, voisines, docs |
 | un élément | `context <fichier \| Classe.méthode \| module.nom \| doc.md \| doc.md::Section>` | où, utilise / utilisé par par boîte, appels par nom non résolus, docs (les mêmes liens que la carte), commits |
 | avant de changer | `impact`, `path`, `writes`, `history`, `cochange` | ce qui dépend de x, chemins d'appel, état partagé, le pourquoi |
+| à la manière de grep | `refs`, `state`, `impact` (1er saut) | lignes `chemin:ligne: code  [bloc a-b]` : vraies références ; un état écrit / remis à zéro / modifié / lu dans tout le dépôt |
 | la doc | `docs`, `docs-for <x>`, `search <mots>`, `check` | docs rangées par boîte, sections qui citent x, vérifications |
 | ce qui a changé | `changes [commit \| a..b] [-n N] [--since DATE] [chemin \| boîte]` | par défaut le travail non commité ; par boîte, fonctions + ~ -, et ce qui est à vérifier |
 
 Code : [query.py](query.py) (commandes, lecture locale), [around.py](around.py) (niveaux, contexte, impact),
 [timeline.py](timeline.py) (git : fraîcheur, travail récent, historique), [calls.py](calls.py) (appels par nom non
 résolus), [docs.py](docs.py) (la doc dans le graphe) et [doccmds.py](doccmds.py) (ses commandes, `search`),
-[doclayer.py](doclayer.py) (les docs comme nœuds, même modèle que la page), [localtypes.py](localtypes.py) (appels sur un objet local typé ou à nom unique),
+[doclayer.py](doclayer.py) (les docs comme nœuds, même modèle que la page), [localtypes.py](localtypes.py) (appels sur un objet local typé ou à nom unique), [grepview.py](grepview.py) (`refs`, `state` au format de grep),
 [changes.py](changes.py) (ce qui a changé ; `python -m codegraph.changes` refait `out/changes.js` pour la page). Caches dans `out/` (docs, renvois, appels par nom, activité), refaits quand un fichier change.
 
 ## 6. Deux vues : la carte (vue de haut) et la lecture (vue locale)

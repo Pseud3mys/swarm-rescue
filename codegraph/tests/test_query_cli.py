@@ -137,3 +137,24 @@ def test_changes_last_commit_and_alias(capsys):
     assert out.startswith("changements") and "zoomer" in out.splitlines()[-1]
     assert len(out.splitlines()) <= 120                   # tient sur un écran ou deux
     assert run(capsys, "impact", "--diff", "-n", "1") == out
+
+
+def test_refs_and_impact_in_grep_format(capsys, Q):
+    """refs et le premier saut d'impact sortent des lignes « chemin:ligne: code  [bloc a-b] »."""
+    import re
+    x = next(s for s in sorted(Q.S, key=lambda s: -len(Q.sin[s])) if Q.S[s]["k"] == "method"
+             and any(k == "u" and a in Q.S for a, _, k in Q.sin[s]))
+    name = Q.label(x).rstrip("()")
+    grep = re.compile(r"^\s*\S+\.py:\d+: .*\[\S+ \d+-\d+\]")
+    out = run(capsys, "refs", name)
+    assert sum(bool(grep.match(l)) for l in out.splitlines()) >= 1 and "zoomer :" in out
+    assert any(grep.match(l) for l in run(capsys, "impact", name, "-k", "1").splitlines())
+
+
+def test_state_sorts_writes_resets_and_reads(capsys, Q):
+    """state : les accès à un attribut rangés en écrit / remis à zéro / modifié / lu, au format de grep."""
+    cls, attr = next((c, a) for c in sorted(Q.S, key=lambda s: -len(Q.sin[s])) if Q.S[c]["k"] == "class"
+                     for a, (wr, rd) in (Q.S[c].get("st") or {}).items() if wr and rd)
+    out = run(capsys, "state", f"{Q.S[cls]['n']}.{attr}")
+    assert out.startswith(f"# state {Q.S[cls]['n']}.{attr}")
+    assert "# lu (" in out and any(":" in l and "[" in l for l in out.splitlines() if not l.startswith("#"))

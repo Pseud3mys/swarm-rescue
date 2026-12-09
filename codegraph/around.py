@@ -352,6 +352,11 @@ class Around(Timeline, Calls):
                 print(f"  [{self.name(c)}] ({len(vs)})")
                 if d == 1 and shown < 40:              # au premier saut : tout, une ligne chacun, avec sa ligne
                     for v in vs[:max(1, 40 - shown)]:
+                        cl = [h for st in starts for h in self._call_lines(v, self.S[st]["n"])][:1] \
+                            if kind == "sym" and v in self.S else []
+                        if cl:                          # au format de grep : la ligne de l'appel et son bloc
+                            print("    " + self._gline(self.S[v]["f"], cl[0]))
+                            continue
                         loc = f"{self.S[v]['f']}:{self.S[v]['l']}" if v in self.S else v
                         print(f"    {self.label(v) if v in self.S else Path(v).name:<36} {loc}")
                     shown += len(vs)

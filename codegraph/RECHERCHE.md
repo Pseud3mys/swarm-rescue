@@ -13,7 +13,7 @@ axe par axe. La synthèse (partie 3) dit ce qu'on en tire pour codegraph. Point 
 
 **Lire d'abord le [résumé](RECHERCHE_RESUME.md)** (moins de 300 lignes) : il pointe vers chaque détail d'ici.
 
-État : **cinq tours faits** (2026-12-08) ; la synthèse utile est en C6 ; la partie 4 liste la suite.
+État : **six tours faits** (2026-12-09) ; la synthèse utile est en C6, le dernier tour en M ; la partie 4 liste la suite.
 
 ---
 
@@ -44,6 +44,7 @@ Questions de fond :
 | J | S'intégrer à VS Code, là où est le chat de l'agent | fait |
 | K | La doc comme partie du graphe : modèle, commandes, consigne d'écriture « dense au sens du graphe » | première version |
 | L | Les systèmes inventés pour la doc (la doc comme du code, Diátaxis, C4, ADR, Swimm, AGENTS.md, llms.txt…) : ce qui sert vraiment, avec quels gains | fait |
+| M | Faire servir un graphe à un agent qui préfère grep : adoption, terminal contre outils typés, recherche par le sens, hooks sur grep | fait (6e tour) |
 | **C. Synthèse** | | |
 | C1 | Classement des commandes : dessus / côté / dedans, et les autres axes si besoin (temps, exécution, vérification) | première version |
 | C2 | Ce qui aide d'après les mesures, à part ce qui est seulement à la mode | première version |
@@ -877,6 +878,77 @@ Sources : [Software Engineering at Google, ch. 10](https://abseil.io/resources/s
 [llms.txt, Ahrefs](https://ahrefs.com/blog/llmstxt-study/),
 [Aghajani et coll. 2020](https://www.inf.usi.ch/faculty/lanza/PUBS/P/Agha2020a.pdf).
 
+### M. Faire servir un graphe à un agent qui préfère grep (6e tour, 2026-12-09)
+
+Question : nos agents n'ouvrent pas la skill sans qu'on le leur dise, et même poussés, ils reviennent à grep. Ce
+problème est-il connu, et qu'est-ce qui marche ?
+
+**L'adoption est le vrai problème, pas la qualité de l'outil.**
+- *Navigation Paradox* (2026, Claude Sonnet 4.5 dans Claude Code, 30 tâches, 258 essais) : un serveur MCP donne le
+  voisinage d'un fichier dans un graphe d'imports et d'héritage. Quand l'agent l'appelle, il trouve 99,5 % des
+  fichiers à modifier, 80 % sinon. Mais il ne l'appelle que dans 42 % des essais, alors que la consigne le demande.
+  Une liste de contrôle obligatoire placée **à la fin** de la demande a porté l'adoption à 100 %.
+- Un index du dépôt avec graphe d'appels, 30 jours, 467 sessions : environ 46 000 grep contre 600 appels à l'outil.
+  Presque tous les appels venaient d'une consigne, d'un hook ou d'un enchaînement qui **nommait** l'outil.
+- Le graphe ne gagne que sur les **dépendances cachées** : 99 % des fichiers utiles trouvés, contre 76 % sans. Sur les
+  tâches où les mots ou la structure visible suffisent, grep et une recherche par mots-clés font aussi bien ou mieux.
+
+**Le terminal et des sorties à enchaîner battent les outils typés.** *Is Bash All You Need?* (Microsoft et CMU, 2026,
+Opus 4.8 et GPT-5.5) : l'agent avec un terminal fait +6 à +25 points de plus qu'avec des outils typés seuls. Ajouter
+les outils typés au terminal ne change rien, sauf le coût en jetons. Plus de 94 % des appels au terminal sont
+composés (des commandes enchaînées). D'où la CLI au format de grep, plutôt qu'un serveur MCP.
+
+**La recherche par le sens, à côté de grep, pas à sa place.**
+- Cursor (mesures de l'éditeur) : une recherche par plongements, apprise sur les traces de l'agent, ajoutée à grep,
+  donne +12,5 % de justesse en moyenne (+6,5 à +23,5 selon le modèle). Le mélange des deux fait le mieux.
+- Sur Claude Code (turbopuffer, ~50 tâches), le gain est faible. Le sens aide pour du code au même comportement mais
+  aux noms différents. grep aide dès qu'un premier nom trouvé se suit d'import en import. L'auteur l'explique par un
+  agent tourné vers grep, sans règle sur quand prendre l'autre outil.
+- Les chiffres des outils de grep sémantique (mgrep, grepai : de 2 fois à 97 % de jetons en moins) viennent des
+  auteurs, sur un seul dépôt, sans mesure de la justesse.
+- La recherche classique « du concept au code » (*feature location* : Dit, Revelle, Gethers et Poshyvanyk, 89
+  articles, 2013) arrive au même mélange. Le texte (noms, commentaires) trouve des points de départ, les dépendances
+  filtrent et étendent, et combiner les deux bat chaque source seule. C'est ce que fait `search` depuis ce jour (texte
+  des commentaires et des docs, puis liens du graphe), sans plongements.
+
+**Des hooks qui suivent le grep de l'agent : l'idée existe, sans mesure d'effet.**
+
+| Projet | Moment | Ce qui est ajouté | Ce qu'ils ont appris |
+|---|---|---|---|
+| archex | **après** Bash, Grep, Glob | chaque résultat ramené au bloc qui le contient, 3-4 lignes, ~80 jetons | un hook « avant » sur Grep seul ne se déclenchait presque jamais, car Claude Code cherche surtout par Bash ; il faut les vrais résultats, pas seulement le motif ; garde de 0,5 s |
+| graphe (même idée que la nôtre) | avant Grep, Bash, PowerShell | une ligne si le motif est un nom du graphe | une sortie de code 2 bloque l'appel : toujours sortir en 0 ; ~0,5 s par appel sous Windows ; jamais essayé en vraie session |
+| Graphify, code-review-graph | avant | répond par le graphe, puis **refuse** les grep suivants | agressif ; un contournement prévu ; aucune mesure |
+| GitNexus | avant Grep, Glob, grep par Bash | contexte structurel et sémantique | page non lue |
+
+Ce qui est ajouté par un hook reste dans la conversation et se relit à chaque tour. Il est limité à 10 000 caractères.
+
+**Ce qu'on en tire pour codegraph.**
+1. Notre constat est le constat général : sans un nom d'outil dans la demande, pas d'appel. La qualité ne suffit pas.
+2. L'avantage du graphe est limité aux **liens que grep ne voit pas**. Dans ce dépôt, ce sont l'état passé d'un fichier
+   à l'autre (`world.near` écrit dans `brain_world`, lu dans `pathing`), les mixins de `Brain`, les objets typés, les
+   docs qui décrivent une règle et les homonymes. Le reste, grep le fait.
+3. Le meilleur moyen de le donner est de **suivre grep**, sans le remplacer. Un hook *après* Bash et Grep ramène les
+   résultats à leurs blocs et ajoute en 2 ou 3 lignes ce que le graphe sait et que grep ne montre pas. Cela tient
+   ensemble trois constats : l'outil est nommé au bon moment, en fin de contexte (comme la liste de contrôle), et sans
+   changer d'habitude.
+4. Personne n'a mesuré ce genre de hook : c'est le trou à combler. Notre banc s'y prête. Il faut des tâches à
+   dépendances cachées (A, B), sans consigne, hook ou pas, et une **liste d'éléments attendus** par tâche. On compte
+   la part trouvée, comme la couverture des fichiers de *Navigation Paradox*, au lieu de « justesse égale ».
+
+Sources : [Navigation Paradox](https://arxiv.org/html/2602.20048v1),
+[index ignoré par les agents](https://dev.to/kentkandiforge/we-built-a-context-system-for-our-coding-agents-they-ignored-it-and-used-grep-58pk),
+[Is Bash All You Need? (résumé)](https://datasciocean.com/en/paper-intro/is-bash-all-you-need/),
+[Cursor, recherche sémantique](https://cursor.com/blog/semsearch),
+[turbopuffer sur Claude Code](https://www.ai.engineer/talks/zKk7sDMGDEQ-benchmarking-semantic-code-retrieval-on-claude),
+[grepai](https://yoanbernabeu.github.io/grepai/blog/benchmark-grepai-vs-grep-claude-code),
+[60 tâches de recherche de code](https://dev.to/nike-17/i-benchmarked-code-retrieval-for-ai-coding-agents-on-60-tasks-f9h),
+[feature location, Dit et coll.](https://www.cs.wm.edu/~denys/pubs/JSME-FL-SurveyCRCV1.pdf),
+[archex, hook après la recherche](https://github.com/Mathews-Tom/archex/pull/676),
+[graphe, hook sur grep](https://github.com/amelienbergerot/graphe/issues/77),
+[Graphify et code-review-graph](https://dev.to/mir_mursalin_ankur/graphify-code-review-graph-build-a-self-updating-knowledge-graph-for-claude-code-and-other-ai-j1m),
+[coût des hooks](https://dev.to/paul_irolla_6b5ae261d0224/claude-code-hooks-which-ones-add-tokens-which-cut-them-dpc),
+[référence des hooks](https://code.claude.com/docs/en/hooks).
+
 ---
 
 ## 3. Synthèse pour codegraph
@@ -1098,6 +1170,73 @@ ouverte (bugs, incohérences, doc contre code). Trois façons : skill présente 
   une section donne les mêmes liens que la carte (même modèle, `page_model`), et un fichier de code montre les docs
   qu'il nomme.
 - Reste à décider : une ligne dans un CLAUDE.md du dépôt, puisque la skill seule n'est pas ouverte.
+
+**Fait le 2026-12-09, suite : 5e série et ce qu'elle a changé.** Sonnet, lecture seule. A = cycle de vie d'un
+blessé et contrôle après dépose ; B = tout ce qui dépend de la règle des amas suspects ; C = « explore le multi-agent
+et où en est la mise à jour de la com ».
+
+| appels / milliers de jetons | A | B | C | revue ouverte |
+|---|---|---|---|---|
+| sans codegraph | 9 / 74 | 21 / 64 | 7 / 60 | 63 / 316 (4e série) |
+| mini-ligne « le dépôt a une skill codegraph » | 0 sur 2 ouvrent la skill | | | |
+| consigne qui pousse, 1er essai | 12 / 77 | 8 / 64 | | 54 / 261 |
+| consigne qui pousse, 2e essai (après `refs`, `state`) | 10 / 66 | 7 / 59 | 9 / 60 (consigne dans la demande) | |
+
+- Justesse égale partout : A trouve chaque fois le verdict « non sauvé » inopérant ; B la cascade et l'anneau
+  ajouté hors du masque des zones mortelles ; C la même conclusion avec ou sans carte (`docs/paquet_A.md`, priorité
+  baissée). La revue avec outil n'a pas retrouvé ce verdict.
+- **Ce que font les agents avec la skill** : ils l'ouvrent si on le leur dit, lancent `search` ou `overview`, puis
+  reviennent à `grep -n` et `sed -n a,bp`. Aucun n'a lancé `code`, `refs`, `state`, ni suivi « à lire ensuite ».
+- **Le blocage est à l'entrée** : ils partent d'un **concept** (« amas suspect », « blessé », « com »), pas d'un nom.
+  `search amas suspect` ne sortait qu'une section de doc, pas `PlanGrid.frontiers` : la règle n'est décrite que dans
+  des commentaires et dans MECANISMES.md. Sans nom de départ, aucune commande de graphe n'est lancée.
+
+Implémenté ce jour (tests : 51) :
+- `code <symbole> [--callers] [--state]` : le vrai code d'un symbole et, découpés, ses appelés courts, ses lignes
+  d'appel, l'état qu'il écrit ; `context` finit par « à lire ensuite » (plages exactes) ;
+- au format de grep (`chemin:ligne: code  [bloc a-b]`), pour se brancher sur l'habitude grep puis `sed -n` :
+  `refs <symbole>` (vraies références puis lignes de doc qui le nomment), `state <attr | Classe.attr>` (écrit, remis
+  à zéro, modifié, lu, dans tout le dépôt, y compris `self.world.x` et `getattr`), premier saut d'`impact` ;
+- `search` pour un **concept** (concepts.py) : commentaires, docstrings et chaque ligne de doc, ramenés au symbole
+  qui les contient ou qu'ils citent ; puis ce que le graphe relie entre ces symboles (appel, état écrit par l'un et
+  lu par l'autre) et les noms du code qui vont avec les mots. `search amas suspect` donne maintenant
+  `PlanGrid.frontiers`, `_mark_near`, le lien « `_mark_near` écrit `near`, `frontiers` le lit » et `blob_max_cells`,
+  `check_near`, `_near_t`.
+
+**Fait le 2026-12-09 : le hook après grep, et sa mesure.** `codegraph/hook.py`, branché dans `.claude/settings.json`
+(PostToolUse, Bash, Grep, PowerShell). Après un grep, il ajoute au plus 4 lignes :
+- un nom : les vrais appelants, ou les homonymes que grep mélange ;
+- un attribut : où il est écrit, remis à zéro, lu ;
+- des mots : les symboles reliés par les commentaires et les docs, le lien entre eux, les noms du code qui vont avec.
+
+Il se coupe par `codegraph/out/hook.off`. Mesure : Sonnet, aucune consigne, énoncés A et B mot pour mot ; une grille
+d'éléments attendus (15 pour A, 16 pour B), gardée **hors du dépôt**. Un premier passage a été jeté : les agents
+avaient trouvé la grille dans le dépôt et la citaient.
+
+| | A sans hook | A avec hook | B sans hook | B avec hook |
+|---|---|---|---|---|
+| éléments trouvés | 14,5 / 15 | **15 / 15** | 15 / 16 | **16 / 16** |
+| appels d'outils | 26 | 20 | 12 | 15 |
+| jetons (milliers) | 91 | 100 | 65 | 64 |
+| durée | 95 s | **207 s** | 114 s | 98 s |
+| interventions du hook | – | 8 | – | 8 |
+
+- Sonnet est déjà presque au plafond sans aide : l'écart de justesse tient en un élément par tâche, sur un seul
+  essai par bras. Ce n'est pas une preuve, c'est un signe.
+- Un effet se suit dans la trace. Au premier grep de B (« suspect|suspicious|amas »), le hook a donné les noms du
+  code liés aux mots, dont `kill_img` et `kill_radius`. Le grep suivant de l'agent les reprend. Son rapport est le seul
+  des deux à dire que l'anneau d'un amas échappe au masque des zones mortelles (B4).
+- Aucun agent n'a lancé une commande `codegraph`. Ils ont lu ce que le hook ajoutait et sont restés sur grep et
+  Read : le graphe sert sans changer leurs habitudes, ce que § M visait.
+- Défauts vus :
+  - du bruit venu du modèle hors agent (`saved`, `world.near` écrits d'abord dans `perf/modele/partie.py`) et de
+    `debug_view` : il faudrait mettre le code de l'agent en tête ;
+  - la durée : 1 à 4 s par grep, A avec hook a pris deux fois plus de temps.
+  
+  Prochain pas : un index d'état calculé à la construction de la carte, et le code central d'abord.
+- A avec hook a aussi trouvé deux points nouveaux, que le code confirme :
+  - `nearest_own` ne filtre pas l'état à la saisie (world.py:339) ;
+  - `FusedObject.t_carried` n'est lu nulle part.
 
 ---
 

@@ -31,6 +31,17 @@ petit modèle. Ils disent où regarder, pas ce que fait le code. Donc :
 4. Une revue ou une recherche de bug : la carte dit où creuser (état partagé par beaucoup de méthodes, code central,
    changé récemment, `check`) ; ensuite, lire en profondeur, voisin par voisin.
 
+## Le graphe à la manière de grep
+
+Trois commandes sortent des lignes `chemin:ligne: code  [bloc a-b]`, comme grep, mais tirées du graphe : on les
+enchaîne avec ses lectures habituelles (sed -n a,bp, Read par plages), le bloc dit quelle plage lire.
+- `refs <symbole>` : les vraies références (lignes d'appel, homonymes d'autres classes écartés, objets typés suivis),
+  puis les lignes des docs reliées qui le nomment. À la place de `grep -rn nom`.
+- `state <attr | Classe.attr>` : un état dans tout le dépôt, rangé en écrit / remis à zéro / modifié / lu, y compris
+  par `self.world.x`, `w.x` ou `getattr`. Le bon outil pour les bugs d'état (écrit ici, jamais remis à zéro, lu
+  périmé là).
+- `impact <x>` : au premier saut, la ligne de chaque appel.
+
 ## Au début d'une tâche
 
 1. Un nom est déjà connu : `context <nom>` directement.

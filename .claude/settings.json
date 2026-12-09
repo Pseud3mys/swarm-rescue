@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Grep|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.venv312/Scripts/python.exe\" \"$CLAUDE_PROJECT_DIR/codegraph/hook.py\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
