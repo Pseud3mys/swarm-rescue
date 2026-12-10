@@ -125,6 +125,17 @@ def pose_metrics(D, est):
             continue
         out[name] = (float(np.median(e[sel])), float(np.percentile(e[sel], 95)), float(e[sel].max()), int(sel.sum()))
     out["cap"] = (float(np.median(eth[ok])), float(np.percentile(eth[ok], 95)))
+    # erreur relative (RPE) : erreur sur le déplacement de t à t + 100 pas, vu depuis la pose de t (dérive, sans le
+    # décalage d'ensemble) ; c'est elle qui compte pour la cohérence entre la pose et la carte récente
+    k = 100
+    i = np.nonzero(ok[:-k] & ok[k:])[0]
+    if len(i) > 10:
+        def rel(P):
+            c, s_ = np.cos(P[i, 2]), np.sin(P[i, 2])
+            dx, dy = P[i + k, 0] - P[i, 0], P[i + k, 1] - P[i, 1]
+            return np.stack((c * dx + s_ * dy, -s_ * dx + c * dy), 1)
+        r = np.hypot(*(rel(est) - rel(T)).T)
+        out["rpe100"] = (float(np.median(r)), float(np.percentile(r, 95)))
     return out
 
 
@@ -192,6 +203,8 @@ def fmt_pose(pm):
             a, b, c, n = pm[k]
             s.append(f"{k} {a:5.1f}/{b:5.1f}/{c:5.1f}")
     s.append(f"cap {pm['cap'][0]:.2f}/{pm['cap'][1]:.2f}°")
+    if "rpe100" in pm:
+        s.append(f"dérive/100 pas {pm['rpe100'][0]:.1f}/{pm['rpe100'][1]:.1f}")
     return " | ".join(s)
 
 

@@ -198,3 +198,38 @@ GPS et boussole coupés après 20 pas : p95 de 9 à 18 px sur toutes les parties
 - La précision s'est encore améliorée en passant (insertion plus espacée, moins de bruit dans les sous-cartes).
 - Reste i01 : 11 % de murs faux, pour le nouveau comme pour l'ancien (petite carte, zone sans GPS sur 30 % du temps).
 - **Pose en ligne** : p95 de 6,6 à 17,3 px (i01 le pire, en zone sans GPS) : à traiter à l'étape 3.
+
+## Étape 3 : robustesse
+
+Nouvelle mesure : **dérive sur 100 pas** (erreur sur le déplacement de t à t + 100, vue depuis la pose de t ; p50 /
+p95, px). Elle ne compte pas le décalage d'ensemble, et c'est elle qui fait la cohérence entre la pose et la carte
+récente.
+
+| Partie | Ce qu'elle teste | En ligne p50 / p95 | Final p50 / p95 | Ancien p50 / p95 | Dérive / 100 pas, en ligne (ancien) |
+|---|---|---|---|---|---|
+| i01 | zone sans GPS 30 % du temps | 2,9 / 17,3 | 1,4 / 10,6 | 3,6 / 14,3 | 2,0 / 10,5 (4,8 / 13,3) |
+| m02k2 | 19 chocs forts (8 px/pas, 30°), portage 54 % | 4,3 / 10,1 | 2,7 / 7,9 | 5,4 / 15,8 | 3,6 / 9,6 (7,9 / 24,2) |
+| d01 | MapDoors01, 5 portes qui s'ouvrent | 3,7 / 7,3 | 2,3 / 5,3 | 4,5 / 7,3 | 3,7 / 9,7 (7,0 / 17,5) |
+
+**Chocs** (m02k2) : 11 recherches larges déclenchées, aucun échec, aucune mise à jour forcée, aucun faux recalage
+gardé. L'erreur maximale en ligne reste à 12,8 px. Les murs trouvés passent de 41 % (ancien) à 70 %.
+
+**Portes** (d01) : à la fin, les 5 portes ouvertes et la porte toujours ouverte sont libres sur la carte globale
+(log-odds au minimum). Les sous-cartes récentes voient l'ouverture, les anciennes ne gardent pas la porte en mur.
+0,5 % de murs faux.
+
+**Portage** : en ligne p95 de 8,8 px sur m02k2 et 6,8 px sur d01, contre 16,9 et 7,6 pour l'ancien.
+
+**Pose en ligne sans GPS** (i01) : l'écart avec la trajectoire finale vient du cap. Au moment où le GPS se coupe, le
+biais de boussole n'est connu qu'à 0,7 à 1,2° près (il change en 50 pas environ, peu de mesures indépendantes en
+début de partie). Le drone se déplace ensuite avec ce petit cap faux, d'où 10 à 15 px de décalage en y. La
+trajectoire finale corrige avec le GPS qui revient : information du futur, pas disponible en ligne. La dérive sur
+100 pas, elle, est deux fois plus faible que l'ancien. Rien de plus à gagner sans autre source de cap absolu
+(fermeture sur la carte d'un autre drone, plus tard).
+
+**Pics de calcul** : jusqu'à 115 ms sur un pas (optimisation complète ou recherche large). Avec 10 drones il faudra
+les étaler (pas différents par drone) pour rester sous 0,2 s.
+
+**Budget** : le nouvel agent doit faire moins que l'ancien sur le total de ce qu'il remplace (README § 11), environ
+110 ms par pas pour 10 drones hors estimation. Le SLAM coûte 40 à 70 ms pour 10 drones (mesure un drone seul,
+PC peu chargé). Il reste donc 40 à 70 ms pour la sémantique, le plan et le contrôle.

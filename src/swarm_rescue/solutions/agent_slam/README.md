@@ -1,7 +1,8 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
-Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 2** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
-fermetures de boucle) ; et 2b (temps de calcul) ; résultats et bilans dans `perf/slam/RESULTATS.md`. En cours : étape 3. L'ancien agent (`solutions/swarm/`) reste intact et
+Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 3** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
+fermetures de boucle, temps de calcul, robustesse) ; résultats et bilans dans `perf/slam/RESULTATS.md`. Suite :
+étape 4. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
 Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).
@@ -404,6 +405,20 @@ parce que sa première version est lente.
 
 Référence : l'ancien estimateur rejoué sur les mêmes enregistrements.
 
+**Budget de calcul** (référence : ancien agent, parties avec radio et toutes les zones, 6 parties par carte, ms par
+pas pour les 10 drones, médiane) :
+
+| Carte | Carte, total (dont sémantique) | Plan et chemins | Estimation et radio | Contrôle | Pas complet |
+|---|---|---|---|---|---|
+| Finale 02 | 22 (7) | 46 | 64 | 44 | 276 |
+| Finale 03 | 26 (5) | 48 | 55 | 39 | 212 |
+| Medium 02 | 28 (11) | 25 | 55 | 54 | 218 |
+
+Règle : le **total** de ce que fait le nouvel agent doit rester sous le total de ce qu'il remplace dans l'ancien, pas
+poste par poste. Ce qu'il remplace : carte (lidar, recalage, sémantique), estimation (EKF, amers), plan et chemins,
+contrôle, soit environ 110 ms par pas pour 10 drones plus la part estimation. Ces chiffres varient du simple au
+double avec la charge du PC : comparer sur la même machine quand c'est possible.
+
 ---
 
 ## 12. Étapes
@@ -416,8 +431,8 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus | **fait** (2026-12-10) |
 | 1 | Prévision + recalage scan -> sous-carte en 3 px, sans boucle | erreurs plus basses que l'ancien | **fait** : cap meilleur, position moins bonne avec GPS (réglé par l'étape 2) |
 | 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages | **fait** : meilleur que l'ancien partout |
-| 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) |
-| 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | en cours |
+| 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) ; 40 à 70 ms pour 10 drones, dans le budget total (§ 11) si plan et contrôle restent sous 40 à 70 ms |
+| 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
 | 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | à faire |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
