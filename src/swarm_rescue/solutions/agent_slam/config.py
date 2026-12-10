@@ -123,6 +123,8 @@ class Params:
 
     # ================================================================== GRAPHE (posegraph.py, slam.py)
     use_graph: bool = True             # False : étape 1 (GPS et boussole dans le filtre, pas de graphe)
+    render_move_px: float = 1.5        # sous-carte replaquée dans la carte globale si sa correction a bougé de ça...
+    render_turn_deg: float = 0.3       # ... ou tourné de ça (avant : 0,3 px et 0,05°)
     global_insert: bool = False        # carte globale tenue à chaque scan (sinon : render_map à la demande)
     node_period: int = 10              # pas entre deux nœuds
     opt_period: int = 20               # pas entre deux optimisations (et après chaque fermeture de boucle)

@@ -227,13 +227,13 @@ class MapGrillage01(_SmallMap):
       - des amas isolés de 8, 16, 24 et 32 px (vrais obstacles) ;
       - des blessés fixes et deux mobiles, seuls au milieu du vide ;
       - deux drones garés au loin (PARKED : video.py les garde), à prendre ni pour des murs ni pour des blessés ;
-      - deux portes qui disparaissent (pas 700 et 1400)."""
+      - deux portes qui disparaissent (pas 400 et 800)."""
     SIZE = (1100, 750)
     RETURN = ((160, 170), (450, 0))
     RESCUE = ((50, 160), (522, 0))
     START, COLS, N, PARKED = (420.0, 0.0), 2, 3, True
     WOUNDED = [(-480, 320), (-480, -320), (-260, 0), (60, 300), (200, -300), (-100, -120), (120, 80)]
-    DOORS = [((-300, 190), (-300, 110), 700), ((-120, -200), (-30, -200), 1400)]
+    DOORS = [((-300, 190), (-300, 110), 400), ((-120, -200), (-30, -200), 800)]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

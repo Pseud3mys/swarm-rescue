@@ -16,7 +16,7 @@ from .slam import Frame
 
 
 class Explorer:
-    def __init__(self, size_area, controller: str = "mpc"):
+    def __init__(self, size_area, controller: str = "ancien"):
         self.nav = Navigator(size_area, controller=controller)
         self.nav.mode = "decouverte"
         self.phase = 1                # 1 : découverte ; 2 : revue des murs ; 3 : fini

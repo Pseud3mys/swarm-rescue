@@ -325,6 +325,13 @@ class Slam:
                 out[t] = compose(nd.x, relative(nd.local, (x, y, th)))
         return out
 
+    def _same_place(self, a, b) -> bool:
+        """Correction assez proche de celle déjà plaquée pour ne pas replaquer la sous-carte : une fraction de case
+        ne change rien d'utile et replaquer partout après chaque optimisation fait des pics de calcul (carte, route)."""
+        p = self.p
+        return (math.hypot(a[0] - b[0], a[1] - b[1]) < p.render_move_px
+                and abs(wrap(a[2] - b[2])) < math.radians(p.render_turn_deg))
+
     def render_map(self) -> Grid:
         """Carte globale 3 px : assemblage des sous-cartes, chacune déplacée par la correction de son nœud d'ancrage.
 
@@ -338,8 +345,7 @@ class Slam:
             a = getattr(s, "node", None)
             C = compose(G.nodes[a].x, inverse(G.nodes[a].local)) if (p.use_graph and a is not None) else np.zeros(3)
             old = self._rend.get(s.id)
-            if old is not None and old["version"] == s.grid.version and abs(old["C"][0] - C[0]) < 0.3 \
-                    and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
+            if old is not None and old["version"] == s.grid.version and self._same_place(old["C"], C):
                 continue
             if old is not None:
                 dirty.append(self._plaque(old["L"] if old["L"] is not None else s.grid.L, s.grid.origin, old["C"],
@@ -357,8 +363,7 @@ class Slam:
                 continue
             C, w = self.remote_placement(k)
             old = self._rend.get(("r",) + k)
-            if old is not None and old["q"] is r["q"] and old["w"] == w and abs(old["C"][0] - C[0]) < 0.3 \
-                    and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
+            if old is not None and old["q"] is r["q"] and old["w"] == w and self._same_place(old["C"], C):
                 continue
             if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
                 rdirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -old["w"]))

@@ -14,17 +14,11 @@ Modèle de mouvement (mesuré sur le vrai simulateur, MapIntermediate01, 1200 pa
     faire confiance au modèle dégrade pourtant la position (petit biais intégré ; en portant, le blessé traîné tire
     le drone de côté et corrompt le cap) : vel_model_sigma est réglé large (odomètre dominant). La vitesse transmise
     au contrôle vient d'un filtre séparé qui, lui, utilise le modèle.
-  Sans GPS, c'est ce qui borne la dérive entre deux recalages (amers, carte).
+  Sans GPS, c'est ce qui borne la dérive entre deux recalages.
 
-Mises à jour possibles (toutes optionnelles, appelables dans n'importe quel ordre) :
-  update_gps, update_compass, update_landmark (distance + relèvement vers un point connu du monde),
-  update_pose / update_heading (recalage scan -> carte, cf. scanmatch.py).
-
-Qui appelle quoi (règles dans brain.py, landmarks.py) : on ne se recale jamais sur ses propres observations quand
-la pose est bonne (elles partagent son erreur), seulement sur de l'information indépendante :
-  - coins de mur : estimation de l'essaim moins la mienne ; avec GPS, seulement sur des coins convergés vus par d'autres ;
-  - murs des autres drones : pose complète (avec ou sans GPS) ;
-  - ma carte : cap seul, sans GPS et quand le cap est vraiment incertain (en portant).
+Mises à jour : update_gps / update_compass (seulement pour initialiser, ou sans graphe : use_graph = False),
+update_pose (recalage scan -> sous-carte, scanmatch.py, appelé par slam.py un pas sur deux). update_landmark et
+update_heading viennent de swarm et ne servent pas ici.
 """
 from __future__ import annotations
 

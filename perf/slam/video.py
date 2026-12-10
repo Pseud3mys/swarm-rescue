@@ -316,6 +316,17 @@ def main():
             sel = iso.state == st
             onw = dw[gr[sel], gc[sel]] <= 6
             print(f"groupes {name} : {int(sel.sum())}, dont sur un vrai mur {int(onw.sum())}")
+        occ_ = G.L > brain.nav.p.lo_occ
+        for p0, p1, opens in getattr(the_map, "doors", []):     # porte disparue : reste-t-elle noire ?
+            q = np.linspace(np.asarray(p0, float), np.asarray(p1, float), 40)
+            u = np.floor((q - G.origin) / G.res).astype(int)
+            near_ = cv2.dilate(occ_.view(np.uint8), np.ones((3, 3), np.uint8)) > 0
+            print(f"porte ouverte au pas {opens} : {100 * near_[u[:, 0], u[:, 1]].mean():.0f} % de sa longueur encore noire")
+        for d_ in list(the_map.drones)[1:]:                    # drones garés : pris pour des murs ?
+            c_ = np.array(d_.true_position(), float)
+            xy_ = G.cell_center(*np.nonzero(occ_))
+            n_ = int((np.linalg.norm(xy_ - c_, axis=1) < 15.0).sum())
+            print(f"drone gare en ({c_[0]:.0f}, {c_[1]:.0f}) : {n_} cases noires sur lui")
         print(f"murs poses : {len(dist)} cases, a plus de 4 px du vrai {100 * (dist > 4).mean():.1f} %, "
               f"plus de 8 px {100 * (dist > 8).mean():.1f} %")
     print(f"dessin {1e3 * S.get('draw', 0.0) / max(S['frames'], 1):.0f} ms/image")
