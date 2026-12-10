@@ -20,6 +20,12 @@ from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
 
+# Les deux modes de conduite ; la couche du dessus choisit (nav.mode), la base ne décide pas.
+MODES = {
+    "libre": dict(v_cap=None, stop_before_unseen=False),     # zone connue, sûr d'y être seul
+    "prudent": dict(v_cap=6.0, stop_before_unseen=True),     # inconnu, ou autres drones possibles
+}
+
 
 class Navigator:
     def __init__(self, size_area, params: Params | None = None):
@@ -27,6 +33,8 @@ class Navigator:
         self.slam = Slam(size_area, self.p)
         g = self.slam.grid
         self.planner = RoutePlanner(g.origin, g.shape, self.p.lo_occ)
+        self.mode = "libre"              # « prudent » bloque encore au banc (drive.py), pas par défaut
+        self.n_filter = 0                 # pas où le filtre de sécurité a changé la commande
         self.pose = None
         self.pos = None
         self.goal = None
@@ -91,12 +99,18 @@ class Navigator:
         cg, sg = math.cos(self.slam.T_gl[2]), math.sin(self.slam.T_gl[2])
         vel = np.array((cg * pose.vx - sg * pose.vy, sg * pose.vx + cg * pose.vy))
         if want is None:
-            want = np.zeros(2) if self.path is None else follow(self.path, self.pos, f.carrying)
+            m = MODES[self.mode]
+            want = np.zeros(2)
+            if self.path is not None:
+                seen = self.planner.seen_ahead(self.path) if m["stop_before_unseen"] and len(self.path) > 1 else None
+                want = follow(self.path, self.pos, f.carrying, m["v_cap"], seen)
         u = R @ ((want - DRAG * vel) / (ACC_CARRY if f.carrying else ACC))
         n = float(np.linalg.norm(u))
         if n > 1.0:
             u /= n
         if f.lidar is not None:
-            u = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
+            safe = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
+            self.n_filter += bool(np.linalg.norm(safe - u) > 0.2)
+            u = safe
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])

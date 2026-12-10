@@ -80,6 +80,7 @@ class RoutePlanner:
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
         self._pending: set = set()                      # blocs changés, pas encore refaits
+        self._far: set = set()                          # blocs de cibles lointaines, gardés dans la zone active
         self.L = None
         self.carrying = False
         self.stats = {"blocs": 0, "plans": 0}
@@ -234,6 +235,8 @@ class RoutePlanner:
             kx, ky = np.array((sx,)), np.array((sy,))
         x0, x1 = max(min(kx[0], sx) // B - 1, 0), min(max(kx[-1], sx) // B + 2, self.nb[0])
         y0, y1 = max(min(ky[0], sy) // B - 1, 0), min(max(ky[-1], sy) // B + 2, self.nb[1])
+        for fx, fy in self._far:
+            x0, x1, y0, y1 = min(x0, fx), max(x1, fx + 1), min(y0, fy), max(y1, fy + 1)
         m = self._mode[self.carrying]
         self._refresh(m, {(bx, by) for bx in range(int(x0), int(x1)) for by in range(int(y0), int(y1))})
         self._m = m
@@ -292,7 +295,12 @@ class RoutePlanner:
         if len(X) == 0:
             return None
         D = self._costs(X, Y)
-        score = D + 4.0 * np.hypot(X - tx, Y - ty)
+        far = (tx // B, ty // B)
+        if not np.isfinite(D).any() and far not in self._far:     # cible au-delà du connu : étendre la passe 1
+            self._far.add(far)
+            self.plan(self._start, self.carrying)
+            D = self._costs(X, Y)
+        score = D + 20.0 * np.hypot(X - tx, Y - ty)      # d'abord près de la cible, même dans l'inconnu
         i = int(np.argmin(score))
         return (float(D[i]), (int(X[i]), int(Y[i]))) if np.isfinite(D[i]) else None
 
@@ -318,6 +326,18 @@ class RoutePlanner:
         keep = first[(size[k[first]] >= min_cells) & np.isfinite(d[first])]
         keep = keep[np.argsort(d[keep])]
         return [(float(d[i]), self.center(ix[i], iy[i])) for i in keep]
+
+    def seen_ahead(self, path, reach: float = 200.0):
+        """Px de route déjà vus devant avant la première case inconnue ; None : tout est vu sur `reach`."""
+        seg = np.diff(path, axis=0)
+        s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(seg, axis=1))))
+        d = np.arange(0.0, min(reach, s[-1]), CELL)
+        if len(d) == 0:
+            return None
+        q = np.floor((np.stack((np.interp(d, s, path[:, 0]), np.interp(d, s, path[:, 1])), 1) - self.origin) / CELL)
+        q = np.clip(q.astype(int), 0, np.array(self.known.shape) - 1)
+        unseen = np.flatnonzero(~self.known[q[:, 0], q[:, 1]])
+        return float(d[unseen[0]]) if len(unseen) else None
 
     # ------------------------------------------------------------------ route
     def coarse_cells(self, goal):

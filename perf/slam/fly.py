@@ -88,19 +88,28 @@ def main():
     # le simulateur sert d'étalon : les temps en % de lui dépendent peu de la charge du PC
     sim = (1e3 * t_run - sum(R["ms"])) / max(len(P), 1)
     print(f"  simulateur {sim:.1f} ms/pas ; agent = {100 * np.mean(R['ms']) / sim:.0f} % du simulateur")
-    if a.agent == "slam" and the_map.drones:
+    if the_map.drones:
         import cv2
         img = the_map.explored_map._map_playground
         walls = (img[..., 0] if img.ndim == 3 else img) < 128
         d_wall = cv2.distanceTransform((~walls).astype(np.uint8), cv2.DIST_L2, 5)
-        G = the_map.drones[0]._brain.slam.render_map()
-        ij = np.argwhere(G.L > G.p.lo_occ)
-        xy = G.cell_center(ij[:, 0], ij[:, 1])
+        if a.agent == "slam":
+            G = the_map.drones[0]._brain.slam.render_map()
+            ij = np.argwhere(G.L > G.p.lo_occ)
+            xy = G.cell_center(ij[:, 0], ij[:, 1])
+        else:                                             # carte 8 px de l'ancien (seuil de bench.py)
+            m = the_map.drones[0]._brain.world.map
+            ij = np.argwhere(m.view().astype(np.int32) >= 5)
+            xy = m.cell_to_world(ij[:, 0], ij[:, 1])
         col = np.clip((xy[:, 0] + walls.shape[1] / 2).astype(int), 0, walls.shape[1] - 1)
         row = np.clip((walls.shape[0] / 2 - xy[:, 1]).astype(int), 0, walls.shape[0] - 1)
         d = d_wall[row, col]
-        print(f"  carte 3 px : {100 * (d <= 3).mean():.0f} % de cases mur justes, {100 * (d > 6).mean():.1f} % fausses, "
-              f"écart moyen {d.mean():.1f} px")
+        print(f"  carte ({3 if a.agent == 'slam' else 8} px) : cases mur à plus de 8 px d'un vrai mur {100 * (d > 8).mean():.1f} %, "
+              f"à 3 px près {100 * (d <= 3).mean():.0f} %, {len(d)} cases")
+    if a.agent == "old" and the_map.drones:
+        tm = {k: 1e3 * v / len(P) for k, v in the_map.drones[0]._brain.timing.items() if k != "n_plan"}
+        print("  par poste, ms/pas (% du simulateur) : "
+              + ", ".join(f"{k} {v:.1f} ({100 * v / sim:.0f} %)" for k, v in tm.items()))
     if a.agent == "slam":
         b = the_map.drones[0]._brain if the_map.drones else None
         if b is not None:

@@ -15,9 +15,15 @@ ACC, ACC_CARRY = 0.55, 0.18
 DRAG = 0.95
 
 
-def follow(path, pos, carrying: bool) -> np.ndarray:
-    """Vitesse voulue (monde, px/pas)."""
+def follow(path, pos, carrying: bool, v_cap: float = None, seen: float = None) -> np.ndarray:
+    """Vitesse voulue (monde, px/pas).
+
+    v_cap : plafond du mode ; seen : px de route déjà vus devant (pouvoir s'arrêter avant l'inconnu)."""
     vmax = V_MAX_CARRY if carrying else V_MAX
+    if v_cap is not None:
+        vmax = min(vmax, v_cap)
+    if seen is not None:
+        vmax = min(vmax, max(math.sqrt(2.0 * (0.10 if carrying else 0.30) * max(seen - 20.0, 0.0)), 2.0))
     brake = 0.10 if carrying else 0.30
     if len(path) < 2:
         d = path[-1] - pos
