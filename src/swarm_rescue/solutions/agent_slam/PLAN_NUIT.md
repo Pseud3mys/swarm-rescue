@@ -115,3 +115,11 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
   ouverte avant d'avoir été vue fermée (rien à voir) ; F02 0 faux. Coût 1,4 ms/pas : à alléger (étape 6).
 - 22h : `slam.py` coupé en `slam.py` + `map_events.py` + `slam_comm.py`, `semantic.py` en `semantic.py` +
   `semantic_comm.py` + `semantic_cuts.py` ; banc sémantique identique avant / après.
+- Étape 1 (`handling.py`, `brain.py`, banc `perf/slam/hand_bench.py`). Dépose : on vise 35 px au-delà de la
+  surface vue du centre, vitesse mini 1,2 (sinon toupie au bord). Angle du blessé mesuré à la saisie (le
+  sémantique ne le voit plus ensuite) : le cap le met lui, pas le nez, sur la route.
+  MapBlesse01 devant : 4/4, dernier dépôt pas 1942 (2002 sans l'angle mesuré), 0 vie perdue ; derrière 1951 ;
+  ancien agent 3/4 en 2500. MapDepose01 devant : 9/9, pas 2584, 0 vie perdue. Devant par défaut (choix utilisateur).
+  Saisie du côté qui met le blessé dans l'axe de la route (`hand.pick`, tour autour du blessé à vue, détour
+  borné) : plus lent (MapBlesse01 2119, MapDepose01 2805) car le drone tourne en avançant ; option, coupée.
+  Vidéos : `debug_export/video_nuit_2026-12-10/blesse01_devant.mp4`, `blesse01_derriere.mp4`.

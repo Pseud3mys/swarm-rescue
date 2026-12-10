@@ -41,6 +41,9 @@ def main():
     ap.add_argument("--amas", action="store_true", help="dessiner les groupes isolés (doute, corps, mur)")
     ap.add_argument("--simple", action="store_true",
                     help="vue dépouillée : vrais murs dessous, murs posés par-dessus, vrais blessés, pistes du drone")
+    ap.add_argument("--side", default="devant", choices=("devant", "derriere"), help="blessé porté devant / derrière")
+    ap.add_argument("--turn", default="arrivee", choices=("arrivee", "route"), help="derrière : demi-tour quand")
+    ap.add_argument("--pick", action="store_true", help="saisie du côté qui le met dans l'axe de la route")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
@@ -57,6 +60,7 @@ def main():
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
     from swarm_rescue.solutions.agent_slam.drone import SlamDrone
     from swarm_rescue.solutions.agent_slam.explore import Explorer
+    from swarm_rescue.solutions.agent_slam.brain import Brain
     from swarm_rescue.solutions.agent_slam.route import B, CELL
     import pyglet
     pyglet.options.dpi_scaling = "real"
@@ -226,7 +230,8 @@ def main():
         good = 100.0 * (occ & S["near"]).sum() / max(occ.sum(), 1)
         carrying = len(drone.grasped_wounded_persons()) > 0
         speed = float(np.linalg.norm(S["true"][-1] - S["true"][-2])) if len(S["true"]) > 1 else 0.0
-        txt = [(f"{a.map}   pas {S['n']}   vitesse {speed:.1f} px/pas   {brain.kind}{'  (porte un blesse)' if carrying else ''}   "
+        txt = [(f"{a.map}   pas {S['n']}   vitesse {speed:.1f} px/pas   {brain.kind}"
+                f"{'  main : ' + brain.hand.state if hasattr(brain, 'hand') else ''}{'  (porte un blesse)' if carrying else ''}   "
                 f"sante {drone.drone_health:.0f}", (0, 0, 0)),
                (f"erreur de pose : {err[-1]:.1f} px (mediane {np.median(err):.1f}, p95 {np.percentile(err, 95):.1f})", EST),
                (f"cases mur a 3 px d'un vrai mur : {good:.0f} %", (60, 60, 200)),
@@ -251,6 +256,9 @@ def main():
                 return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
             if a.explore and self._brain is None:
                 self._brain = Explorer(self.size_area, a.ctl)
+            if not a.explore and self._brain is None:            # cerveau à blessés (brain.py + handling.py)
+                self._brain = Brain(self.size_area, t_limit=a.steps, side=a.side, turn=a.turn)
+                self._brain.hand.pick = a.pick
             cmd = super().control()
             S["n"] += 1
             nav = self._brain.nav
