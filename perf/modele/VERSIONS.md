@@ -199,6 +199,49 @@ V9mf3 sur la grande carte (radio 250, dernier ramené) :
 
 Un peu mieux en moyenne (-165), mais pas sur toutes les graines : du même ordre que le bruit.
 
+### Départs d'une zone avec un blessé, et V11d / V11e (2026-12-10)
+
+- Un drone part avec un blessé alors qu'il reste des frontières dans sa zone. La cause principale : `finir` ne retient
+  un explorateur qu'à moins de `rfin` = 300 px d'une frontière, et les départs en relais se font juste au-delà (302 à
+  350 px). Les autres départs (vers la base) viennent d'une branche de l'arbre finie alors que la salle ne l'est pas.
+- Le dernier blessé arrive tard surtout parce qu'il est loin (porter prend 1400 à 1900 pas) et que l'information met
+  1000 à 2600 pas à atteindre un porteur.
+- V11d (`rfin` = -1 : un explorateur reste tant qu'une frontière est plus près de lui que le trajet du relais), V11e
+  (V11d + `cdon`). Grande carte : tout est trouvé vers 1950-3200 pas au lieu de 3400-5000, mais le dernier revient à
+  **7640-9795** contre 6835-7190. Les relais ne partent presque plus, 25 blessés attendent à 2000 pas, et des drones
+  explorent encore jusqu'à 3500 alors que tout est vu (cartes pas à jour). **Rejetées** : l'exploration est meilleure,
+  le transport bien pire. Le problème n'est pas résolu : il faut que quelqu'un d'autre que l'explorateur porte tôt.
+- **Chaîne pour deux blessés voisins** (idée de l'utilisateur) : un seul drone qui rapproche les deux fait au moins
+  autant de chemin qu'en les portant l'un après l'autre ; le gain n'existe que si un autre drone passe au point de
+  dépose, ou si le blessé rapproché est connu plus tôt. Non codée, à essayer sur MapGrande02.
+
+### 5 cartes (4 petites + MapIntermediate02), radio 250, 3 graines, dernier / oracle
+
+| | M02 | F01 | F02 | F03 | I02 | moyenne | note (dernier + moyen) |
+|---|---|---|---|---|---|---|---|
+| V8 | 972 | 3038 | 4183 | 2833 | 1385 | 1,228 | **1,187** |
+| V9mf | 1043 | 2782 | 3637 | 2902 | 1317 | 1,183 | 1,267 |
+| V9mf2 | 1063 | 2575 | 3725 | 2813 | 1347 | 1,174 | 1,219 |
+| V9mf3 | 1063 | 2575 | 3725 | 2802 | 1347 | **1,173** | 1,224 |
+| V11b | 1083 | 2573 | 4398 | 2930 | 1355 | 1,236 | 1,236 |
+| V11 | 972 | 2703 | 4415 | 3057 | 1372 | 1,235 | 1,240 |
+
+Régressions à ne pas oublier : V9mf2 est moins bonne que V8 sur M02, et sur le sauvetage moyen (la note). V11 et
+V11b régressent sur F02. MapIntermediate01 (1 drone, 1 blessé) n'est pas jouée. MapGrande02 : voir ci-dessous.
+
+### MapGrande02 : blessés en tas (radio 250, dernier ramené)
+
+`maps/map_grande_02.py` : MapGrande01 avec 10 blessés isolés regroupés en 4 tas de 3 ou 4 dans les pièces du fond.
+
+| | graine 0 | graine 1 | graine 2 | moyenne |
+|---|---|---|---|---|
+| V9mf2 | 7105 | 6990 | 7395 | 7163 |
+| V9mf3 | 7430 | 6990 | 7015 | **7145** |
+| V11b | 7530 | 7345 | 7425 | 7433 |
+
+V9mf2 et V9mf3 à égalité ; V11b derrière (tout trouvé plus tard : 3300-5300 contre 2900-4100). Les tas ne
+changent pas le classement. Comment un tas est ramené (un seul pris, les autres oubliés ?) : pas encore analysé.
+
 Essai écarté : `rpose` (le porteur pose son blessé pour aller finir un coin proche), 7230 sur la grande carte, et
 c'est une règle isolée de plus. Retiré.
 

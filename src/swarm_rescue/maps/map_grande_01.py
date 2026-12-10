@@ -152,6 +152,7 @@ class MapGrande01(MapAbstract):
             (800, 320), (1600, 550), (1300, 820),
             (760, 1020), (1100, 1040),   # allée en cul-de-sac : les plus loin
             (1000, -600), (780, -1050), (1640, -1040), (1450, -500)]
+        self._wounded_persons_pos = self._blesses(self._wounded_persons_pos)
         self._wounded_persons_path = {
             7: [(100, 800)],
             21: [(1600, -150)],
@@ -203,6 +204,10 @@ class MapGrande01(MapAbstract):
             drone = drone_type(identifier=i, misc_data=misc_data)
             self._drones.append(drone)
             self._playground.add(drone, self._drones_pos[i])
+
+    def _blesses(self, pos):
+        """Positions des blessés ; MapGrande02 en regroupe en tas."""
+        return pos
 
     # ----------------------------------------------------------------------------------------------- murs
     def _wall(self, a, b):

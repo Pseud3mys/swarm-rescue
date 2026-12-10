@@ -185,12 +185,27 @@ def relais(P, g, pred=None):
     en_cours = sum(1 for i in g if st[i] in ("GOTO_WOUNDED", "PORTE"))
     place = int(p.get("rmax", 99)) - en_cours
     cand = [i for i in g if st[i] in ("EXPLORE", "IDLE", "RELAY") and P.busy[i] <= t]
-    if finir:                                               # un explorateur dans une pièce pas finie la finit d'abord
-        rf = float(p.get("rfin", 300.0))
-        cand = [i for i in cand if st[i] != "EXPLORE" or all(dist(ar, pos[i], f) > rf for f in [f for f, _ in F] + R)]
+    fr = [f for f, _ in F] + R
+    rf = float(p.get("rfin", 300.0))
+    if finir and rf >= 0:                                   # un explorateur dans une pièce pas finie la finit d'abord
+        cand = [i for i in cand if st[i] != "EXPLORE" or all(dist(ar, pos[i], f) > rf for f in fr)]
+    # rfin < 0 (2026-12-10) : pas de seuil. Un explorateur ne prend un blessé que si aucune frontière n'est plus près
+    # de lui que ce que le relais lui coûte (aller au blessé, le porter à la dépose ou à la base). Avec le seuil de
+    # 300 px, les départs avec blessé se faisaient juste au-delà (302 à 350 px, grande carte).
+    proche = {i: (min((dist(ar, pos[i], f) for f in fr), default=np.inf) if finir and rf < 0 and st[i] == "EXPLORE" else np.inf)
+              for i in cand}
+
+    def cout_relais(i, c, T):
+        if isinstance(T, tuple):
+            T = T[0]
+        return dist(ar, pos[i], c) + (float(ar.bdist[c]) if T is None else dist(ar, c, T))
     rprox = float(p.get("rprox", 0.0))
     while jobs and cand and place > 0:                      # le plus proche d'abord (glouton)
-        d, k, i = min((dist(ar, pos[i], c), k, i) for k, (_, c, _) in enumerate(jobs) for i in cand)
+        libres = [(dist(ar, pos[i], c), k, i) for k, (_, c, T) in enumerate(jobs) for i in cand
+                  if proche[i] >= cout_relais(i, c, T)]
+        if not libres:
+            break
+        d, k, i = min(libres)
         if rprox > 0 and d > rprox:                         # V9m : seul un drone sur place (qui quitte la zone) le bouge
             break
         q, c, T = jobs.pop(k)

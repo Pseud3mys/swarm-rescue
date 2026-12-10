@@ -57,6 +57,8 @@ Relais topologique (relais.py, V9) : exploration d'abord, les blessés remontent
           à la base tout le temps par le transport de V8 (coût global, chemin critique) sur les blessés sortables
   rdiv    1 : relais topo : le blessé est porté jusqu'où la route du porteur (vers la frontière la plus proche du
           blessé) quitte la route du blessé vers la base, si c'est plus loin que le croisement (même trajet pour lui)
+  rfin    px : un explorateur à moins de rfin d'une frontière n'est pas pris pour un relais ; < 0 : tant qu'une
+          frontière est plus près de lui que le trajet du relais
   fbr     1 : finir sa branche avant d'en sortir : une branche est pas finie tant qu'elle contient une frontière ou un
           rond (relais, sans umin) ; une frontière hors de la plus petite branche pas finie du drone coûte le retour
           à faire plus tard (2 x profondeur de la plus loin laissée sous la racine, px)
@@ -119,6 +121,9 @@ VERSIONS = {
                                                             # + dépose là où la route du porteur quitte celle du blessé
     "V11a": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=1),   # V9mf2 + finir sa branche
     "V11c": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=2),   # V11a, la branche = la salle
+    "V11d": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, rfin=-1.0),   # V9mf2, explorateur retenu
+                                                            # tant qu'une frontière est plus près que le relais
+    "V11e": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, rfin=-1.0, cdon=1),   # V11d + cdon
     "V11b": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, cdon=1),  # V9mf2 + cible donnée pas reprise
     "V11": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=1, cdon=1),   # les deux (2026-12-10)
     "V10": dict(tb=1, loin=1.0, fmin=20, salles=1, coh=1.0, rprox=400.0, rmsg=1, fpb=200.0),   # ARCHIVÉE (2026-12-10) :
