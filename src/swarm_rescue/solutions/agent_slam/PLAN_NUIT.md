@@ -139,3 +139,13 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
   départ, 0 vie perdue. Aucun poste : la main rend la décision au cerveau (sinon blessé posé en plein couloir, vu).
   Coût : `postes_carte` 30-70 ms par appel (tous les 8 pas pendant la recherche), lecture ~10 ms : étape 6.
   Vidéo : `debug_export/video_nuit_2026-12-10/depose01_mur.mp4`.
+- Étape 3, zones (`zones.py`, branché dans `brain.py` avec la sémantique tous les 40 pas ; `Frame.comm_ok`).
+  Banc `perf/slam/zone_bench.py` (vraies zones) : MapMedium02 radio + GPS, 2 passages de chaque, à 0-17 px du vrai
+  bord, sens juste, entrées liées aux sorties, repassages fusionnés, envoyés à la sémantique ; 0 vie perdue.
+  Zone mortelle (`--victim` : un 2e drone y meurt) : épave vue, confirmée par le crochet `missing` (radio simulée),
+  disque interdit dans la route (`RoutePlanner.set_zones`), témoin vivant. Sans radio : épave POSSIBLE seulement,
+  pas d'interdit (un drone garé vivant lui ressemble : vu sur la victime bloquée derrière un mur). Soupçon
+  (crochet `heard`) : vérifié sur cas construit (créé au silence, levé quand il reparle) ; pas vu en partie (témoin
+  à plus de 200 px à la mort). Coût sémantique : 39 ms par mise à jour (max 89), ~1 ms/pas : étape 6. Avertissement
+  numpy « overflow » dans semantic.py:352 (distanceTransform * r) : noté, pas cherché.
+  Vidéo : `debug_export/video_nuit_2026-12-10/medium02_zones.mp4`.

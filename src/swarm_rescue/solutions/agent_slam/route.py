@@ -81,7 +81,8 @@ class RoutePlanner:
         self.clear = np.full(full, 1e3, np.float32)
         self._occ0, self._known0 = self.occ.copy(), self.known.copy()   # état au dernier calcul de chaque bloc
         self._mocc = self.occ.copy()                    # murs de la carte seuls ; occ = murs + corps à contourner
-        self._body = np.zeros(full, bool)
+        self._body = np.zeros(full, bool)              # corps + zones interdites
+        self._zone = np.zeros(full, bool)
         self._bodies: list = []
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
@@ -111,7 +112,23 @@ class RoutePlanner:
             c = self.center(X, Y)
             new[X, Y] |= ((c - np.asarray(p, float)) ** 2).sum(-1) <= BODY_R ** 2
         self._bodies = [np.asarray(p, float) for p in points]
-        self._body = new
+        self._body = new | self._zone
+
+    def set_zones(self, discs) -> None:
+        """Zones interdites [(x, y, rayon)] (zones mortelles : zones.py). Prises comme des murs au prochain update."""
+        key = tuple(sorted((round(x), round(y), round(r)) for x, y, r in discs))
+        if key == getattr(self, "_zone_key", ()):
+            return
+        self._zone_key = key
+        new = np.zeros(self.occ.shape, bool)
+        for x, y, r in key:
+            ix, iy = self.cell((x, y))
+            k = int(r / CELL) + 1
+            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, new.shape[0]), max(iy - k, 0):min(iy + k + 1, new.shape[1])]
+            c = self.center(X, Y)
+            new[X, Y] |= ((c - np.array((x, y), float)) ** 2).sum(-1) <= r * r
+        self._body = (self._body & ~self._zone) | new
+        self._zone = new
 
     def update(self, L, dirty=None) -> None:
         """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""

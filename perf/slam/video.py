@@ -44,7 +44,8 @@ def main():
     ap.add_argument("--side", default="devant", choices=("devant", "derriere"), help="blessé porté devant / derrière")
     ap.add_argument("--turn", default="arrivee", choices=("arrivee", "route"), help="derrière : demi-tour quand")
     ap.add_argument("--pick", action="store_true", help="saisie du côté qui le met dans l'axe de la route")
-    ap.add_argument("--mur", action="store_true", help="cerveau d'essai : chaque blessé collé au poste de mur le plus proche")
+    ap.add_argument("--zones", default="", help="zones actives : com, gps, kill (par défaut aucune)")
+    ap.add_argument("--mur",action="store_true", help="cerveau d'essai : chaque blessé collé au poste de mur le plus proche")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
@@ -180,6 +181,15 @@ def main():
             q0 = px(c_)[0]
             cv2.drawMarker(img, (int(q0[0]), int(q0[1])), (0, 160, 0), cv2.MARKER_DIAMOND, 14, 2)
             label("passage ouvert", q0 + (8, -8), (0, 160, 0))
+        zs = getattr(brain, "zones", None)
+        for kind, col in (("radio", (200, 0, 200)), ("gps", (0, 140, 220))) if zs is not None else ():
+            for g in zs.gates[kind]:                                 # passages : point et flèche vers l'intérieur
+                g0 = np.array(g[:2])
+                line(np.array((g0, g0 + 35.0 * np.array(g[2:]))), col, 2, True)
+                label(f"passage {kind}", px(g0)[0] + (6, -6), col)
+        for x, y, r, conf in (zs.discs if zs is not None else ()):  # zones mortelles : confirmée rouge, possible orange
+            cv2.circle(img, tuple(int(v) for v in px(np.array((x, y)))[0]), int(round(r / G.res * k)),
+                       (0, 0, 220) if conf else (0, 140, 255), 2, cv2.LINE_AA)
         hd = getattr(brain, "hand", None)
         if hd is not None and getattr(hd, "poste", None) is not None and hd.state in ("aligne", "pousse", "pose"):
             pp = hd.poste
@@ -286,7 +296,9 @@ def main():
                     S["draw"] = S.get("draw", 0.0) + time.perf_counter() - t0
             return cmd
 
-    the_map = find_map(a.map)(drone_type=Probe, zones_config=(), seed=a.seed)
+    from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
+    zk = {"com": ZoneType.NO_COM_ZONE, "gps": ZoneType.NO_GPS_ZONE, "kill": ZoneType.KILL_ZONE}
+    the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(zk[k] for k in a.zones.split(",") if k), seed=a.seed)
     the_map._max_timestep_limit = a.steps
     for d in ([] if getattr(the_map, "PARKED", False) else list(the_map.drones)[1:]):
         the_map.playground.remove(d, definitive=True)

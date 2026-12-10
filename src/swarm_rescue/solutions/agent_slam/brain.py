@@ -14,6 +14,11 @@ from .handling import Hand
 from .slam import Frame
 from .tracks import WOUNDED
 from .wallmap import LecteurCarte
+from .semantic import SemanticMap
+from .tracks import DRONE
+from .zones import Zones
+
+SEM_EVERY = 40
 
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
@@ -34,6 +39,9 @@ class Brain:
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.posed_at: list = []      # où on a posé des blessés exprès
+        self.sem = SemanticMap(self.p)                       # carte sémantique (passages, régions), tous les SEM_EVERY pas
+        self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
+        self.sem_ms: list = []
 
     @property
     def goal(self):
@@ -60,6 +68,7 @@ class Brain:
         if self.home is None:
             self.home = pos.copy()
         self._see_rescue(f, pose, pos)
+        self._watch_zones(f, pos)
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         h = self.hand
@@ -102,6 +111,20 @@ class Brain:
                 return h.step(f)
         fwd, lat = self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
+
+    def _watch_zones(self, f: Frame, pos) -> None:
+        """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
+        z = self.zones
+        z.step(f.t, pos, f.comm_ok, f.gps is not None,
+               [q for q in self.slam.tracker.tracks if q.kind == DRONE])
+        if f.t % SEM_EVERY == 0:
+            import time
+            t0 = time.perf_counter()
+            G = self.slam.render_map()
+            self.sem.update(G.L, G.origin, f.t)
+            self.sem_ms.append(1e3 * (time.perf_counter() - t0))
+        self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs if conf]
+                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.suspects.values()])
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         pts = [pos + d * np.array((math.cos(pose.theta + a), math.sin(pose.theta + a)))

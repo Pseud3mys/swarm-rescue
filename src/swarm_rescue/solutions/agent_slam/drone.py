@@ -44,6 +44,7 @@ class SlamDrone(DroneAbstract):
             sem=sem,
             carrying=len(self.grasped_wounded_persons()) > 0,
             last_cmd=self._last_cmd,
+            comm_ok=not self.communicator_is_disabled(),
         )
         self._t += 1
         fwd, lat, rot, grasp = self._brain.step(frame)

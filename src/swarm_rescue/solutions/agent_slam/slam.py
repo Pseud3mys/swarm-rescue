@@ -48,6 +48,7 @@ class Frame:
     sem: Optional[np.ndarray]           # (n, 4) : type, distance, angle, porté
     carrying: bool
     last_cmd: tuple                     # (avant, latéral, rotation) envoyée au pas précédent
+    comm_ok: bool = True                # radio en marche (False : zone sans radio, ou drone détruit)
 
 
 class Slam(MapEvents, SlamComm):
