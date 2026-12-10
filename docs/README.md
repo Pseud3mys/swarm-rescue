@@ -102,6 +102,7 @@ blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait
 | `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
 | `codegraph/v1/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python codegraph/v1/agent_graph.py` le régénère et signale les références mortes) ; tout l'outillage de graphe est dans `codegraph/` (voir son README) |
 | `perf/README.md` | outils de mesure, commandes, durées | à jour |
+| `perf/portage2/PLAN_AGENT.md`, `ETAT.md` | porter un blessé à deux : banc, résultats, estimation du gain sur les parties déjà jouées, plan (rien dans l'agent) | à valider |
 | `perf/modele/ETAT.md` | modèle hors simulateur : conclusions, essais, pistes | **à jour, à tenir** |
 | `docs/serie_e9db78b_2026-12-04.md` | série de l'agent réel stable (`a846c3b`) : challenge, maximum possible, agent oracle sur F02, problèmes | référence actuelle (anciens noms : voir § 1) |
 | `perf/COMPETITION.md` | scores des autres équipes du challenge | stable |
@@ -177,6 +178,9 @@ Statut de la preuve entre crochets. Détail dans le document cité.
      score 56,55. Seules la pièce ouverte et celle de la porte 150 sont visitées ; les pièces des portes 300, 450, 600
      et 1200 jamais. Les 10 drones sont sans mission à la base au pas 800 et y restent. L'exploration affiche pourtant
      99,4 % : le simulateur la rapporte à la zone accessible au départ.
+9 bis. **Porter le dernier blessé à deux, environ 0,25 point** [estimé le 10/12 sur 65 parties déjà jouées, banc à
+   part ; rien dans l'agent] : le banc donne 20 à 30 % de temps de portage en moins ; plan et pièges dans
+   `perf/portage2/PLAN_AGENT.md`. Changement collectif : à valider avant de coder.
 10. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
    - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
      partie longue de F01 (piste 5) ;

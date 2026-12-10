@@ -121,6 +121,10 @@ Banc, pièce ouverte (politique `multi`) : 3 drones 202 pas (contre 191 à 2) av
 4 drones 240 pas, **7292 contacts, 22 pv perdus**, blessé non sauvé. **Conclusion : s'arrêter à 2 porteurs.** Un 3e
 drone ne servirait qu'à remplacer un porteur (relais), pas à aller plus vite.
 
+## Estimation du gain réel (étape 0 du plan)
+Environ **113 pas, 0,25 point** (médiane, hypothèse prudente, 65 parties) ; plafond physique 227 pas, 0,46 point.
+Détail et limites : `PLAN_AGENT.md`, « Résultat de l'étape 0 ».
+
 ## À faire
 1. Intégration dans l'agent réel : plan dans `PLAN_AGENT.md`, **à valider par l'utilisateur avant de coder** (c'est un
    changement de comportement collectif).

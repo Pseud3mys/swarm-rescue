@@ -34,10 +34,27 @@ Chaque étape se mesure avant de passer à la suivante. Option `buddy_carry`, co
 | radio perdue entre les deux | commandes contraires | l'aide lâche après quelques pas sans nouvelle |
 | sémantique | chaque porteur ne voit pas le blessé qu'il tient | position déduite de la pose et du cap |
 
+## Résultat de l'étape 0 (2026-12-10)
+`python perf/portage2/borne.py`, sur les parties déjà enregistrées (rien rejoué) : 65 parties complètes à plusieurs
+drones, 824 sauvetages tous reliés à leur portage. Gain sur le **dernier sauvetage**, médiane (maximum) :
+
+| hypothèse | toutes les parties (65) | grandes cartes, 14 blessés et plus (40) |
+|---|---|---|
+| plafond physique (aide dès la saisie, durée / 1,5) | 227 pas (1078) | 356 pas, 0,58 pt |
+| gain du banc sur tout le portage (29 %) | 198 pas (938) | 309 pas, 0,51 pt |
+| l'aide doit d'abord rejoindre | 145 pas (890) | 217 pas, 0,34 pt |
+| **prudent** : rejoindre, et n'accélérer que le roulage libre | **113 pas, 0,25 pt (0,51)** | **180 pas, 0,28 pt (0,51)** |
+
+- **Le seuil de 50 pas est passé** : 63 parties sur 65 dans le cas prudent.
+- Ordre de grandeur à retenir : **environ 0,25 point sur 100**, au mieux 0,5. Cela vaut 5 points de vie perdus.
+- Les gros maximums (900 à 1000 pas) viennent de porteurs presque bloqués : une aide ne règle pas sûrement un blocage.
+- Limites : parties jouées par des versions différentes de l'agent (5 seulement du 04/12 ou après : même ordre de
+  grandeur, 161 pas en prudent) ; sans limite de temps réel ; distance de l'aide à vol d'oiseau ; couloirs étroits à
+  virages (pas de portage à deux), chocs et relais non comptés. Les parties à 1 drone sont écartées.
+
 ## Ce qu'on peut attendre
-Le gain ne touche le score que par le **dernier** sauvetage. Ordre de grandeur : 50 à 100 pas, soit environ 0,1 point
-sur la note de vitesse. Un point de vie perdu coûte 0,05 point. Le gain est donc réel mais petit, et l'étape 0 doit
-dire s'il vaut le travail.
+Le gain ne touche le score que par le **dernier** sauvetage (estimation ci-dessus, environ 0,25 point). Un point de vie
+perdu coûte 0,05 point. Le gain est donc réel mais petit.
 
 ## Mesure
 Mêmes cartes et mêmes seeds, option coupée puis active (`perf/record_debug.py`) : pas du dernier sauvetage, vie
