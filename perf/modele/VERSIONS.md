@@ -154,6 +154,34 @@ comportement sauf le bug 1.
    Vers 3820 pas, des drones alternent aussi EXPLORE et RELAY toutes les 5 pas, presque sans bouger : les groupes
    radio changent d'un pas à l'autre et chaque groupe refait l'affectation avec d'autres drones. Pas encore creusé.
 
+**Essais des points 2 à 4 (grande carte, radio 250, 3 graines, dernier ramené)** : aucun ne bat V9mf2.
+
+| | graine 0 | graine 1 | graine 2 | moyenne |
+|---|---|---|---|---|
+| V9mf2 | 6835 | 7190 | 7190 | **7072** |
+| V11b = V9mf2 + `cdon` (cible donnée à un absent pas reprise) | 7475 | 7535 | 7150 | 7387 |
+| V11 = V9mf2 + `fbr` + `cdon` | 7050 | 7675 | 7760 | 7495 |
+| V11a = V9mf2 + `fbr` (branche = arbre de la base), graine 0 | 11460 | | | |
+| V11c = V9mf2 + `fbr=2` (branche = salle), graine 0 | 7825 | | | |
+
+- `fbr` ralentit l'exploration (dernier blessé trouvé vers 5000 contre 3400-4800 ; 97 % vu à 4300-4900 contre
+  3200-4100) : la pénalité de sortie retient les drones dans leur salle et retarde l'ouverture des grandes zones.
+  Avec la branche = arbre de la base (V11a), c'est un désastre en zone ouverte : chaque drone reste dans son rayon.
+  Avec la salle (`fbr=2`) c'est moins grave, mais toujours pire. Le coût de sortie est peut-être trop fort (2 x la
+  profondeur) ; non réglé, pas de seuil à calibrer sur une seule carte.
+- `cdon` seul : bug trouvé et corrigé en route (la mission d'un absent bloquait sa frontière à jamais : valide
+  `ohold` = 600 pas, comme `branches`). Corrigé, il reste légèrement moins bon (+315 en moyenne, dans le bruit entre
+  graines : V9mf2 7190 en graines 1 et 2, 6835 en graine 0). Simplification gardée dans le code et à ne pas oublier :
+  rien ne dit que l'absent arrivera le premier.
+- Mesure de l'exploration inutile (V9mf2 graine 0), corrigée d'une triche de ma mesure (le drone qui voit lui-même
+  sa cible attend la décision suivante : 35 % des pas) : 41 % des pas vont vers une frontière déjà vue par un autre,
+  dont 23 % dans une branche entièrement vue (un signe « fini » à son entrée aurait servi) et 11 % avec un blessé
+  dans cette branche pour signer ; 18 % vers une branche pas finie (un signe « quelqu'un y est » aurait servi).
+- `rlib` ne se déclenche jamais sur cette carte : les blessés restent déjà posés jusqu'à la phase finale. « Garder
+  les blessés pour signer » demande donc de changer la règle de pose (où ils s'arrêtent), pas de couper `rlib`.
+  À faire, pas encore essayé.
+- Essai sur 4 petites cartes non fait pour V11 (pas adoptée).
+
 Essai écarté : `rpose` (le porteur pose son blessé pour aller finir un coin proche), 7230 sur la grande carte, et
 c'est une règle isolée de plus. Retiré.
 

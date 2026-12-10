@@ -153,6 +153,28 @@ def explorer(P, g, vu=None):
         return [], []
     redirige = vu is not None and P.p.get("pred") == 2
     F = taches(P, g, vu if redirige else None)
+    if p.get("cdon") and F:
+        # cdon=1 (2026-12-10, grande carte : 3 à 7 drones partis l'un après l'autre de la base vers la même frontière,
+        # chacun hors de portée du précédent) : une cible d'exploration déjà donnée à un drone absent (sa dernière
+        # mission connue, P.last) n'est pas reprise. SIMPLIFICATION À NE PAS OUBLIER : rien ne dit que l'absent y est
+        # encore, ni qu'il y arrivera avant moi (il a pu changer de cible, porter un blessé, être bien plus loin) ; la
+        # frontière reste bloquée tant qu'on n'a pas de nouvelles. Moins optimal que juger qui y sera le premier
+        # (own / pred, non activés ici).
+        i0 = g[0]
+        # La mission d'un absent ne vaut que ohold pas après la dernière nouvelle (comme `branches`) : sans cette
+        # limite, un absent qui a changé de mission sans qu'on le sache bloquait sa frontière jusqu'à la fin (grande
+        # carte : exploration arrêtée de 3000 à 4000 pas, dernier blessé trouvé à 4995 contre 3400).
+        donnees = [P.last[i0][j][3] for j in range(P.nd) if j not in g and j not in P.dead and P.last[i0][j][2] == "EXPLORE"
+                   and P.t - P.last[i0][j][0] < p.get("ohold", 600.0)]
+        if donnees:
+            D = np.array([ar.px[c] for c in donnees], float)
+            garde = []
+            for x in F:
+                if np.hypot(*(D - ar.px[x[0]]).T).min() < 60.0:
+                    P.stats["exploration : cible déjà donnée à un absent"] += 1
+                else:
+                    garde.append(x)
+            F = garde
     claims = branches(P, g)
 
     def owner_d(c):
@@ -187,6 +209,53 @@ def explorer(P, g, vu=None):
         def eloigne(i, b):
             col = np.delete(D[:, b], gi[i])
             return coh * max(0.0, float(col.min()) - 0.8 * P.rng)
+    # fbr=1 (2026-12-10, demande de l'utilisateur : « finir les bouts de frontière au fond d'une salle ou d'une zone
+    # avant d'en sortir ») : la branche d'un drone = la plus petite branche de l'arbre de la base qui contient sa
+    # position et au moins une frontière. Choisir une frontière hors de cette branche coûte le retour qu'il faudra
+    # faire plus tard pour les frontières laissées : 2 x (profondeur de la plus loin - profondeur de la racine), en px.
+    # Exploration en profondeur d'abord, branche par branche ; pas de seuil de taille.
+    quitte = {}
+    if p.get("fbr") == 2 and F:
+        # fbr=2 : la branche du drone = sa salle (découpage topologique de l'agent, salles.py), pas l'arbre de la
+        # base. fbr=1 enfermait chaque drone dans un rayon depuis la base en zone ouverte (grande carte : 32 % vu à
+        # 1000 pas contre 53 %). Coût de sortie : 2 x (profondeur de la frontière la plus loin de la salle - profondeur
+        # de l'entrée de la salle), en px.
+        from .salles import salles
+        lab = salles(ar)["lab"]
+        mb = getattr(ar, "_mb_salle", None)
+        if mb is None:
+            ok = np.flatnonzero(lab >= 0)
+            mb = np.full(int(lab.max()) + 1, np.inf)
+            np.minimum.at(mb, lab[ok], ar.bdist[ok])
+            ar._mb_salle = mb
+        lf = [int(lab[c]) for c, _ in F]
+        for i in cand:
+            s = int(lab[pos[i]])
+            if s < 0:
+                continue
+            dedans = {b for b in range(len(F)) if lf[b] == s}
+            if dedans and len(dedans) < len(F):
+                L = 2.0 * (max(float(ar.bdist[F[b][0]]) for b in dedans) - float(mb[s]))
+                quitte[i] = (dedans, L)
+        lab = None
+    elif p.get("fbr"):
+        from .relais import croisement, frontieres_dessous
+        dessous = frontieres_dessous(ar, F) > 0
+        anc = []
+        for c, _ in F:
+            s, a = set(), int(c)
+            while a >= 0:
+                s.add(a)
+                a = int(ar.bpred[a])
+            anc.append(s)
+        for i in cand:
+            r = croisement(ar, pos[i], dessous)
+            if r is None:
+                continue
+            dedans = {b for b in range(len(F)) if r in anc[b]}
+            if dedans and len(dedans) < len(F):
+                L = 2.0 * (max(float(ar.bdist[F[b][0]]) for b in dedans) - float(ar.bdist[r]))
+                quitte[i] = (dedans, L)
     fpb = float(p.get("fpb", 0.0))
     lab = None
     if fpb > 0 and p.get("salles"):
@@ -220,6 +289,8 @@ def explorer(P, g, vu=None):
                     C[a, b] += eloigne(i, b)
                 if lab is not None and lab[c] >= 0 and lab[c] == lab[pos[i]]:   # V10 : finir sa salle avant d'en sortir
                     C[a, b] -= fpb
+                if i in quitte and b not in quitte[i][0]:      # fbr : je sors de ma branche pas finie
+                    C[a, b] += quitte[i][1]
         C[a, len(F) + a] = p["xc"]                      # ne pas explorer
     C[~np.isfinite(C)] = 1e12
     rows, cols = linear_sum_assignment(C)

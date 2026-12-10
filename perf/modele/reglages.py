@@ -57,6 +57,10 @@ Relais topologique (relais.py, V9) : exploration d'abord, les blessés remontent
           à la base tout le temps par le transport de V8 (coût global, chemin critique) sur les blessés sortables
   rdiv    1 : relais topo : le blessé est porté jusqu'où la route du porteur (vers la frontière la plus proche du
           blessé) quitte la route du blessé vers la base, si c'est plus loin que le croisement (même trajet pour lui)
+  fbr     1 : finir sa branche avant d'en sortir : une branche est pas finie tant qu'elle contient une frontière ou un
+          rond (relais, sans umin) ; une frontière hors de la plus petite branche pas finie du drone coûte le retour
+          à faire plus tard (2 x profondeur de la plus loin laissée sous la racine, px)
+  cdon    1 : une cible d'exploration donnée à un drone absent (sa dernière mission connue) n'est pas reprise
   fpb     px : bonus d'une frontière dans la salle où est le drone (finir sa salle avant d'en sortir ; avec salles)
   coh     rester groupés : une frontière à plus de 0,8 x la portée radio de tout coéquipier du groupe coûte coh x
           l'excès (px par px) ; sans effet en radio infinie
@@ -77,7 +81,7 @@ P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
           tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0,
-          poche=0, pmax=250, prange=400.0, pb=800.0, fmin=0, rt=0, umin=20, rmin=100.0, rmax=99, coh=0.0, rlib=0, rprox=0.0, rmsg=0, finir=0, rfin=300.0, salles=0, fpb=0.0, rdiv=0)
+          poche=0, pmax=250, prange=400.0, pb=800.0, fmin=0, rt=0, umin=20, rmin=100.0, rmax=99, coh=0.0, rlib=0, rprox=0.0, rmsg=0, finir=0, rfin=300.0, salles=0, fpb=0.0, rdiv=0, fbr=0, cdon=0)
 # Versions : chacune est un modèle complet (mêmes étapes, decision.py), chaque version ajoute un principe à la précédente.
 VERSIONS = {
     "V0": dict(),                                           # première version : pénalité opp, frontières, postes
@@ -112,6 +116,10 @@ VERSIONS = {
                                                             # plus long d'abord + les drones libres ramènent (2026-12-10)
     "V9mf3": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, rdiv=1),   # V9mf2
                                                             # + dépose là où la route du porteur quitte celle du blessé
+    "V11a": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=1),   # V9mf2 + finir sa branche
+    "V11c": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=2),   # V11a, la branche = la salle
+    "V11b": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, cdon=1),  # V9mf2 + cible donnée pas reprise
+    "V11": dict(tb=1, loin=1.0, fmin=20, rt=1, coh=1.0, rprox=400.0, rmsg=1, finir=1, lpt=1, rlib=1, fbr=1, cdon=1),   # les deux (2026-12-10)
     "V10": dict(tb=1, loin=1.0, fmin=20, salles=1, coh=1.0, rprox=400.0, rmsg=1, fpb=200.0),   # ARCHIVÉE (2026-12-10) :
                                                             # salles fermées, relais par celui qui sort, retour par le coût
                                                             # global ; la prévision de fin d'exploration est biaisée et

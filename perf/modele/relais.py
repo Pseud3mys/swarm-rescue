@@ -46,7 +46,20 @@ def _niveaux(ar):
 
 def inconnu_dessous(ar, seen):
     """Pour chaque case : nombre de cases praticables pas vues dans sa branche (elle comprise)."""
-    cnt = (ar.reach & ~seen).astype(np.float64)
+    return compte_dessous(ar, (ar.reach & ~seen).astype(np.float64))
+
+
+def frontieres_dessous(ar, F, R=()):
+    """fbr=1 : pour chaque case, nombre de frontières (centres) et de ronds à confirmer dans sa branche."""
+    w = np.zeros(len(ar.bdist))
+    for c in [f for f, _ in F] + list(R):
+        w[c] += 1.0
+    return compte_dessous(ar, w)
+
+
+def compte_dessous(ar, w):
+    """Pour chaque case : somme de w sur sa branche (elle comprise)."""
+    cnt = np.array(w, np.float64)
     for idx, par in _niveaux(ar):
         w = cnt[idx]
         k = w > 0
@@ -139,8 +152,14 @@ def relais(P, g, pred=None):
         transport(P, g, pred)
         return
     P.stats["relais topo : décisions en exploration"] += 1
-    cnt = inconnu_dessous(ar, seen)
-    pasfini = cnt >= p.get("umin", 20)
+    if p.get("fbr"):
+        # fbr=1 (2026-12-10, grande carte : le porteur sortait de la salle du haut en laissant une ombre de 10 cases
+        # de frontière, et tout l'essaim y revenait plus tard) : une branche est pas finie tant qu'elle contient une
+        # frontière ou un rond à confirmer, quelle que soit la taille de l'inconnu derrière (umin ne sert plus)
+        pasfini = frontieres_dessous(ar, F, R) > 0
+    else:
+        cnt = inconnu_dessous(ar, seen)
+        pasfini = cnt >= p.get("umin", 20)
     away = [P.last[i0][j] for j in range(P.nd) if j not in g]
     claimed = {a[4] for a in away if a[2] in ("GOTO_WOUNDED", "CARRY", "PORTE") and t - a[0] < 1000}
     occupe = {P.q_of[i] for i in g if st[i] in ("GOTO_WOUNDED", "CARRY", "PORTE")}
