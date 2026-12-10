@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--map", default="MapMedium02")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--ctl", choices=("ancien", "mpc"), default="ancien")
+    ap.add_argument("--ctl", choices=("ancien", "courbe", "mpc"), default="ancien")
     ap.add_argument("--points", type=int, default=7)
     a = ap.parse_args()
 

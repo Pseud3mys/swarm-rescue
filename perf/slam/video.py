@@ -31,7 +31,7 @@ def main():
     ap.add_argument("--fps", type=int, default=20)
     ap.add_argument("--scale", type=int, default=2)
     ap.add_argument("--explore", action="store_true", help="explorer puis revoir tous les murs (explore.py)")
-    ap.add_argument("--ctl", choices=("ancien", "mpc"), default="mpc")
+    ap.add_argument("--ctl", choices=("ancien", "courbe", "mpc"), default="mpc")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))

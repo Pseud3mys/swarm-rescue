@@ -14,9 +14,10 @@ import time
 import numpy as np
 
 from .config import Params
+from . import curve
 from .control import SAFE, drive
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
-from .route import RoutePlanner
+from .route import CELL, RoutePlanner
 from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
@@ -31,8 +32,8 @@ MODES = {
 
 class Navigator:
     def __init__(self, size_area, params: Params | None = None, controller: str = "ancien"):
-        """controller : « ancien » (suivi + filtre, motion.py) ou « mpc » (prédictif, control.py : plus rapide de
-        12 % au banc mais 6 à 10 ms/pas contre 0,3)."""
+        """controller : « ancien » (suivi + filtre, motion.py), « courbe » (curve.py) ou « mpc » (prédictif,
+        control.py : le plus rapide, mais 6 à 10 ms/pas contre 0,3)."""
         self.controller = controller
         self.p = params or Params()
         self.slam = Slam(size_area, self.p)
@@ -41,6 +42,7 @@ class Navigator:
         self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
         self.mode = "libre"
         self.bodies: list = []            # blessés vus [position, dernier pas] : la route les contourne
+        self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
         self.pos = None
         self.goal = None
@@ -122,6 +124,8 @@ class Navigator:
         cg, sg = math.cos(self.slam.T_gl[2]), math.sin(self.slam.T_gl[2])
         vel = np.array((cg * pose.vx - sg * pose.vy, sg * pose.vx + cg * pose.vy))
         m = MODES[self.mode]
+        if self.controller == "courbe":
+            return self._command_curve(f, pose, vel, m, want, ignore, t0)
         if self.controller == "ancien":
             return self._command_old(f, pose, vel, m, want, ignore, t0)
         hits, radius = np.zeros((0, 2)), np.zeros(0)
@@ -146,6 +150,24 @@ class Navigator:
         u = drive(self.pos, vel, self.path, hits, f.carrying, m["v_cap"], seen, want, radius)
         self._lap("conduite", t0)
         return float(c * u[0] + s * u[1]), float(-s * u[0] + c * u[1])
+
+    def _command_curve(self, f, pose, vel, m, want, ignore, t0):
+        c, s = math.cos(pose.theta), math.sin(pose.theta)
+        R = np.array(((c, s), (-s, c)))                          # monde -> drone
+        if want is None:
+            want = np.zeros(2)
+            if self.path is not None:
+                if self._smoothed is not self.path:              # lissage refait quand la route change
+                    self._smoothed = self.path
+                    self.traj = curve.shape(self.path, self.planner.clear, self.planner.origin, CELL)
+                vlim = curve.profile(self.traj, f.carrying, m["v_cap"])
+                seen = self.planner.seen_ahead(self.traj) if m["stop_before_unseen"] and len(self.traj) > 1 else None
+                want = curve.follow(self.traj, vlim, self.pos, vel, f.carrying, seen)
+        u = R @ curve.command(want, vel, f.carrying)
+        if f.lidar is not None:
+            u = curve.safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
+        self._lap("conduite", t0)
+        return float(u[0]), float(u[1])
 
     def _command_old(self, f, pose, vel, m, want, ignore, t0):
         c, s = math.cos(pose.theta), math.sin(pose.theta)
