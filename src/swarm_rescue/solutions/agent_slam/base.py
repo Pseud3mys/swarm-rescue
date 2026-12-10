@@ -14,7 +14,8 @@ import time
 import numpy as np
 
 from .config import Params
-from .motion import ACC, ACC_CARRY, DRAG, RoutePlanner, follow, safety
+from .motion import ACC, ACC_CARRY, DRAG, follow, safety
+from .route import RoutePlanner
 from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
@@ -53,9 +54,9 @@ class Navigator:
         t0 = time.perf_counter()
         self._last_plan = t
         grid = self.slam.render_map()
-        self.slam.take_dirty()
+        dirty = self.slam.take_dirty()
         t0 = self._lap("carte", t0)
-        self.planner.update(grid.L)
+        self.planner.update(grid.L, dirty)
         self.planner.plan(self.pos, carrying)
         self._lap("route", t0)
 

@@ -68,7 +68,9 @@ def main():
         the_map.playground.remove(d, definitive=True)
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()
+    t_run = time.perf_counter()
     gui.run()
+    t_run = time.perf_counter() - t_run
 
     P = np.array(R["pos"])
     carry = np.array(R["carry"])
@@ -83,6 +85,9 @@ def main():
           f"{step[carry[1:]].mean() if carry[1:].any() else 0:.1f}, max {step.max():.1f}")
     print(f"  erreur de pose p50 / p95 : {np.median(err):.1f} / {np.percentile(err, 95):.1f} px ; "
           f"agent {np.mean(R['ms']):.1f} ms/pas (p99 {np.percentile(R['ms'], 99):.0f})")
+    # le simulateur sert d'étalon : les temps en % de lui dépendent peu de la charge du PC
+    sim = (1e3 * t_run - sum(R["ms"])) / max(len(P), 1)
+    print(f"  simulateur {sim:.1f} ms/pas ; agent = {100 * np.mean(R['ms']) / sim:.0f} % du simulateur")
     if a.agent == "slam" and the_map.drones:
         import cv2
         img = the_map.explored_map._map_playground
@@ -99,7 +104,11 @@ def main():
     if a.agent == "slam":
         b = the_map.drones[0]._brain if the_map.drones else None
         if b is not None:
-            print("  ms/pas par poste : " + ", ".join(f"{k} {v / len(P):.1f}" for k, v in b.time_ms.items()))
+            st = getattr(b.nav.planner, "stats", None)
+        if st:
+            print(f"  route : {st['plans']} calculs, {st['blocs'] / max(st['plans'], 1):.1f} blocs refaits par calcul, {st.get('forces', 0)} refaits forcés")
+        print("  par poste, ms/pas (% du simulateur) : "
+              + ", ".join(f"{k} {v / len(P):.1f} ({100 * v / len(P) / sim:.0f} %)" for k, v in b.time_ms.items()))
 
 
 if __name__ == "__main__":

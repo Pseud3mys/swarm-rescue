@@ -1,0 +1,469 @@
+"""Route en deux passes (README § 7).
+
+Passe 1 (HPA*) : grille 6 px découpée en blocs de 96 px. Entre deux blocs voisins, des points de passage ; dans chaque
+bloc, les distances de ses points de passage à toutes ses cases sont gardées. Un Dijkstra sur le graphe des points de
+passage donne le coût vers TOUTES les cibles. Seuls les blocs dont la carte a changé sont refaits.
+
+Passe 2 : Dijkstra en 3 px dans une bande autour des FINE_LEN premiers px de la route de la passe 1. Au-delà, la route
+de la passe 1 sert telle quelle : le coût de la passe 2 ne dépend pas de la taille de la carte.
+
+Coûts en « cases de 6 px » (les deux passes comparent les mêmes grandeurs).
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
+
+from .motion import BODY
+
+CELL = 6.0
+B = 16                  # cases par côté de bloc (96 px)
+M = 8                   # marge pour la distance au mur autour d'un bloc (48 px > soft)
+RUN = 8                 # un point de passage par tranche de 8 cases d'ouverture
+K = 8                   # numéros fixes par côté : 8 = le maximum possible sur 16 cases, aucune ouverture n'est perdue
+UNKNOWN = 4.0           # surcoût de l'inconnu
+DONE_CHANGED = 6        # bloc entièrement vu : fini, il faut un vrai changement de mur
+OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entre libre et mur ...
+KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
+REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
+FINE_LEN = 250.0        # px de route refaits en 3 px
+BAND = 30.0             # px : demi-largeur de la bande de la passe 2
+
+
+def cost_of(occ, known, clear, carrying: bool) -> np.ndarray:
+    hard = BODY + (8.0 if carrying else 2.0)
+    soft = hard + 24.0
+    c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
+    c = np.where(clear < hard, 15.0, c)
+    c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
+    return np.where(occ, 300.0, c)
+
+
+def _block_graph():
+    """Structure CSR des 8 voisins d'un bloc : seules les valeurs changent."""
+    idx = np.arange(B * B).reshape(B, B)
+    src, dst, length = [], [], []
+    for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+        a = idx[:B - dx, max(-dy, 0):B - max(dy, 0)]
+        b = idx[dx:, max(dy, 0):B - max(-dy, 0)]
+        for s, d in ((a, b), (b, a)):
+            src.append(s.ravel())
+            dst.append(d.ravel())
+            length.append(np.full(s.size, math.hypot(dx, dy)))
+    src, dst, length = np.concatenate(src), np.concatenate(dst), np.concatenate(length)
+    order = np.argsort(src * B * B + dst)
+    src, dst, length = src[order], dst[order], length[order]
+    indptr = np.concatenate(([0], np.cumsum(np.bincount(src, minlength=B * B)))).astype(np.int32)
+    G = csr_matrix((np.ones(len(src)), dst.astype(np.int32), indptr), shape=(B * B, B * B))
+    return G, src, dst, 0.5 * length
+
+
+_NEIGH = _block_graph()
+
+
+class RoutePlanner:
+    def __init__(self, grid_origin, shape3, lo_occ: float):
+        self.origin = np.asarray(grid_origin, float)
+        self.lo_occ = lo_occ
+        self.n6 = (shape3[0] // 2, shape3[1] // 2)
+        self.nb = ((self.n6[0] + B - 1) // B, (self.n6[1] + B - 1) // B)
+        full = (self.nb[0] * B, self.nb[1] * B)
+        self.occ = np.zeros(full, bool)
+        self.known = np.zeros(full, bool)
+        self.occ[self.n6[0]:] = self.occ[:, self.n6[1]:] = True       # hors carte
+        self.clear = np.full(full, 1e3, np.float32)
+        self._occ0, self._known0 = self.occ.copy(), self.known.copy()   # état au dernier calcul de chaque bloc
+        # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
+        self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
+        self._pending: set = set()                      # blocs changés, pas encore refaits
+        self.L = None
+        self.carrying = False
+        self.stats = {"blocs": 0, "plans": 0}
+
+    # ------------------------------------------------------------------ coordonnées
+    def cell(self, p):
+        c = np.floor((np.asarray(p, float) - self.origin) / CELL).astype(int)
+        return int(np.clip(c[0], 0, self.n6[0] - 1)), int(np.clip(c[1], 0, self.n6[1] - 1))
+
+    def center(self, ix, iy):
+        return self.origin + (np.stack((ix, iy), -1) + 0.5) * CELL
+
+    # ------------------------------------------------------------------ carte
+    def update(self, L, dirty=None) -> None:
+        """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""
+        self.L = L
+        if dirty is None:
+            dirty = [(0, L.shape[0], 0, L.shape[1])]
+        for ix0, ix1, iy0, iy1 in dirty:
+            x0, x1 = max(ix0 // 2, 0), min((ix1 + 1) // 2, self.n6[0])
+            y0, y1 = max(iy0 // 2, 0), min((iy1 + 1) // 2, self.n6[1])
+            if x1 <= x0 or y1 <= y0:
+                continue
+            Q = L[2 * x0:2 * x1, 2 * y0:2 * y1].reshape(x1 - x0, 2, y1 - y0, 2)
+            hi, lo = Q.max((1, 3)), Q.min((1, 3))
+            s = (slice(x0, x1), slice(y0, y1))
+            # hystérésis : un mur ne disparaît que redevenu franchement libre (pas de clignotement)
+            self.occ[s] = (hi > self.lo_occ) | (self.occ[s] & (hi > 0.0))
+            self.known[s] = (hi > 0.3) | (lo < -0.3)
+
+        def per_block(a):
+            return a.reshape(self.nb[0], B, self.nb[1], B).sum((1, 3))
+
+        d_occ = self.occ != self._occ0
+        done = per_block(self._known0) >= 0.97 * B * B
+        moved = (per_block(d_occ) >= np.where(done, DONE_CHANGED, OCC_CHANGED)) | (per_block(self.known != self._known0) >= KNOWN_CHANGED)
+        if not moved.any():
+            return
+        # la distance au mur d'un voisin dépend des cases changées à moins de M cases
+        d_occ &= np.repeat(np.repeat(moved, B, 0), B, 1)
+        near = cv2.dilate(d_occ.view(np.uint8), np.ones((2 * M - 1, 2 * M - 1), np.uint8)) > 0
+        stale = moved | (per_block(near) > 0)
+        for bx, by in zip(*np.nonzero(stale)):
+            x0, y0 = max(bx * B - M, 0), max(by * B - M, 0)
+            free = (~self.occ[x0:(bx + 1) * B + M, y0:(by + 1) * B + M]).astype(np.uint8)
+            d = np.minimum(cv2.distanceTransform(free, cv2.DIST_L2, 5), 1e3) * CELL
+            i, j = bx * B - x0, by * B - y0
+            s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
+            self.clear[s] = d[i:i + B, j:j + B]
+            self._occ0[s], self._known0[s] = self.occ[s], self.known[s]
+            self._pending.add((int(bx), int(by)))
+
+    # ------------------------------------------------------------------ blocs (cache)
+    def _cost_block(self, bx, by):
+        s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
+        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying).ravel()
+
+    def _border(self, m, axis, bx, by):
+        """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""
+        other = (bx + 1, by) if axis == 0 else (bx, by + 1)
+        if axis == 0:
+            x, ys = (bx + 1) * B - 1, slice(by * B, (by + 1) * B)
+            open_ = ~self.occ[x, ys] & ~self.occ[x + 1, ys]
+            room = np.minimum(self.clear[x, ys], self.clear[x + 1, ys])
+        else:
+            xs, y = slice(bx * B, (bx + 1) * B), (by + 1) * B - 1
+            open_ = ~self.occ[xs, y] & ~self.occ[xs, y + 1]
+            room = np.minimum(self.clear[xs, y], self.clear[xs, y + 1])
+        pos = []
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], open_.view(np.int8), [0]))))
+        for a, b in zip(edges[::2], edges[1::2]):
+            for k in range(a, b, RUN):
+                seg = np.arange(k, min(k + RUN, b))
+                mid = 0.5 * (seg[0] + seg[-1])
+                pos.append(seg[np.argmax(room[seg] - 0.01 * np.abs(seg - mid))])
+        if len(pos) > K:
+            pos = sorted(sorted(pos, key=lambda i: -room[i])[:K])
+        pos = np.array(pos, int)
+        here = (B - 1) * B + pos if axis == 0 else pos * B + B - 1
+        there = pos if axis == 0 else pos * B
+        # côtés d'un bloc : 0 = x+, 1 = y+, 2 = x-, 3 = y-
+        m["blocks"].setdefault((bx, by), {})[axis] = here
+        m["blocks"].setdefault(other, {})[axis + 2] = there
+        i = self._node(bx, by, axis) + np.arange(len(pos))
+        j = self._node(*other, axis + 2) + np.arange(len(pos))
+        w = 0.5 * (m["cost"][bx, by][here] + m["cost"][other][there])
+        m["inter"][axis, bx, by] = (np.concatenate((i, j)), np.concatenate((j, i)), np.concatenate((w, w)))
+
+    def _node(self, bx, by, side):
+        return ((bx * self.nb[1] + by) * 4 + side) * K
+
+    def _block(self, m, k):
+        """Distances (et prédécesseurs) des points de passage du bloc à toutes ses cases."""
+        sides = m["blocks"].get(k, {})
+        cells, ids = [np.zeros(0, int)], [np.zeros(0, int)]
+        for side, c in sides.items():
+            cells.append(c)
+            ids.append(self._node(*k, side) + np.arange(len(c)))
+        cells, ids = np.concatenate(cells), np.concatenate(ids)
+        G, src, dst, half = _NEIGH
+        cost = m["cost"][k]
+        G.data = half * (cost[src] + cost[dst])
+        p = len(cells)
+        if p:
+            dist, pred = dijkstra(G, indices=cells, return_predecessors=True)
+        else:
+            dist, pred = np.zeros((0, B * B)), np.zeros((0, B * B), int)
+        m["intra"][k] = dict(cells=cells, ids=ids, dist=dist, pred=pred, data=G.data,
+                             rows=np.repeat(ids, p), cols=np.tile(ids, p), vals=dist[:, cells].ravel())
+        self.stats["blocs"] += 1
+
+    def _refresh(self, m, active):
+        """Refait les blocs changés ou nouveaux de la zone active, puis le graphe de la passe 1."""
+        need = {k for k in m["todo"] if k in m["built"]} | (active - m["built"])
+        if not need and m["graph"] is not None:
+            return
+        m["built"] |= need
+        m["todo"] -= need
+        for k in need:
+            m["cost"][k] = self._cost_block(*k)
+        touched = set(need)
+        for bx, by in need:
+            for axis, a, b in ((0, (bx, by), (bx + 1, by)), (1, (bx, by), (bx, by + 1)),
+                               (0, (bx - 1, by), (bx, by)), (1, (bx, by - 1), (bx, by))):
+                if a in m["built"] and b in m["built"]:
+                    self._border(m, axis, *a)
+                    touched |= {a, b}
+        for k in touched:
+            self._block(m, k)
+        parts = [(d["rows"], d["cols"], d["vals"]) for d in m["intra"].values()] + list(m["inter"].values())
+        rows, cols, vals = (np.concatenate([p[i] for p in parts]) for i in range(3))
+        off_diag = rows != cols
+        n = self.nb[0] * self.nb[1] * 4 * K
+        m["graph"] = csr_matrix((vals[off_diag], (rows[off_diag], cols[off_diag])), shape=(n, n))
+
+    def _flush(self) -> None:
+        for m in self._mode:
+            m["todo"] |= self._pending
+        self._pending = set()
+
+    # ------------------------------------------------------------------ passe 1
+    def plan(self, start, carrying: bool) -> None:
+        self.carrying = bool(carrying)
+        self.stats["plans"] += 1
+        if self.stats["plans"] % REFRESH_PLANS == 0:
+            self._flush()
+        sx, sy = self.cell(start)
+        self._start = np.asarray(start, float)
+        kx = np.flatnonzero(self.known.any(1))
+        ky = np.flatnonzero(self.known.any(0))
+        if len(kx) == 0:
+            kx, ky = np.array((sx,)), np.array((sy,))
+        x0, x1 = max(min(kx[0], sx) // B - 1, 0), min(max(kx[-1], sx) // B + 2, self.nb[0])
+        y0, y1 = max(min(ky[0], sy) // B - 1, 0), min(max(ky[-1], sy) // B + 2, self.nb[1])
+        m = self._mode[self.carrying]
+        self._refresh(m, {(bx, by) for bx in range(int(x0), int(x1)) for by in range(int(y0), int(y1))})
+        self._m = m
+        # le drone : un nœud de plus (une ligne ajoutée au graphe), relié aux points de passage de son bloc
+        self._sb = (sx // B, sy // B)
+        self._sc = (sx % B) * B + sy % B
+        blk = m["intra"][self._sb]
+        G = _NEIGH[0]
+        G.data = blk["data"]
+        self._sd, self._sp = dijkstra(G, indices=self._sc, return_predecessors=True)
+        S = m["graph"]
+        n = S.shape[0]
+        p = len(blk["ids"])
+        full = csr_matrix((np.concatenate((S.data, self._sd[blk["cells"]])),
+                           np.concatenate((S.indices, blk["ids"].astype(S.indices.dtype))),
+                           np.concatenate((S.indptr, [S.indptr[-1] + p]))), shape=(n + 1, n + 1))
+        self.n = n
+        self.g, self.gpred = dijkstra(full, indices=n, return_predecessors=True)
+        self._fields: dict = {}
+
+    def _field(self, k):
+        """Coût du drone à chaque case du bloc k, et par quel point de passage (-1 : directement)."""
+        f = self._fields.get(k)
+        if f is None:
+            blk = self._m["intra"].get(k)
+            d, via = np.full(B * B, np.inf), np.full(B * B, -1)
+            if blk is not None and len(blk["cells"]):
+                tot = self.g[blk["ids"], None] + blk["dist"]
+                via = np.argmin(tot, 0)
+                d = tot[via, np.arange(B * B)]
+            if k == self._sb:
+                direct = self._sd <= d
+                d = np.where(direct, self._sd, d)
+                via = np.where(direct, -1, via)
+            f = self._fields[k] = (d, via)
+        return f
+
+    def _costs(self, ix, iy):
+        out = np.full(len(ix), np.inf)
+        bx, by = ix // B, iy // B
+        code = bx * self.nb[1] + by
+        for c in np.unique(code):
+            sel = code == c
+            d, _ = self._field((int(c) // self.nb[1], int(c) % self.nb[1]))
+            out[sel] = d[(ix[sel] % B) * B + iy[sel] % B]
+        return out
+
+    # ------------------------------------------------------------------ cibles
+    def nearest_reachable(self, target, radius: float = 60.0):
+        """Case libre la plus proche de `target` (qui peut être dans un obstacle). -> (coût, case) ou None."""
+        tx, ty = self.cell(target)
+        r = int(radius / CELL)
+        X, Y = np.mgrid[max(tx - r, 0):min(tx + r + 1, self.n6[0]), max(ty - r, 0):min(ty + r + 1, self.n6[1])]
+        free = ~self.occ[X, Y]
+        X, Y = X[free], Y[free]
+        if len(X) == 0:
+            return None
+        D = self._costs(X, Y)
+        score = D + 4.0 * np.hypot(X - tx, Y - ty)
+        i = int(np.argmin(score))
+        return (float(D[i]), (int(X[i]), int(Y[i]))) if np.isfinite(D[i]) else None
+
+    def frontiers(self, min_cells: int = 6):
+        """Frontières (libre connu au bord de l'inconnu) : [(coût, point)] par coût croissant."""
+        kx, ky = np.flatnonzero(self.known.any(1)), np.flatnonzero(self.known.any(0))
+        if len(kx) == 0:
+            return []
+        x0, y0 = max(kx[0] - 1, 0), max(ky[0] - 1, 0)
+        s = (slice(x0, kx[-1] + 2), slice(y0, ky[-1] + 2))
+        free = self.known[s] & ~self.occ[s] & (self.clear[s] >= BODY)
+        unk = cv2.dilate((~self.known[s]).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        n, lab = cv2.connectedComponents((free & unk).astype(np.uint8), connectivity=8)
+        if n <= 1:
+            return []
+        ix, iy = np.nonzero(lab)
+        k = lab[ix, iy]
+        ix, iy = ix + x0, iy + y0
+        d = self._costs(ix, iy)
+        order = np.lexsort((d, k))                     # par frontière, la case la moins chère d'abord
+        first = order[np.r_[True, k[order][1:] != k[order][:-1]]]
+        size = np.bincount(k, minlength=n)
+        keep = first[(size[k[first]] >= min_cells) & np.isfinite(d[first])]
+        keep = keep[np.argsort(d[keep])]
+        return [(float(d[i]), self.center(ix[i], iy[i])) for i in keep]
+
+    # ------------------------------------------------------------------ route
+    def coarse_cells(self, goal):
+        """Cases 6 px de la route de la passe 1, du drone à `goal`."""
+        def local(blk_key, c):
+            return blk_key[0] * B + c // B, blk_key[1] * B + c % B
+
+        def walk(pred, key, c, out):            # remonte les prédécesseurs d'un bloc, de c vers sa source
+            while c >= 0:
+                out.append(local(key, c))
+                c = int(pred[c])
+
+        k = (goal[0] // B, goal[1] // B)
+        c = (goal[0] % B) * B + goal[1] % B
+        _, via = self._field(k)
+        out: list = []                          # à l'envers
+        if via[c] < 0:
+            walk(self._sp, k, c, out)
+            return out[::-1]
+        intra = self._m["intra"]
+
+        def where(node):                        # nœud -> (bloc, rang dans le bloc)
+            b = node // (4 * K)
+            key = (b // self.nb[1], b % self.nb[1])
+            return key, int(np.flatnonzero(intra[key]["ids"] == node)[0])
+
+        walk(intra[k]["pred"][via[c]], k, c, out)
+        node = int(intra[k]["ids"][via[c]])
+        while True:
+            prev = int(self.gpred[node])
+            if prev < 0:
+                break
+            key, i = where(node)
+            cell = int(intra[key]["cells"][i])
+            if prev == self.n:
+                walk(self._sp, key, cell, out)
+                break
+            pk, pi = where(prev)
+            if pk == key:                       # traversée du bloc : de `cell` vers le point d'avant
+                walk(intra[key]["pred"][pi], key, cell, out)
+            else:
+                out.append(local(key, cell))
+            node = prev
+        return out[::-1]
+
+    def path(self, goal):
+        """Route (points monde) du drone à la case `goal` : début en 3 px (passe 2), le reste en 6 px."""
+        cells = np.array(self.coarse_cells(goal))
+        if self._pending and self.occ[cells[3:, 0], cells[3:, 1]].any():     # mur neuf sur la route
+            self._flush()
+            self.stats["forces"] = self.stats.get("forces", 0) + 1
+            self.plan(self._start, self.carrying)
+            cells = np.array(self.coarse_cells(goal))
+        pts = self.center(cells[:, 0], cells[:, 1])
+        length = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))))
+        cut = int(np.searchsorted(length, FINE_LEN, "right"))
+        out = self._fine(pts[:cut])
+        if cut < len(pts):                  # au-delà : un sommet tous les 48 px, il sera affiné en s'approchant
+            out = np.concatenate((out, pts[cut:-1:8], pts[-1:]))
+        return out
+
+    def _fine(self, pts):
+        """Passe 2 : Dijkstra 3 px dans la bande autour de `pts` (points monde de la passe 1)."""
+        res = CELL / 2
+        if len(pts) < 2:
+            return pts
+        pad = BAND + 24.0
+        lo = np.maximum(((pts.min(0) - pad - self.origin) / res).astype(int), 0)
+        hi = np.minimum(((pts.max(0) + pad - self.origin) / res).astype(int) + 1, np.array(self.L.shape))
+        L = self.L[lo[0]:hi[0], lo[1]:hi[1]]
+        org = self.origin + lo * res
+        occ = L > self.lo_occ
+        clear = np.minimum(cv2.distanceTransform((~occ).astype(np.uint8), cv2.DIST_L2, 5), 1e3) * res
+        mask = np.zeros(L.shape, np.uint8)
+        q = ((pts - org) / res).astype(np.int32)[:, ::-1]                  # (colonne = iy, ligne = ix)
+        cv2.polylines(mask, [q.reshape(-1, 1, 2)], False, 1, thickness=max(int(2 * BAND / res), 1))
+        n = int(mask.sum())
+        ids = np.full(L.shape, -1, np.int32)
+        sel = mask > 0
+        ids[sel] = np.arange(n)
+        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying)
+        Wd, Hd = L.shape
+        rows, cols, vals = [], [], []
+        for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+            sa = (slice(0, Wd - dx), slice(max(-dy, 0), Hd - max(dy, 0)))
+            sb = (slice(dx, Wd), slice(max(dy, 0), Hd - max(-dy, 0)))
+            a, b = ids[sa], ids[sb]
+            ok = (a >= 0) & (b >= 0)
+            w = 0.25 * math.hypot(dx, dy) * (cost[sa][ok] + cost[sb][ok])      # 0,5 (case) x 0,5 (moyenne)
+            rows += [a[ok], b[ok]]
+            cols += [b[ok], a[ok]]
+            vals += [w, w]
+        G = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+        cx, cy = np.nonzero(sel)
+
+        def snap(p):                              # case de la bande la plus proche
+            u = (p - org) / res - 0.5
+            i = int(np.argmin((cx - u[0]) ** 2 + (cy - u[1]) ** 2 + 1e4 * occ[cx, cy]))
+            return i
+
+        s, t = snap(self._start), snap(pts[-1])
+        _, pred = dijkstra(G, indices=s, return_predecessors=True)
+        k, chain = t, []
+        while k >= 0:
+            chain.append(k)
+            k = int(pred[k])
+        if chain[-1] != s:
+            return pts
+        chain.reverse()
+        cells = np.stack((cx[chain], cy[chain]), 1)
+        return _smooth(org + (cells + 0.5) * res, cells, clear, org, res)
+
+
+def _smooth(pts, cells, clear, origin, res):
+    """Segments droits tant que la ligne reste aussi dégagée que la route qu'elle remplace.
+
+    Depuis chaque sommet, on cherche le plus loin visible en doublant le saut puis par dichotomie : peu d'essais."""
+    room = np.minimum(clear[cells[:, 0], cells[:, 1]], BODY + 8.0)
+    hx, hy = clear.shape[0] - 1, clear.shape[1] - 1
+    ox, oy = float(origin[0]), float(origin[1])
+
+    def visible(i, j):
+        ax, ay, bx, by = (pts[i, 0] - ox) / res, (pts[i, 1] - oy) / res, (pts[j, 0] - ox) / res, (pts[j, 1] - oy) / res
+        m = int(max(abs(bx - ax), abs(by - ay))) + 2
+        t = np.arange(m) / (m - 1)
+        x = np.minimum(np.maximum((ax + (bx - ax) * t).astype(np.intp), 0), hx)
+        y = np.minimum(np.maximum((ay + (by - ay) * t).astype(np.intp), 0), hy)
+        return clear[x, y].min() >= room[i + 1:j + 1].min() - 0.1
+
+    out, i, last = [pts[0]], 0, len(pts) - 1
+    while i < last:
+        good, step, bad = i + 1, 4, None
+        while good < last:
+            k = min(i + step, last)
+            if k > good:
+                if not visible(i, k):
+                    bad = k
+                    break
+                good = k
+            step *= 2
+        while bad is not None and bad - good > 2:
+            k = (good + bad) // 2
+            if visible(i, k):
+                good = k
+            else:
+                bad = k
+        out.append(pts[good])
+        i = good
+    return np.array(out)
