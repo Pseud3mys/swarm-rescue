@@ -48,6 +48,10 @@ class Partie:
                                                             # suit la version gver la plus récente qu'il connaît
         self.dest = {}                                      # relais topo (rt) : drone -> case de dépose du blessé qu'il va prendre
         self.ustable = {}                                   # relais topo (finir) : groupe -> (cases inconnues, depuis quand)
+        self.msgcells = {}                                  # salles (V10) : drone -> cases de la branche finie (message)
+        self.deposes = set()                                # salles (V10) : blessés posés à un croisement
+        self.culog = []                                     # logcu : (pas, fin prévue des inconnus, cases inconnues)
+        self.salle_explo = {}                               # salles (V10) : drone -> salle de sa dernière cible d'exploration
         self.msg = {}                                       # rmsg : blessé posé -> cases de la branche finie d'où il vient
         self.last = [[(0, self.starts[j], "IDLE", self.starts[j], None) for j in range(nd)] for _ in range(nd)]
         self.taken, self.found, self.saved = {}, {}, {}
@@ -215,7 +219,12 @@ class Partie:
             if st[i] == "GOTO_WOUNDED" and pos[i] == tgt[i]:
                 q = q_of[i]
                 if q in self.taken or self.W[q] != tgt[i]:      # pris, ou plus là (déplacé par un relais que j'ignore)
-                    self.gone[i, q], st[i], q_of[i], self.busy[i] = True, "IDLE", None, t + DT
+                    # « disparu » seulement si je le croyais ici : si j'ai appris entre-temps qu'il a été posé ailleurs
+                    # (wpos), je le savais déjà ; le marquer disparu l'effaçait pour tout le groupe (2026-12-09 : F02 g2
+                    # et F03 g1 en radio 250, un blessé posé jamais repris, tous les drones libres jusqu'à la limite)
+                    if q in self.taken or self.wpos[i, q] == tgt[i]:
+                        self.gone[i, q] = True
+                    st[i], q_of[i], self.busy[i] = "IDLE", None, t + DT
                     self.dest.pop(i, None)
                 else:
                     a = self.aff_cur[i]
@@ -253,9 +262,10 @@ class Partie:
         """Relais topo (rt) : le porteur pose le blessé au croisement (sa cible) ; le blessé redevient libre, connu là par
         le porteur (version gver suivante : son groupe l'apprend au prochain échange, les autres au contact)."""
         t, q, c = self.t, self.q_of[i], self.pos[i]
+        self.deposes.add(q)
         if self.p.get("rmsg"):                              # le blessé laissé dit « la branche d'où je viens est finie »
             from .relais import message
-            m = message(self, i, self.W[q], c)
+            m = self.msgcells.pop(i) if i in self.msgcells else message(self, i, self.W[q], c)
             if m is not None and len(m):
                 self.msg[q] = m
                 self.stats["relais topo : messages posés"] += 1
@@ -317,11 +327,21 @@ class Partie:
 
     def enregistrer(self, A):
         ar, i_dead = self.ar, self.dead
+        # blessés pour le dessin : W = case vraie (déplacée par les déposes) ; crus = {q: {case: nb de drones}} ce que
+        # chaque drone vivant croit libre (stat 2, pas « disparu »), à la place qu'il croit (wpos)
+        crus = {}
+        for i in range(self.nd):
+            if i in i_dead:
+                continue
+            for q in np.flatnonzero((self.stat[i] == 2) & ~self.gone[i]):
+                c = int(self.wpos[i, q])
+                crus.setdefault(int(q), {})[c] = crus.get(int(q), {}).get(c, 0) + 1
         self.rec.append(dict(t=self.t, pos=list(self.pos), kind=list(self.st), tgt=list(self.tgt), A=A.copy(),
                              world=np.packbits(self.world), own=np.packbits(self.seen.sum(0) == 1),
                              path=[path(ar, self.pos[i], self.st[i], self.tgt[i]) if i not in i_dead else
                                    np.array([ar.px[self.pos[i]]]) for i in range(self.nd)],
-                             found=set(self.found), taken=set(self.taken), saved=len(self.saved)))
+                             found=set(self.found), taken=set(self.taken), saved=len(self.saved),
+                             W=list(self.W), crus=crus))
 
     def temps_blesses(self):
         """{blessé : (découverte, latence, attente, aller, retour)} pour les blessés sauvés (en pas)."""

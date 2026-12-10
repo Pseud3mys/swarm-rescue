@@ -187,6 +187,11 @@ def explorer(P, g, vu=None):
         def eloigne(i, b):
             col = np.delete(D[:, b], gi[i])
             return coh * max(0.0, float(col.min()) - 0.8 * P.rng)
+    fpb = float(p.get("fpb", 0.0))
+    lab = None
+    if fpb > 0 and p.get("salles"):
+        from .salles import salles
+        lab = salles(ar)["lab"]
     C = np.full((len(cand), len(F) + len(cand)), np.inf)
     for a, i in enumerate(cand):
         for b, (c, x) in enumerate(F):
@@ -213,6 +218,8 @@ def explorer(P, g, vu=None):
                     C[a, b] -= p["pb"]
                 if eloigne is not None:
                     C[a, b] += eloigne(i, b)
+                if lab is not None and lab[c] >= 0 and lab[c] == lab[pos[i]]:   # V10 : finir sa salle avant d'en sortir
+                    C[a, b] -= fpb
         C[a, len(F) + a] = p["xc"]                      # ne pas explorer
     C[~np.isfinite(C)] = 1e12
     rows, cols = linear_sum_assignment(C)

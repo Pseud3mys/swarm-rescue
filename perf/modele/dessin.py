@@ -10,6 +10,38 @@ import modele  # noqa: F401
 from reference import RES, marks
 
 
+JAUNE, ORANGE, GRIS = (0, 200, 255), (0, 110, 245), (170, 170, 170)
+
+
+def blesses(img, ar, f):
+    """Blessés libres à leur VRAIE place (déplacés par les déposes des relais) : jaune si au moins 2 drones vivants le
+    savent là, orange si un seul, gris si personne. En pâle, là où des drones le croient encore et où il n'est plus
+    (déposé ailleurs, ou déjà pris) ; le nombre de ces drones à côté s'ils sont plusieurs. Images du modèle oracle
+    (sans W ni crus) : tout est su de tous."""
+    W0 = [c for _, c, _ in ar.wounded]
+    W, crus = f.get("W", W0), f.get("crus")
+    px = lambda q, c: ((int(ar.wounded[q][2][0] + ar.off[0]), int(ar.off[1] - ar.wounded[q][2][1])) if c == W0[q]
+                       else tuple(int(x) for x in ar.px[c]))
+    col = lambda n: JAUNE if n >= 2 else ORANGE if n == 1 else GRIS
+    pale = img.copy()
+    for q, cs in (crus or {}).items():
+        for c, n in cs.items():
+            if q in f["taken"] or c != W[q]:
+                o = px(q, c)
+                cv2.circle(pale, o, 9, col(n), -1, cv2.LINE_AA)
+                cv2.circle(pale, o, 9, (0, 0, 0), 1, cv2.LINE_AA)
+                if n > 1:
+                    cv2.putText(pale, str(n), (o[0] + 10, o[1] + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+    cv2.addWeighted(pale, 0.35, img, 0.65, 0, dst=img)
+    for q in range(len(W)):
+        if q in f["taken"]:
+            continue
+        n = (crus or {}).get(q, {}).get(W[q], 0) if crus is not None else (2 if q in f["found"] else 0)
+        o = px(q, W[q])
+        cv2.circle(img, o, 9, col(n), -1, cv2.LINE_AA)
+        cv2.circle(img, o, 9, (0, 0, 0), 1, cv2.LINE_AA)
+
+
 def video(ar, rec, r, out, title):
     """Vidéo : mêmes couleurs et lettres de mission que le debug (debug_view._ROLE via replay_bb)."""
     from replay_bb import DEAD, ROLE, text
@@ -33,11 +65,7 @@ def video(ar, rec, r, out, title):
         if ar.kill:
             x, y = ar.kill[0] + ar.off[0], ar.off[1] - ar.kill[1]
             text(img, "zone mortelle", (int(x) - 50, int(y)), (0, 0, 220))
-        for q, (_, c, xy) in enumerate(ar.wounded):
-            if q not in f["taken"]:
-                o = (int(xy[0] + ar.off[0]), int(ar.off[1] - xy[1]))
-                cv2.circle(img, o, 9, (0, 200, 255) if q in f["found"] else (170, 170, 170), -1)
-                cv2.circle(img, o, 9, (0, 0, 0), 1)
+        blesses(img, ar, f)
         P = [tuple(int(x) for x in ar.px[c]) for c in f["pos"]]
         for i in range(len(f["pos"])):
             for j in range(i):
@@ -56,7 +84,7 @@ def video(ar, rec, r, out, title):
                 continue
             letter, col, _ = role(f["kind"][i])
             cv2.circle(img, P[i], 12, col, -1, cv2.LINE_AA)
-            if f["kind"][i] == "CARRY":
+            if f["kind"][i] in ("CARRY", "PORTE"):
                 cv2.circle(img, P[i], 5, (0, 255, 255), -1)
             text(img, f"{i}{letter}", (P[i][0] + 12, P[i][1] - 8), col, 0.55)
         pan = np.full((H + top, W + side, 3), 245, np.uint8)
@@ -72,8 +100,11 @@ def video(ar, rec, r, out, title):
             text(pan, f"{i} {letter} {lab}"[:34], (W + 10, y), col, 0.5)
             y += 22
         y += 10
-        for s, c in (("gris : jamais vu", (120, 120, 120)), ("creme : vu par un seul drone", (60, 140, 190)), ("jaune : blesse trouve", (0, 150, 200)),
-                     ("rond gris : pas encore trouve", (130, 130, 130)), ("vert : lien radio", (60, 150, 60)), ("trait : chemin, croix : cible", (0, 0, 0))):
+        for s, c in (("gris : jamais vu", (120, 120, 120)), ("creme : vu par un seul drone", (60, 140, 190)),
+                     ("rond jaune : blesse su de 2 drones +", (0, 150, 200)), ("rond orange : su d'un seul drone", ORANGE),
+                     ("rond gris : personne ne le sait la", (130, 130, 130)),
+                     ("pale : cru la, n'y est plus (n = drones)", (90, 90, 90)),
+                     ("vert : lien radio", (60, 150, 60)), ("trait : chemin, croix : cible", (0, 0, 0))):
             text(pan, s, (W + 10, y), c, 0.45)
             y += 20
         pan = even(pan)

@@ -78,6 +78,24 @@ def message(P, i, c0, T):
     return np.flatnonzero(branche(ar, a) & P.seen[i])
 
 
+def divergence(ar, c, F, tol=16.0):
+    """rdiv=1 (2026-12-10) : où la route du blessé vers la base (ar.bpred) quitte la route vers la frontière la plus
+    proche de lui (celle où ira sans doute le drone qui sort de la branche). Le porter jusque-là ne coûte rien de plus
+    au porteur. None : pas de frontière."""
+    from .monde import field
+    if not F:
+        return None
+    f = min((f for f, _ in F), key=lambda f: dist(ar, c, f))
+    D = field(ar, f)[0]
+    a, last = int(c), int(c)
+    while a >= 0:
+        if D[c] - D[a] < (ar.bdist[c] - ar.bdist[a]) - tol:   # a n'est plus sur ma route vers la frontière
+            break
+        last = a
+        a = int(ar.bpred[a])
+    return last
+
+
 def croisement(ar, c, pasfini):
     """Premier ancêtre de c (c compris) dont la branche n'est pas finie ; None : branche finie jusqu'à la base."""
     a = int(c)
@@ -96,15 +114,19 @@ def relais(P, g, pred=None):
     U = int((ar.reach & ~seen).sum())
     F = frontieres(ar, seen, int(p.get("fmin", 0)))
     finir = bool(p.get("finir"))
+    # ronds vus au lidar, pas encore confirmés (même liste que exploration.taches)
+    R = [P.W[q] for q in range(P.nw) if P.stat[i0, q] == 1 and not P.gone[i0, q] and q not in P.taken]
     if finir:
         # finir=1 (demande de l'utilisateur, 2026-12-09 : « ils doivent finir les pièces avant d'en sortir ») : fini =
-        # plus aucune frontière. Le seuil U < 30 laissait un coin de 15 cases avec un blessé dedans (F02, blessé 13).
-        # Garde-fou (hypothèse) : U < 30 sans changement depuis 300 pas = poche que personne ne peut voir.
+        # plus aucune frontière ET plus aucun rond à confirmer. Le seuil U < 30 laissait un coin de 15 cases avec un
+        # blessé dedans (F02 g0, blessé 13) ; sans les ronds, l'explorateur qui allait confirmer un blessé vu au lidar
+        # était pris pour le transport à 169 px de lui (F02 g2 radio inf, blessé 5 : trouvé 3595 au lieu de 1420).
+        # Garde-fou (hypothèse) : U < 30 et mêmes ronds depuis 300 pas = poche que personne ne peut voir.
         u0, t0 = P.ustable.get(i0, (None, t))
-        if u0 != U:
-            P.ustable[i0] = (U, t)
+        if u0 != (U, len(R)):
+            P.ustable[i0] = ((U, len(R)), t)
             t0 = t
-        fin = not F or (U < 30 and t - t0 > 300)
+        fin = (not F and not R) or (U < 30 and t - t0 > 300)
     else:
         fin = U < 30 or not F
     if fin:                                               # tout est exploré (pour ce groupe) : à la base
@@ -112,6 +134,7 @@ def relais(P, g, pred=None):
             if st[i] == "PORTE":
                 st[i] = "CARRY"
             P.dest.pop(i, None)
+            P.msgcells.pop(i, None)
         P.stats["relais topo : décisions en phase finale"] += 1
         transport(P, g, pred)
         return
@@ -129,14 +152,21 @@ def relais(P, g, pred=None):
         T = croisement(ar, c, pasfini)
         if T is None:                                       # sa branche est finie jusqu'à la base
             jobs.append((q, c, None))
-        elif T != c and dist(ar, c, T) >= p.get("rmin", 100.0):
-            jobs.append((q, c, T))
+            continue
+        T0 = T
+        if p.get("rdiv"):                                   # plus loin vers la base si c'est sur la route du porteur
+            d = divergence(ar, c, F)
+            if d is not None and ar.bdist[d] < ar.bdist[T]:
+                T = d
+                P.stats["relais topo : dépose avancée (routes qui se séparent)"] += 1
+        if T != c and dist(ar, c, T) >= p.get("rmin", 100.0):
+            jobs.append((q, c, T if T == T0 else (T, T0)))
     en_cours = sum(1 for i in g if st[i] in ("GOTO_WOUNDED", "PORTE"))
     place = int(p.get("rmax", 99)) - en_cours
     cand = [i for i in g if st[i] in ("EXPLORE", "IDLE", "RELAY") and P.busy[i] <= t]
     if finir:                                               # un explorateur dans une pièce pas finie la finit d'abord
         rf = float(p.get("rfin", 300.0))
-        cand = [i for i in cand if st[i] != "EXPLORE" or all(dist(ar, pos[i], f) > rf for f, _ in F)]
+        cand = [i for i in cand if st[i] != "EXPLORE" or all(dist(ar, pos[i], f) > rf for f in [f for f, _ in F] + R)]
     rprox = float(p.get("rprox", 0.0))
     while jobs and cand and place > 0:                      # le plus proche d'abord (glouton)
         d, k, i = min((dist(ar, pos[i], c), k, i) for k, (_, c, _) in enumerate(jobs) for i in cand)
@@ -150,6 +180,13 @@ def relais(P, g, pred=None):
             P.dest.pop(i, None)
             P.stats["relais topo : vers la base"] += 1
         else:
+            P.msgcells.pop(i, None)
+            if isinstance(T, tuple):                      # rdiv : dépose avancée ; le message garde la branche finie
+                T, T0 = T                                   # (celle sous le croisement d'origine), pas plus
+                if p.get("rmsg"):
+                    m = message(P, i, c, T0)
+                    if m is not None:
+                        P.msgcells[i] = m
             P.dest[i] = T
             P.stats["relais topo : vers un croisement"] += 1
 

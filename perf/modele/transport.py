@@ -32,14 +32,39 @@ def chemin_critique(P, g):
     U = int(unk.sum())
     E = sum(1 for i in g if P.st[i] == "EXPLORE") + sum(
         1 for j in range(P.nd) if j not in g and j not in P.dead and P.last[i0][j][2] == "EXPLORE" and t - P.last[i0][j][0] < 600)
+    if p.get("salles") and U > 0:
+        # V10 : un drone libre est un explorateur possible tant qu'il reste de l'inconnu (sinon chaque drone qui revient
+        # de la base reprend un blessé sans coût et personne ne retourne explorer : F02 g0, 1657 cases laissées de 1500
+        # à 2750 ; V8 a le même défaut, 880 cases de 2000 à 2500)
+        E += sum(1 for i in g if P.st[i] in ("IDLE", "RELAY", "GOTO_WOUNDED") and i not in P.dest)
     E = max(E, 1)
-    if U < 30:
+    if U < 30 and not p.get("salles"):                  # V10 : l'exploration n'est finie que salles fermées
         return None, E
     r = (P.nn[g].sum() + p["r0"] * p["rw"]) / (P.ne[g].sum() + p["rw"])
     bd = ar.bdist[unk]
     bd = bd[np.isfinite(bd)]
     ret = (float(np.quantile(bd, p["lq"])) / P.v2 + HAND) if len(bd) else 0.0
-    return t + U / (r * E) + ret, E
+    explo = U / (r * E)
+    if p.get("salles"):
+        # V10 (2026-12-09) : U / (r E) supposait l'inconnu à portée ; mesuré sur F02 g0, 1657 cases restantes donnaient
+        # ~50 pas alors qu'elles étaient dans des poches lointaines (exploration arrêtée 1250 pas, dernier trouvé 3040).
+        # Chaque salle pas finie demande au moins : trajet du drone le plus proche jusqu'à son inconnu + ses cases / r.
+        from .salles import salles
+        lab = salles(ar)["lab"]
+        ids = lab[unk & (lab >= 0)]
+        P._reps = []
+        if len(ids):
+            n = np.bincount(ids)
+            for rr in np.flatnonzero(n):
+                cs = np.flatnonzero(unk & (lab == rr))
+                rep = int(cs[np.argmin(ar.bdist[cs])])  # l'inconnu de la salle le plus près de la base (son entrée)
+                P._reps.append(rep)
+                trajet = min(dist(ar, P.pos[i], rep) for i in g) / P.v0
+                explo = max(explo, trajet + n[rr] / r)
+    cu = t + explo + ret
+    if p.get("logcu"):
+        P.culog.append((t, cu, U, t + explo, len(g)))
+    return cu, E
 
 
 def ordonnancer(P, M, jobs, cu=None, E=1, interdit=(), nreal=None, W=None):
@@ -178,24 +203,26 @@ def absents(P, g, pred):
     return out
 
 
-def transport(P, g, pred=None):
+def transport(P, g, pred=None, ok=None, garder=()):
+    """ok : blessés que le transport peut prendre (défaut : tous) ; garder : drones qu'il ne touche pas (V10, salles.py)."""
     ar, p, st, t = P.ar, P.p, P.st, P.t
     i0 = g[0]
     away = [P.last[i0][j] for j in range(P.nd) if j not in g]
     claimed = {a[4] for a in away if a[2] in ("GOTO_WOUNDED", "CARRY", "PORTE") and t - a[0] < 1000}
-    claimed |= {P.q_of[i] for i in g if st[i] in ("CARRY", "PORTE")}
+    claimed |= {P.q_of[i] for i in g if st[i] in ("CARRY", "PORTE") or i in garder}
     Wg = P.wpos[i0]                                     # où le groupe croit les blessés
-    jobs = [q for q in range(P.nw) if P.stat[i0, q] == 2 and not P.gone[i0, q] and q not in claimed]
+    jobs = [q for q in range(P.nw) if P.stat[i0, q] == 2 and not P.gone[i0, q] and q not in claimed
+            and (ok is None or q in ok)]
     if not jobs:
         for i in g:
-            if st[i] == "GOTO_WOUNDED":
+            if st[i] == "GOTO_WOUNDED" and i not in garder:
                 st[i], P.q_of[i] = "IDLE", None
         return
     tb = bool(p.get("tb"))
     cu, E = chemin_critique(P, g) if tb else (None, 1)
     M = []
     for i in g:
-        if st[i] == "NAVETTE":
+        if st[i] == "NAVETTE" or i in garder:
             continue
         if st[i] == "CARRY":
             M.append((i, max(P.busy[i], t) + float(ar.bdist[P.pos[i]]) / P.v2 + HAND, None, 0.0, None, None, None))
@@ -203,6 +230,9 @@ def transport(P, g, pred=None):
             ex = st[i] == "EXPLORE"
             pen = p["opp"] * float(ar.bdist[P.tgt[i]]) / P.v0 if ex and not tb else 0.0
             back = float(ar.bdist[P.tgt[i]]) / P.v0 if ex else None
+            if back is None and cu is not None and p.get("salles") and getattr(P, "_reps", None):
+                # V10 : drone libre = explorateur possible ; le prendre retarde l'exploration (retour vers l'inconnu)
+                back = min(float(ar.bdist[c]) for c in P._reps) / P.v0
             M.append((i, max(P.busy[i], t), P.pos[i], pen, P.q_of[i] if st[i] == "GOTO_WOUNDED" else None, back, None))
     if not M:
         return
