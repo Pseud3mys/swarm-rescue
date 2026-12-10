@@ -33,6 +33,8 @@ from .scanmatch import match, scan_points, search
 from .schema import Pose
 from .submap import SubmapSet
 from .tracks import Tracker
+from .map_events import MapEvents
+from .slam_comm import SlamComm, _used_box
 
 
 @dataclass
@@ -48,7 +50,7 @@ class Frame:
     last_cmd: tuple                     # (avant, latéral, rotation) envoyée au pas précédent
 
 
-class Slam:
+class Slam(MapEvents, SlamComm):
     def __init__(self, size_area, params: Optional[Params] = None):
         self.p = p = params or Params()
         self.size = size_area
@@ -98,6 +100,9 @@ class Slam:
         self._pub_ver: dict = {}            # sid -> version de grille publiée (("fin",) : finie, publiée)
         self._last_active_pub = -10 ** 9
         self._last_pose_pub = -10 ** 9
+        # passages ouverts (portes) : âge des murs de la carte rendue, traversées par les rayons, événements
+        self._age = self._crossed = self._reported = None
+        self.openings: list = []            # (pas, milieu monde, longueur px)
 
     # ------------------------------------------------------------------ un pas
     def _lap(self, name, t):
@@ -178,8 +183,11 @@ class Slam:
         else:
             g = loc
         self.traj.append((f.t, *g))
-        if p.global_insert and f.lidar is not None and self._last_ins is not None and self._last_ins[0] == f.t:
-            self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
+        if f.lidar is not None and self._last_ins is not None and self._last_ins[0] == f.t:
+            if p.global_insert:
+                self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
+            self._cross_walls(f.t, g, f.lidar, f.angles, hide)
+            tl = self._lap("portes", tl)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
 
@@ -325,50 +333,6 @@ class Slam:
                 out[t] = compose(nd.x, relative(nd.local, (x, y, th)))
         return out
 
-    def _watch_openings(self, L) -> None:
-        """Passage ouvert : des cases de mur établies (au-dessus de `open_solid` depuis `open_age` dessins) vues
-        franchement libres. Chaque groupe d'au moins `open_min_px` de long donne un événement (pas, centre monde,
-        longueur px) dans `openings`. Les fentes d'une grille (18 px) n'en sont pas."""
-        p = self.p
-        black = L > p.open_solid
-        if getattr(self, "_age", None) is None:
-            self._age = np.zeros(L.shape, np.uint16)
-            self.openings: list = []
-        opened = (self._age >= p.open_age) & (L < p.open_free)
-        np.add(self._age, 1, out=self._age, where=black & (self._age < 60000))
-        self._age[~black] = 0
-        if opened.any():
-            n, lab, st, cen = cv2.connectedComponentsWithStats(opened.view(np.uint8), connectivity=8)
-            t = self.traj[-1][0] if self.traj else 0
-            for k in range(1, n):
-                size = max(st[k, cv2.CC_STAT_WIDTH], st[k, cv2.CC_STAT_HEIGHT]) * p.res
-                if size >= p.open_min_px:
-                    c = self.grid.origin + (cen[k][::-1] + 0.5) * p.res      # (colonne, ligne) = (iy, ix)
-                    self.openings.append((t, c, float(size)))
-
-    def _hide_bodies(self, L) -> list:
-        """Efface de la carte rendue (pas des sous-cartes) les cases noires sous un corps suivi : ses points ont pu être
-        inscrits avant qu'il soit reconnu (vu de loin, collé à un mur). -> boîtes à redessiner (avant et maintenant)."""
-        p, o, r = self.p, self.grid.origin, self.p.res
-        W, H = L.shape
-        boxes, now = [], []
-        t = self.traj[-1][0] if self.traj else 0
-        for q in self.tracker.bodies():
-            c = q.at(t)
-            rad = p.drone_hide_px if q.kind == 3 else p.wounded_hide_px
-            lo = np.maximum(np.floor((c - rad - o) / r).astype(int), 0)
-            hi = np.minimum(np.ceil((c + rad - o) / r).astype(int) + 1, (W, H))
-            if (hi <= lo).any():
-                continue
-            gx, gy = np.mgrid[lo[0]:hi[0], lo[1]:hi[1]]
-            inside = ((o[0] + (gx + 0.5) * r - c[0]) ** 2 + (o[1] + (gy + 0.5) * r - c[1]) ** 2) <= rad ** 2
-            sub = L[lo[0]:hi[0], lo[1]:hi[1]]
-            sub[inside & (sub > 0)] = 0.0
-            now.append((int(lo[0]), int(hi[0]), int(lo[1]), int(hi[1])))
-        boxes = [b for b in getattr(self, "_body_boxes", []) + now]
-        self._body_boxes = now
-        return boxes
-
     def _same_place(self, a, b) -> bool:
         """Correction assez proche de celle déjà plaquée pour ne pas replaquer la sous-carte : une fraction de case
         ne change rien d'utile et replaquer partout après chaque optimisation fait des pics de calcul (carte, route)."""
@@ -422,287 +386,6 @@ class Slam:
         self.render_dirty += [d for d in dirty if d is not None]
         self.render_dirty_remote += [d for d in rdirty if d is not None]
         return out
-
-    # ------------------------------------------------------------------ com (étape 4c)
-    def _correction(self, s):
-        a = getattr(s, "node", None)
-        if not self.p.use_graph or a is None:
-            return np.zeros(3)
-        G = self.graph
-        return compose(G.nodes[a].x, inverse(G.nodes[a].local))
-
-    def comm_out(self, t: int, neighbors: bool = False) -> list:
-        """Ce que ce drone publie [(flux, clé, données, octets)] :
-          - chaque sous-carte finie, une fois (compressée, avec sa correction) ;
-          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé, au plus tous les
-            `comm_active_period` pas : deux drones qui se parlent n'ont pas d'écart de carte (même clé : la version
-            suivante remplace la précédente) ;
-          - les corrections qui ont bougé, tous les `comm_pose_period` pas."""
-        p, out = self.p, []
-        active_ok = neighbors and t - self._last_active_pub >= p.comm_active_period
-        if active_ok:
-            self._last_active_pub = t
-        for s in self.submaps.all:
-            v = self._pub_ver.get(s.id)
-            if v == ("fin",) or (not s.finished and (not active_ok or v == s.grid.version)):
-                continue
-            self._pub_ver[s.id] = ("fin",) if s.finished else s.grid.version
-            box = _used_box(s.grid.L)
-            if box is None:
-                continue
-            C = self._correction(s)
-            q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
-            z = zlib.compress(q.tobytes(), 6)
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C))
-            out.append(("carte", ("sub", s.id), data, len(z) + 40))
-            self._pub[s.id] = C
-        if t - self._last_pose_pub >= p.comm_pose_period:
-            self._last_pose_pub = t
-            for s in self.submaps.all:
-                if s.id not in self._pub:
-                    continue
-                C, old = self._correction(s), self._pub[s.id]
-                if math.hypot(C[0] - old[0], C[1] - old[1]) > p.comm_pose_px or \
-                        abs(wrap(C[2] - old[2])) > math.radians(p.comm_pose_deg):
-                    out.append(("petit", ("pose", s.id), tuple(float(v) for v in C), 16))
-                    self._pub[s.id] = C
-        return out
-
-    def comm_in(self, it) -> None:
-        """Donnée reçue (comm_map.Item) : sous-carte ou correction d'un autre drone."""
-        k = (it.origin, it.key[1])
-        if it.key[0] == "sub":
-            origin, box, z, C = it.data
-            r = self.remote.get(k)
-            C = r["C"] if r is not None and r.get("C_rev", -1) > it.rev else np.array(C)
-            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_rev=it.rev)
-            x = self.xreg.get(k)
-            if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
-                self._xq.append(k)
-        elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_rev=-1))
-            if it.rev > r["C_rev"]:
-                r["C"], r["C_rev"] = np.array(it.data, float), it.rev
-
-    # ------------------------------------------------------------------ décalage par drone (étape 4c.3)
-    def _index_offsets(self) -> None:
-        """Décalage mesuré de chaque sous-carte recalée : (son repère local -> mon global) ∘ inverse(sa correction).
-        Rangé par origine et par sid, pour les sous-cartes du même drone qui ne recouvrent rien chez moi."""
-        by = {}
-        for k, x in self.xreg.items():
-            r = self.remote.get(k)
-            if not x["ok"] or r is None or r["C"] is None:
-                continue
-            off = compose(compose(self._correction(self.submaps.all[x["mine"]]), x["z"]), inverse(r["C"]))
-            by.setdefault(k[0], []).append((k[1], off))
-        self._xoff = {}
-        for o, lst in by.items():
-            lst.sort(key=lambda e: e[0])
-            self._xoff[o] = ([e[0] for e in lst], [e[1] for e in lst])
-
-    def remote_placement(self, k):
-        """(C, poids) d'une sous-carte reçue ; C = son repère local -> mon repère global.
-          - recalée sur une des miennes : posée sur elle (elle suit mes propres corrections) ;
-          - sinon : sa correction, plus le décalage de ses voisines recalées du même drone (interpolé entre la
-            précédente et la suivante ; d'un seul côté, celui de la plus proche ; poids réduit si elle est loin) ;
-          - aucune recalée chez ce drone : sa correction seule, poids réduit (`xreg_w_raw`)."""
-        p, r = self.p, self.remote[k]
-        x = self.xreg.get(k)
-        if x is not None and x["ok"]:
-            return compose(self._correction(self.submaps.all[x["mine"]]), x["z"]), p.comm_w
-        e = self._xoff.get(k[0])
-        if e is None:
-            return r["C"], p.comm_w * p.xreg_w_raw
-        sids, offs = e
-        i = int(np.searchsorted(sids, k[1]))
-        if i == 0 or i == len(sids):
-            j = 0 if i == 0 else len(sids) - 1
-            far = abs(sids[j] - k[1]) > p.xreg_far
-            return compose(offs[j], r["C"]), p.comm_w * (p.xreg_w_raw if far else 1.0)
-        a, b = sids[i - 1], sids[i]
-        u = (k[1] - a) / max(b - a, 1)
-        oa, ob = offs[i - 1], offs[i]
-        off = np.array((oa[0] + u * (ob[0] - oa[0]), oa[1] + u * (ob[1] - oa[1]), oa[2] + u * wrap(ob[2] - oa[2])))
-        return compose(off, r["C"]), p.comm_w
-
-    def offset_at(self, origin, pos):
-        """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
-        reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
-        if getattr(self, "_oc_n", -1) != len(self.remote):    # centres des sous-cartes reçues, par origine
-            self._oc_n, self._oc = len(self.remote), {}
-            for k, r in self.remote.items():
-                if r["C"] is None or r["box"] is None:
-                    continue
-                b = r["box"]
-                c = _apply(r["C"], (r["origin"] + 0.5 * self.p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
-                self._oc.setdefault(k[0], ([], []))
-                self._oc[k[0]][0].append(k)
-                self._oc[k[0]][1].append(c)
-        e = self._oc.get(origin)
-        if e is None:
-            return np.zeros(3)
-        cs = np.asarray(e[1])
-        best = e[0][int(np.argmin((cs[:, 0] - pos[0]) ** 2 + (cs[:, 1] - pos[1]) ** 2))]
-        C, _ = self.remote_placement(best)
-        return compose(C, inverse(self.remote[best]["C"]))
-
-    def cross_register(self, n_max: int = 1) -> int:
-        """Recale au plus `n_max` sous-cartes reçues en attente sur celle des miennes qui les recouvre le plus.
-        Comme une fermeture de boucle : recherche par grille autour de la pose donnée par sa correction (et le décalage
-        déjà connu de ce drone), puis Gauss-Newton. Mesure z = son repère local dans mon repère local.
-        Sans recouvrement, elle reste à recaler : réessayée quand elle ou ma carte a grandi."""
-        done, tried, keep = 0, 0, []
-        if self._xq:
-            self._index_offsets()
-        while self._xq and done < n_max and tried < 8 * n_max:
-            k = self._xq.pop(0)
-            tried += 1
-            r = self.remote.get(k)
-            if r is None or r["q"] is None or r["C"] is None:
-                continue
-            x = self.xreg.get(k)
-            if x is not None and x["ok"]:
-                continue
-            if x is not None and len(r["q"]) < 1.3 * x["nq"] and not self._near_new(x):
-                keep.append(k)                               # rien de neuf près d'elle depuis l'échec
-                continue
-            res = self._xreg_one(k, r)
-            done += 1
-            self.stats["xreg_try"] = self.stats.get("xreg_try", 0) + 1
-            if res is None:
-                self.xreg[k] = dict(ok=False, nq=len(r["q"]), n_own=len(self.submaps.all), c=self._xc)
-                keep.append(k)
-                continue
-            self.xreg[k] = dict(ok=True, mine=res[0], z=res[1], score=res[2], T0=res[3])
-            self.stats["xreg_ok"] = self.stats.get("xreg_ok", 0) + 1
-        self._xq += keep
-        return done
-
-    def _near_new(self, x) -> bool:
-        """Une de mes sous-cartes créées depuis l'échec est-elle près de la sienne ?"""
-        if x["c"] is None:
-            return False
-        for s in self.submaps.all[x["n_own"]:]:
-            if getattr(s, "node", None) is None:
-                continue
-            a = compose(self._correction(s), s.anchor)
-            if math.hypot(a[0] - x["c"][0], a[1] - x["c"][1]) < self.p.submap_half:
-                return True
-        return False
-
-    def _xreg_one(self, k, r, only=None):
-        p = self.p
-        self._xc = None
-        L = self._remote_L(r)
-        b = r["box"]
-        wall = np.argwhere(L[b[0]:, b[2]:] > p.lo_occ) + np.array((b[0], b[2]))
-        if len(wall) < p.xreg_min_pts:
-            self.stats["xw_peu_murs"] = self.stats.get("xw_peu_murs", 0) + 1; return None
-        pts = r["origin"] + (wall + 0.5) * p.res             # ses murs, dans son repère local
-        G0, _ = self.remote_placement(k)                     # son repère local -> mon global, avant recalage
-        c = self._xc = _apply(G0, pts.mean(0, keepdims=True))[0]
-        sub = pts[:: max(1, len(pts) // 60)]
-        best = None
-        for s in ([only] if only is not None else self.submaps.all):   # la mienne qui recouvre le plus de ses murs
-            if getattr(s, "node", None) is None or s.n_scans < 3:
-                continue
-            Cm = self._correction(s)
-            a = compose(Cm, s.anchor)
-            if math.hypot(a[0] - c[0], a[1] - c[1]) > p.submap_half:
-                continue
-            T = compose(inverse(Cm), G0)
-            n = int(_on(s.grid, _apply(T, sub), s.grid.hits > 0).sum())
-            if best is None or n > best[0]:
-                best = (n, s, T)
-        if best is None or best[0] < p.xreg_min_overlap * len(sub):
-            self.stats["xw_recouvre"] = self.stats.get("xw_recouvre", 0) + 1; return None
-        _, s, T = best
-        use = pts[_on(s.grid, _apply(T, pts), np.abs(s.grid.L) > 0.5)]   # ses murs qui tombent sur du connu chez moi
-        if len(use) < p.xreg_min_pts:
-            self.stats["xw_peu_connu"] = self.stats.get("xw_peu_connu", 0) + 1; return None
-        if len(use) > p.xreg_max_pts:
-            use = use[np.linspace(0, len(use) - 1, p.xreg_max_pts).astype(int)]
-        # sous-carte en cours : champ du cache tel quel (le rafraîchir ici changerait mon propre recalage de scan)
-        lv = s.field.get(s.grid) if s.finished else s.field.levels
-        if lv is None:
-            return None
-        res = search(lv, s.field.origin if not s.finished else s.grid.origin, p.res, use, T, p, win_xy=p.xreg_xy,
-                     win_th=p.xreg_th)
-        if res is None:
-            self.stats["xw_echec"] = self.stats.get("xw_echec", 0) + 1; return None
-        z, R, score = res
-        ev = np.sqrt(np.linalg.eigvalsh(R[:2, :2]))
-        self.stats.setdefault("xw_log", []).append((len(use), score, ev[0], ev[1], math.degrees(math.sqrt(R[2, 2]))))
-        if score < p.xreg_min_score:
-            self.stats["xw_score"] = self.stats.get("xw_score", 0) + 1; return None
-        m = _apply(z, use.mean(0, keepdims=True))[0] - _apply(T, use.mean(0, keepdims=True))[0]
-        if math.hypot(m[0], m[1]) > p.xreg_gate:              # saut trop grand : motif répété, pas un décalage
-            self.stats["xw_saut"] = self.stats.get("xw_saut", 0) + 1; return None
-        if ev[1] > p.xreg_max_sig:
-            self.stats["xw_ambigu"] = self.stats.get("xw_ambigu", 0) + 1; return None
-        return s.id, z, score, T
-
-    # ------------------------------------------------------------------ autres drones dans le graphe (étape 4d)
-    def cross_link(self, t: int) -> bool:
-        """Au plus un recalage tous les `xd_period` pas : une sous-carte reçue, proche de ma sous-carte de référence
-        (récente, son nœud est dans la fenêtre du graphe), recalée sur elle. Le lien donne où devrait être mon nœud
-        d'ancrage d'après l'autre drone (son graphe, ancré à son GPS) : facteur de position absolue dans mon graphe.
-        Mon graphe moyenne ainsi mon biais GPS avec le sien (README § 10.3)."""
-        p = self.p
-        if not p.use_graph or t - getattr(self, "_xd_t", -10 ** 9) < p.xd_period or not self.remote:
-            return False
-        s = self.submaps.reference()
-        if s is None or getattr(s, "node", None) is None:
-            return False
-        self._xd_t = t
-        done = self._xd_done.setdefault(s.id, set())
-        if len({k[0] for k in done}) >= p.xd_max_links:
-            return False
-        a = compose(self._correction(s), s.anchor)
-        best, bd = None, p.xd_radius ** 2
-        for k, r in self.remote.items():                     # la plus proche, d'un drone pas encore lié ici
-            if r["q"] is None or r["C"] is None or k in done or any(d[0] == k[0] for d in done):
-                continue
-            b = r["box"]
-            c = _apply(r["C"], (r["origin"] + 0.5 * p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
-            d = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2
-            if d < bd:
-                best, bd = k, d
-        if best is None:
-            return False
-        done.add(best)
-        self.stats["xd_try"] = self.stats.get("xd_try", 0) + 1
-        res = self._xreg_one(best, self.remote[best], only=s)
-        if res is None:
-            return False
-        z = res[1]
-        tgt = self._link_target(best, z, s.node)
-        X = self.graph.nodes[s.node].x
-        if math.hypot(tgt[0] - X[0], tgt[1] - X[1]) > p.xd_gate:   # trop loin de ma pose : faux recalage
-            self.stats["xd_gate"] = self.stats.get("xd_gate", 0) + 1
-            return False
-        info = np.diag((1 / p.xd_sig_xy ** 2, 1 / p.xd_sig_xy ** 2, 1 / math.radians(p.xd_sig_deg) ** 2))
-        self.graph.priors.append([s.node, tgt, info])
-        self._links.append((len(self.graph.priors) - 1, best, z, s.node))
-        self.stats["xd_ok"] = self.stats.get("xd_ok", 0) + 1
-        return True
-
-    def _link_target(self, k, z, a):
-        """Pose globale de mon nœud a d'après l'autre drone : C_r ∘ z⁻¹ ∘ local_a (C_r : sa correction actuelle)."""
-        return compose(compose(self.remote[k]["C"], inverse(z)), self.graph.nodes[a].local)
-
-    def _refresh_links(self) -> None:
-        """Cibles des liens recalculées avec les corrections les plus récentes des autres drones."""
-        for i, k, z, a in self._links:
-            if self.remote.get(k, {}).get("C") is not None:
-                self.graph.priors[i][1] = self._link_target(k, z, a)
-
-    def _remote_L(self, r):
-        b = r["box"]
-        q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
-        L = np.zeros((b[1], b[3]), np.float32)             # sous-carte jusqu'à sa boîte (le reste n'est pas lu)
-        L[b[0]:, b[2]:] = q.astype(np.float32) * self.p.comm_q
-        return L
 
     def take_dirty(self, split: bool = False):
         """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là). `split` : (par mes
@@ -761,25 +444,3 @@ def _rel_jac(a):
     """Jacobien de relative(a, z) par rapport à z (rotation de -a.th)."""
     c, s = math.cos(a[2]), math.sin(a[2])
     return np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
-
-
-def _apply(T, pts):
-    c, s = math.cos(T[2]), math.sin(T[2])
-    return np.stack((T[0] + c * pts[:, 0] - s * pts[:, 1], T[1] + s * pts[:, 0] + c * pts[:, 1]), 1)
-
-
-def _on(g, q, mask):
-    """Pour chaque point q (repère de la grille g) : dans la grille et sur une case de `mask`."""
-    u = np.floor((q - g.origin) / g.res).astype(int)
-    ok = (u[:, 0] >= 0) & (u[:, 0] < g.shape[0]) & (u[:, 1] >= 0) & (u[:, 1] < g.shape[1])
-    ok[ok] = mask[u[ok, 0], u[ok, 1]]
-    return ok
-
-
-def _used_box(L):
-    """Boîte (ix0, ix1, iy0, iy1) des cases non nulles d'une sous-carte, ou None."""
-    rows = np.flatnonzero(np.abs(L).max(axis=1) > 0)
-    if len(rows) == 0:
-        return None
-    cols = np.flatnonzero(np.abs(L).max(axis=0) > 0)
-    return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1

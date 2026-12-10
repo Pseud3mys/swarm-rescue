@@ -59,8 +59,9 @@ class Params:
     wounded_hide_px: float = 14.0      # px : idem autour d'un blessé suivi
     open_solid: float = 3.0            # log-odds : case de mur sûre...
     open_age: int = 20                 # ... depuis autant de dessins de carte (5 pas chacun) : mur établi
-    open_free: float = -1.0            # log-odds : mur établi vu franchement libre -> passage ouvert
+    open_hits: int = 3                 # scans dont un rayon traverse nettement un mur établi : case ouverte
     open_min_px: float = 30.0          # px : longueur minimale d'un passage ouvert
+    open_thick: float = 12.0           # px : un rayon reste au plus ça dans le mur traversé (sinon il le rase)
     hit_max: float = 300.0 - 3 * 2.5   # rayon plus long = pas d'impact
     hit_min: float = 8.0               # px : plus court = corps du drone ou erreur
     body_mask_px: float = 18.0         # px : demi-largeur du masque autour d'un blessé / drone vu par le sémantique

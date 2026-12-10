@@ -105,6 +105,13 @@ Un objet `Hand` dans la base, appelé par le cerveau : `take(track)`, `deliver(p
 Tableau par poste (ms/pas, moyenne et p99) sur 3 cartes, et mémoire selon la taille de la carte ; optimiser sans
 changer le comportement (vérifié : mêmes routes, mêmes commandes sur un rejeu).
 
+Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
+
 ## Journal
 
-(rempli au fil de la nuit)
+- 22h : blocage du passage 2 : pas avec le contrôleur ancien (p1 4,9 / p2 4,8 px/pas), il venait du mpc de la vidéo.
+  Arrêt de 40 pas vers (-133, 236) au pas 1300 sur MapGrillage01 : noté, pas cherché. Étape 3 commitée (8be43ea).
+- 22h : porte ouverte au scan : MapGrillage01 porte 2 vue 85 pas après l'ouverture (10 à 26 px), 0 faux ; porte 1
+  ouverte avant d'avoir été vue fermée (rien à voir) ; F02 0 faux. Coût 1,4 ms/pas : à alléger (étape 6).
+- 22h : `slam.py` coupé en `slam.py` + `map_events.py` + `slam_comm.py`, `semantic.py` en `semantic.py` +
+  `semantic_comm.py` + `semantic_cuts.py` ; banc sémantique identique avant / après.
