@@ -71,6 +71,10 @@ class SemanticMap:
         self._inside: Dict[str, list] = {k: [] for k in ZONE_KINDS}   # (position, dans la zone ?) espacées
         self.res = params.res * params.sem_pool                       # px par case de `rid`
         self.tsec: Dict[str, float] = {}
+        self.stats: Dict[str, int] = {}
+        self._state = None                                     # état par case f au dernier calcul (changements)
+        self._blocks: Dict[tuple, list] = {}
+        self._received: set = set()
         self.t_update = -10 ** 9
 
     # ------------------------------------------------------------------ zones (appelé à chaque pas par l'agent)
@@ -90,57 +94,147 @@ class SemanticMap:
         if not pts or np.hypot(*(pts[-1][0] - q)) > 20.0 or pts[-1][1] != inside:
             pts.append((q, inside))
 
+    # ------------------------------------------------------------------ échange par blocs (radio, plus tard)
+    def export_block(self, key, origin):
+        """Ce qu'un bloc (bx, by) contient, en coordonnées monde : à envoyer avec les sous-cartes de la zone.
+        Par passage : sorte, extrémités de la coupe (px), identifiant. Quelques dizaines d'octets par passage."""
+        r3 = self.p.res
+        out = []
+        for cd in self._blocks.get(tuple(key), []):
+            o1 = np.asarray(origin, float) + (np.asarray(cd["o1"], float) + 0.5) * r3
+            o2 = np.asarray(origin, float) + (np.asarray(cd["o2"], float) + 0.5) * r3
+            pid = cd.get("id")
+            if pid is None:
+                mid = (o1 + o2) / 2
+                best = min(self.passages, key=lambda q: float(np.hypot(*(q.pos - mid))), default=None)
+                pid = best.id if best is not None and np.hypot(*(best.pos - mid)) < 15.0 else None
+            out.append(dict(kind=cd["kind"], o1=o1.round(1).tolist(), o2=o2.round(1).tolist(), id=pid))
+        return out
+
+    def import_block(self, key, items, origin):
+        """Pose un bloc reçu tel quel (pas de recalcul) ; ses passages gardent leur identifiant. En cas de conflit
+        d'identifiant avec un passage déjà connu au même endroit, le plus petit l'emporte (règle commune à tous)."""
+        r3 = self.p.res
+        lst = []
+        for it in items:
+            o1 = (np.asarray(it["o1"], float) - np.asarray(origin, float)) / r3 - 0.5
+            o2 = (np.asarray(it["o2"], float) - np.asarray(origin, float)) / r3 - 0.5
+            pid = it.get("id")
+            mid = (np.asarray(it["o1"], float) + np.asarray(it["o2"], float)) / 2
+            for q in self.passages:
+                if pid is not None and np.hypot(*(q.pos - mid)) < 15.0:
+                    pid = min(pid, q.id)
+            lst.append(dict(kind=it["kind"], o1=tuple(o1.round().astype(int)), o2=tuple(o2.round().astype(int)),
+                            id=pid))
+        self._blocks[tuple(key)] = lst
+        self._received.add(tuple(key))
+
     # ------------------------------------------------------------------ calcul
     def _lap(self, name, t0):
         t1 = time.perf_counter()
         self.tsec[name] = self.tsec.get(name, 0.0) + 1e3 * (t1 - t0)
         return t1
 
-    def update(self, L: np.ndarray, origin, t: int = 0) -> None:
+    def update(self, L: np.ndarray, origin, t: int = 0, dirty_boxes=None) -> None:
+        """Recalcule la carte sémantique. Seuls les blocs dont l'état (libre vu / mur / inconnu) a assez changé
+        depuis leur dernier calcul sont refaits (squelette, points critiques, bouts de mur), avec une marge ; les
+        passages ailleurs sont gardés. `dirty_boxes` (cases 3 px, Slam.render_dirty) : on ne cherche les changements
+        que là. Le recollage des régions reste global (composantes connexes)."""
         p, r3, f = self.p, self.p.res, self.p.sem_pool
         t0 = time.perf_counter()
         self.t_update = t
         origin = np.asarray(origin, float)
-        occ3 = (L > p.lo_occ).astype(np.uint8)
-        occ3 = cv2.morphologyEx(occ3, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))   # trous d'une case dans les murs
-        unk3 = np.abs(L) < 0.05
-        # squelette et régions sur des cases de f x 3 px (mur si une sous-case est mur) ; largeurs mesurées en 3 px
-        if f > 1:
-            Wc, Hc = occ3.shape[0] // f, occ3.shape[1] // f
-            occ = occ3[:Wc * f, :Hc * f].reshape(Wc, f, Hc, f).max(axis=(1, 3))
-            unknown = unk3[:Wc * f, :Hc * f].reshape(Wc, f, Hc, f).all(axis=(1, 3))
-        else:
-            occ, unknown = occ3, unk3
         r = r3 * f
+        Wc, Hc = L.shape[0] // f, L.shape[1] // f
+        B = p.sem_block_cells
+        nbx, nby = -(-Wc // B), -(-Hc // B)
+        if self._state is None or self._state.shape != (Wc, Hc):
+            self._state = np.full((Wc, Hc), 2, np.int8)
+            self._occ = np.zeros((Wc, Hc), np.uint8)
+            self._unknown = np.ones((Wc, Hc), bool)
+            self._D = np.zeros((Wc, Hc), np.float32)
+            self._sk = np.zeros((Wc, Hc), bool)
+            dirty_boxes = None                                # premier calcul : toute la carte
+        if dirty_boxes is None:
+            boxes = [(0, Wc, 0, Hc)]
+        else:                                                 # boîtes 3 px -> masque de blocs -> un rectangle
+            touched = np.zeros((nbx, nby), np.uint8)          # par groupe de blocs touchés (chaque case lue une fois)
+            for bx0, bx1, by0, by1 in dirty_boxes:
+                touched[(bx0 // f) // B:-(-(bx1 // f + 1) // B), (by0 // f) // B:-(-(by1 // f + 1) // B)] = 1
+            boxes = []
+            nt, _, tst, _ = cv2.connectedComponentsWithStats(touched, connectivity=8)
+            for k in range(1, nt):
+                ty0, tx0, th, tw = tst[k, 0], tst[k, 1], tst[k, 2], tst[k, 3]
+                boxes.append((tx0 * B, min((tx0 + tw) * B, Wc), ty0 * B, min((ty0 + th) * B, Hc)))
+        db = np.zeros((nbx, nby), bool)
+        new_known = np.zeros((nbx, nby), np.int32)
+        flips = np.zeros((nbx, nby), np.int32)
+        for x0, x1, y0, y1 in boxes:
+            if x1 <= x0 or y1 <= y0:
+                continue
+            Lb = L[x0 * f:x1 * f, y0 * f:y1 * f]
+            w, h = x1 - x0, y1 - y0
+            o = (Lb > p.lo_occ)[:w * f, :h * f].reshape(w, f, h, f).max(axis=(1, 3))
+            u = (np.abs(Lb) < 0.05)[:w * f, :h * f].reshape(w, f, h, f).all(axis=(1, 3))
+            st = o.astype(np.int8) + 2 * (u & ~o).astype(np.int8)
+            old = self._state[x0:x1, y0:y1]
+            nk = (old == 2) & (st != 2)
+            fl = (old != 2) & (st != old)
+            pw, ph = -(-w // B) * B, -(-h // B) * B
+            pad = lambda a: np.pad(a, ((0, pw - w), (0, ph - h)))
+            new_known[x0 // B:x0 // B + pw // B, y0 // B:y0 // B + ph // B] += \
+                pad(nk).reshape(pw // B, B, ph // B, B).sum(axis=(1, 3))
+            flips[x0 // B:x0 // B + pw // B, y0 // B:y0 // B + ph // B] += \
+                pad(fl).reshape(pw // B, B, ph // B, B).sum(axis=(1, 3))
+            self._pending = getattr(self, "_pending", {})
+            self._pending[(x0, x1, y0, y1)] = st
+        db = (new_known >= p.sem_block_new) | (flips >= p.sem_block_flips)
+        recv = np.zeros_like(db)
+        for key in self._received:                            # blocs reçus d'un autre drone : déjà décrits
+            if 0 <= key[0] < nbx and 0 <= key[1] < nby:
+                recv[key] = db[key]
+                db[key] = False
+        self._received = set()
+        t0 = self._lap("changements", t0)
+        self.stats["blocs_refaits"] = self.stats.get("blocs_refaits", 0) + int(db.sum())
+        self.stats["blocs_recus"] = self.stats.get("blocs_recus", 0) + int(recv.sum())
+        self.stats["blocs"] = self.stats.get("blocs", 0) + nbx * nby
+        for mask, describe in ((db, True), (recv & ~db, False)):
+            if not mask.any():
+                continue
+            ncl, cl, st, _ = cv2.connectedComponentsWithStats(
+                cv2.dilate(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) if describe else mask.astype(np.uint8),
+                connectivity=8)
+            # bloc reçu : grille seulement (libre, distance, squelette), marge réduite, pas de recherche de passages
+            M = int(math.ceil((p.sem_side_px + 2 * p.sem_door_max) / r)) if describe else B // 2
+            for k in range(1, ncl):
+                # stats cv2 en (colonne, ligne) = (iy, ix) des blocs
+                by0, bx0, bh, bw = st[k, 0], st[k, 1], st[k, 2], st[k, 3]
+                core = (bx0 * B, min((bx0 + bw) * B, Wc), by0 * B, min((by0 + bh) * B, Hc))
+                win = (max(core[0] - M, 0), min(core[1] + M, Wc), max(core[2] - M, 0), min(core[3] + M, Hc))
+                self._window(L, core, win, describe)
+        db = db | recv
+        for (x0, x1, y0, y1), st in getattr(self, "_pending", {}).items():
+            m = np.repeat(np.repeat(db, B, 0), B, 1)[x0:x1, y0:y1]
+            self._state[x0:x1, y0:y1] = np.where(m, st, self._state[x0:x1, y0:y1])
+        self._pending = {}
+        t0 = self._lap("blocs", t0)
+        occ, unknown, D, sk = self._occ, self._unknown, self._D, self._sk
         free = occ == 0
-        unknown = free & unknown
-        D = cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5) * r
-        t0 = self._lap("distance", t0)
-        # squelette limité aux abords du libre vu : dans un grand inconnu, l'amincissement coûterait cher pour rien
-        k = 2 * int(p.sem_side_px / r) + 1
-        near = cv2.dilate((free & ~unknown).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
-        sk = skeletonize((D >= p.sem_pass_min) & (near > 0))
-        t0 = self._lap("squelette", t0)
-        crit = self._critical(sk, D, occ3, f)
-        t0 = self._lap("points critiques", t0)
-        tips = self._wall_tips(occ3, unk3, crit)
-        t0 = self._lap("bouts de mur", t0)
 
-        # lignes de coupe : passages, puis bords de zone (porte la plus proche, sinon coupe virtuelle)
+        # lignes de coupe : passages gardés, puis bords de zone (porte la plus proche, sinon coupe virtuelle)
         cut = np.zeros_like(occ)
-        cands = []
+        cands = [dict(kind=c["kind"], o1=c["o1"], o2=c["o2"], tags=set(), id=c.get("id"))
+                 for lst in self._blocks.values() for c in lst]
+
         def line(o1, o2):                                   # extrémités en cases 3 px -> coupe en cases f
             a, b = (np.asarray(o1, float) + 0.5) / f - 0.5, (np.asarray(o2, float) + 0.5) / f - 0.5
             u = (b - a) / max(np.linalg.norm(b - a), 1e-6)  # prolongée d'une case dans chaque mur : les murs fins
             a, b = a - u, b + u                             # du SLAM laisseraient un trou au bout
             cv2.line(cut, (int(round(a[1])), int(round(a[0]))), (int(round(b[1])), int(round(b[0]))), 1, 1)
 
-        for (ix, iy, d, kind, o1, o2) in crit:
-            line(o1, o2)
-            cands.append(dict(cell=(ix, iy), D=d, kind=kind, o1=o1, o2=o2, tags=set()))
-        for o1, o2 in tips:
-            line(o1, o2)
-            cands.append(dict(cell=None, D=None, kind="bout", o1=o1, o2=o2, tags=set()))
+        for cd in cands:
+            line(cd["o1"], cd["o2"])
         for zk in ZONE_KINDS:
             for mid, din in self._zone_clusters(zk):
                 c = (mid - origin) / r
@@ -158,8 +252,7 @@ class SemanticMap:
                     continue
                 o1, o2 = ((np.asarray(e, float) + 0.5) * f - 0.5 for e in ends)
                 line(o1, o2)
-                cands.append(dict(cell=(int(c[0]), int(c[1])), D=None, kind="zone", o1=o1, o2=o2,
-                                  tags={f"entree_{zk}"}, din=din))
+                cands.append(dict(kind="zone", o1=o1, o2=o2, tags={f"entree_{zk}"}))
         t0 = self._lap("coupes", t0)
 
         # régions
@@ -192,12 +285,14 @@ class SemanticMap:
             cd["sides"] = (_side_label(lab, c, nrm), _side_label(lab, c, -nrm))
         # petites régions recollées à leur voisine par le passage le plus large
         min_cells = p.sem_min_area / (r * r)
-        order = np.argsort(area)
-        for a in order:
-            if a == 0 or not real[a] or area[a] >= min_cells:
-                continue
+        small = np.nonzero(real & (area < min_cells))[0]
+        by_side: Dict[int, list] = {}                     # région -> coupes qui la bordent
+        for cd in cands:
+            for sd_ in cd["sides"]:
+                by_side.setdefault(int(sd_), []).append(cd)
+        for a in small[np.argsort(area[small])]:
             best, bw = None, -1.0
-            for cd in cands:
+            for cd in by_side.get(int(a), ()):
                 s1, s2 = cd["sides"]
                 if a in (s1, s2):
                     o = s2 if s1 == a else s1
@@ -207,7 +302,9 @@ class SemanticMap:
                             best, bw = o, w
             if best is not None:
                 parent[find(a)] = find(best)
-        roots = np.array([find(a) for a in range(n)])
+        roots = np.arange(n)
+        for a in np.nonzero(parent != roots)[0]:
+            roots[a] = find(a)
         lab = roots[lab]
         area = np.bincount(lab.ravel(), minlength=n)
         known_free = np.bincount(lab.ravel(), weights=(free & ~unknown).ravel(), minlength=n)
@@ -224,11 +321,20 @@ class SemanticMap:
         idx = np.nonzero(real)[0]
         regions: Dict[int, Region] = {}
         if len(idx):
-            cen = ndimage.maximum_position(D, lab, idx)
-            sl, sd = lab[sk], D[sk]
+            # centre = case du squelette la plus loin des murs (le squelette est creux : pas de passe sur la carte)
+            skx, sky = np.nonzero(sk)
+            sl, sd = lab[skx, sky], D[skx, sky]
             so = np.argsort(sl, kind="stable")
-            sl, sd = sl[so], sd[so]
+            sl, sd, skx, sky = sl[so], sd[so], skx[so], sky[so]
             bounds = np.searchsorted(sl, idx), np.searchsorted(sl, idx, side="right")
+            cen = []
+            for k, a in enumerate(idx):
+                i0, i1 = bounds[0][k], bounds[1][k]
+                cen.append((skx[i0 + int(np.argmax(sd[i0:i1]))], sky[i0 + int(np.argmax(sd[i0:i1]))]) if i1 > i0 else None)
+            lack = [a for k, a in enumerate(idx) if cen[k] is None]
+            if lack:                                          # petite région sans squelette
+                extra = dict(zip(lack, ndimage.maximum_position(D, lab, lack)))
+                cen = [c if c is not None else extra[a] for c, a in zip(cen, idx)]
             for k, a in enumerate(idx):
                 ds = sd[bounds[0][k]:bounds[1][k]]
                 if len(ds) >= 3:
@@ -268,10 +374,59 @@ class SemanticMap:
             tags = set(cd["tags"])
             if (r1 >= 0 and regions[r1].open) or (r2 >= 0 and regions[r2].open) or min(r1, r2) < 0:
                 tags.add("vers_inconnu")
-            passages.append(Passage(-1, pos, w, cls, (o1, o2), cd["kind"], (r1, r2), tags))
+            passages.append(Passage(cd.get("id") if cd.get("id") is not None else -1, pos, w, cls, (o1, o2),
+                                    cd["kind"], (r1, r2), tags))
         self._inherit_passages(passages)
         self.passages, self.regions, self.rid, self.origin, self.D = passages, regions, rid, origin, D
         self._lap("description", t0)
+
+    def _window(self, L, core, win, describe=True):
+        """Refait squelette, points critiques et bouts de mur dans la fenêtre `win` (cases f) ; garde le résultat
+        dans `core` (la marge sert seulement à voir assez loin autour)."""
+        p, f, r = self.p, self.p.sem_pool, self.p.res * self.p.sem_pool
+        x0, x1, y0, y1 = win
+        L3 = L[x0 * f:x1 * f, y0 * f:y1 * f]
+        occ3 = cv2.morphologyEx((L3 > p.lo_occ).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+        unk3 = np.abs(L3) < 0.05
+        w, h = x1 - x0, y1 - y0
+        occ = occ3[:w * f, :h * f].reshape(w, f, h, f).max(axis=(1, 3))
+        unknown = unk3[:w * f, :h * f].reshape(w, f, h, f).all(axis=(1, 3)) & (occ == 0)
+        free = occ == 0
+        D = cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5) * r
+        k = 2 * int(p.sem_side_px / r) + 1
+        near = cv2.dilate((free & ~unknown).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        sk = skeletonize((D >= p.sem_pass_min) & (near > 0))
+        cx0, cx1, cy0, cy1 = core
+        a, b, c, d = cx0 - x0, cx1 - x0, cy0 - y0, cy1 - y0
+        self._occ[cx0:cx1, cy0:cy1] = occ[a:b, c:d]
+        self._unknown[cx0:cx1, cy0:cy1] = unknown[a:b, c:d]
+        self._D[cx0:cx1, cy0:cy1] = D[a:b, c:d]
+        self._sk[cx0:cx1, cy0:cy1] = sk[a:b, c:d]
+        if not describe:
+            return
+        crit = self._critical(sk, D, occ3, f)
+        off = np.array((x0 * f, y0 * f))
+        tips = self._wall_tips(occ3, unk3, crit, (L, off))   # rayons sur toute la carte (L brute, lue case par case)
+
+        def in_core(o1, o2):
+            m = ((np.asarray(o1, float) + np.asarray(o2, float)) / 2 + 0.5) / f - 0.5
+            return cx0 <= m[0] < cx1 and cy0 <= m[1] < cy1
+
+        B = p.sem_block_cells
+        for bx in range(cx0 // B, -(-cx1 // B)):
+            for by in range(cy0 // B, -(-cy1 // B)):
+                self._blocks[(bx, by)] = []                     # décrit, même vide (« rien ici » se transmet aussi)
+        keep = []
+        for (ix, iy, dd, kind, o1, o2) in crit:
+            o1, o2 = tuple(np.asarray(o1) + off), tuple(np.asarray(o2) + off)
+            if in_core(o1, o2):
+                keep.append(dict(kind=kind, o1=o1, o2=o2))
+        for o1, o2 in tips:
+            if in_core(o1, o2):
+                keep.append(dict(kind="bout", o1=o1, o2=o2))
+        for cd in keep:
+            m = ((np.asarray(cd["o1"], float) + np.asarray(cd["o2"], float)) / 2 + 0.5) / f - 0.5
+            self._blocks.setdefault((int(m[0]) // B, int(m[1]) // B), []).append(cd)
 
     # ------------------------------------------------------------------ points critiques
     def _critical(self, sk, D, occ3, f):
@@ -352,23 +507,34 @@ class SemanticMap:
         return kept
 
     # ------------------------------------------------------------------ bouts de mur
-    def _wall_tips(self, occ3, unk3, crit):
+    def _wall_tips(self, occ3, unk3, crit, full=None):
         """Fin de pièce : un mur droit s'arrête et, dans son prolongement, un mur perpendiculaire le ferme (quelle que
         soit la distance, jusqu'à sem_tip_max). La coupe prolonge le mur jusqu'à l'autre. Renvoie [(o1, o2)] en cases
         3 px. Ignoré si le prolongement traverse surtout de l'inconnu (mur d'en face pas encore vu) ou si un point
         critique coupe déjà au même endroit."""
         p, r = self.p, self.p.res
-        W, H = occ3.shape
+        if full is not None:
+            Lf, off = full
+            lo = p.lo_occ
+            occ_at = lambda a, b: Lf[a, b] > lo
+            unk_at = lambda a, b: np.abs(Lf[a, b]) < 0.05
+            W, H = Lf.shape
+        else:
+            off = np.zeros(2, int)
+            occ_at = lambda a, b: occ3[a, b] > 0
+            unk_at = lambda a, b: unk3[a, b]
+            W, H = occ3.shape
+        Ww, Hw = occ3.shape
         ws = skeletonize(occ3 > 0)
         nb = cv2.filter2D(ws.astype(np.uint8), -1, np.ones((3, 3), np.float32), borderType=cv2.BORDER_CONSTANT)
         tx, ty = np.nonzero(ws & (nb == 2))                   # extrémités du squelette des murs
         Rw = int(p.sem_tip_wall / r)
         maxc = p.sem_tip_max / r
-        crit_mid = [((np.asarray(c[4], float) + np.asarray(c[5], float)) / 2) for c in crit]
+        crit_mid = [((np.asarray(c[4], float) + np.asarray(c[5], float)) / 2) + off for c in crit]
         ks = np.arange(3.0, maxc, 0.7)
         out = []
         for x, y in zip(tx.tolist(), ty.tolist()):
-            x0, x1, y0, y1 = max(x - Rw, 0), min(x + Rw + 1, W), max(y - Rw, 0), min(y + Rw + 1, H)
+            x0, x1, y0, y1 = max(x - Rw, 0), min(x + Rw + 1, Ww), max(y - Rw, 0), min(y + Rw + 1, Hw)
             qx, qy = np.nonzero(ws[x0:x1, y0:y1])
             vx, vy = qx + x0 - x, qy + y0 - y
             if len(vx) < 0.6 * Rw:
@@ -381,7 +547,8 @@ class SemanticMap:
             if ev[0] > 0.08 * ev[1]:                          # mur pas droit
                 continue
             d = evec[:, 1] * (-1 if np.dot(evec[:, 1], m) > 0 else 1)   # vers l'extérieur du mur
-            best = None
+            x, y = int(x + off[0]), int(y + off[1])                         # coordonnées de la carte entière
+            best, straight = None, None
             for da in np.radians((-8, -4, 0, 4, 8)):
                 c, s_ = math.cos(da), math.sin(da)
                 u = np.array((c * d[0] - s_ * d[1], s_ * d[0] + c * d[1]))
@@ -393,12 +560,14 @@ class SemanticMap:
                     qx_, qy_ = qx_[:stop], qy_[:stop]
                 if len(qx_) == 0:
                     continue
-                o = occ3[qx_, qy_] > 0
+                o = occ_at(qx_, qy_)
                 if not o.any():
                     continue
                 j = int(np.argmax(o))
-                if j == 0 or unk3[qx_[:j], qy_[:j]].sum() > 0.2 * j:
+                if j == 0 or unk_at(qx_[:j], qy_[:j]).sum() > 0.2 * j:
                     continue
+                if da == 0:
+                    straight = np.array((qx_[j], qy_[j]), float)       # prolongement exact du mur
                 if best is None or ks[j] < best[0]:
                     best = (float(ks[j]), (int(qx_[j]), int(qy_[j])), u)
             if best is None:
@@ -406,12 +575,20 @@ class SemanticMap:
             k, hit, u = best
             # le mur touché doit être à peu près perpendiculaire au mur prolongé
             hx0, hx1, hy0, hy1 = max(hit[0] - Rw, 0), min(hit[0] + Rw + 1, W), max(hit[1] - Rw, 0), min(hit[1] + Rw + 1, H)
-            gx, gy = np.nonzero(occ3[hx0:hx1, hy0:hy1])
+            gx, gy = np.nonzero(occ_at(slice(hx0, hx1), slice(hy0, hy1)))
             if len(gx) < 5:
                 continue
             ev2, evec2 = np.linalg.eigh(np.cov(np.stack((gx, gy)).astype(float)))
-            if abs(float(np.dot(evec2[:, 1], u))) > 0.5:
+            e = evec2[:, 1]
+            if abs(float(np.dot(e, u))) > 0.5:
                 continue
+            # bout de la coupe : à mi-chemin entre le prolongement du mur et le pied de la perpendiculaire au mur
+            # touché (confondus quand les deux murs sont perpendiculaires)
+            g0 = np.array((gx.mean() + hx0, gy.mean() + hy0))
+            foot = g0 + float(np.dot(np.array((x, y), float) - g0, e)) * e
+            q = 0.5 * (foot + (straight if straight is not None else np.array(hit, float)))
+            hit = (int(round(q[0])), int(round(q[1])))
+            k = math.hypot(hit[0] - x, hit[1] - y)
             o1, o2 = (x, y), hit
             mid = (np.array(o1, float) + np.array(o2, float)) / 2
             near = max(10.0, 0.3 * k)
@@ -440,9 +617,10 @@ class SemanticMap:
         n = len(real)
         ids = np.full(n, -1, np.int64)
         if self.rid is not None and self.rid.shape == lab.shape and np.allclose(self.origin, origin):
-            m = real[lab] & (self.rid >= 0)
-            a = lab[m].astype(np.int64)
-            b = self.rid[m].astype(np.int64)
+            ls, rs = lab[::2, ::2], self.rid[::2, ::2]          # une case sur quatre suffit pour le vote
+            m = real[ls] & (rs >= 0)
+            a = ls[m].astype(np.int64)
+            b = rs[m].astype(np.int64)
             if len(a):
                 keys, cnt = np.unique(a * (int(b.max()) + 1) + b, return_counts=True)
                 na, ob = keys // (int(b.max()) + 1), keys % (int(b.max()) + 1)
@@ -457,9 +635,14 @@ class SemanticMap:
         return ids
 
     def _inherit_passages(self, passages):
+        """Identifiant d'un passage : celui de l'ancien passage le plus proche (moins de 15 px), sinon tiré de sa
+        position (clé de 15 px) : deux drones qui voient la même porte lui donnent le même identifiant. Un passage
+        reçu garde le sien."""
         old = list(self.passages)
-        taken = set()
+        taken = {ps.id for ps in passages if ps.id >= 0}
         for ps in sorted(passages, key=lambda q: q.width):
+            if ps.id >= 0:
+                continue
             best, bd = None, 15.0
             for q in old:
                 if q.id in taken or q.kind != ps.kind and "zone" in (q.kind, ps.kind):
@@ -471,8 +654,10 @@ class SemanticMap:
                 ps.id = best.id
                 taken.add(best.id)
             else:
-                ps.id = self._next_pid
-                self._next_pid += 1
+                ps.id = _pos_key(ps.pos)
+                while ps.id in taken:
+                    ps.id += 1
+                taken.add(ps.id)
 
 
 # ---------------------------------------------------------------------- outils (cases)
@@ -538,3 +723,8 @@ def _seg_dist(c, a, b):
     ab = b - a
     t = float(np.clip(np.dot(c - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1))
     return float(np.linalg.norm(a + t * ab - c))
+
+
+def _pos_key(pos, q: float = 15.0) -> int:
+    """Identifiant tiré d'une position (cases de q px) : le même chez tous les drones pour le même passage."""
+    return int(round(float(pos[0]) / q) + 1000) * 10000 + int(round(float(pos[1]) / q) + 1000)

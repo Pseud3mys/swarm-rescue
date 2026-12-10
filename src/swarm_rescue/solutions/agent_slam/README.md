@@ -273,17 +273,24 @@ entre deux pas. Le bord de la zone est entre ces deux poses.
 - Même mécanisme pour les zones sans GPS ; les zones mortelles sont repérées par les épaves, comme dans l'ancien
   agent.
 
-### 6.5 Calcul par blocs et partage (à faire, étape 4b)
+### 6.5 Calcul par blocs et partage (étape 4b)
 
-Aujourd'hui toute la carte est recalculée tous les 40 pas : 0,6 à 0,9 ms/pas par drone sur les cartes moyennes,
-4 ms/pas sur la grande carte. Le coût ne doit pas grandir avec la taille de la carte :
-- **Blocs** (environ 96 px) : un bloc n'est recalculé que si sa carte a changé (cases qui changent de libre / mur /
-  inconnu), avec une marge pour les passages qui le traversent. Une zone finie (autour de la base, pièces fouillées)
-  n'est plus jamais recalculée.
-- **Résultat rangé par bloc** : passages (position, largeur, sorte) et morceaux de régions, avec identifiants tirés
-  de la position. Le graphe des régions se recolle à partir des blocs.
-- **Partage entre drones** (§ 10) : la carte s'échange par sous-cartes ; la sémantique des blocs s'échange avec elle.
-  Un drone qui reçoit une zone déjà décrite n'a pas à la recalculer, seulement à la recoller.
+Le coût ne doit pas grandir avec la taille de la carte.
+- **Blocs** de 96 px (16 x 16 cases de 6 px). Un bloc est refait seulement si sa carte a changé : au moins 4 cases
+  nouvellement connues, ou 8 cases qui passent de libre à mur ou l'inverse, depuis son dernier calcul. Il est refait
+  avec une marge de 210 px pour voir les passages qui le traversent. Une zone finie (autour de la base, pièces
+  fouillées) n'est plus recalculée.
+- **Où chercher** : la carte globale 3 px est replaquée sous-carte par sous-carte, seulement là où une sous-carte a
+  changé ; ces zones sont les seules relues par la sémantique.
+- **Résultat rangé par bloc**, même vide : passages (sorte, extrémités de la coupe, identifiant). Identifiant tiré de
+  la position (clé de 15 px), donc le même chez deux drones qui voient la même porte ; en cas de conflit, le plus
+  petit gagne.
+- **Partage** (§ 10) : un bloc reçu est posé tel quel. Le receveur refait seulement sa grille (libre, distance,
+  squelette), pas la recherche de passages, la partie chère.
+- **Reste global** : le recollage des régions (composantes connexes sur toute la carte), quelques ms ; à rendre
+  local si la grande carte le demande.
+
+Mesures : `perf/slam/RESULTATS.md`, étape 4b.
 
 ### 6.6 Ce qui s'en servira
 
@@ -456,7 +463,7 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) ; 40 à 70 ms pour 10 drones, dans le budget total (§ 11) si plan et contrôle restent sous 40 à 70 ms |
 | 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
 | 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **première version faite** : portes, entrées de couloir, bouts de mur (fins de pièce), entrées de zone ; largeurs à 3-6 px |
-| 4b | Sémantique par blocs, partage, moins de passages en trop | coût peu dépendant de la taille de carte ; bloc reçu non recalculé | à faire |
+| 4b | Sémantique par blocs, partage | coût peu dépendant de la taille de carte ; bloc reçu non recalculé | **fait** : grande carte 3,8 -> 1,3-2,6 ms/pas, 1 % des blocs refaits par calcul ; bloc reçu posé sans recalcul, mêmes identifiants. Passages en trop : pas traité |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |

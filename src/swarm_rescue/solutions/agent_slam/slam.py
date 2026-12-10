@@ -73,6 +73,11 @@ class Slam:
         m = 30.0
         self.grid = Grid((-W / 2 - m, -H / 2 - m), (int(math.ceil((W + 2 * m) / p.res)),
                                                     int(math.ceil((H + 2 * m) / p.res))), p)
+        # carte globale entretenue par morceaux (render_map) : somme non bornée des sous-cartes plaquées, et pour
+        # chaque sous-carte ce qui y a été ajouté (correction, version, copie de sa grille si elle bougeait encore)
+        self._sum = np.zeros(self.grid.shape, np.float32)
+        self._rend: dict = {}
+        self.render_dirty: list = []        # boîtes (ix0, ix1, iy0, iy1) changées depuis le dernier take_dirty()
 
     # ------------------------------------------------------------------ un pas
     def _lap(self, name, t):
@@ -282,30 +287,66 @@ class Slam:
         return out
 
     def render_map(self) -> Grid:
-        """Carte globale 3 px : assemblage des sous-cartes, chacune déplacée par la correction de son nœud d'ancrage."""
+        """Carte globale 3 px : assemblage des sous-cartes, chacune déplacée par la correction de son nœud d'ancrage.
+
+        Incrémental : une sous-carte n'est replaquée que si son contenu ou sa correction a changé, et seulement sur son
+        emprise ; son ancienne contribution est retirée. Le coût suit ce qui bouge, pas la taille de la carte.
+        `render_dirty` donne les boîtes de cases changées (pour la carte sémantique)."""
         p = self.p
-        out = Grid(self.grid.origin, self.grid.shape, p)
         G = self.graph
+        dirty = []
         for s in self.submaps.all:
             a = getattr(s, "node", None)
             C = compose(G.nodes[a].x, inverse(G.nodes[a].local)) if (p.use_graph and a is not None) else np.zeros(3)
-            c, sn = math.cos(C[2]), math.sin(C[2])
-            # case de la sous-carte (u, v) -> monde local -> monde global -> case globale
-            o_s, o_g, r = s.grid.origin, out.origin, p.res
-            A = np.array(((c, -sn), (sn, c)))
-            # x_g = A (o_s + r (u + 0,5)) + C_xy ;  u_g = (x_g - o_g) / r - 0,5
-            M = np.zeros((2, 3))
-            M[:, :2] = A
-            M[:, 2] = (A @ (o_s + 0.5 * r) + C[:2] - o_g) / r - 0.5
-            # cv2 travaille en (colonne, ligne) = (iy, ix) : on permute
-            P = np.array(((0, 1), (1, 0)))
-            Mc = np.zeros((2, 3))
-            Mc[:, :2] = P @ M[:, :2] @ P
-            Mc[:, 2] = P @ M[:, 2]
-            out.L += 0.5 * cv2.warpAffine(s.grid.L, Mc, (out.L.shape[1], out.L.shape[0]), flags=cv2.INTER_LINEAR,
-                                          borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
-        np.clip(out.L, p.lo_min, p.lo_max, out=out.L)
+            old = self._rend.get(s.id)
+            if old is not None and old["version"] == s.grid.version and abs(old["C"][0] - C[0]) < 0.3 \
+                    and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
+                continue
+            if old is not None:
+                dirty.append(self._plaque(old["L"] if old["L"] is not None else s.grid.L, s.grid.origin, old["C"],
+                                          old["box"], -0.5))
+            box = _used_box(s.grid.L)
+            if box is None:
+                continue
+            dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 0.5))
+            self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
+                                    L=None if s.finished else s.grid.L.copy())
+        out = Grid(self.grid.origin, self.grid.shape, p)
+        np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
+        self.render_dirty += [d for d in dirty if d is not None]
         return out
+
+    def take_dirty(self) -> list:
+        """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là)."""
+        d, self.render_dirty = self.render_dirty, []
+        return d
+
+    def _plaque(self, L, origin_s, C, box, w):
+        """Ajoute w x (sous-carte L, cases box, déplacée par C) à la somme globale ; renvoie la boîte touchée."""
+        p, r, o_g = self.p, self.p.res, self.grid.origin
+        bx0, bx1, by0, by1 = box
+        c, sn = math.cos(C[2]), math.sin(C[2])
+        A = np.array(((c, -sn), (sn, c)))
+        # case de la sous-carte (u, v) -> case globale : u_g = A (o_s + r (u + 0,5)) / r + C / r - o_g / r - 0,5
+        corners = np.array([(bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)], float)
+        g = (corners + 0.5) @ A.T + (A @ origin_s + C[:2] - o_g) / r - 0.5
+        W, H = self._sum.shape
+        gx0, gy0 = max(int(math.floor(g[:, 0].min())) - 1, 0), max(int(math.floor(g[:, 1].min())) - 1, 0)
+        gx1, gy1 = min(int(math.ceil(g[:, 0].max())) + 2, W), min(int(math.ceil(g[:, 1].max())) + 2, H)
+        if gx1 <= gx0 or gy1 <= gy0:
+            return None
+        # transformation case globale (de la boîte) <- case de la sous-carte (de sa boîte)
+        M = np.zeros((2, 3))
+        M[:, :2] = A
+        M[:, 2] = A @ (origin_s / r + np.array((bx0, by0)) + 0.5) + (C[:2] - o_g) / r - 0.5 - np.array((gx0, gy0))
+        P = np.array(((0, 1), (1, 0)))                      # cv2 travaille en (colonne, ligne) = (iy, ix)
+        Mc = np.zeros((2, 3))
+        Mc[:, :2] = P @ M[:, :2] @ P
+        Mc[:, 2] = P @ M[:, 2]
+        src = np.ascontiguousarray(L[bx0:bx1, by0:by1])
+        self._sum[gx0:gx1, gy0:gy1] += w * cv2.warpAffine(src, Mc, (gy1 - gy0, gx1 - gx0), flags=cv2.INTER_LINEAR,
+                                                          borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        return (gx0, gx1, gy0, gy1)
 
     # ------------------------------------------------------------------ utilitaires
     def _contact(self, f: Frame) -> bool:
@@ -330,3 +371,12 @@ def _rel_jac(a):
     """Jacobien de relative(a, z) par rapport à z (rotation de -a.th)."""
     c, s = math.cos(a[2]), math.sin(a[2])
     return np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
+
+
+def _used_box(L):
+    """Boîte (ix0, ix1, iy0, iy1) des cases non nulles d'une sous-carte, ou None."""
+    rows = np.flatnonzero(np.abs(L).max(axis=1) > 0)
+    if len(rows) == 0:
+        return None
+    cols = np.flatnonzero(np.abs(L).max(axis=0) > 0)
+    return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1

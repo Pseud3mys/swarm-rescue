@@ -287,3 +287,37 @@ GPS sur des portes et une coupe virtuelle.
   calcul par blocs, rien à refaire dans une zone finie, sémantique échangée avec les sous-cartes (README § 6.5).
 - Limite : la vraie carte enregistrée de MapDoors01 remplit les pièces fermées, pas de référence de portes sur cette
   carte. MapIntermediate02 n'a pas de mur intérieur : une seule région, attendu.
+
+## Étape 4b : sémantique par blocs et échange
+
+**Méthode** (README § 6.5) :
+- blocs de 16 x 16 cases de 6 px (96 px) ;
+- un bloc est refait s'il a au moins 4 cases nouvellement connues ou 8 cases qui changent (libre / mur / inconnu)
+  depuis son dernier calcul ; il est refait avec une marge de 210 px autour pour voir les passages qui le
+  traversent ;
+- les cases à relire viennent des sous-cartes replaquées par la carte globale (`Slam.take_dirty`), lues une fois par
+  groupe de blocs ;
+- carte globale 3 px incrémentale : une sous-carte n'est replaquée que sur sa zone utile, et seulement si son contenu
+  ou sa correction a changé (avant : toute la carte, 150 ms) ;
+- passages rangés par bloc, même vide (« rien ici » se transmet aussi) ;
+- échange : `export_block` / `import_block`, identifiants tirés de la position (clé de 15 px), le plus petit gagne en
+  cas de conflit ; un bloc reçu n'est pas redécrit, seule sa grille (libre, distance, squelette) est refaite.
+
+| Partie | Avant (ms/pas) | Après (ms/pas) | Blocs refaits par calcul | Carte globale (médiane par appel) |
+|---|---|---|---|---|
+| i01 | 0,6 | 0,5-0,6 | 9 % | 5-8 ms |
+| m02 | 1,1 | 0,8-0,9 | 7 % | 6-11 ms |
+| g01 (grande carte) | 3,8 | 1,3-2,6 | 1 % | 12-23 ms |
+
+Les écarts viennent de la charge de la machine (la carte globale, code inchangé entre deux passages, varie du simple
+au double). Passages trouvés et largeurs inchangés par rapport à l'étape 4.
+
+**Échange** (m02, fin de partie) : un second drone reçoit les 117 blocs du premier et calcule sur la même carte :
+aucun bloc redécrit, 9 passages sur 9 identiques (position et identifiant), 30 ms au lieu d'environ 100 ms. Il
+trouve 6 régions sur 8 : les 2 autres sont fermées par des coupes de bord de zone, qui viennent des passages de zone
+vus par le premier drone. Ces passages devront s'échanger aussi (§ 10 du README).
+
+**Reste**
+- Le recollage des régions est global : 3 à 27 ms par calcul sur g01 selon la charge. À rendre local si la grande
+  carte le demande.
+- Passages en trop et entrées de couloir manquées : inchangé, à revoir si la planification en souffre.

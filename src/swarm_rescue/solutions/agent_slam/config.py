@@ -116,6 +116,10 @@ class Params:
 
     # ================================================================== CARTE SÉMANTIQUE (semantic.py)
     sem_period: int = 40               # pas entre deux recalculs
+    sem_block_cells: int = 16          # cases f par côté de bloc (16 x 6 = 96 px) : seuls les blocs changés sont refaits
+    sem_block_new: int = 4             # bloc refait s'il a au moins ça de cases nouvellement vues...
+    sem_block_flips: int = 8           # ... ou ça de cases passées de libre à mur ou l'inverse (bruit, petites corrections)
+    sem_core_margin_cells: int = 4     # cases f autour des blocs changés dont les passages sont refaits
     sem_pool: int = 2                  # squelette et régions en cases de 2 x 3 = 6 px (largeurs mesurées en 3 px)
     sem_pass_min: float = 14.0         # px : demi-largeur sous laquelle on ne passe pas (rayon du drone ; squelette ignoré)
     sem_door_max: float = 60.0         # px : demi-largeur maximale d'un point critique (porte ou entrée de couloir)

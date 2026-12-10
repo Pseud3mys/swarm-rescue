@@ -110,7 +110,7 @@ def main():
         return
 
     sm = SemanticMap(p)
-    times, stab_p, stab_r = [], [], []
+    times, stab_p, stab_r, rtimes = [], [], [], []
     prev_gps, prev_com, prev_pose = True, True, None
     for i, f in enumerate(frames(D)):
         q = s.step(f)
@@ -127,11 +127,13 @@ def main():
         sm.zone_inside("radio", pos, not com)
         prev_gps, prev_com, prev_pose = gps, com, pos
         if i % a.period == 0 and i > 0:
+            t1 = time.perf_counter()
             g = s.render_map()
+            rtimes.append(1e3 * (time.perf_counter() - t1))
             old_p = {ps.id: ps.pos for ps in sm.passages}
             old_r = set(sm.regions)
             t1 = time.perf_counter()
-            sm.update(g.L, g.origin, i)
+            sm.update(g.L, g.origin, i, s.take_dirty())
             times.append(1e3 * (time.perf_counter() - t1))
             if old_p:
                 kept = sum(1 for ps in sm.passages if ps.id in old_p)
@@ -139,7 +141,7 @@ def main():
             if old_r:
                 stab_r.append((len(set(sm.regions) & old_r), len(sm.regions)))
     g = s.render_map()
-    sm.update(g.L, g.origin, len(D["t"]))
+    sm.update(g.L, g.origin, len(D["t"]), s.take_dirty())
 
     # passages vrais vus : la case du point critique est libre connue dans la carte du SLAM
     def seen(ps):
@@ -167,6 +169,20 @@ def main():
         kp = sum(k for k, n in stab_p) / max(sum(n for k, n in stab_p), 1)
         kr = sum(k for k, n in stab_r) / max(sum(n for k, n in stab_r), 1)
         print(f"identifiants gardés d'un calcul au suivant : passages {100 * kp:.0f} %, régions {100 * kr:.0f} %")
+    # échange : un second drone reçoit tous les blocs du premier, puis calcule sur la même carte
+    rx = SemanticMap(p)
+    keys = list(sm._blocks)
+    for k in keys:
+        rx.import_block(k, sm.export_block(k, g.origin), g.origin)
+    t0 = time.perf_counter()
+    rx.update(g.L, g.origin, len(D["t"]))
+    dt = 1e3 * (time.perf_counter() - t0)
+    ref = [a for a in sm.passages if a.kind != "zone"]       # bords de zone : viennent des passages du drone, à part
+    same = sum(any(np.hypot(*(a.pos - b.pos)) < 3 and a.id == b.id for b in rx.passages) for a in ref)
+    nb_full = rx.stats["blocs"]
+    print(f"échange : {len(keys)} blocs reçus ({rx.stats.get('blocs_recus', 0)} non recalculés, "
+          f"{rx.stats['blocs_refaits']} refaits sur {nb_full}) ; passages identiques {same}/{len(ref)}, "
+          f"régions {len(rx.regions)}/{len(sm.regions)} ; {dt:.0f} ms")
     zp = [(ps.kind, sorted(ps.tags - {'vers_inconnu'}), ps.pos.round(0)) for ps in sm.passages
           if ps.tags - {"vers_inconnu"}]
     zr = [(rg.id, rg.kind, sorted(rg.tags)) for rg in sm.regions.values() if rg.tags]
@@ -176,6 +192,8 @@ def main():
         print(f"temps d'un calcul : médiane {np.median(times):.0f} ms, max {max(times):.0f} ms ; "
               f"par pas (tous les {a.period}) {np.mean(times) / a.period:.2f} ms ; "
               + ", ".join(f"{k} {v / max(len(times), 1):.1f}" for k, v in sm.tsec.items()))
+        print(f"carte globale (render_map) : médiane {np.median(rtimes):.0f} ms, max {max(rtimes):.0f} ms ; "
+              f"blocs refaits {100 * sm.stats.get('blocs_refaits', 0) / max(sm.stats.get('blocs', 1), 1):.0f} %")
     if a.png:
         draw(sm, g.L, a.png)
 

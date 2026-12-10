@@ -135,7 +135,7 @@ def main():
 
     def snap(i, fname, final=False):
         g = s.render_map()
-        sm.update(g.L, g.origin, i)
+        sm.update(g.L, g.origin, i, s.take_dirty())
         cv = Canvas(g.L, g.origin, p.res, a.scale)
         cv.base(g.L, Ltrue, sm, p)
         cv.semantic(sm)
@@ -177,7 +177,7 @@ def main():
             prev = (gps, com, pos.copy())
         if i > 0 and i % p.sem_period == 0:
             g = s.render_map()
-            sm.update(g.L, g.origin, i)               # identifiants suivis comme dans l'agent
+            sm.update(g.L, g.origin, i, s.take_dirty())               # identifiants suivis comme dans l'agent
         if k < len(at) and i == at[k]:
             snap(i, f"{k + 1}_pas{i:04d}.png")
             k += 1
