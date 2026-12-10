@@ -118,13 +118,15 @@ class RoutePlanner:
         self.L = L
         if dirty is None:
             dirty = [(0, L.shape[0], 0, L.shape[1])]
-        for ix0, ix1, iy0, iy1 in dirty:
-            x0, x1 = max(ix0 // 2, 0), min((ix1 + 1) // 2, self.n6[0])
-            y0, y1 = max(iy0 // 2, 0), min((iy1 + 1) // 2, self.n6[1])
-            if x1 <= x0 or y1 <= y0:
-                continue
-            Q = L[2 * x0:2 * x1, 2 * y0:2 * y1].reshape(x1 - x0, 2, y1 - y0, 2)
-            hi, lo = Q.max((1, 3)), Q.min((1, 3))
+        boxes = np.array([(max(a // 2, 0), min((b + 1) // 2, self.n6[0]), max(c // 2, 0), min((d + 1) // 2, self.n6[1]))
+                          for a, b, c, d in dirty], int).reshape(-1, 4)
+        boxes = boxes[(boxes[:, 1] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 2])]
+        if len(boxes):                  # les boîtes se recouvrent beaucoup : une seule passe sur leur enveloppe
+            x0, x1, y0, y1 = boxes[:, 0].min(), boxes[:, 1].max(), boxes[:, 2].min(), boxes[:, 3].max()
+            Q = L[2 * x0:2 * x1, 2 * y0:2 * y1]
+            a, b, c, e = Q[0::2, 0::2], Q[1::2, 0::2], Q[0::2, 1::2], Q[1::2, 1::2]
+            hi = np.maximum(np.maximum(a, b), np.maximum(c, e))
+            lo = np.minimum(np.minimum(a, b), np.minimum(c, e))
             s = (slice(x0, x1), slice(y0, y1))
             # hystérésis : un mur ne disparaît que redevenu franchement libre (pas de clignotement)
             self._mocc[s] = (hi > self.lo_occ) | (self._mocc[s] & (hi > 0.0))
@@ -132,8 +134,9 @@ class RoutePlanner:
 
         np.logical_or(self._mocc, self._body, out=self.occ)
 
-        def per_block(a):
-            return a.reshape(self.nb[0], B, self.nb[1], B).sum((1, 3))
+        def per_block(a):               # cases vraies par bloc (moyenne exacte par cv2, bien plus rapide que numpy)
+            m = cv2.resize(a.view(np.uint8).astype(np.float32), (self.nb[1], self.nb[0]), interpolation=cv2.INTER_AREA)
+            return np.rint(m * (B * B)).astype(int)
 
         d_occ = self.occ != self._occ0
         done = per_block(self._known0) >= 0.97 * B * B
@@ -144,13 +147,11 @@ class RoutePlanner:
         d_occ &= np.repeat(np.repeat(moved, B, 0), B, 1)
         near = cv2.dilate(d_occ.view(np.uint8), np.ones((2 * M - 1, 2 * M - 1), np.uint8)) > 0
         stale = moved | (per_block(near) > 0)
+        # distance au mur : un seul appel sur toute la grille (bien moins cher que bloc par bloc avec marges)
+        d = np.minimum(cv2.distanceTransform((~self.occ).view(np.uint8), cv2.DIST_L2, 5), 1e3) * CELL
         for bx, by in zip(*np.nonzero(stale)):
-            x0, y0 = max(bx * B - M, 0), max(by * B - M, 0)
-            free = (~self.occ[x0:(bx + 1) * B + M, y0:(by + 1) * B + M]).astype(np.uint8)
-            d = np.minimum(cv2.distanceTransform(free, cv2.DIST_L2, 5), 1e3) * CELL
-            i, j = bx * B - x0, by * B - y0
             s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-            self.clear[s] = d[i:i + B, j:j + B]
+            self.clear[s] = d[s]
             self._occ0[s], self._known0[s] = self.occ[s], self.known[s]
             self._pending.add((int(bx), int(by)))
 
