@@ -96,7 +96,7 @@ class GiverEnd:
 _dbg = []
 
 
-def read_wall_end(d, contact_max=8.0):
+def read_wall_end(d, contact_max=6.5):
     """Lecture d'un blessé collé à une fin de mur, repère du drone seulement. Renvoie un dict ou None :
     gap (silhouette), side (+1 / -1 : gauche / droite de la direction mur -> extrémité), along (px depuis l'extrémité),
     cls = 2 * (side > 0) + (along > 65)."""

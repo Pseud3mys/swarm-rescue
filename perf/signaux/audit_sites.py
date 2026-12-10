@@ -64,7 +64,7 @@ def annoter(c, sites, nat, path):
                 cv2.putText(img, "b" if "base" in nm else "f", (p[0] - 4, p[1] + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
                             (255, 255, 255), 1)
         a = px(s["x"], s["y"])
-        cv2.putText(img, f"{LETTRE[s['contexte']]}{s['n_classes']}", (a[0] - 10, a[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+        cv2.putText(img, f"{LETTRE[s['contexte']]}{'p' if s['passage'] else ''}{s['n_classes']}", (a[0] - 10, a[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (0, 0, 0), 1)
     for x, y in nat:
         cv2.circle(img, px(x, y), 13, (0, 0, 0), 2)
@@ -74,7 +74,7 @@ def annoter(c, sites, nat, path):
         cv2.putText(img, name + (" (ou mur / jambage)" if name.endswith("près") else ""), (30, y + 5),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
         y += 22
-    cv2.putText(img, "P porte, C couloir, F fin de mur, E angle ext, I angle int, Q carre + nombre de classes ; "
+    cv2.putText(img, "F fin de mur (Fp : aussi jambage d un passage), E angle ext, I angle int, Q carre + nombre de classes ; "
                      "cercle noir = blesse de la carte", (10, y + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
     cv2.imwrite(path, img)
 

@@ -12,11 +12,16 @@ ils pourraient être pris pour un message.
 
 | Contexte | Classes | Noms | Repère (comment les deux drones parlent de la même chose) |
 |---|---|---|---|
-| porte | 2 à 10 | jambage gauche / droit ; puis face des bouts : gauche / droit x côté base / fond x près / loin | vu en venant du côté base |
-| entrée de couloir | 2 à 4 | mur gauche / droit x près / loin | vu en entrant |
 | fin de mur | 2 à 5 | gauche, droite, bout ; gauche loin, droite loin | vu depuis l'au-delà du bout, face au mur |
 | angle intérieur / extérieur | 2 à 4 | face gauche / droite x près / loin | vu depuis l'espace ouvert, face à l'angle |
 | petit ou moyen carré | 2 à 4 | haut, bas, gauche, droite | axes de la carte |
+
+**Portes et couloirs** : ce sont des bouts de mur. Une porte offre les positions de ses deux bouts (jusqu'à 10) ; le
+champ `passage` dit si le bout est le jambage gauche ou droit, vu en venant du côté base. Les noms ne dépendent pas de
+ce champ : une première version les nommait « porte, côté base », et une carte bruitée qui ne voyait pas la porte
+lisait alors autre chose au même endroit (5 lectures fausses sur 18).
+
+Deux repères qui désignent le même endroit (à moins de 40 px) : aucun des deux n'en fait un poste.
 
 Le nombre de classes change d'un site à l'autre : 1 à 3 bits. Un site n'est gardé que s'il a au moins 2 positions où :
 le contact tient malgré ±15 px d'erreur de pose, le drone a la place de venir (60 px), la base est à plus de 120 px,
@@ -28,7 +33,8 @@ aucun poste d'un autre site n'est à moins de 40 px.
   `(x, y)` = où doit être le centre du blessé, `(nx, ny)` = normale : le donneur pousse dans le sens `-n`.
   `depuis_grille(view, res, half)` construit la carte depuis la grille de l'agent.
 - `audit_sites.py` : listes (json) et cartes annotées dans `cartes_spots/` (2025-26, Medium, Intermediate, Grande).
-- `essai_postes_reel.py` : donneur et lecteur génériques, dans les vraies cartes, en simulation.
+- `essai_postes_reel.py` : donneur et lecteur génériques, dans les vraies cartes, en simulation (`--grille fichier.npz` :
+  le lecteur n'a que la carte bruitée de l'agent).
 - `essai_postes_grille.py` : détection sur les cartes sauvegardées de l'agent (`record_debug.py --bb-map`).
 - `marqueur_fin.py` : lecture en fin de mur sans GPS ni boussole (autre méthode, testée sur un mur simple).
 
@@ -36,37 +42,32 @@ aucun poste d'un autre site n'est à moins de 40 px.
 
 ### Pose et lecture en simulation, vraies cartes
 
-Liste de postes tirée de la vraie carte ; un donneur, puis un lecteur qui passe sans s'arrêter.
+Donneur et lecteur avec la liste de postes de la vraie carte ; le lecteur passe sans s'arrêter.
 
-| Contexte | Lectures justes |
-|---|---|
-| porte | 7 / 7 |
-| fin de mur | 7 / 7 |
-| couloir | 2 / 2 |
-| angle intérieur | 5 / 5 |
-| angle extérieur | 3 / 3 |
-| carré | 2 / 2 |
-
-- Erreur de pose : -9 à +9 px le long de la face, -5 à +1 px vers la face.
+- Première version des noms : 26 lectures justes sur 26 (portes, fins de mur, couloirs, angles, carrés).
+- Erreur de pose : -11 à +13 px le long de la face, -5 à +1 px vers la face (une fois +18 en angle, lu juste).
 - Santé perdue par le donneur : 0 à 3 sur 40.
-- Donneur : 160 à 310 pas (prise du blessé et recul compris, **sans** le trajet jusqu'au poste).
-- Lecteur : aucun arrêt ; il faut une voie à 40-90 px (3 poses sans voie trouvée par l'essai).
-- Pose ratée (poste contre le centre de secours, retiré depuis) : le blessé resté ailleurs a été lu une fois comme un
-  autre message. **Le donneur doit vérifier sa pose avant de partir.**
+- Donneur : 150 à 310 pas (prise et recul compris, **sans** le trajet jusqu'au poste).
+- Lecteur : aucun arrêt ; il faut une voie à 40-90 px devant le poste.
+- Une pose ratée (blessé resté loin du poste) a été lue une fois comme un autre message. **Le donneur doit vérifier sa
+  pose avant de partir.**
 
-### Détection sur la grille bruitée de l'agent (4 parties sauvegardées)
+### Lecture avec une carte bruitée (noms actuels)
 
-| Carte | Carte vue | Sites retrouvés / sites de la vraie carte | Classes justes | Fausses |
-|---|---|---|---|---|
-| F02, graine 7 | 80 % | 19 / 43 | 48 | 0 |
-| F02, graine 11 | 79 % | 19 / 43 | 43 | 0 |
-| Intermediate01 | 90 % | 8 / 9 | 27 | 0 |
-| Intermediate01 sans GPS | 89 % | 6 / 9 | 17 | 0 |
+Le donneur vise avec la vraie carte ; le lecteur n'a que les postes détectés sur la grille sauvegardée de l'agent.
 
-Cette table date d'avant le critère de place (60 px) et teste la détection seule, pas la lecture. À retenir :
-- une classe retrouvée n'a jamais changé de nom ;
-- la grille en retrouve la moitié sur une grande carte (angles surtout), les portes sont souvent manquées ;
-- elle propose aussi quelques sites absents de la vraie carte (jusqu'à 6 sur 25).
+| Carte | Contexte | Postes aussi sur sa grille | Lectures |
+|---|---|---|---|
+| F02, graine 7 | fin de mur | 6 / 24 | 4 justes |
+| F02, graine 11 | fin de mur | 0 / 24 | rien à lire |
+| F02, graine 7 | angle intérieur | 33 / 69 | 3 justes, 1 sans voie |
+| Intermediate01 sans GPS | fin de mur | 8 / 10 | 4 justes |
+
+11 lectures justes, 0 fausse. La limite est la détection : sur une grande carte, un lecteur ne connaît qu'une partie
+des postes (parfois aucune fin de mur). La grille propose aussi quelques sites qui n'existent pas.
+
+Non couvert : un donneur qui ne connaît qu'une partie des repères peut viser un endroit qu'un autre drone nommerait
+autrement.
 
 ## Ce qui n'est pas testé
 

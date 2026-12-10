@@ -16,7 +16,7 @@ from banc import Banc, ScriptDrone, brake, goto, pose
 from canal_danse import world_cmd
 from canal_pince import wounded_seen
 from audit_sites import all_maps, vraie_carte
-from postes import detect
+from postes import depuis_grille, detect
 from swarm_rescue.simulation.elements.wounded_person import WoundedPerson
 
 
@@ -63,15 +63,15 @@ class Donneur:
 
 
 class Lecteur:
-    def __init__(self, a, b, spots):
-        self.a, self.b, self.spots, self.k, self.hits = a, b, spots, 0, []
+    def __init__(self, a, b, spots, tol=25.0):
+        self.a, self.b, self.spots, self.k, self.hits, self.tol = a, b, spots, 0, [], tol
 
     def step(self, d):
         self.k += 1
         for (wx, wy), grasped in wounded_seen(d):
             dist = [math.hypot(wx - q[0], wy - q[1]) for q in self.spots[0]]
             i = int(np.argmin(dist))
-            if not grasped and dist[i] <= 25.0:
+            if not grasped and dist[i] <= self.tol:
                 self.hits.append((i, dist[i]))
         return goto(d, self.b, speed=0.35, face=math.atan2(self.b[1] - self.a[1], self.b[0] - self.a[0]), tol=6.0)[0]
 
@@ -112,8 +112,9 @@ class Partie(Banc):
         return d
 
 
-def essai(name, c, spots, k):
+def essai(name, c, spots, k, lues=None):
     pos, labels = spots
+    lpos, llab = lues or spots                                  # ce que le lecteur connaît (grille bruitée de l'agent)
     p, n = np.array(pos[k], float), np.array(labels[k][2], float)
     room = free_ray(c, p, n)
     start = min(75.0, room - 16.0)
@@ -142,7 +143,7 @@ def essai(name, c, spots, k):
     g.drones = []
     R = g.add_drone(ln[0], math.atan2(ln[1][1] - ln[0][1], ln[1][0] - ln[0][0]))
     g.pg.step()
-    R.script = Lecteur(ln[0], ln[1], spots)
+    R.script = Lecteur(ln[0], ln[1], (lpos, llab), tol=32.0 if lues else 25.0)
     for _ in range(220):
         g.step(1)
         if math.hypot(*(np.array(R.true_position()) - ln[1])) < 10:
@@ -153,26 +154,47 @@ def essai(name, c, spots, k):
     else:
         ids = [i for i, _ in hits]
         best = max(set(ids), key=ids.count)
-        out["lecture"] = dict(juste=labels[best][:2] == labels[k][:2], lu=labels[best][:2],
+        ctx = lambda lab: lab[0].split(" (")[0]
+        out["lecture"] = dict(juste=ctx(llab[best]) == ctx(labels[k]) and llab[best][1] == labels[k][1]
+                              and math.hypot(lpos[best][0] - p[0], lpos[best][1] - p[1]) <= 32.0, lu=llab[best][:2],
                               voix=f"{ids.count(best)}/{len(ids)}", ecart=round(float(np.median([e for i, e in hits if i == best])), 1))
     return out
 
 
-def main():
-    name, ctx, nb = sys.argv[1], sys.argv[2], int(sys.argv[3])
-    first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-    c, base, nat = vraie_carte(name)
-    sites = detect(c, base_xy=base, naturels=nat)
+def liste(sites):
     pos, labels = [], []
     for s in sites:
         for cl in s["classes"]:
             pos.append((cl["x"], cl["y"]))
             labels.append((f"{s['contexte']} ({s['x']},{s['y']})", cl["nom"], (cl["nx"], cl["ny"])))
+    return pos, labels
+
+
+def main():
+    argv = list(sys.argv[1:])
+    grille = None
+    if "--grille" in argv:                                      # le lecteur n'a que les postes de cette grille sauvegardée
+        i = argv.index("--grille")
+        grille = argv[i + 1]
+        del argv[i:i + 2]
+    name, ctx, nb = argv[0], argv[1], int(argv[2])
+    first = int(argv[3]) if len(argv) > 3 else 0
+    c, base, nat = vraie_carte(name)
+    pos, labels = liste(detect(c, base_xy=base, naturels=nat))
+    lues = None
+    if grille:
+        H, W = c.occ.shape
+        view = np.load(grille, allow_pickle=True)["map_d0"][-1]
+        lues = liste(detect(depuis_grille(view, 8, ((W - 120) / 2, (H - 120) / 2)), base_xy=base))
     cand = [i for i, l in enumerate(labels) if l[0].startswith(ctx + " (")]
+    if lues:                                                    # seulement les postes que le lecteur a aussi trouvés
+        connus = [i for i in cand if any(math.hypot(pos[i][0] - q[0], pos[i][1] - q[1]) <= 32 for q in lues[0])]
+        print(f"postes {ctx} : {len(cand)} sur la vraie carte, {len(connus)} aussi sur la grille", flush=True)
+        cand = connus
     step = max(1, len(cand) // max(nb + first, 1))
     for i in cand[::step][first:first + nb]:
         try:
-            r = essai(name, c, (pos, labels), i)
+            r = essai(name, c, (pos, labels), i, lues)
         except Exception as e:                                   # noqa: BLE001
             r = dict(erreur=f"{type(e).__name__}: {e}")
         print(f"{name} {labels[i][0]} [{labels[i][1]}] {r}", flush=True)

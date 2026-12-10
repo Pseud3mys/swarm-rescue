@@ -1,10 +1,10 @@
 """Postes de pose : où coller un blessé pour qu'il porte un message, et ce que chaque position veut dire.
 
 Le code dépend du CONTEXTE, lu sur la carte seule (vraie carte ou grille de l'agent) :
-    porte          2 classes : jambage gauche / droit, vu en venant du côté base
-    couloir        4 (ou 2) : mur gauche / droit x près / loin, vu en entrant
-    fin de mur     5, 3 ou 2 : gauche / droite / bout, puis gauche loin / droite loin ; vu depuis l'au-delà du bout
-    angle ext/int  4 ou 2 : face gauche / droite (vu depuis l'espace ouvert) x près / loin
+    fin de mur     2 à 5 : gauche / droite / bout, puis gauche loin / droite loin, vu depuis l'au-delà du bout ; si le
+                   bout fait un passage (porte, couloir), il est en plus le jambage gauche ou droit : une porte offre les
+                   positions de ses deux bouts
+    angle ext/int  2 à 4 : face gauche / droite (vu depuis l'espace ouvert) x près / loin
     carré          2 à 4 : une face = une classe (haut / bas / gauche / droite de la carte)
 Un site n'est gardé qu'avec au moins 2 positions valides : contact avec une seule surface malgré l'erreur de pose, pas de
 confusion avec l'autre extrémité de la face ni avec le poste d'un autre site, pas de blessé naturel à côté (si connus).
@@ -28,7 +28,7 @@ MIN_SEP = 40.0                  # deux postes de sites différents plus proches 
 OTHER_END = 30.0                # l'autre extrémité doit être au moins `along + OTHER_END` : sinon près / loin ambigu
 BASE_CLEAR = 120.0              # pas de poste contre ou près du centre de secours
 APPROACH = 60.0                 # libre devant le poste, pour que le donneur puisse venir
-PRIORITY = ("porte", "couloir", "fin de mur", "angle extérieur", "angle intérieur", "carré")
+PRIORITY = ("fin de mur", "angle extérieur", "angle intérieur", "carré")
 
 
 def right_of(h):
@@ -179,66 +179,12 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
     eps = eps if eps is not None else (7.0 if c.grid else 2.0)
     ends, polys = wall_ends(c, eps)
     dist = base_distance(c, base_xy)
-    sites, used, couloirs = [], set(), set()
+    sites = []
 
-    # 1. couloirs : deux bouts côte à côte, murs parallèles ; 2. portes : un bout face à un autre mur
-    for i, e in enumerate(ends):
-        for j in range(i + 1, len(ends)):
-            f = ends[j]
-            d = f["C"] - e["C"]
-            across = abs(float(d @ right_of(e["u"])))
-            if float(e["u"] @ f["u"]) > 0.9 and abs(float(d @ e["u"])) < 40 and 70 <= across <= 160 \
-                    and min(e["L"], f["L"]) >= 100:
-                h = -e["u"]                                              # cap de celui qui entre
-                pos = []
-                for end, other in ((e, f), (f, e)):
-                    s_in = 1 if float((other["C"] - end["C"]) @ right_of(-end["u"])) > 0 else -1
-                    label = "mur droit" if float((end["C"] - other["C"]) @ right_of(h)) > 0 else "mur gauche"
-                    pos += side_positions(c, end, s_in, label, end["lone"])
-                sites.append(_site("couloir", (e["C"] + f["C"]) / 2, pos, "gauche / droite vus en entrant"))
-                used |= {i, j}
-                couloirs |= {i, j}
-    for i, e in enumerate(ends):
-        if i in used:
-            continue
-        g = c.ray(e["C"], e["u"], 170.0)
-        if g is None or not 60 <= g <= 160:
-            continue
-        mid = e["C"] + e["u"] * g / 2
-        n = right_of(e["u"])
-        side_base = None
-        if dist is not None:
-            d1, d2 = dist(mid + n * 45), dist(mid - n * 45)
-            if d1 is not None and d2 is not None and abs(d1 - d2) >= 3:
-                side_base = n if d1 < d2 else -n
-        note = "gauche / droite vus en venant du côté base"
-        if side_base is None:                                            # côtés équivalents : repli sur les axes de la carte
-            side_base = n if (n[1] < -0.5 or n[0] < -0.5) else -n
-            note = "côtés équivalents depuis la base : vus depuis le sud (ou l'ouest) de la carte"
-        h = -side_base                                                   # cap de celui qui arrive du côté base
-        pos = []
-        for q, nrm, err, owner in ((e["C"] + e["u"] * GAP, e["u"], 5.0, e["C"]),
-                                   (e["C"] + e["u"] * (g - GAP), -e["u"], POSE_ERR, e["C"] + e["u"] * g)):
-            if c.valid(q, nrm, err):
-                pos.append(("jambage droit" if float((owner - mid) @ right_of(h)) > 0 else "jambage gauche", q, nrm))
-        if len(pos) == 2:
-            # une porte est un bout de mur avec plus d'information : aux deux jambages s'ajoutent les faces des bouts,
-            # côté base ou côté fond, près ou loin
-            facing = [j for j, f in enumerate(ends) if j != i and float(np.hypot(*(f["C"] - (e["C"] + e["u"] * g)))) < 30]
-            for j in [i] + facing[:1]:
-                end = ends[j]
-                jamb = "droit" if float((end["C"] - mid) @ right_of(h)) > 0 else "gauche"
-                for sg in (1, -1):
-                    face = "côté base" if float((right_of(-end["u"]) * sg) @ side_base) > 0 else "côté fond"
-                    pos += side_positions(c, end, sg, f"{jamb} {face}", end["lone"])
-                couloirs.add(j)                                          # ses faces sont prises par la porte
-            sites.append(_site("porte", mid, pos, note))
-            used |= {i, *facing}
-
-    # 3. fins de mur : aussi celles qui font un passage (leurs faces restent libres ; le bout est alors le jambage)
-    for i, e in enumerate(ends):
-        if i in couloirs:
-            continue
+    # 1. fins de mur. Les noms ne dépendent QUE du bout lui-même (gauche / droite / bout / loin, vus depuis l'au-delà du
+    # bout) : une carte qui voit moins de choses (porte ou couloir non reconnus) lit la même chose. Un passage n'ajoute
+    # qu'une information dérivée : ce bout est le jambage gauche ou droit, vu en venant du côté base.
+    for e in ends:
         pos = []
         for s, label in ((1, "droite"), (-1, "gauche")):
             # right_of(-u) * (+1) = la droite d'un observateur placé au-delà du bout, tourné vers le mur
@@ -246,7 +192,15 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
         tip = e["C"] + e["u"] * GAP
         if c.valid(tip, e["u"], 4.0):
             pos.append(("bout", tip, e["u"]))
-        sites.append(_site("fin de mur", e["C"], pos, "gauche / droite vus depuis l'au-delà du bout, face au mur"))
+        s_ = _site("fin de mur", e["C"], pos, "gauche / droite vus depuis l'au-delà du bout, face au mur")
+        g = c.ray(e["C"], e["u"], 170.0)
+        if g is not None and 60 <= g <= 160 and dist is not None:
+            mid, n = e["C"] + e["u"] * g / 2, right_of(e["u"])
+            d1, d2 = dist(mid + n * 45), dist(mid - n * 45)
+            if d1 is not None and d2 is not None and abs(d1 - d2) >= 3:
+                h = -(n if d1 < d2 else -n)                             # cap de celui qui arrive du côté base
+                s_["passage"] = "jambage droit" if float((e["C"] - mid) @ right_of(h)) > 0 else "jambage gauche"
+        sites.append(s_)
 
     # 4. carrés (petits et moyens blocs isolés) et 5. angles
     end_pts = [e["C"] for e in ends]
@@ -295,6 +249,10 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
 
     # 6. confusions : postes d'un autre site trop proches, blessés naturels à côté ; au moins 2 positions par site
     nat = [np.asarray(p, float) + c.off for p in naturels]
+    # un même endroit désigné par deux repères est ambigu (un lecteur peut n'avoir que l'un des deux sur sa carte) :
+    # aucun des deux n'en fait un poste, quelle que soit leur priorité
+    every = [(k, p) for k, s in enumerate(sites) for _, p, _ in s["positions"]]
+    twice = {id(p) for k, p in every if any(j != k and np.hypot(*(p - q)) < MIN_SEP for j, q in every)}
     taken, out = [], []
     for s in sorted(sites, key=lambda s: PRIORITY.index(s["contexte"])):
         pos, names = [], set()
@@ -304,6 +262,8 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
                 continue                                                  # pas la place de venir pousser le blessé
             if base_xy is not None and np.hypot(*(p - c.off - np.asarray(base_xy))) < BASE_CLEAR:
                 continue                                                  # centre de secours : solide, et il prendrait le blessé
+            if id(p) in twice:
+                continue
             if name in names or any(np.hypot(*(p - q)) < MIN_SEP for q in taken + nat):
                 continue
             names.add(name)
@@ -311,7 +271,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
         if len(pos) < 2:
             continue
         taken += [p for _, p, _ in pos]
-        out.append(dict(contexte=s["contexte"], x=round(float(s["ancre"][0] - c.off[0])),
+        out.append(dict(contexte=s["contexte"], passage=s.get("passage"), x=round(float(s["ancre"][0] - c.off[0])),
                         y=round(float(s["ancre"][1] - c.off[1])), note=s["note"], n_classes=len(pos),
                         classes=[dict(nom=nm, x=round(float(p[0] - c.off[0])), y=round(float(p[1] - c.off[1])),
                                       nx=round(float(n[0]), 2), ny=round(float(n[1]), 2)) for nm, p, n in pos]))

@@ -7,6 +7,7 @@
 "sites": [
 {
 "contexte": "angle intérieur",
+"passage": null,
 "x": -594,
 "y": -243,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -37,6 +38,7 @@
 },
 {
 "contexte": "angle intérieur",
+"passage": null,
 "x": 593,
 "y": -244,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -74,6 +76,7 @@
 },
 {
 "contexte": "angle intérieur",
+"passage": null,
 "x": -593,
 "y": 244,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
