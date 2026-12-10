@@ -405,3 +405,56 @@ récente et sa pose ont le même biais ; c'est l'écart entre les deux qui fait 
 Conclusion : pour piloter, la carte du moment est juste autour du drone ; le défaut est un décalage d'ensemble
 (carte et pose ensemble). Il compte pour la com : deux drones n'ont pas le même décalage. C'est le rôle du décalage
 par drone (4c.3), estimé en recalant leurs sous-cartes l'une sur l'autre.
+
+## Étape 4c.3 : décalage par drone (essayé, coupé)
+
+**Essayé** : chaque sous-carte reçue est recalée sur celle des miennes qui la recouvre le plus (recherche par grille ±30
+px, ±4°, puis Gauss-Newton, sur ses murs qui tombent sur du connu chez moi). Recalée, elle est posée sur ma
+sous-carte et suit mes corrections. Sinon elle prend le décalage de ses voisines recalées du même drone (interpolé).
+Garde-fous : saut de plus de 15 px refusé (motif répété), direction mal fixée refusée.
+
+**Mesuré contre la vérité** (déplacement du centre de la sous-carte reçue) :
+
+| Banc | Recalages | Erreur avant, p50 / p90 / max | Après |
+|---|---|---|---|
+| f01, 3 drones, 800 pas | 23 | 3,5 / 5,6 / 7,1 px | 2,4 / 4,4 / 5,6 px |
+| m02, 10 drones, 2000 pas | 1083 | 2,9 / 6,1 / 13,5 px | 2,8 / 5,6 / 12,7 px |
+
+À 10 drones sur m02 : murs faux avec la com jusqu'à 8,9 % (0 % sans recalage), 7 à 19 ms/pas par drone.
+
+**Coupé** (`xreg_per_step = 0`, code gardé). Avec GPS, les drones ne sont décalés que de 3 px en médiane : il n'y a
+presque rien à corriger, et les rares faux recalages coûtent plus que le gain. À reprendre pour une carte sans GPS.
+
+Trouvé en route : lire le champ de recalage d'une de mes sous-cartes en cours rafraîchissait son cache et changeait
+mon propre recalage de scan (cartes « seul » différentes d'un essai à l'autre). Lecture seule du cache maintenant.
+
+## Étape 4c.4 : sémantique et zones partagées
+
+**Codé** (`SemanticMap.comm_out` / `comm_in`, flux « petit ») :
+- chaque bloc que je décris part avec son nombre de cases connues ; une description reçue remplace la mienne si elle
+  repose sur plus de cases (à égalité, le plus petit identifiant de drone) ;
+- mes bords de zone, une fois chacun ; mes points « dans la zone / hors zone », par lots de 8 ;
+- positions reçues corrigées par le décalage du drone qui les envoie (`Slam.offset_at`, nul tant que 4c.3 est coupé).
+
+Essayé puis retiré : ne jamais redécrire un bloc reçu tant que je n'en sais pas plus que son auteur. La description
+reçue a été faite sur une carte plus ancienne que la mienne : passages communs 62 % -> 30 %.
+
+**10 drones, fin de partie** (passages d'un drone retrouvés chez un autre là où celui-ci connaît la carte) :
+
+| Partie | Passages retrouvés à 6 px | Même identifiant | Entrées de zone par drone | Murs faux avec la com | Com, ms/pas | Sémantique, ms/pas |
+|---|---|---|---|---|---|---|
+| m02 | 98 % | 90 % | 7 chez tous | 0,0 % chez tous | 1,6-2,1 | 1,9-2,6 |
+| f01 | 53 % | 40 % | 3 à 4 | 0,2 à 6,1 % (4,6-5,2 % pour la plupart) | 0,7-2,8 | 2,4-3,3 |
+
+À 3 drones sur m02 (800 pas), l'échange fait passer les identifiants communs de 36 % à 50 %.
+
+**Ce qu'on en retient**
+- Quand les cartes sont les mêmes (m02), la sémantique l'est aussi : mêmes passages, mêmes identifiants, mêmes
+  entrées de zone chez les 10.
+- f01 reste le point faible, pour la carte comme pour la sémantique : quelques drones ont une carte fausse
+  (excursions du GPS, 4 à 8 % de murs faux seuls) et la partagent au même poids. Le recalage croisé ne l'a pas réglé.
+- **Coût** par drone, à 10 drones : SLAM environ 5 ms, com 2, sémantique 2 à 3, carte globale environ 1 (45 ms tous
+  les 40 pas), soit environ 10 ms, 100 ms pour 10 drones. C'est serré face au budget (§ 11 : environ 110 ms pour
+  carte, estimation, plan et contrôle de l'ancien) : 4c.5 doit le réduire.
+- La mesure « désaccord avec ma carte » n'est pas fiable : elle est haute même sur m02, où toutes les cartes sont
+  justes (ma carte seule a son propre biais). Pas utilisée pour conclure.

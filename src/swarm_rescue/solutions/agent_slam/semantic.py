@@ -58,8 +58,9 @@ class Region:
 
 
 class SemanticMap:
-    def __init__(self, params: Params):
+    def __init__(self, params: Params, me: int = 0):
         self.p = params
+        self.me = me
         self.passages: List[Passage] = []
         self.regions: Dict[int, Region] = {}
         self.rid: Optional[np.ndarray] = None        # identifiant de région par case (-1 : mur / rien)
@@ -76,6 +77,13 @@ class SemanticMap:
         self._blocks: Dict[tuple, list] = {}
         self._received: set = set()
         self.t_update = -10 ** 9
+        # com (étape 4c.4) : par bloc, (cases connues, auteur) de la description gardée ; blocs décrits par moi à
+        # publier ; mes propres bords de zone et points « dans la zone » (les reçus vont dans _events / _inside)
+        self._bmeta: Dict[tuple, tuple] = {}
+        self._to_pub: set = set()
+        self._own_ev: Dict[str, list] = {k: [] for k in ZONE_KINDS}
+        self._own_in: Dict[str, list] = {k: [] for k in ZONE_KINDS}
+        self._pub_n: Dict[tuple, int] = {}
 
     # ------------------------------------------------------------------ zones (appelé à chaque pas par l'agent)
     def zone_cross(self, kind: str, a, b, entering: bool) -> None:
@@ -86,13 +94,75 @@ class SemanticMap:
         if n < 1e-6:
             return
         self._events[kind].append(((a + b) / 2, d / n))
+        self._own_ev[kind].append(self._events[kind][-1])
 
     def zone_inside(self, kind: str, pos, inside: bool) -> None:
         """Position du drone et état du signal (coupé = dans la zone), gardée tous les 20 px."""
-        pts = self._inside[kind]
+        pts = self._own_in[kind]
         q = np.asarray(pos, float)[:2]
         if not pts or np.hypot(*(pts[-1][0] - q)) > 20.0 or pts[-1][1] != inside:
             pts.append((q, inside))
+            self._inside[kind].append((q, inside))
+
+    # ------------------------------------------------------------------ com de l'étage carte (étape 4c.4)
+    def comm_out(self, t: int) -> list:
+        """Ce que la sémantique publie [(flux, clé, données, octets)], tout dans le flux « petit » :
+          - chaque bloc que j'ai décrit depuis la dernière fois, avec ses cases connues, sauf si j'en garde une
+            description reçue plus renseignée (« le plus renseigné gagne », README § 10.5) ;
+          - mes bords de zone (un par passage du signal), une fois ;
+          - mes points « dans la zone / hors zone », par lots."""
+        out = []
+        for key in sorted(self._to_pub):
+            n, src = self._bmeta.get(key, (0, self.me))
+            if src != self.me:
+                continue
+            items = tuple((it["kind"], tuple(it["o1"]), tuple(it["o2"]), it["id"])
+                          for it in self.export_block(key, self.origin if self.origin is not None else (0.0, 0.0)))
+            out.append(("petit", ("bloc",) + tuple(key), (n, items), 8 + 30 * len(items)))
+        self._to_pub.clear()
+        for kind in ZONE_KINDS:
+            ev, k0 = self._own_ev[kind], self._pub_n.get(("zone", kind), 0)
+            for j in range(k0, len(ev)):
+                out.append(("petit", ("zone", kind, j), (tuple(ev[j][0]), tuple(ev[j][1])), 24))
+            self._pub_n[("zone", kind)] = len(ev)
+            ins, k0 = self._own_in[kind], self._pub_n.get(("in", kind), 0)
+            if len(ins) - k0 >= self.p.sem_comm_in_batch or (len(ins) > k0 and t % 100 == 0):
+                pts = tuple((float(q[0]), float(q[1]), bool(b)) for q, b in ins[k0:])
+                out.append(("petit", ("in", kind, k0), pts, 9 * len(pts)))
+                self._pub_n[("in", kind)] = len(ins)
+        return out
+
+    def comm_in(self, it, tf=None) -> None:
+        """Donnée reçue (comm_map.Item) : bloc, bord de zone ou points de zone d'un autre drone. `tf(origine, pos)`
+        donne le décalage (x, y, cap) de ce drone près de pos (Slam.offset_at, étape 4c.3) ; absent : aucun."""
+        kind = it.key[0]
+
+        def move(pos):
+            if tf is None:
+                return np.asarray(pos, float)
+            T = tf(it.origin, pos)
+            c, s = math.cos(T[2]), math.sin(T[2])
+            return np.array((T[0] + c * pos[0] - s * pos[1], T[1] + s * pos[0] + c * pos[1]))
+
+        if kind == "bloc":
+            key = tuple(it.key[1:])
+            n, items = it.data
+            cur = self._bmeta.get(key)
+            if cur is not None and (n < cur[0] or n == cur[0] and it.origin >= cur[1]):
+                return                                       # la mienne (ou une reçue) est au moins aussi renseignée
+            if self.origin is None:
+                return
+            self.import_block(key, [dict(kind=k, o1=move(o1), o2=move(o2), id=pid) for k, o1, o2, pid in items],
+                              self.origin)
+            self._bmeta[key] = (n, it.origin)
+            self._to_pub.discard(key)
+        elif kind == "zone":
+            mid, d = it.data
+            m2 = move(mid)
+            d2 = move((mid[0] + d[0], mid[1] + d[1])) - m2
+            self._events[it.key[1]].append((m2, d2 / max(np.linalg.norm(d2), 1e-6)))
+        elif kind == "in":
+            self._inside[it.key[1]].extend((move((x, y)), b) for x, y, b in it.data)
 
     # ------------------------------------------------------------------ échange par blocs (radio, plus tard)
     def export_block(self, key, origin):
@@ -416,6 +486,9 @@ class SemanticMap:
         for bx in range(cx0 // B, -(-cx1 // B)):
             for by in range(cy0 // B, -(-cy1 // B)):
                 self._blocks[(bx, by)] = []                     # décrit, même vide (« rien ici » se transmet aussi)
+                n = int((~self._unknown[bx * B:(bx + 1) * B, by * B:(by + 1) * B]).sum())
+                self._bmeta[(bx, by)] = (n, self.me)             # cases connues sur lesquelles repose la description
+                self._to_pub.add((bx, by))
         keep = []
         for (ix, iy, dd, kind, o1, o2) in crit:
             o1, o2 = tuple(np.asarray(o1) + off), tuple(np.asarray(o2) + off)

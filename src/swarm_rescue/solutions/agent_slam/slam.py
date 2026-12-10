@@ -81,7 +81,12 @@ class Slam:
         self.render_dirty: list = []        # boîtes (ix0, ix1, iy0, iy1) changées depuis le dernier take_dirty()
         # com (README § 10.3) : sous-cartes reçues des autres drones, gardées compressées, plaquées dans la même carte
         self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
-        self.offsets: dict = {}             # origine -> décalage (x, y, cap) estimé (4c.3) ; absent = nul
+        # 4c.3 : recalage croisé. (origine, sid) -> dict(ok, mine = sid de ma sous-carte, z = repère local de l'autre
+        # dans mon repère local) ; file des sous-cartes reçues à recaler ; décalages par origine (triés par sid)
+        self.xreg: dict = {}
+        self._xq: list = []
+        self._xc = None                     # centre (mon global) de la dernière sous-carte essayée
+        self._xoff: dict = {}               # origine -> (sids recalées, décalages (x, y, cap)) ; refait à la demande
         self._pub: dict = {}                # sid -> correction C publiée
         self._pub_ver: dict = {}            # sid -> version de grille publiée (("fin",) : finie, publiée)
         self._last_active_pub = -10 ** 9
@@ -319,18 +324,20 @@ class Slam:
             dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 0.5))
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
+        self._index_offsets()
         for k, r in self.remote.items():                     # sous-cartes des autres drones
             if r["q"] is None or r["C"] is None:
                 continue
-            C = compose(self.offsets[k[0]], r["C"]) if k[0] in self.offsets else r["C"]
+            C, w = self.remote_placement(k)
             old = self._rend.get(("r",) + k)
-            if old is not None and old["q"] is r["q"] and abs(old["C"][0] - C[0]) < 0.3 \
+            if old is not None and old["q"] is r["q"] and old["w"] == w and abs(old["C"][0] - C[0]) < 0.3 \
                     and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
                 continue
             if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
-                dirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * p.comm_w))
-            dirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * p.comm_w))
-            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"])
+                dirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * old["w"]))
+            if w > 0:
+                dirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * w))
+            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         self.render_dirty += [d for d in dirty if d is not None]
@@ -389,10 +396,171 @@ class Slam:
             r = self.remote.get(k)
             C = r["C"] if r is not None and r.get("C_rev", -1) > it.rev else np.array(C)
             self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_rev=it.rev)
+            x = self.xreg.get(k)
+            if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
+                self._xq.append(k)
         elif it.key[0] == "pose":
             r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_rev=-1))
             if it.rev > r["C_rev"]:
                 r["C"], r["C_rev"] = np.array(it.data, float), it.rev
+
+    # ------------------------------------------------------------------ décalage par drone (étape 4c.3)
+    def _index_offsets(self) -> None:
+        """Décalage mesuré de chaque sous-carte recalée : (son repère local -> mon global) ∘ inverse(sa correction).
+        Rangé par origine et par sid, pour les sous-cartes du même drone qui ne recouvrent rien chez moi."""
+        by = {}
+        for k, x in self.xreg.items():
+            r = self.remote.get(k)
+            if not x["ok"] or r is None or r["C"] is None:
+                continue
+            off = compose(compose(self._correction(self.submaps.all[x["mine"]]), x["z"]), inverse(r["C"]))
+            by.setdefault(k[0], []).append((k[1], off))
+        self._xoff = {}
+        for o, lst in by.items():
+            lst.sort(key=lambda e: e[0])
+            self._xoff[o] = ([e[0] for e in lst], [e[1] for e in lst])
+
+    def remote_placement(self, k):
+        """(C, poids) d'une sous-carte reçue ; C = son repère local -> mon repère global.
+          - recalée sur une des miennes : posée sur elle (elle suit mes propres corrections) ;
+          - sinon : sa correction, plus le décalage de ses voisines recalées du même drone (interpolé entre la
+            précédente et la suivante ; d'un seul côté, celui de la plus proche ; poids réduit si elle est loin) ;
+          - aucune recalée chez ce drone : sa correction seule, poids réduit (`xreg_w_raw`)."""
+        p, r = self.p, self.remote[k]
+        x = self.xreg.get(k)
+        if x is not None and x["ok"]:
+            return compose(self._correction(self.submaps.all[x["mine"]]), x["z"]), p.comm_w
+        e = self._xoff.get(k[0])
+        if e is None:
+            return r["C"], p.comm_w * p.xreg_w_raw
+        sids, offs = e
+        i = int(np.searchsorted(sids, k[1]))
+        if i == 0 or i == len(sids):
+            j = 0 if i == 0 else len(sids) - 1
+            far = abs(sids[j] - k[1]) > p.xreg_far
+            return compose(offs[j], r["C"]), p.comm_w * (p.xreg_w_raw if far else 1.0)
+        a, b = sids[i - 1], sids[i]
+        u = (k[1] - a) / max(b - a, 1)
+        oa, ob = offs[i - 1], offs[i]
+        off = np.array((oa[0] + u * (ob[0] - oa[0]), oa[1] + u * (ob[1] - oa[1]), oa[2] + u * wrap(ob[2] - oa[2])))
+        return compose(off, r["C"]), p.comm_w
+
+    def offset_at(self, origin, pos):
+        """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
+        reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
+        if getattr(self, "_oc_n", -1) != len(self.remote):    # centres des sous-cartes reçues, par origine
+            self._oc_n, self._oc = len(self.remote), {}
+            for k, r in self.remote.items():
+                if r["C"] is None or r["box"] is None:
+                    continue
+                b = r["box"]
+                c = _apply(r["C"], (r["origin"] + 0.5 * self.p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
+                self._oc.setdefault(k[0], ([], []))
+                self._oc[k[0]][0].append(k)
+                self._oc[k[0]][1].append(c)
+        e = self._oc.get(origin)
+        if e is None:
+            return np.zeros(3)
+        cs = np.asarray(e[1])
+        best = e[0][int(np.argmin((cs[:, 0] - pos[0]) ** 2 + (cs[:, 1] - pos[1]) ** 2))]
+        C, _ = self.remote_placement(best)
+        return compose(C, inverse(self.remote[best]["C"]))
+
+    def cross_register(self, n_max: int = 1) -> int:
+        """Recale au plus `n_max` sous-cartes reçues en attente sur celle des miennes qui les recouvre le plus.
+        Comme une fermeture de boucle : recherche par grille autour de la pose donnée par sa correction (et le décalage
+        déjà connu de ce drone), puis Gauss-Newton. Mesure z = son repère local dans mon repère local.
+        Sans recouvrement, elle reste à recaler : réessayée quand elle ou ma carte a grandi."""
+        done, tried, keep = 0, 0, []
+        if self._xq:
+            self._index_offsets()
+        while self._xq and done < n_max and tried < 8 * n_max:
+            k = self._xq.pop(0)
+            tried += 1
+            r = self.remote.get(k)
+            if r is None or r["q"] is None or r["C"] is None:
+                continue
+            x = self.xreg.get(k)
+            if x is not None and x["ok"]:
+                continue
+            if x is not None and len(r["q"]) < 1.3 * x["nq"] and not self._near_new(x):
+                keep.append(k)                               # rien de neuf près d'elle depuis l'échec
+                continue
+            res = self._xreg_one(k, r)
+            done += 1
+            self.stats["xreg_try"] = self.stats.get("xreg_try", 0) + 1
+            if res is None:
+                self.xreg[k] = dict(ok=False, nq=len(r["q"]), n_own=len(self.submaps.all), c=self._xc)
+                keep.append(k)
+                continue
+            self.xreg[k] = dict(ok=True, mine=res[0], z=res[1], score=res[2], T0=res[3])
+            self.stats["xreg_ok"] = self.stats.get("xreg_ok", 0) + 1
+        self._xq += keep
+        return done
+
+    def _near_new(self, x) -> bool:
+        """Une de mes sous-cartes créées depuis l'échec est-elle près de la sienne ?"""
+        if x["c"] is None:
+            return False
+        for s in self.submaps.all[x["n_own"]:]:
+            if getattr(s, "node", None) is None:
+                continue
+            a = compose(self._correction(s), s.anchor)
+            if math.hypot(a[0] - x["c"][0], a[1] - x["c"][1]) < self.p.submap_half:
+                return True
+        return False
+
+    def _xreg_one(self, k, r):
+        p = self.p
+        self._xc = None
+        L = self._remote_L(r)
+        b = r["box"]
+        wall = np.argwhere(L[b[0]:, b[2]:] > p.lo_occ) + np.array((b[0], b[2]))
+        if len(wall) < p.xreg_min_pts:
+            self.stats["xw_peu_murs"] = self.stats.get("xw_peu_murs", 0) + 1; return None
+        pts = r["origin"] + (wall + 0.5) * p.res             # ses murs, dans son repère local
+        G0, _ = self.remote_placement(k)                     # son repère local -> mon global, avant recalage
+        c = self._xc = _apply(G0, pts.mean(0, keepdims=True))[0]
+        sub = pts[:: max(1, len(pts) // 60)]
+        best = None
+        for s in self.submaps.all:                           # la mienne qui recouvre le plus de ses murs
+            if getattr(s, "node", None) is None or s.n_scans < 3:
+                continue
+            Cm = self._correction(s)
+            a = compose(Cm, s.anchor)
+            if math.hypot(a[0] - c[0], a[1] - c[1]) > p.submap_half:
+                continue
+            T = compose(inverse(Cm), G0)
+            n = int(_on(s.grid, _apply(T, sub), s.grid.hits > 0).sum())
+            if best is None or n > best[0]:
+                best = (n, s, T)
+        if best is None or best[0] < p.xreg_min_overlap * len(sub):
+            self.stats["xw_recouvre"] = self.stats.get("xw_recouvre", 0) + 1; return None
+        _, s, T = best
+        use = pts[_on(s.grid, _apply(T, pts), np.abs(s.grid.L) > 0.5)]   # ses murs qui tombent sur du connu chez moi
+        if len(use) < p.xreg_min_pts:
+            self.stats["xw_peu_connu"] = self.stats.get("xw_peu_connu", 0) + 1; return None
+        if len(use) > p.xreg_max_pts:
+            use = use[np.linspace(0, len(use) - 1, p.xreg_max_pts).astype(int)]
+        # sous-carte en cours : champ du cache tel quel (le rafraîchir ici changerait mon propre recalage de scan)
+        lv = s.field.get(s.grid) if s.finished else s.field.levels
+        if lv is None:
+            return None
+        res = search(lv, s.field.origin if not s.finished else s.grid.origin, p.res, use, T, p, win_xy=p.xreg_xy,
+                     win_th=p.xreg_th)
+        if res is None:
+            self.stats["xw_echec"] = self.stats.get("xw_echec", 0) + 1; return None
+        z, R, score = res
+        ev = np.sqrt(np.linalg.eigvalsh(R[:2, :2]))
+        self.stats.setdefault("xw_log", []).append((len(use), score, ev[0], ev[1], math.degrees(math.sqrt(R[2, 2]))))
+        if score < p.xreg_min_score:
+            self.stats["xw_score"] = self.stats.get("xw_score", 0) + 1; return None
+        m = _apply(z, use.mean(0, keepdims=True))[0] - _apply(T, use.mean(0, keepdims=True))[0]
+        if math.hypot(m[0], m[1]) > p.xreg_gate:              # saut trop grand : motif répété, pas un décalage
+            self.stats["xw_saut"] = self.stats.get("xw_saut", 0) + 1; return None
+        if ev[1] > p.xreg_max_sig:
+            self.stats["xw_ambigu"] = self.stats.get("xw_ambigu", 0) + 1; return None
+        return s.id, z, score, T
 
     def _remote_L(self, r):
         b = r["box"]
@@ -456,6 +624,19 @@ def _rel_jac(a):
     """Jacobien de relative(a, z) par rapport à z (rotation de -a.th)."""
     c, s = math.cos(a[2]), math.sin(a[2])
     return np.array(((c, s, 0.0), (-s, c, 0.0), (0.0, 0.0, 1.0)))
+
+
+def _apply(T, pts):
+    c, s = math.cos(T[2]), math.sin(T[2])
+    return np.stack((T[0] + c * pts[:, 0] - s * pts[:, 1], T[1] + s * pts[:, 0] + c * pts[:, 1]), 1)
+
+
+def _on(g, q, mask):
+    """Pour chaque point q (repère de la grille g) : dans la grille et sur une case de `mask`."""
+    u = np.floor((q - g.origin) / g.res).astype(int)
+    ok = (u[:, 0] >= 0) & (u[:, 0] < g.shape[0]) & (u[:, 1] >= 0) & (u[:, 1] < g.shape[1])
+    ok[ok] = mask[u[ok, 0], u[ok, 1]]
+    return ok
 
 
 def _used_box(L):

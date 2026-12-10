@@ -73,6 +73,20 @@ class Params:
     comm_pose_deg: float = 0.2         # ... ou tourné de plus de ça
     comm_w: float = 1.0                # poids d'une sous-carte reçue (1 = comme les miennes)
     comm_budget: int = 4000            # octets par paquet
+    # décalage par drone (4c.3) : recalage d'une sous-carte reçue sur une des miennes
+    # COUPÉ (mesuré à 10 drones sur m02 : 2,9 -> 2,8 px d'erreur, jusqu'à 9 % de murs faux, 7-19 ms/pas) ; à
+    # reprendre seulement pour des cartes sans GPS
+    xreg_per_step: int = 0             # recalages croisés par pas au plus
+    xreg_xy: float = 30.0              # px : fenêtre de recherche (deux biais GPS opposés)
+    xreg_th: float = math.radians(4.0)
+    xreg_min_pts: int = 30             # murs utilisables au moins
+    xreg_max_pts: int = 200
+    xreg_min_overlap: float = 0.3      # part de ses murs sur des murs à moi, avant recalage
+    xreg_min_score: float = 0.55
+    xreg_gate: float = 15.0            # px : déplacement du centre de ses murs au plus, par rapport à la pose prévue
+    xreg_max_sig: float = 6.0          # px : direction la moins bien fixée (incertitude gonflée par le nombre de murs)
+    xreg_far: int = 8                  # sous-cartes d'écart au-delà desquelles un décalage voisin est peu sûr
+    xreg_w_raw: float = 1.0            # poids d'une sous-carte reçue dont le décalage n'est pas mesuré
 
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
@@ -144,4 +158,5 @@ class Params:
     sem_tip_wall: float = 45.0         # px : longueur de mur droit regardée derrière un bout de mur
     sem_tip_max: float = 300.0         # px : prolongement maximal d'un bout de mur jusqu'au mur perpendiculaire
     sem_zone_merge: float = 30.0       # px : deux passages de bord de zone plus proches sont le même
+    sem_comm_in_batch: int = 8         # points « dans la zone / hors zone » envoyés par lots de ça (ou tous les 100 pas)
     sem_zone_door: float = 25.0        # px : un bord de zone à moins de ça d'une porte est cette porte

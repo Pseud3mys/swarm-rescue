@@ -526,7 +526,11 @@ jour de temps en temps. Seul ajout : garder chaque sous-carte reçue, compressé
   - leur pose vient de leur propriétaire, qui connaît le mieux sa trajectoire ;
   - j'estime seulement **un décalage (x, y, cap) par drone**, par recalage entre une de mes sous-cartes et une des
     siennes qui se recouvrent, de temps en temps, comme une fermeture de boucle ;
-  - avec GPS, ce décalage est presque nul ; il compte sans GPS.
+  - avec GPS, ce décalage reste petit (3 px en médiane entre deux drones, mesuré à 10 drones), avec des excursions
+    du GPS jusqu'à 15 px ; il compte surtout sans GPS.
+  - **Essayé (4c.3), coupé** : recalage de chaque sous-carte reçue sur une des miennes. Il ne corrige presque rien
+    avec GPS (2,9 -> 2,8 px), coûte 7 à 19 ms/pas à 10 drones et ses rares faux recalages salissent la carte. Code
+    gardé (`Slam.cross_register`, `xreg_per_step = 0`), à reprendre pour une carte sans GPS.
 - **Bonus** : sans GPS, me recaler sur la sous-carte d'un autre drone (pièce qu'il a déjà vue) borne ma dérive.
 
 ### 10.4 Ce qui circule
@@ -621,8 +625,16 @@ grâce aux résumés. Rien ne se perd.
   son résumé. Ça intéresse l'étage du dessus (revenir vers les autres avant d'aller plus loin, comme pour les entrées
   de zone sans radio), pas celui-ci. L'étage carte donnera cette liste.
 
-**Codé** : protocole, sous-cartes et corrections, plaquage chez le receveur, banc `perf/slam/multi_bench.py`.
-**Pas encore** : nouveauté, sémantique et zones (4c.4), décalage par drone (4c.3).
+**Codé** :
+- protocole, sous-cartes et corrections, plaquage chez le receveur ;
+- sous-cartes en cours envoyées dès qu'un voisin est à portée ;
+- sémantique (`SemanticMap.comm_out` / `comm_in`) : blocs que j'ai décrits, avec leurs cases connues (une
+  description reçue remplace la mienne si elle repose sur plus de cases) ; mes bords de zone ; mes points « dans la
+  zone / hors zone » par lots ; positions reçues corrigées par le décalage du drone qui les envoie (`Slam.offset_at`) ;
+- banc `perf/slam/multi_bench.py`.
+
+**Pas fait** : nouveauté des sous-cartes (peu utile tant que la radio n'a pas de limite) ; recalage croisé coupé
+(§ 10.3).
 
 ### 10.8 À décider ensemble
 
@@ -706,6 +718,7 @@ banc), puis à 10.
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 5c | Com de la passe 1 : passages fermés ou bouchés, vus par un drone, connus de tous | un passage bouché n'est essayé qu'une fois par l'essaim | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité (un drone) | zéro contact, trajets plus rapides que l'ancien | à faire |
+| 6b | **Suivi des blessés** (un drone) : détection par le capteur sémantique avec la pose du SLAM ; association (un blessé n'est jamais compté deux fois, même s'il bouge) ; états vu, pris, posé, sauvé ; blessé mobile (piste avec vitesse) ; fantôme (attendu, pas revu à sa place : retiré). Regarder d'abord ce que fait l'ancien et d'où viennent ses doublons. | aucun doublon, aucun fantôme gardé, sur des parties enregistrées | à faire ; sa com à l'étape 7c (objets) |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
 | 7c | **Com position et trajet, circulation** (§ 9.2, § 10.4) : état à chaque pas, intention (suite des passages avec heures), voies, passages « un » réservés, places d'attente, file | zéro contact entre drones dans les passages étroits ; pas d'attente inutile | à faire, règles à valider (§ 10.8) |
 | 8 | Agent complet à 10 drones, répartition des tâches branchée sur les nouvelles données, comparé à l'ancien | meilleur que l'ancien à 10 | à faire |
