@@ -30,7 +30,8 @@ DONE_CHANGED = 6        # bloc entièrement vu : fini, il faut un vrai changemen
 OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entre libre et mur ...
 KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
-BODY_R = 14.0           # px : rayon d'un blessé, obstacle de route (pas dans la carte)
+TIGHT = 3000.0          # coût d'un mur ou d'un passage où le corps ne tient pas : pris seulement s'il n'y a rien d'autre
+BODY_R = 12.0           # px : rayon d'un blessé, obstacle de route (pas dans la carte)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
 
@@ -41,7 +42,7 @@ def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarra
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
     c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
-    return np.where(occ, 300.0, c)
+    return np.where(occ | (clear < BODY), TIGHT, c)
 
 
 def _block_graph():
@@ -82,7 +83,6 @@ class RoutePlanner:
         self._mocc = self.occ.copy()                    # murs de la carte seuls ; occ = murs + corps à contourner
         self._body = np.zeros(full, bool)
         self._bodies: list = []
-        self._urgent = False
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
         self._pending: set = set()                      # blocs changés, pas encore refaits
@@ -101,7 +101,8 @@ class RoutePlanner:
 
     # ------------------------------------------------------------------ carte
     def set_bodies(self, points) -> None:
-        """Corps à contourner (blessés) : pris en compte au prochain update, sans attendre."""
+        """Corps à contourner (blessés). Pas de refonte immédiate des blocs : une piste tremble à chaque calcul, et
+        path() la force déjà quand un obstacle neuf arrive sur la route."""
         new = np.zeros(self.occ.shape, bool)
         r = int(BODY_R / CELL) + 1
         for p in points:
@@ -110,8 +111,7 @@ class RoutePlanner:
             c = self.center(X, Y)
             new[X, Y] |= ((c - np.asarray(p, float)) ** 2).sum(-1) <= BODY_R ** 2
         self._bodies = [np.asarray(p, float) for p in points]
-        if not np.array_equal(new, self._body):
-            self._body, self._urgent = new, True
+        self._body = new
 
     def update(self, L, dirty=None) -> None:
         """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""
@@ -153,9 +153,6 @@ class RoutePlanner:
             self.clear[s] = d[i:i + B, j:j + B]
             self._occ0[s], self._known0[s] = self.occ[s], self.known[s]
             self._pending.add((int(bx), int(by)))
-        if self._urgent:
-            self._urgent = False
-            self._flush()
 
     # ------------------------------------------------------------------ blocs (cache)
     def _cost_block(self, bx, by):
@@ -489,5 +486,5 @@ class RoutePlanner:
         chain.reverse()
         cells = np.stack((cx[chain], cy[chain]), 1)
         out = org + (cells + 0.5) * res
-        return cv2.approxPolyDP(out.astype(np.float32), 4.0, False)[:, 0].astype(float)   # jamais à plus de 4 px
+        return cv2.approxPolyDP(out.astype(np.float32), 3.0, False)[:, 0].astype(float)   # jamais à plus de 3 px
 
