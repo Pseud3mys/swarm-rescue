@@ -1,0 +1,178 @@
+"""Recalage d'un scan sur une sous-carte : mesure (x, y, cap) pour le filtre de prévision (README § 5.2).
+
+Champ de vraisemblance : occupation (log-odds positifs, saturés) lissée par une gaussienne, à deux échelles (grossière
+pour converger de plus loin, fine pour la précision). Un impact lidar au centre d'un mur connu vaut ~1.
+
+- `match` : Gauss-Newton amorti depuis la pose prévue, avec un terme qui retient vers elle (pondéré par son
+  incertitude) ; covariance = variance des résidus x H^-1, gonflée (impacts voisins corrélés), avec planchers. Une
+  direction mal fixée (couloir droit, arc de cercle) garde une grande variance : le filtre n'y corrige presque rien.
+- `search` : recherche par grille (positions au pas d'une case, angles au pas de `csm_dth`) sur le champ grossier,
+  puis Gauss-Newton depuis la meilleure. Ne se fait pas piéger par un mauvais minimum : sert après un choc.
+"""
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+import cv2
+import numpy as np
+
+from .config import Params
+from .gridmap import Grid
+
+
+_PEAK = {}
+
+
+def _single_peak(s: float, k: int) -> float:
+    """Valeur du lissage au centre d'une case seule valant 1."""
+    if (s, k) not in _PEAK:
+        img = np.zeros((41, 41), np.float32)
+        img[20, 20] = 1.0
+        _PEAK[(s, k)] = float(cv2.GaussianBlur(img, (k, k), s, borderType=cv2.BORDER_CONSTANT)[20, 20])
+    return _PEAK[(s, k)]
+
+
+class Field:
+    """Champs lissés d'une grille, recalculés quand la grille a changé (au plus tous les `period` insertions)."""
+
+    def __init__(self, params: Params, period: int = 3):
+        self.p = params
+        self.period = period
+        self.version = -10 ** 9
+        self.levels = None
+        self.origin = None
+        self.res = None
+
+    def get(self, g: Grid):
+        if self.levels is None or g.version - self.version >= self.period:
+            self.version = g.version
+            self.origin, self.res = g.origin.copy(), g.res
+            self.levels = []
+            for s in (2.0 * self.p.sm_blur_cells, self.p.sm_blur_cells):
+                k = int(2 * math.ceil(3 * s) + 1)
+                B = cv2.GaussianBlur(g.hits, (k, k), s, borderType=cv2.BORDER_CONSTANT)
+                # nombre d'impacts lissé, rapporté au maximum local (fenêtre ~ 4 sigma) : chaque mur culmine à 1 en son
+                # centre, quel que soit le nombre de passages ; un impact isolé reste faible (plancher h0 impacts).
+                # Les log-odds saturent sur ~3 cases (bruit lidar 2,5 px) : un champ tiré d'eux est plat (mesuré).
+                w = int(2 * math.ceil(2 * s) + 1)
+                Mx = cv2.dilate(B, np.ones((w, w), np.uint8))
+                M = (B / np.maximum(Mx, self.p.sm_h0 * _single_peak(s, k))).astype(np.float32)
+                gx, gy = np.gradient(M)                    # par case
+                self.levels.append((M, gx.astype(np.float32), gy.astype(np.float32)))
+        return self.levels
+
+
+def _sample(levels_one, origin, res, q):
+    """Interpolation bilinéaire de (M, gx, gy) aux points monde q (n, 2). Gradients rendus par px."""
+    M = levels_one[0]
+    u = (q[:, 0] - origin[0]) / res - 0.5
+    v = (q[:, 1] - origin[1]) / res - 0.5
+    i0 = np.clip(np.floor(u).astype(int), 0, M.shape[0] - 2)
+    j0 = np.clip(np.floor(v).astype(int), 0, M.shape[1] - 2)
+    a = np.clip(u - i0, 0.0, 1.0)
+    b = np.clip(v - j0, 0.0, 1.0)
+    out = [(1 - a) * (1 - b) * G[i0, j0] + a * (1 - b) * G[i0 + 1, j0]
+           + (1 - a) * b * G[i0, j0 + 1] + a * b * G[i0 + 1, j0 + 1] for G in levels_one]
+    out[1] = out[1] / res
+    out[2] = out[2] / res
+    return out
+
+
+def scan_points(ranges, angles, mask, p: Params) -> Optional[np.ndarray]:
+    """Impacts utilisables, repère du drone (n, 2)."""
+    r = np.asarray(ranges, float)[:-1]                     # le dernier rayon (+pi) double le premier
+    a = np.asarray(angles, float)[:-1]
+    ok = np.isfinite(r) & (r > 20.0) & (r < p.hit_max)
+    if mask is not None:
+        ok &= ~np.asarray(mask, bool)[:-1]
+    if ok.sum() < p.sm_min_points:
+        return None
+    return np.stack((r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])), 1)
+
+
+def _project(xi, pts):
+    c, s = math.cos(xi[2]), math.sin(xi[2])
+    q = np.empty_like(pts)
+    q[:, 0] = xi[0] + c * pts[:, 0] - s * pts[:, 1]
+    q[:, 1] = xi[1] + s * pts[:, 0] + c * pts[:, 1]
+    return q, c, s
+
+
+def match(levels, origin, res, pts, prior, p: Params, prior_sig=None, coarse_first: bool = True):
+    """Gauss-Newton. `prior` = (x, y, th) ; renvoie (z, R, score) ou None."""
+    x0 = np.asarray(prior, float)
+    xi = x0.copy()
+    sxy, sth = prior_sig if prior_sig is not None else (p.sm_prior_xy, p.sm_prior_th)
+    W = np.diag((1 / sxy ** 2, 1 / sxy ** 2, 1 / sth ** 2))
+    n = len(pts)
+    wscale = 1.0 / p.sm_n_eff * 1.0                         # poids du terme de prior relativement aux impacts
+    H = None
+    for lvl in ((0, 1) if coarse_first else (1,)):
+        for _ in range(p.sm_iters):
+            q, c, s = _project(xi, pts)
+            M, gx, gy = _sample(levels[lvl], origin, res, q)
+            res_ = 1.0 - M
+            dqx = -s * pts[:, 0] - c * pts[:, 1]
+            dqy = c * pts[:, 0] - s * pts[:, 1]
+            J = -np.stack((gx, gy, gx * dqx + gy * dqy), 1)
+            H = J.T @ J
+            g = J.T @ res_
+            # prior : écart à la pose prévue, en unités de résidu² (sig2 typique ~0,05 par impact)
+            dx = xi - x0
+            dx[2] = (dx[2] + math.pi) % (2 * math.pi) - math.pi
+            Hp = H + W * 0.05 * n * wscale
+            gp = g + W @ dx * 0.05 * n * wscale
+            Hd = Hp + 1e-3 * np.diag(np.maximum(np.diag(Hp), 1e-9))
+            try:
+                step = -np.linalg.solve(Hd, gp)
+            except np.linalg.LinAlgError:
+                return None
+            step[:2] = np.clip(step[:2], -res, res)
+            step[2] = float(np.clip(step[2], -0.02, 0.02))
+            xi = xi + step
+            if abs(step[2]) < 2e-5 and abs(step[0]) + abs(step[1]) < 0.02:
+                break
+    q, _, _ = _project(xi, pts)
+    M = _sample(levels[1], origin, res, q)[0]
+    score = float(np.mean(M))
+    if score < p.sm_min_score:
+        return None
+    rf = 1.0 - M
+    sig2 = max(float(np.mean(rf ** 2)), 0.01) * max(n / p.sm_n_eff, 1.0)
+    try:
+        R = sig2 * np.linalg.inv(H + np.diag((1e-6, 1e-6, 1e-4)))
+    except np.linalg.LinAlgError:
+        return None
+    R = 0.5 * (R + R.T) + np.diag((p.sm_floor_xy ** 2, p.sm_floor_xy ** 2, p.sm_floor_th ** 2))
+    xi[2] = (xi[2] + math.pi) % (2 * math.pi) - math.pi
+    return xi, R, score
+
+
+def search(levels, origin, res, pts, prior, p: Params, win_xy=None, win_th=None):
+    """Recherche par grille sur le champ grossier (au plus proche, entier), puis Gauss-Newton. (z, R, score) ou None."""
+    win_xy = p.csm_xy if win_xy is None else win_xy
+    win_th = p.csm_th if win_th is None else win_th
+    M = levels[0][0]
+    ths = prior[2] + np.arange(-win_th, win_th + 1e-9, p.csm_dth)
+    k = int(round(win_xy / res))
+    offs = np.arange(-k, k + 1)
+    best = (-1.0, None)
+    sub = pts[:: max(1, len(pts) // 90)]                   # ~90 points suffisent pour classer
+    for th in ths:
+        c, s = math.cos(th), math.sin(th)
+        qx = prior[0] + c * sub[:, 0] - s * sub[:, 1]
+        qy = prior[1] + s * sub[:, 0] + c * sub[:, 1]
+        u = np.floor((qx - origin[0]) / res).astype(int)
+        v = np.floor((qy - origin[1]) / res).astype(int)
+        U = u[None, None, :] + offs[:, None, None]
+        V = v[None, None, :] + offs[None, :, None]
+        U = np.clip(U, 0, M.shape[0] - 1)
+        V = np.clip(V, 0, M.shape[1] - 1)
+        S = M[U, V].mean(-1)                               # (dx, dy)
+        i, j = np.unravel_index(int(np.argmax(S)), S.shape)
+        if S[i, j] > best[0]:
+            best = (float(S[i, j]), (prior[0] + offs[i] * res, prior[1] + offs[j] * res, th))
+    if best[1] is None:
+        return None
+    return match(levels, origin, res, pts, best[1], p, prior_sig=(3 * res, 2 * p.csm_dth))

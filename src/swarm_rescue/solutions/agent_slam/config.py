@@ -67,6 +67,7 @@ class Params:
 
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
+    sm_h0: float = 4.0                 # impacts : plancher de normalisation du champ (un impact isolé pèse peu)
     sm_iters: int = 8                  # Gauss-Newton
     sm_min_points: int = 25
     sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
@@ -81,3 +82,24 @@ class Params:
     csm_th: float = math.radians(10.0) # demi-fenêtre en angle
     csm_dth: float = math.radians(1.0) # pas en angle
     csm_bad_streak: int = 3            # recalages ratés de suite avant recherche par grille
+
+    # ================================================================== GRAPHE (posegraph.py, slam.py)
+    use_graph: bool = True             # False : étape 1 (GPS et boussole dans le filtre, pas de graphe)
+    node_period: int = 10              # pas entre deux nœuds
+    opt_period: int = 20               # pas entre deux optimisations (et après chaque fermeture de boucle)
+    gps_meas_sigma_graph: float = 1.0  # px : bruit blanc résiduel du GPS (le gros est dans le biais)
+    compass_meas_sigma_graph: float = math.radians(0.5)
+    seq_sig_xy: float = 0.5            # px : lien entre nœuds successifs, base...
+    seq_sig_xy_dist: float = 0.01      # ... plus ça x distance parcourue...
+    seq_sig_xy_fail: float = 0.4       # ... plus ça par pas sans recalage
+    seq_sig_th: float = math.radians(0.15)
+    seq_sig_th_fail: float = math.radians(1.0)    # par pas sans recalage (odomètre seul)
+    loop_period: int = 20              # pas entre deux essais de fermeture de boucle
+    loop_radius: float = 250.0         # px : sous-cartes candidates (ancre à moins de ça)
+    loop_skip: int = 2                 # les N sous-cartes les plus récentes ne sont pas candidates
+    loop_xy: float = 30.0              # px : fenêtre de recherche
+    loop_th: float = math.radians(6.0)
+    loop_min_score: float = 0.55       # score moyen minimal d'une fermeture
+    loop_max_sig: float = 3.0          # px : direction la moins bien fixée ; au-delà, ambigu (couloir, arc)
+    loop_cauchy: float = 3.0           # pondération robuste (en écarts-types)
+

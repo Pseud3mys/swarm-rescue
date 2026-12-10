@@ -1,0 +1,102 @@
+"""Grille d'occupation en log-odds (3 px par case) et insertion d'un scan lidar.
+
+Convention : tableau indexé [ix, iy] (ix selon x, iy selon y), coin de la case (0, 0) en `origin` (monde, px).
+
+Insertion d'un scan (README § 5.7) :
+  - libre : le polygone des points libres de chaque rayon (impact moins `free_margin`, ou portée max moins `far_buffer`
+    sans impact, ou avant un corps masqué) est rempli d'un coup (cv2.fillPoly), au lieu de tracer chaque rayon ;
+  - occupé : la case de chaque impact.
+Le lidar a 181 rayons tous les 2° : entre deux rayons, le bord du polygone est une corde. Elle peut mordre le coin d'un
+mur en incidence rasante ; la marge avant l'impact le limite.
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+
+from .config import Params
+
+SHIFT = 2                      # cv2.fillPoly : coordonnées en 1/4 de case
+
+
+class Grid:
+    def __init__(self, origin, shape, params: Params):
+        self.p = params
+        self.res = params.res
+        self.origin = np.asarray(origin, float)
+        self.L = np.zeros(shape, np.float32)
+        self.hits = np.zeros(shape, np.float32)  # impacts par case (non saturé) : champ de recalage (scanmatch.Field)
+        self.version = 0                         # incrémenté à chaque insertion (caches des champs de recalage)
+
+    # ------------------------------------------------------------------ coordonnées
+    @property
+    def shape(self):
+        return self.L.shape
+
+    def to_cell_f(self, xy) -> np.ndarray:
+        """Monde -> coordonnées de case continues (centre de la case (i, j) en (i + 0,5, j + 0,5))."""
+        return (np.asarray(xy, float) - self.origin) / self.res
+
+    def cell_center(self, ix, iy) -> np.ndarray:
+        return self.origin + (np.stack((ix, iy), -1) + 0.5) * self.res
+
+    # ------------------------------------------------------------------ insertion
+    def insert(self, x: float, y: float, th: float, ranges, angles, mask=None, w: float = 1.0) -> None:
+        """Insère un scan pris à la pose (x, y, th). `mask` : rayons sur un corps mobile (ni impact, libre avant)."""
+        p = self.p
+        r = np.asarray(ranges, float)
+        a = np.asarray(angles, float) + th
+        ok = np.isfinite(r)
+        if mask is not None:
+            body = np.asarray(mask, bool) & ok
+        else:
+            body = np.zeros_like(ok)
+        hit = ok & ~body & (r < p.hit_max) & (r > p.hit_min)
+        free_d = np.where(hit, r - p.free_margin,
+                          np.where(body, r - p.body_mask_px, np.minimum(r, p.lidar_max_range) - p.far_buffer))
+        free_d = np.where(ok, np.maximum(free_d, 0.0), 0.0)
+        c, s = np.cos(a), np.sin(a)
+        poly = self.to_cell_f(np.stack((x + free_d * c, y + free_d * s), 1))
+        # case-patch englobant le polygone
+        lo = np.floor(poly.min(0)).astype(int) - 1
+        hi = np.ceil(poly.max(0)).astype(int) + 2
+        lo = np.maximum(lo, 0)
+        hi = np.minimum(hi, np.array(self.L.shape))
+        if np.any(hi <= lo):
+            return
+        patch = np.zeros((hi[0] - lo[0], hi[1] - lo[1]), np.uint8)
+        q = np.round((poly - lo - 0.5) * (1 << SHIFT)).astype(np.int32)   # centre de la case i = i + 0,5
+        cv2.fillPoly(patch, [q[:, ::-1].reshape(-1, 1, 2)], 1, lineType=cv2.LINE_8, shift=SHIFT)  # (col=iy, row=ix)
+        sub = self.L[lo[0]:hi[0], lo[1]:hi[1]]
+        sub[patch > 0] += p.lo_free * w
+        if hit.any():
+            hc = np.floor(self.to_cell_f(np.stack((x + r[hit] * c[hit], y + r[hit] * s[hit]), 1))).astype(int)
+            inside = (hc[:, 0] >= 0) & (hc[:, 1] >= 0) & (hc[:, 0] < self.L.shape[0]) & (hc[:, 1] < self.L.shape[1])
+            hc = np.unique(hc[inside], axis=0)
+            self.L[hc[:, 0], hc[:, 1]] += p.lo_hit * w
+            self.hits[hc[:, 0], hc[:, 1]] += w
+        np.clip(sub, p.lo_min, p.lo_max, out=sub)
+        if hit.any():
+            self.L[hc[:, 0], hc[:, 1]] = np.clip(self.L[hc[:, 0], hc[:, 1]], p.lo_min, p.lo_max)
+        self.version += 1
+
+
+def mask_bodies(ranges, angles, sem, params: Params):
+    """Rayons lidar qui tombent sur un blessé (non porté) ou un drone vu par le sémantique.
+
+    `sem` : tableau (n, 4) = (type, distance, angle, porté) ; type 1 blessé, 3 drone (cf. perf/slam/record.py).
+    Un rayon est masqué s'il est dans l'angle couvert par le corps et ne va pas beaucoup plus loin que lui."""
+    r = np.asarray(ranges, float)
+    a = np.asarray(angles, float)
+    m = np.zeros(r.shape, bool)
+    if sem is None:
+        return m
+    for k, d, ang, grasped in np.asarray(sem, float):
+        if k not in (1.0, 3.0) or d <= 0 or grasped > 0.5:
+            continue
+        half = math.atan2(params.body_mask_px, max(d, 1.0))
+        da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)
+        m |= (da <= half + math.radians(2.0)) & (r < d + 2 * params.body_mask_px)
+    return m
