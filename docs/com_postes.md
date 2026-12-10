@@ -27,6 +27,40 @@ Le nombre de classes change d'un site à l'autre : 1 à 3 bits. Un site n'est ga
 le contact tient malgré ±15 px d'erreur de pose, le drone a la place de venir (60 px), la base est à plus de 120 px,
 aucun poste d'un autre site n'est à moins de 40 px.
 
+## Lecture sans carte (`lecteur_local.py`) : la méthode à utiliser
+
+Le passant n'a besoin ni de la carte, ni du GPS, ni de la boussole : il regarde au lidar la face que touche le blessé.
+Nom lu = (repère, côté, rang) :
+
+| Repère | Ce que c'est | Côté | Rang |
+|---|---|---|---|
+| sortant | la face s'arrête (bout de mur, angle extérieur) | droite / gauche | près / loin |
+| rentrant | la face bute sur un mur (angle intérieur) | droite / gauche | près / loin |
+| bout | chant d'un mur de 30 à 62 px | moitié droite / gauche de la ligne médiane | |
+
+Conséquences : un passage, une porte ou un couloir n'ajoutent rien à la lecture (leur entrée est un « sortant ») ;
+l'épaisseur du mur ne compte pas. `postes.py` marque en plus `passage` (jambage) sur les sites qui en bordent un.
+Les carrés ne sont pas lus par ce lecteur.
+
+Mesures en simulation, vraies cartes, donneur avec la carte et lecteur sans rien :
+
+| Essai | Justes | Faux | Sans lecture |
+|---|---|---|---|
+| fin de mur, F02 (murs épais) | 5 | 0 | 1 |
+| fin de mur, Medium02 | 6 | 0 | 0 |
+| fin de mur, F03 (après correction) | 8 | 0 | 0 |
+| fin de mur, Grande | 5 | 0 | 0 |
+| angle intérieur, F02 et F01 | 10 | 0 | 1 |
+| angle extérieur, F01 | 4 | 0 | 0 |
+
+Corrections faites en route : l'ombre du blessé sur le mur prise pour une extrémité ; un mur d'en face pris pour un
+angle ; des postes que le donneur nommait autrement que la règle de lecture. Les chiffres viennent des mêmes cartes
+qui ont servi à corriger. Les postes de part et d'autre de la médiane n'ont été lus qu'une fois (juste).
+
+**Côté donneur, la grille de l'agent reste faible** : environ 60 % des angles retrouvés, que l'on suive les contours
+(`postes.py`) ou des droites moyennes (`faces_grille.py`). La grille à 8 px est la limite. Piste non faite : le donneur
+choisit aussi son poste au lidar, avec la même règle que le lecteur.
+
 ## Outils (`perf/signaux/`)
 
 - `postes.py` : `detect(carte, base_xy)` → liste de sites `{contexte, x, y, classes: [{nom, x, y, nx, ny}]}`.

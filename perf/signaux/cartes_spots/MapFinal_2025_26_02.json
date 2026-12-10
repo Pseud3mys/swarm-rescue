@@ -11,7 +11,7 @@
 "x": 721,
 "y": -108,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 4,
+"n_classes": 2,
 "classes": [
 {
 "nom": "droite près",
@@ -21,23 +21,9 @@
 "ny": 0.0
 },
 {
-"nom": "droite loin",
-"x": 752,
-"y": 8,
-"nx": 1.0,
-"ny": 0.0
-},
-{
 "nom": "gauche près",
 "x": 690,
 "y": -78,
-"nx": -1.0,
-"ny": -0.0
-},
-{
-"nom": "gauche loin",
-"x": 690,
-"y": 7,
 "nx": -1.0,
 "ny": -0.0
 }
@@ -49,19 +35,12 @@
 "x": 524,
 "y": -106,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 5,
+"n_classes": 4,
 "classes": [
 {
 "nom": "droite près",
 "x": 555,
 "y": -76,
-"nx": 1.0,
-"ny": -0.0
-},
-{
-"nom": "droite loin",
-"x": 555,
-"y": 9,
 "nx": 1.0,
 "ny": -0.0
 },
@@ -73,15 +52,15 @@
 "ny": 0.0
 },
 {
-"nom": "gauche loin",
-"x": 494,
-"y": 9,
-"nx": -1.0,
-"ny": 0.0
+"nom": "bout droite",
+"x": 536,
+"y": -119,
+"nx": -0.0,
+"ny": -1.0
 },
 {
-"nom": "bout",
-"x": 524,
+"nom": "bout gauche",
+"x": 514,
 "y": -119,
 "nx": -0.0,
 "ny": -1.0
@@ -104,13 +83,6 @@
 "ny": -0.0
 },
 {
-"nom": "droite loin",
-"x": 677,
-"y": -304,
-"nx": -1.0,
-"ny": -0.0
-},
-{
 "nom": "gauche près",
 "x": 747,
 "y": -218,
@@ -118,11 +90,18 @@
 "ny": 0.0
 },
 {
-"nom": "gauche loin",
-"x": 747,
-"y": -304,
-"nx": 1.0,
-"ny": 0.0
+"nom": "bout droite",
+"x": 701,
+"y": -175,
+"nx": -0.0,
+"ny": 1.0
+},
+{
+"nom": "bout gauche",
+"x": 723,
+"y": -175,
+"nx": -0.0,
+"ny": 1.0
 }
 ]
 },
@@ -132,7 +111,7 @@
 "x": 300,
 "y": -195,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 3,
+"n_classes": 4,
 "classes": [
 {
 "nom": "droite près",
@@ -149,9 +128,16 @@
 "ny": -0.71
 },
 {
-"nom": "bout",
-"x": 309,
-"y": -186,
+"nom": "bout droite",
+"x": 302,
+"y": -178,
+"nx": 0.71,
+"ny": 0.71
+},
+{
+"nom": "bout gauche",
+"x": 317,
+"y": -193,
 "nx": 0.71,
 "ny": 0.71
 }
@@ -163,19 +149,12 @@
 "x": 519,
 "y": -196,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 5,
+"n_classes": 4,
 "classes": [
 {
 "nom": "droite près",
 "x": 486,
 "y": -225,
-"nx": -1.0,
-"ny": 0.0
-},
-{
-"nom": "droite loin",
-"x": 486,
-"y": -310,
 "nx": -1.0,
 "ny": 0.0
 },
@@ -187,18 +166,42 @@
 "ny": -0.0
 },
 {
-"nom": "gauche loin",
-"x": 552,
-"y": -311,
-"nx": 1.0,
-"ny": -0.0
-},
-{
-"nom": "bout",
-"x": 519,
+"nom": "bout droite",
+"x": 508,
 "y": -182,
 "nx": 0.0,
 "ny": 1.0
+},
+{
+"nom": "bout gauche",
+"x": 530,
+"y": -182,
+"nx": 0.0,
+"ny": 1.0
+}
+]
+},
+{
+"contexte": "fin de mur",
+"passage": null,
+"x": 678,
+"y": 350,
+"note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
+"n_classes": 2,
+"classes": [
+{
+"nom": "droite près",
+"x": 648,
+"y": 457,
+"nx": -0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche près",
+"x": 648,
+"y": 243,
+"nx": 0.0,
+"ny": -1.0
 }
 ]
 },
@@ -208,7 +211,7 @@
 "x": -657,
 "y": 149,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 3,
+"n_classes": 4,
 "classes": [
 {
 "nom": "droite près",
@@ -225,9 +228,61 @@
 "ny": -1.0
 },
 {
-"nom": "bout",
+"nom": "bout droite",
 "x": -644,
-"y": 149,
+"y": 160,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "bout gauche",
+"x": -644,
+"y": 138,
+"nx": 1.0,
+"ny": -0.0
+}
+]
+},
+{
+"contexte": "fin de mur",
+"passage": "jambage droit",
+"x": -456,
+"y": -284,
+"note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
+"n_classes": 5,
+"classes": [
+{
+"nom": "droite près",
+"x": -486,
+"y": -247,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche près",
+"x": -486,
+"y": -321,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche loin",
+"x": -571,
+"y": -321,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "bout droite",
+"x": -443,
+"y": -272,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "bout gauche",
+"x": -443,
+"y": -296,
 "nx": 1.0,
 "ny": -0.0
 }
@@ -235,7 +290,7 @@
 },
 {
 "contexte": "angle extérieur",
-"passage": null,
+"passage": "jambage gauche",
 "x": 309,
 "y": 402,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -266,7 +321,7 @@
 },
 {
 "contexte": "angle extérieur",
-"passage": null,
+"passage": "jambage droit",
 "x": 739,
 "y": 140,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -297,55 +352,7 @@
 },
 {
 "contexte": "angle extérieur",
-"passage": null,
-"x": 678,
-"y": 444,
-"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
-"n_classes": 2,
-"classes": [
-{
-"nom": "droite près",
-"x": 648,
-"y": 457,
-"nx": 0.0,
-"ny": 1.0
-},
-{
-"nom": "gauche près",
-"x": 691,
-"y": 414,
-"nx": 1.0,
-"ny": 0.0
-}
-]
-},
-{
-"contexte": "angle extérieur",
-"passage": null,
-"x": 678,
-"y": 256,
-"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
-"n_classes": 2,
-"classes": [
-{
-"nom": "droite près",
-"x": 691,
-"y": 286,
-"nx": 1.0,
-"ny": -0.0
-},
-{
-"nom": "gauche près",
-"x": 648,
-"y": 243,
-"nx": 0.01,
-"ny": -1.0
-}
-]
-},
-{
-"contexte": "angle extérieur",
-"passage": null,
+"passage": "jambage gauche",
 "x": -710,
 "y": 30,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -369,7 +376,7 @@
 },
 {
 "contexte": "angle extérieur",
-"passage": null,
+"passage": "jambage gauche",
 "x": -455,
 "y": -14,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -937,7 +944,7 @@
 "x": -840,
 "y": 172,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
-"n_classes": 2,
+"n_classes": 3,
 "classes": [
 {
 "nom": "droite près",
@@ -952,6 +959,13 @@
 "y": 287,
 "nx": 1.0,
 "ny": -0.0
+},
+{
+"nom": "gauche près",
+"x": -800,
+"y": 185,
+"nx": 0.01,
+"ny": 1.0
 }
 ]
 },
@@ -961,8 +975,15 @@
 "x": -840,
 "y": 126,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
-"n_classes": 2,
+"n_classes": 3,
 "classes": [
+{
+"nom": "droite près",
+"x": -800,
+"y": 113,
+"nx": 0.01,
+"ny": -1.0
+},
 {
 "nom": "gauche près",
 "x": -827,

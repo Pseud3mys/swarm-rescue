@@ -115,7 +115,7 @@ def wall_ends(c: Carte, eps):
             v1, v2 = VS[i], VS[(i + 1) % n]
             e = v2["V"] - v1["V"]
             th = float(np.hypot(*e))
-            if not (v1["convex"] and v2["convex"] and 3 < th <= 45 and v1["la"] >= 60 and v2["lb"] >= 60):
+            if not (v1["convex"] and v2["convex"] and 3 < th <= 200 and v1["la"] >= 60 and v2["lb"] >= 60):
                 continue
             if float(v1["a"] @ v2["b"]) < 0.9:              # les deux grands côtés partent dans la même direction
                 continue
@@ -124,7 +124,7 @@ def wall_ends(c: Carte, eps):
             C = (v1["V"] + v2["V"]) / 2
             if c.is_occ(C + u * 6):
                 continue
-            ends.append(dict(C=C, u=u, th=th, L=min(v1["la"], v2["lb"]), poly=k, lone=len(P) <= 5))
+            ends.append(dict(C=C, u=u, th=th, L=min(v1["la"], v2["lb"]), poly=k, lone=len(P) <= 5, coins=(v1["V"], v2["V"]), faces=((v1["V"], v1["la"]), (v2["V"], v2["lb"]))))
     return ends, polys
 
 
@@ -166,8 +166,9 @@ def side_positions(c, e, s, label, other_lone):
     """positions sur la face `s` (+1 / -1 : normale = s * perp) d'un bout de mur, près puis loin."""
     perp = right_of(-e["u"]) * s
     out = []
+    L = max(e["faces"], key=lambda f: float((f[0] - e["C"]) @ perp))[1]          # longueur de CETTE face
     for al, tag in ((NEAR, "près"), (FAR, "loin")):
-        if e["L"] < al + POSE_ERR + WR or (other_lone and e["L"] - al < al + OTHER_END):
+        if L < al + POSE_ERR + WR or L - al < al + OTHER_END:      # le lecteur prend l'extrémité la plus proche
             continue
         p = e["C"] - e["u"] * al + perp * (e["th"] / 2 + GAP)
         if c.valid(p, perp):
@@ -189,9 +190,16 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
         for s, label in ((1, "droite"), (-1, "gauche")):
             # right_of(-u) * (+1) = la droite d'un observateur placé au-delà du bout, tourné vers le mur
             pos += side_positions(c, e, s, label, e["lone"])
-        tip = e["C"] + e["u"] * GAP
-        if c.valid(tip, e["u"], 4.0):
-            pos.append(("bout", tip, e["u"]))
+        if 30 <= e["th"] <= 62:                                       # chant assez large : deux postes de part et d'autre de la médiane
+            o = min(max(e["th"] / 4, 11.0), 30.0)
+            for sg, label in ((1, "bout droite"), (-1, "bout gauche")):
+                tip = e["C"] + e["u"] * GAP + right_of(-e["u"]) * sg * o
+                if c.valid(tip, e["u"], 3.0):
+                    pos.append((label, tip, e["u"]))
+        elif e["th"] < 30:
+            tip = e["C"] + e["u"] * GAP
+            if c.valid(tip, e["u"], 4.0):
+                pos.append(("bout", tip, e["u"]))
         s_ = _site("fin de mur", e["C"], pos, "gauche / droite vus depuis l'au-delà du bout, face au mur")
         g = c.ray(e["C"], e["u"], 170.0)
         if g is not None and 60 <= g <= 160 and dist is not None:
@@ -203,7 +211,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
         sites.append(s_)
 
     # 4. carrés (petits et moyens blocs isolés) et 5. angles
-    end_pts = [e["C"] for e in ends]
+    end_pts = [q for e in ends for q in e["coins"]]
     for P in polys:
         if _bloc(P):
             ctr = P.mean(axis=0)
@@ -222,7 +230,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
             continue
         for v in vertices(P, c):
             V, a, b = v["V"], v["a"], v["b"]
-            if v["flat"] or min(v["la"], v["lb"]) < 55 or any(np.hypot(*(V - q)) < 40 for q in end_pts):
+            if v["flat"] or min(v["la"], v["lb"]) < 55 or any(np.hypot(*(V - q)) < 8 for q in end_pts):
                 continue
             na, nb = np.array([-a[1], a[0]]), np.array([-b[1], b[0]])
             if (na @ b > 0) == v["convex"]:
@@ -244,8 +252,14 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
                     p = V + d * al + nd * GAP
                     if c.valid(p, nd):
                         pos.append((f"{side} {tag}", p, nd))
-            sites.append(_site("angle extérieur" if v["convex"] else "angle intérieur", V, pos,
-                               "gauche / droite vus depuis l'espace ouvert, face à l'angle"))
+            s_ = _site("angle extérieur" if v["convex"] else "angle intérieur", V, pos,
+                       "gauche / droite vus depuis l'espace ouvert, face à l'angle")
+            if v["convex"]:
+                for d, nd in ((a, na), (b, nb)):
+                    g = c.ray(V - d * 6 - nd * 2, -d, 170.0)             # dans le prolongement de la face, au-delà de l'angle
+                    if g is not None and 60 <= g <= 160:
+                        s_["passage"] = "jambage droit" if float(d @ right) > 0 else "jambage gauche"
+            sites.append(s_)
 
     # 6. confusions : postes d'un autre site trop proches, blessés naturels à côté ; au moins 2 positions par site
     nat = [np.asarray(p, float) + c.off for p in naturels]

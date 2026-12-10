@@ -11,19 +11,12 @@
 "x": 54,
 "y": 302,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 4,
+"n_classes": 3,
 "classes": [
 {
 "nom": "droite près",
 "x": 72,
 "y": 332,
-"nx": 1.0,
-"ny": 0.0
-},
-{
-"nom": "droite loin",
-"x": 72,
-"y": 417,
 "nx": 1.0,
 "ny": 0.0
 },
@@ -173,7 +166,7 @@
 "x": 223,
 "y": -372,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 5,
+"n_classes": 3,
 "classes": [
 {
 "nom": "droite près",
@@ -183,22 +176,8 @@
 "ny": 1.0
 },
 {
-"nom": "droite loin",
-"x": 108,
-"y": -354,
-"nx": 0.0,
-"ny": 1.0
-},
-{
 "nom": "gauche près",
 "x": 193,
-"y": -390,
-"nx": -0.0,
-"ny": -1.0
-},
-{
-"nom": "gauche loin",
-"x": 108,
 "y": -390,
 "nx": -0.0,
 "ny": -1.0
@@ -294,7 +273,7 @@
 "x": -61,
 "y": 424,
 "note": "gauche / droite vus depuis l'au-delà du bout, face au mur",
-"n_classes": 4,
+"n_classes": 2,
 "classes": [
 {
 "nom": "droite près",
@@ -304,23 +283,9 @@
 "ny": -0.0
 },
 {
-"nom": "droite loin",
-"x": -79,
-"y": 309,
-"nx": -1.0,
-"ny": -0.0
-},
-{
 "nom": "gauche près",
 "x": -43,
 "y": 394,
-"nx": 1.0,
-"ny": 0.0
-},
-{
-"nom": "gauche loin",
-"x": -43,
-"y": 309,
 "nx": 1.0,
 "ny": 0.0
 }
@@ -422,30 +387,6 @@
 {
 "contexte": "angle extérieur",
 "passage": null,
-"x": 222,
-"y": 124,
-"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
-"n_classes": 2,
-"classes": [
-{
-"nom": "droite près",
-"x": 192,
-"y": 137,
-"nx": 0.0,
-"ny": 1.0
-},
-{
-"nom": "gauche près",
-"x": 235,
-"y": 94,
-"nx": 1.0,
-"ny": 0.0
-}
-]
-},
-{
-"contexte": "angle extérieur",
-"passage": null,
 "x": 225,
 "y": 206,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -493,7 +434,7 @@
 },
 {
 "contexte": "angle extérieur",
-"passage": null,
+"passage": "jambage gauche",
 "x": 759,
 "y": -460,
 "note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
@@ -517,6 +458,30 @@
 "nom": "gauche près",
 "x": 729,
 "y": -473,
+"nx": -0.0,
+"ny": -1.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"passage": null,
+"x": 48,
+"y": 493,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 2,
+"classes": [
+{
+"nom": "droite près",
+"x": 35,
+"y": 453,
+"nx": -1.0,
+"ny": -0.01
+},
+{
+"nom": "gauche près",
+"x": 8,
+"y": 480,
 "nx": -0.0,
 "ny": -1.0
 }

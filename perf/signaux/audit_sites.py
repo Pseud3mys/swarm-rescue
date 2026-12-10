@@ -24,7 +24,7 @@ DEFAUT = ("MapFinal_2025_26", "MapMedium", "MapIntermediate", "MapGrande")
 COL = {"droite près": (60, 60, 230), "droite loin": (40, 150, 255), "gauche près": (200, 120, 20), "gauche loin": (200, 200, 40),
        "mur droit près": (60, 60, 230), "mur droit loin": (40, 150, 255), "mur gauche près": (200, 120, 20),
        "mur gauche loin": (200, 200, 40), "jambage droit": (60, 60, 230), "jambage gauche": (200, 120, 20),
-       "bout": (60, 180, 60), "haut": (180, 60, 180), "bas": (60, 180, 60), "gauche": (200, 120, 20), "droite": (60, 60, 230)}
+       "bout": (60, 180, 60), "bout droite": (60, 180, 60), "bout gauche": (130, 90, 20), "haut": (180, 60, 180), "bas": (60, 180, 60), "gauche": (200, 120, 20), "droite": (60, 60, 230)}
 LETTRE = {"porte": "P", "couloir": "C", "fin de mur": "F", "angle extérieur": "E", "angle intérieur": "I", "carré": "Q"}
 
 
