@@ -1,0 +1,25 @@
+r= 60 phi=  0  trames lues 3/3  fausses 0  tient=1
+r= 60 phi= 45  trames lues 3/3  fausses 0  tient=1
+r= 60 phi= 90  trames lues 3/3  fausses 0  tient=1
+r= 60 phi=135  trames lues 3/3  fausses 0  tient=1
+r= 60 phi=180  trames lues 3/3  fausses 0  tient=1
+r=100 phi=  0  trames lues 3/3  fausses 0  tient=1
+r=100 phi= 45  trames lues 3/3  fausses 0  tient=1
+r=100 phi= 90  trames lues 3/3  fausses 0  tient=1
+r=100 phi=135  trames lues 3/3  fausses 0  tient=1
+r=100 phi=180  trames lues 3/3  fausses 0  tient=1
+r=150 phi=  0  trames lues 3/3  fausses 0  tient=1
+r=150 phi= 45  trames lues 3/3  fausses 0  tient=1
+r=150 phi= 90  trames lues 3/3  fausses 0  tient=1
+r=150 phi=135  trames lues 3/3  fausses 0  tient=1
+r=150 phi=180  trames lues 2/3  fausses 0  tient=1
+r=190 phi=  0  trames lues 3/3  fausses 0  tient=1
+r=190 phi= 45  trames lues 3/3  fausses 0  tient=1
+r=190 phi= 90  trames lues 3/3  fausses 0  tient=1
+r=190 phi=135  trames lues 3/3  fausses 0  tient=1
+r=190 phi=180  trames lues 3/3  fausses 0  tient=1
+témoin en marche r=60 : 3/3 fausses 0
+témoin en marche r=100 : 3/3 fausses 0
+témoin en marche r=150 : 3/3 fausses 0
+témoin en marche r=190 : 3/3 fausses 0
+total [71, 0, 72]
