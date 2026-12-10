@@ -34,26 +34,28 @@ Chaque étape se mesure avant de passer à la suivante. Option `buddy_carry`, co
 | radio perdue entre les deux | commandes contraires | l'aide lâche après quelques pas sans nouvelle |
 | sémantique | chaque porteur ne voit pas le blessé qu'il tient | position déduite de la pose et du cap |
 
-## Résultat de l'étape 0 (2026-12-10)
+## Résultat de l'étape 0 (2026-12-10, révisé : aide au repos et au courant par radio)
 `python perf/portage2/borne.py`, sur les parties déjà enregistrées (rien rejoué) : 65 parties complètes à plusieurs
-drones, 824 sauvetages tous reliés à leur portage. Gain sur le **dernier sauvetage**, médiane (maximum) :
+drones. L'aide ne peut être qu'un drone **au repos** (mission IDLE ou RETURN) qui **sait** qu'un porteur tire :
+l'information part du porteur à la saisie et passe de proche en proche à moins de 250 px.
+Gain sur le **dernier sauvetage**, médiane (maximum) :
 
-| hypothèse | toutes les parties (65) | grandes cartes, 14 blessés et plus (40) |
+| hypothèse | 8 parties sans relais (agent actuel) | 65 parties |
 |---|---|---|
-| plafond physique (aide dès la saisie, durée / 1,5) | 227 pas (1078) | 356 pas, 0,58 pt |
-| gain du banc sur tout le portage (29 %) | 198 pas (938) | 309 pas, 0,51 pt |
-| l'aide doit d'abord rejoindre | 145 pas (890) | 217 pas, 0,34 pt |
-| **prudent** : rejoindre, et n'accélérer que le roulage libre | **113 pas, 0,25 pt (0,51)** | **180 pas, 0,28 pt (0,51)** |
+| n'importe quel drone libre, au courant tout de suite | 141 pas, 0,25 pt (0,42) | 150 pas, 0,24 pt (0,52) |
+| au repos, au courant tout de suite | 128 pas, 0,21 pt (0,42) | 0 pas (0,47) |
+| **au repos et au courant par radio** | **128 pas, 0,21 pt (0,42)** | **0 pas (0,46)** |
 
-- **Le seuil de 50 pas est passé** : 63 parties sur 65 dans le cas prudent.
-- Ordre de grandeur à retenir : **environ 0,25 point sur 100**, au mieux 0,5. Cela vaut 5 points de vie perdus.
-- Les gros maximums (900 à 1000 pas) viennent de porteurs presque bloqués : une aide ne règle pas sûrement un blocage.
-- Limites : parties jouées par des versions différentes de l'agent (5 seulement du 04/12 ou après : même ordre de
-  grandeur, 161 pas en prudent) ; sans limite de temps réel ; distance de l'aide à vol d'oiseau ; couloirs étroits à
-  virages (pas de portage à deux), chocs et relais non comptés. Les parties à 1 drone sont écartées.
+- **Agent actuel : environ 0,2 point.** Sur le dernier portage, une aide arrive dans 7 parties sur 8, vers le quart du
+  trajet. La radio change très peu : le porteur revient vers la base, où attendent les drones au repos.
+- **Parties anciennes, avec relais** (57 sur 65) : les drones libres tenaient un poste de relais, aucun n'était au
+  repos ; une aide n'arrivait que dans 20 parties sur 65.
+- Limites : 8 parties seulement pour l'agent actuel (dont les 5 du 04/12 et après : 143 pas, 0,20 pt) ; zones sans
+  radio ignorées ; aide qui vole tout droit, et qui, venant de la base, rencontre le porteur **de face** : passer
+  derrière le blessé (impossible en couloir étroit) n'est pas compté. Le gain réel sera donc plus bas.
 
 ## Ce qu'on peut attendre
-Le gain ne touche le score que par le **dernier** sauvetage (estimation ci-dessus, environ 0,25 point). Un point de vie
+Le gain ne touche le score que par le **dernier** sauvetage (estimation ci-dessus, environ 0,2 point). Un point de vie
 perdu coûte 0,05 point. Le gain est donc réel mais petit.
 
 ## Mesure

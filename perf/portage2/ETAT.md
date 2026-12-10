@@ -122,8 +122,8 @@ Banc, pièce ouverte (politique `multi`) : 3 drones 202 pas (contre 191 à 2) av
 drone ne servirait qu'à remplacer un porteur (relais), pas à aller plus vite.
 
 ## Estimation du gain réel (étape 0 du plan)
-Environ **113 pas, 0,25 point** (médiane, hypothèse prudente, 65 parties) ; plafond physique 227 pas, 0,46 point.
-Détail et limites : `PLAN_AGENT.md`, « Résultat de l'étape 0 ».
+Aide au repos et au courant par radio (250 px) : environ **128 pas, 0,2 point** sur les 8 parties de l'agent actuel
+(sans relais), optimiste. Détail et limites : `PLAN_AGENT.md`, « Résultat de l'étape 0 ».
 
 ## À faire
 1. Intégration dans l'agent réel : plan dans `PLAN_AGENT.md`, **à valider par l'utilisateur avant de coder** (c'est un

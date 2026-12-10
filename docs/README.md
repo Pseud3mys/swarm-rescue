@@ -178,8 +178,8 @@ Statut de la preuve entre crochets. Détail dans le document cité.
      score 56,55. Seules la pièce ouverte et celle de la porte 150 sont visitées ; les pièces des portes 300, 450, 600
      et 1200 jamais. Les 10 drones sont sans mission à la base au pas 800 et y restent. L'exploration affiche pourtant
      99,4 % : le simulateur la rapporte à la zone accessible au départ.
-9 bis. **Porter le dernier blessé à deux, environ 0,25 point** [estimé le 10/12 sur 65 parties déjà jouées, banc à
-   part ; rien dans l'agent] : le banc donne 20 à 30 % de temps de portage en moins ; plan et pièges dans
+9 bis. **Porter le dernier blessé à deux, environ 0,2 point, plutôt moins** [estimé le 10/12 sur 8 parties de l'agent
+   actuel, aide au repos et au courant par radio ; banc à part ; rien dans l'agent] : le banc donne 20 à 30 % de temps de portage en moins ; plan et pièges dans
    `perf/portage2/PLAN_AGENT.md`. Changement collectif : à valider avant de coder.
 10. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
    - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
