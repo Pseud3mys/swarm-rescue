@@ -7,6 +7,8 @@ Facteurs :
   - relatif entre deux nœuds (mouvement mesuré dans le repère local : prévision + recalage), ou fermeture de boucle
     (recalage sur une ancienne sous-carte), avec pondération robuste (Cauchy) pour les fermetures ;
   - GPS : gps = position + biais (bruit blanc résiduel faible) ; boussole : idem pour le cap ;
+  - position absolue d'un nœud donnée par un autre drone (`priors`, étape 4d) : sa sous-carte recalée sur la mienne,
+    placée par son propre graphe (ancré à son GPS, biais indépendant du mien) ; pondération robuste (Cauchy) ;
   - biais AR(1) entre deux nœuds successifs du même capteur : b_j = phi^n b_i + bruit, n = pas où le capteur marchait
     entre les deux (le biais est gelé quand il est coupé) ; a priori sur le premier biais.
 C'est le modèle exact du simulateur : le graphe moyenne le biais au lieu de le subir.
@@ -75,6 +77,7 @@ class PoseGraph:
         self.n_opt = 0
         self.bg = {}             # index de nœud -> valeur courante du biais GPS (2,)
         self.bc = {}             # index de nœud -> biais boussole
+        self.priors: list = []   # [index de nœud, cible (3,), info 3x3] : positions absolues venues d'autres drones
 
     # ------------------------------------------------------------------ construction
     def add_node(self, t, local, x0, gps=None, compass=None, gps_n=0, cmp_n=0) -> int:
@@ -238,6 +241,15 @@ class PoseGraph:
                     r = (bc[m] - f * bprev)[:, None]
                     iprev = np.array([cpos.get(int(k), -1) for k in c_prev[m]])
                     block([iprev, ci[m]], [-f[:, None, None], Jb[m]], r, (1.0 / var)[:, None, None])
+            P_ = [q for q in self.priors if q[0] >= n0]
+            if P_:                                             # positions données par d'autres drones (Cauchy)
+                pk = np.array([q[0] for q in P_], int)
+                r = X[pk] - np.array([q[1] for q in P_], float)
+                r[:, 2] = wrap(r[:, 2])
+                W = np.array([q[2] for q in P_], float)
+                m2 = np.einsum("fa,fab,fb->f", r, W, r)
+                W = W / (1.0 + m2 / p.loop_cauchy ** 2)[:, None, None]
+                block([nid(pk)], [np.broadcast_to(np.eye(3), (len(P_), 3, 3)).copy()], r, W)
             if n0 == 0:   # jauge : a priori faible sur le premier nœud (sans GPS ni boussole, sinon singulier)
                 block([np.array([0])], [np.eye(3)[None]], (X[0] - self.nodes[0].local)[None],
                       np.diag((1e-4, 1e-4, 1e-2))[None])

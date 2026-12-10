@@ -105,6 +105,7 @@ def main():
     ap.add_argument("--delay", type=int, default=1, help="pas entre fabrication et lecture (1 : define_message_for_all)")
     ap.add_argument("--xreg", type=int, default=0, help="1 : avec recalage croisé (4c.3, coupé par défaut), sous-cartes non recalées à demi-poids")
     ap.add_argument("--sem", type=int, default=1, help="carte sémantique par drone ; 2 : sans échange de blocs ni zones")
+    ap.add_argument("--xd", type=int, default=0, help="1 : autres drones dans le graphe (4d, essayé, pas gardé)")
     ap.add_argument("--set", nargs="*", help="paramètres, ex. xreg_max_sig=10")
     a = ap.parse_args()
     p = Params()
@@ -175,6 +176,8 @@ def main():
                 if it.key[0] == "sub" and (it.origin, it.key) in t_pub:
                     delays.append(k - t_pub[(it.origin, it.key)])
             S[i].cross_register(p.xreg_per_step)
+            if a.xd:
+                S[i].cross_link(k)
             out.append((i, C[i].build(k)))
             tcomm[i] += 1e3 * (time.perf_counter() - tc)
             if k % a.period == 0 and k > 0:
@@ -205,6 +208,16 @@ def main():
     print(f"rejeu {time.time() - t0:.0f} s")
     if a.sem:
         sem_report(S, SM, ids, p, tsem, a.period)
+    print("erreur de pose en ligne, px (p50 / p95) : notre SLAM | ancien agent | GPS brut ; liens 4d (ok / essais)")
+    for D in Ds:
+        i = D["id"]
+        tr = np.array([(t_, x_, y_) for t_, x_, y_, _ in S[i].traj])
+        T_ = D["true"][tr[:, 0].astype(int)]
+        e = np.hypot(tr[:, 1] - T_[:, 0], tr[:, 2] - T_[:, 1])
+        eo = np.hypot(D["old"][:, 0] - D["true"][:, 0], D["old"][:, 1] - D["true"][:, 1])
+        eg = np.hypot(D["gps"][:, 0] - D["true"][:, 0], D["gps"][:, 1] - D["true"][:, 1])
+        f_ = lambda v: f"{np.nanmedian(v):.1f} / {np.nanpercentile(v, 95):.1f}"
+        print(f"   drone {i} : {f_(e)} | {f_(eo)} | {f_(eg)} ; liens {S[i].stats.get('xd_ok', 0)} / {S[i].stats.get('xd_try', 0)}")
     print("drone | seul : justes / fausses / écart / cases murs / connues | avec la com : idem | reçues (recalées / essais) | paquet moyen / max (o) | com ms/pas | carte ms (médiane)")
     for i in ids:
         s = S[i]

@@ -87,6 +87,14 @@ class Params:
     xreg_max_sig: float = 6.0          # px : direction la moins bien fixée (incertitude gonflée par le nombre de murs)
     xreg_far: int = 8                  # sous-cartes d'écart au-delà desquelles un décalage voisin est peu sûr
     xreg_w_raw: float = 1.0            # poids d'une sous-carte reçue dont le décalage n'est pas mesuré
+    # autres drones dans le graphe (4d) : sa sous-carte recalée sur ma sous-carte de référence -> position absolue de
+    # mon nœud d'ancrage d'après lui (ancrée à son GPS, biais indépendant du mien)
+    xd_period: int = 10                # pas entre deux recalages au plus
+    xd_radius: float = 300.0           # px : sous-carte reçue candidate (centre à moins de ça de mon ancre)
+    xd_max_links: int = 3              # drones différents liés à une même sous-carte à moi
+    xd_sig_xy: float = 6.0             # px : incertitude du lien (sa pose absolue ~ un GPS, plus le recalage)
+    xd_sig_deg: float = 1.5            # degrés
+    xd_gate: float = 30.0              # px : lien refusé s'il place mon nœud plus loin que ça
 
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)

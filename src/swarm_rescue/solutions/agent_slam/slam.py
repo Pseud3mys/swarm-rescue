@@ -79,6 +79,7 @@ class Slam:
         self._sum = np.zeros(self.grid.shape, np.float32)
         self._rend: dict = {}
         self.render_dirty: list = []        # boîtes (ix0, ix1, iy0, iy1) changées depuis le dernier take_dirty()
+        self.render_dirty_remote: list = [] # idem, par des sous-cartes reçues
         # com (README § 10.3) : sous-cartes reçues des autres drones, gardées compressées, plaquées dans la même carte
         self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
         # 4c.3 : recalage croisé. (origine, sid) -> dict(ok, mine = sid de ma sous-carte, z = repère local de l'autre
@@ -86,6 +87,8 @@ class Slam:
         self.xreg: dict = {}
         self._xq: list = []
         self._xc = None                     # centre (mon global) de la dernière sous-carte essayée
+        self._links: list = []              # 4d : (index du facteur, clé de la sous-carte reçue, z, mon nœud)
+        self._xd_done: dict = {}            # ma sous-carte -> clés reçues déjà essayées sur elle
         self._xoff: dict = {}               # origine -> (sids recalées, décalages (x, y, cap)) ; refait à la demande
         self._pub: dict = {}                # sid -> correction C publiée
         self._pub_ver: dict = {}            # sid -> version de grille publiée (("fin",) : finie, publiée)
@@ -266,6 +269,8 @@ class Slam:
         G = self.graph
         if len(G.nodes) < 2:
             return
+        if self._links:
+            self._refresh_links()
         G.optimize(iters, window=0 if full else self.p.opt_window)
         if full:
             self._last_full_t = t
@@ -325,6 +330,7 @@ class Slam:
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
         self._index_offsets()
+        rdirty = []
         for k, r in self.remote.items():                     # sous-cartes des autres drones
             if r["q"] is None or r["C"] is None:
                 continue
@@ -334,13 +340,14 @@ class Slam:
                     and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
                 continue
             if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
-                dirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * old["w"]))
+                rdirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * old["w"]))
             if w > 0:
-                dirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * w))
+                rdirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * w))
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         self.render_dirty += [d for d in dirty if d is not None]
+        self.render_dirty_remote += [d for d in rdirty if d is not None]
         return out
 
     # ------------------------------------------------------------------ com (étape 4c)
@@ -510,7 +517,7 @@ class Slam:
                 return True
         return False
 
-    def _xreg_one(self, k, r):
+    def _xreg_one(self, k, r, only=None):
         p = self.p
         self._xc = None
         L = self._remote_L(r)
@@ -523,7 +530,7 @@ class Slam:
         c = self._xc = _apply(G0, pts.mean(0, keepdims=True))[0]
         sub = pts[:: max(1, len(pts) // 60)]
         best = None
-        for s in self.submaps.all:                           # la mienne qui recouvre le plus de ses murs
+        for s in ([only] if only is not None else self.submaps.all):   # la mienne qui recouvre le plus de ses murs
             if getattr(s, "node", None) is None or s.n_scans < 3:
                 continue
             Cm = self._correction(s)
@@ -562,6 +569,61 @@ class Slam:
             self.stats["xw_ambigu"] = self.stats.get("xw_ambigu", 0) + 1; return None
         return s.id, z, score, T
 
+    # ------------------------------------------------------------------ autres drones dans le graphe (étape 4d)
+    def cross_link(self, t: int) -> bool:
+        """Au plus un recalage tous les `xd_period` pas : une sous-carte reçue, proche de ma sous-carte de référence
+        (récente, son nœud est dans la fenêtre du graphe), recalée sur elle. Le lien donne où devrait être mon nœud
+        d'ancrage d'après l'autre drone (son graphe, ancré à son GPS) : facteur de position absolue dans mon graphe.
+        Mon graphe moyenne ainsi mon biais GPS avec le sien (README § 10.3)."""
+        p = self.p
+        if not p.use_graph or t - getattr(self, "_xd_t", -10 ** 9) < p.xd_period or not self.remote:
+            return False
+        s = self.submaps.reference()
+        if s is None or getattr(s, "node", None) is None:
+            return False
+        self._xd_t = t
+        done = self._xd_done.setdefault(s.id, set())
+        if len({k[0] for k in done}) >= p.xd_max_links:
+            return False
+        a = compose(self._correction(s), s.anchor)
+        best, bd = None, p.xd_radius ** 2
+        for k, r in self.remote.items():                     # la plus proche, d'un drone pas encore lié ici
+            if r["q"] is None or r["C"] is None or k in done or any(d[0] == k[0] for d in done):
+                continue
+            b = r["box"]
+            c = _apply(r["C"], (r["origin"] + 0.5 * p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
+            d = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2
+            if d < bd:
+                best, bd = k, d
+        if best is None:
+            return False
+        done.add(best)
+        self.stats["xd_try"] = self.stats.get("xd_try", 0) + 1
+        res = self._xreg_one(best, self.remote[best], only=s)
+        if res is None:
+            return False
+        z = res[1]
+        tgt = self._link_target(best, z, s.node)
+        X = self.graph.nodes[s.node].x
+        if math.hypot(tgt[0] - X[0], tgt[1] - X[1]) > p.xd_gate:   # trop loin de ma pose : faux recalage
+            self.stats["xd_gate"] = self.stats.get("xd_gate", 0) + 1
+            return False
+        info = np.diag((1 / p.xd_sig_xy ** 2, 1 / p.xd_sig_xy ** 2, 1 / math.radians(p.xd_sig_deg) ** 2))
+        self.graph.priors.append([s.node, tgt, info])
+        self._links.append((len(self.graph.priors) - 1, best, z, s.node))
+        self.stats["xd_ok"] = self.stats.get("xd_ok", 0) + 1
+        return True
+
+    def _link_target(self, k, z, a):
+        """Pose globale de mon nœud a d'après l'autre drone : C_r ∘ z⁻¹ ∘ local_a (C_r : sa correction actuelle)."""
+        return compose(compose(self.remote[k]["C"], inverse(z)), self.graph.nodes[a].local)
+
+    def _refresh_links(self) -> None:
+        """Cibles des liens recalculées avec les corrections les plus récentes des autres drones."""
+        for i, k, z, a in self._links:
+            if self.remote.get(k, {}).get("C") is not None:
+                self.graph.priors[i][1] = self._link_target(k, z, a)
+
     def _remote_L(self, r):
         b = r["box"]
         q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
@@ -569,10 +631,12 @@ class Slam:
         L[b[0]:, b[2]:] = q.astype(np.float32) * self.p.comm_q
         return L
 
-    def take_dirty(self) -> list:
-        """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là)."""
-        d, self.render_dirty = self.render_dirty, []
-        return d
+    def take_dirty(self, split: bool = False):
+        """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là). `split` : (par mes
+        sous-cartes, par des sous-cartes reçues) ; sinon toutes ensemble."""
+        own, rem = self.render_dirty, self.render_dirty_remote
+        self.render_dirty, self.render_dirty_remote = [], []
+        return (own, rem) if split else own + rem
 
     def _plaque(self, L, origin_s, C, box, w):
         """Ajoute w x (sous-carte L, cases box, déplacée par C) à la somme globale ; renvoie la boîte touchée."""

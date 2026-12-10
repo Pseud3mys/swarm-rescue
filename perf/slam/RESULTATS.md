@@ -486,3 +486,45 @@ Erreur de pose, px (médiane / p95), sur la même partie :
 - Pour piloter, la carte reste juste autour du drone (diagnostic plus haut). La carte partagée, elle, hérite de ces
   décalages.
 - Décision (utilisateur) : laisser en l'état pour finir l'étape 4, point ouvert.
+
+## Essais après 4c.4 (2026-12-10) : ce qui n'a pas marché, ce qui n'est pas compris
+
+**4c.5, première idée, rejetée** : chaque drone ne décrit la sémantique que là où ses propres sous-cartes ont changé
+(ailleurs, il attend la description de celui qui y est passé). m02 à 10 drones : passages communs 98 % -> 79 %,
+même identifiant 90 % -> 77 %, aucun gain de temps. Retiré. Les ms mesurées avec deux rejeux en parallèle varient
+avec la charge : ne comparer les temps qu'avec des rejeux lancés un par un.
+
+**Pourquoi l'ancien agent est meilleur à 10 drones (f01)**
+
+| Erreur de pose p95, f01 | Seul (partie à un drone) | Partie à 10 drones |
+|---|---|---|
+| GPS brut | | 11 à 14 px |
+| Ancien agent | 14,3 px | 6 à 9 px |
+| Notre SLAM | 5,9 px | 5 à 16 px selon le drone |
+
+- **Hypothèse rejetée, la gêne des autres drones** (impacts lidar sur des drones mal masqués). Drone 6 : ses grosses
+  erreurs tombent quand aucun drone n'est proche (p95 17,8 px), pas quand il y en a (8,4 px). Impacts sur d'autres
+  drones non masqués : 5 à 8 %.
+- **Hypothèse essayée, pas confirmée : moyenner les biais GPS entre drones** (comme les amers partagés de l'ancien).
+  Code : `Slam.cross_link`, `PoseGraph.priors`, paramètres `xd_*`. Une sous-carte reçue est recalée sur ma sous-carte
+  récente, et le graphe de l'autre drone, ancré à son GPS, donne une position absolue de mon nœud (facteur robuste,
+  σ 6 px, 1,5°), un recalage tous les 10 pas au plus. Résultats sur f01, 10 drones :
+
+| Drone | p95 sans lien | p95 avec lien | Ancien | Liens réussis | Murs faux avec la com, sans -> avec |
+|---|---|---|---|---|---|
+| 0 | 12,4 | 12,5 | 9,2 | 3 / 35 | 2,5 -> 2,2 % |
+| 1 | 5,7 | 5,3 | 6,9 | 37 / 99 | 4,7 -> 3,0 % |
+| 4 | 7,8 | 8,6 | 8,5 | 47 / 105 | 4,7 -> 3,0 % |
+| 5 | 13,4 | 13,6 | 8,8 | 16 / 42 | 5,1 -> 3,0 % |
+| 6 | 16,0 | 16,3 | 8,0 | 20 / 70 | 5,8 -> 6,1 % |
+| 8 | 7,4 | 6,3 | 6,2 | 20 / 67 | 0,2 -> 0,2 % |
+| 9 | 10,7 | 11,8 | 9,0 | 26 / 81 | 0,8 -> 0,6 % |
+
+  Les murs faux de la carte partagée baissent un peu ; les drones en défaut (0, 5, 6) ne gagnent rien, car leurs
+  grosses erreurs tombent quand ils sont seuls et loin, sans personne à lier. Coût : +1 à 2 ms/pas par drone. Pas
+  gardé : le banc ne l'appelle plus par défaut (`--xd 1` pour le rejouer).
+
+**Pas compris** : l'ancien agent, seul et loin des autres, tient mieux sa position que notre graphe sur ces drones
+(p95 8-9 px contre 13-16), alors qu'à un drone seul sur f01 c'était l'inverse. Ni la gêne des autres drones, ni le
+manque d'information des autres ne l'expliquent. À trouver par un diagnostic sur un seul drone (le 6 de f01x10),
+avant tout nouveau code.
