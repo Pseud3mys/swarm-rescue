@@ -53,7 +53,7 @@ class SubmapSet:
                 return s
         return None
 
-    def insert(self, t, x, y, th, ranges, angles, mask, sig=(0.0, 0.0)) -> None:
+    def insert(self, t, x, y, th, ranges, angles, mask, sig=(0.0, 0.0), lock=None) -> None:
         p = self.p
         if not self.active or (self.active[-1].dist(x, y) > p.submap_half / 6
                                or self.active[-1].n_scans >= p.submap_scans):
@@ -61,7 +61,7 @@ class SubmapSet:
             self.all.append(s)
             self.active.append(s)
         for s in self.active:
-            s.grid.insert(x, y, th, ranges, angles, mask)
+            s.grid.insert(x, y, th, ranges, angles, mask, lock=None if lock is None else lock(s.grid))
             s.n_scans += 1
             s.nodes.append((t, x, y, th))
         for s in list(self.active):

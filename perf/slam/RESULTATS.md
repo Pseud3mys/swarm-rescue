@@ -528,3 +528,83 @@ avec la charge : ne comparer les temps qu'avec des rejeux lancés un par un.
 (p95 8-9 px contre 13-16), alors qu'à un drone seul sur f01 c'était l'inverse. Ni la gêne des autres drones, ni le
 manque d'information des autres ne l'expliquent. À trouver par un diagnostic sur un seul drone (le 6 de f01x10),
 avant tout nouveau code.
+
+## Étapes 5 et 6 : route et conduite (2026-12-10)
+
+Vols à un drone sur les trois finales 2025-26, boucle fixe de 7 points (`video.py`). Attention : les points de la
+boucle ont été choisis d'après les murs de la finale 02, y compris pour les cartes 01 et 03.
+
+- Filtre de sécurité : ne plus freiner pour un mur longé, et glisser le long d'un obstacle. Pas quasi arrêtés
+  332 -> 32, boucle (F02) 2360 -> 1975 pas, aucun point de vie perdu.
+- Route fine lissée par raccourcis : elle coupait les murs. Retiré.
+- Passages trop étroits : coût d'un mur passé de « très cher » à presque infini. Avant, drone coincé 870 pas.
+- Contrôleur « courbe » : 5,2 px/pas contre 6,2 pour l'ancien suivi en zone connue. L'ancien reste par défaut.
+
+## Étape 6b : suivi des blessés et petits groupes en doute (2026-12-10)
+
+**Rejeu F02, même trajectoire**
+
+| | sans les groupes en doute | avec |
+|---|---|---|
+| points de blessés mobiles laissés sur la carte | 18,5 % | 1,6 % |
+| points de blessés fixes laissés sur la carte | 6,7 % | 1,0 % |
+| points de vrais murs écartés du recalage | 0,24 % | 3,0 % |
+| pose, médiane / p95 | 5,2 / 10,7 px | 4,6 / 9,7 px |
+
+**En vol** : pistes justes 90 à 100 % des images selon la carte, aucun doublon ; aucune erreur entre « fixe » et
+« mobile » (des mobiles restent parfois en « ? »).
+
+**Défauts trouvés en route**
+- La première version du filtre effaçait aussi les petits obstacles fixes : remplacée par le doute (caché, pas perdu).
+- Le masque des corps retirait les obstacles **devant** un blessé : des barreaux de grille disparaissaient (F01).
+- Test artificiel : des poteaux de 8 et 16 px n'apparaissent pas sur la carte, même sans filtre.
+
+## Temps de calcul de l'agent, un drone (2026-12-10)
+
+ms par pas, 2000 pas. « Après » : cases des groupes gardées en mémoire, blocs de route plus refaits en urgence au
+moindre mouvement d'un blessé.
+
+| | F01 | F02 | F03 |
+|---|---|---|---|
+| agent total, avant -> après | 20,9 -> 17,2 | 23,0 -> 15,7 | 16,7 -> 15,0 |
+| pire 5 % des pas, avant -> après | 83 -> 65 | 90 -> 59 | 64 -> 52 |
+| route : distances (après) | 4,3 | 3,6 | 3,2 |
+| route : large | 3,6 -> 1,8 | 5,4 -> 1,9 | 3,1 -> 1,5 |
+| amas dessinés sur la carte | 1,8 -> 0,2 | 1,3 -> 0,2 | 1,6 -> 0,3 |
+
+## Essais de carte : murs absents et décalés (2026-12-10, rien dans le code)
+
+Rejeu à trajectoire identique. « Murs absents » : bords de vrais murs à côté de vide vu, sans case noire.
+
+- **poids entier** : chaque sous-carte compte pour 1 dans la carte globale (0,5 aujourd'hui) ;
+- **côté vu** : au recalage, ignorer les impacts qui viennent du côté opposé à celui déjà vu ;
+- **doux** : même recalage, annoncé moins précis au filtre ;
+- **sans** : aucun recalage.
+
+F03 :
+
+| Variante | Pose, médiane / p95 (px) | Murs absents (tous / fins) | Cases noires à plus de 4 px | Recalage, ms/pas |
+|---|---|---|---|---|
+| actuel | 3,6 / 9,6 | 15,0 / 21,5 % | 3,6 % | 1,0 |
+| poids entier | 3,3 / 9,3 | 11,5 / 18,5 % | 3,7 % | 1,0 |
+| côté vu | 3,8 / 9,5 | 14,7 / 20,7 % | 2,9 % | 2,1 |
+| poids entier + côté vu | 3,8 / 9,5 | 10,3 / 15,4 % | 2,9 % | 1,7 |
+| doux | 4,0 / 9,3 | 16,3 / 22,0 % | 2,2 % | 1,4 |
+| poids entier + doux | 4,0 / 9,3 | 11,4 / 17,4 % | 2,1 % | 0,9 |
+| sans | 5,8 / 22,4 | 22,0 / 30,3 % | 5,7 % | 0 |
+
+F02 :
+
+| Variante | Pose, médiane / p95 (px) | Murs absents (tous / fins) | Cases noires à plus de 4 px | Recalage, ms/pas |
+|---|---|---|---|---|
+| actuel | 3,7 / 9,1 | 14,8 / 12,4 % | 0,6 % | 0,8 |
+| poids entier | 3,7 / 9,1 | 11,1 / 12,4 % | 0,7 % | 0,9 |
+| côté vu | 3,7 / 8,7 | 14,5 / 14,3 % | 0,7 % | 2,0 |
+| poids entier + côté vu | 3,7 / 8,7 | 10,7 / 14,3 % | 0,8 % | 1,7 |
+| doux | 4,2 / 11,6 | 16,2 / 26,7 % | 0,3 % | 1,5 |
+| poids entier + doux | 4,2 / 11,6 | 12,7 / 26,7 % | 0,4 % | 0,8 |
+| sans | 4,6 / 13,5 | 23,5 / 29,5 % | 2,5 % | 0 |
+
+Les murs fins de F02 sont peu nombreux (105 points) : leur colonne est bruitée.
+
+**Choix** (utilisateur) : poids entier + doux, appliqué au code.

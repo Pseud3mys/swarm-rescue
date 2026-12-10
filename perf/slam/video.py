@@ -85,6 +85,12 @@ def main():
             S["near"] = cv2.dilate(S["truth"].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
             start = [np.array(w.true_position(), float) for w in the_map._wounded_persons]
             S["hurt0"] = start
+        for p0, p1, opens in getattr(the_map, "doors", []):     # une porte disparue n'est plus un vrai mur
+            if S["n"] > opens and (p0, p1) not in S.setdefault("open", []):
+                S["open"].append((p0, p1))
+                lo, hi = np.minimum(p0, p1) - 8, np.maximum(p0, p1) + 8
+                xy = G.cell_center(*np.mgrid[0:W, 0:H])
+                S["truth"][((xy >= lo) & (xy <= hi)).all(-1)] = False
         img = np.full((W, H, 3), 150, np.uint8)
         img[G.L < -0.5] = (240, 240, 240)
         img[S["truth"] & ~(G.L > p.lo_occ)] = (120, 120, 225)
@@ -157,7 +163,9 @@ def main():
                      TRUE, thick, cv2.LINE_AA)
 
         iso = nav.slam.isolated
-        for c, rad, st in (() if a.simple else zip(iso.c, iso.rad, iso.state)):
+        for c, rad, st in zip(iso.c, iso.rad, iso.state):
+            if a.simple and st == 2:                          # vue simple : seulement ce qui est caché
+                continue
             q0 = px(c)[0]
             cv2.circle(img, (int(q0[0]), int(q0[1])), int(round((rad + 3.0) / G.res * k)), GROUP[st], 2, cv2.LINE_AA)
             if st != 1:                                       # un corps a déjà l'étiquette de son suivi
@@ -199,6 +207,10 @@ def main():
             if np.linalg.norm(h - true) < 150.0:
                 st["near"] += 1
                 st["miss"] += i not in taken
+        c_true = tuple(int(v) for v in px(true)[0])
+        for dist in (200, 300):                               # portée du sémantique et du lidar
+            cv2.circle(img, c_true, int(round(dist / G.res * k)), (200, 170, 120), 1, cv2.LINE_AA)
+            label(str(dist), (c_true[0] - 12, c_true[1] - dist / G.res * k - 3), (170, 130, 80))
         square(img, px(true)[0], r, 2)
         if not a.simple:
             cv2.circle(img, tuple(int(v) for v in px(pose)[0]), r, EST, 2, cv2.LINE_AA)
@@ -228,6 +240,8 @@ def main():
 
     class Probe(SlamDrone):
         def control(self):
+            if getattr(the_map, "PARKED", False) and self is not the_map.drones[0]:
+                return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
             if a.explore and self._brain is None:
                 self._brain = Explorer(self.size_area, a.ctl)
             cmd = super().control()
@@ -246,7 +260,7 @@ def main():
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=(), seed=a.seed)
     the_map._max_timestep_limit = a.steps
-    for d in list(the_map.drones)[1:]:
+    for d in ([] if getattr(the_map, "PARKED", False) else list(the_map.drones)[1:]):
         the_map.playground.remove(d, definitive=True)
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()

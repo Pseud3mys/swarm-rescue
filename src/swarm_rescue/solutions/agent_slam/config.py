@@ -53,7 +53,11 @@ class Params:
     lo_max: float = 8.0
     lo_occ: float = 1.0                # case occupée au-delà
     free_margin: float = 4.5           # px : le libre s'arrête avant l'impact (bruit lidar 2,5 px)
-    far_buffer: float = 16.0           # px : rayon sans impact -> libre jusqu'à portée max - ça
+    free_fan_px: float = 80.0          # px : libre en éventail plein jusque-là, puis seulement le long des rayons
+    wall_lock: float = 0.0             # log-odds de la carte assemblée au-delà desquels un mur n'est libéré que par un
+                                       # rayon sûr (0 : coupé)
+    lock_sure_px: float = 150.0        # px : rayon sûr = impact à moins de ça (cap faux de 1° : 2,6 px de travers)
+    far_buffer: float = 16.0         # px : rayon sans impact -> libre jusqu'à portée max - ça
     hit_max: float = 300.0 - 3 * 2.5   # rayon plus long = pas d'impact
     hit_min: float = 8.0               # px : plus court = corps du drone ou erreur
     body_mask_px: float = 18.0         # px : demi-largeur du masque autour d'un blessé / drone vu par le sémantique
@@ -108,8 +112,8 @@ class Params:
     sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
     sm_prior_xy: float = 2.0           # px : poids de la pose prévue dans le recalage (écart-type)
     sm_prior_th: float = math.radians(3.0)
-    sm_floor_xy: float = 0.8           # px : plancher de l'écart-type renvoyé
-    sm_floor_th: float = math.radians(0.25)
+    sm_floor_xy: float = 3.0           # px : plancher de l'écart-type renvoyé (haut : corrections progressives)
+    sm_floor_th: float = math.radians(1.0)
     sm_n_eff: float = 20.0             # points indépendants équivalents (impacts voisins corrélés)
     sm_skip_period: int = 2            # recalage tous les N pas quand le suivi est sûr (à chaque pas en portant,
                                        # après un choc ou un échec : le modèle de rotation ne tient plus le cap)

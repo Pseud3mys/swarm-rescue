@@ -4,11 +4,13 @@ Le capteur sémantique porte à 200 px, le lidar à 300. Tant qu'on n'est pas fi
 swarm), le groupe est CACHÉ de la carte et du recalage, mais ses points restent dans les sous-cartes : rien n'est perdu.
 Regardé à moins de CHECK sans que rien ne soit reconnu : c'est un mur (petit obstacle piège), il réapparaît.
 Reconnu comme corps : il reste caché tant qu'on le reconnaît ; revu de près sans rien reconnaître, il devient mur.
+Il n'y a pas de doute sur un groupe né à moins de CHECK, et un mur déjà affiché n'est jamais effacé par un rond.
 """
 from __future__ import annotations
 
 import math
 
+import cv2
 import numpy as np
 
 JUMP = 10.0             # px : saut de distance entre deux rayons voisins = deux objets
@@ -46,6 +48,7 @@ class IsolatedFilter:
         self.seen = np.zeros(0, int)            # dernier pas où le lidar a touché le groupe
         self.t = 0
         self.changed: list = []                 # disques (centre, rayon) à redessiner
+        self.shown = None                       # cases noires du dernier dessin : un rond ne les efface pas
         self.cells: list = []                   # cases de la carte de chaque disque (None : à recalculer)
 
     def __call__(self, pose, lidar, angles, body) -> np.ndarray:
@@ -76,7 +79,8 @@ class IsolatedFilter:
             self.changed.append((c, rad))
             self.c = np.vstack((self.c, c))
             self.rad = np.append(self.rad, rad)
-            self.state = np.append(self.state, DOUBT)
+            born = BODY if body[idx].mean() > 0.5 else WALL if math.dist(c, pos) < CHECK else DOUBT
+            self.state = np.append(self.state, born)
             self.near = np.append(self.near, 0)
             self.seen = np.append(self.seen, self.t)
             self.cells.append(None)
@@ -99,7 +103,7 @@ class IsolatedFilter:
                     self.changed.append((self.c[i].copy(), self.rad[i]))
         return on[self.state != WALL].any(0)
 
-    def apply(self, L, origin, res) -> list:
+    def apply(self, L, origin, res, lo_occ) -> list:
         """Cache de la carte les groupes en doute ou reconnus comme corps ; oublie ceux qui n'ont plus aucune case mur
         (corps parti, vu à travers). -> boîtes de cases à redessiner."""
         def box(c, rad):
@@ -123,6 +127,7 @@ class IsolatedFilter:
         self.changed = []
         n = len(self.c)
         if not n:
+            self.shown = L > lo_occ
             return out
         for i in range(n):
             if self.cells[i] is None:
@@ -132,7 +137,12 @@ class IsolatedFilter:
         flat = L.reshape(-1)
         occ = flat[idx] > 0
         full = np.bincount(owner[occ], minlength=n) > 0
-        flat[idx[occ & (self.state[owner] != WALL)]] = 0.0
+        hide = occ & (self.state[owner] != WALL)
+        if self.shown is not None:                     # à une case près : les poses corrigées décalent les murs
+            keep_black = cv2.dilate(self.shown.view(np.uint8), np.ones((3, 3), np.uint8)).reshape(-1) > 0
+            hide &= ~keep_black[idx]
+        flat[idx[hide]] = 0.0
+        self.shown = L > lo_occ
         keep = full | (self.t - self.seen <= 10)
         if not keep.all():
             self.c, self.rad, self.state, self.near, self.seen = (a[keep] for a in

@@ -155,7 +155,8 @@ class Slam:
             self._last_ins = (f.t, pose.x, pose.y, pose.theta)
             n0 = len(self.submaps.all)
             self.submaps.insert(f.t, pose.x, pose.y, pose.theta, f.lidar, f.angles, mask,
-                                (pose.sigma, math.sqrt(max(pose.cov[2, 2], 0.0))))
+                                (pose.sigma, math.sqrt(max(pose.cov[2, 2], 0.0))),
+                                self._lock if p.wall_lock > 0 else None)
             new_submap = len(self.submaps.all) > n0
         tl = self._lap("insertion", tl)
         if p.use_graph:
@@ -182,6 +183,24 @@ class Slam:
             self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
+
+    def _lock(self, grid):
+        """-> lock(ix, iy) pour une sous-carte : ses cases (repère local) qui sont des murs établis de la carte assemblée
+        (dernier dessin ; la sous-carte est placée comme le drone, par la correction courante du graphe)."""
+        T, o, r = self.T_gl, self.grid.origin, self.p.res
+        c, s = math.cos(T[2]), math.sin(T[2])
+        W, H = self._sum.shape
+
+        def lock(ix, iy):
+            lx = grid.origin[0] + (ix + 0.5) * r
+            ly = grid.origin[1] + (iy + 0.5) * r
+            gx = np.floor((T[0] + c * lx - s * ly - o[0]) / r).astype(int)
+            gy = np.floor((T[1] + s * lx + c * ly - o[1]) / r).astype(int)
+            inside = (gx >= 0) & (gy >= 0) & (gx < W) & (gy < H)
+            out = np.zeros(len(ix), bool)
+            out[inside] = self._sum[gx[inside], gy[inside]] > self.p.wall_lock
+            return out
+        return lock
 
     def _is_wall(self, pts) -> np.ndarray:
         """Points (global) déjà mur dans la carte assemblée, à une case près."""
@@ -343,11 +362,11 @@ class Slam:
                 continue
             if old is not None:
                 dirty.append(self._plaque(old["L"] if old["L"] is not None else s.grid.L, s.grid.origin, old["C"],
-                                          old["box"], -0.5))
+                                          old["box"], -1.0))
             box = _used_box(s.grid.L)
             if box is None:
                 continue
-            dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 0.5))
+            dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 1.0))
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
         self._index_offsets()
@@ -361,13 +380,13 @@ class Slam:
                     and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
                 continue
             if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
-                rdirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * old["w"]))
+                rdirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -old["w"]))
             if w > 0:
-                rdirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * w))
+                rdirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], w))
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
-        dirty += self.isolated.apply(out.L, self.grid.origin, p.res)     # petits groupes en doute
+        dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
         self.render_dirty += [d for d in dirty if d is not None]
         self.render_dirty_remote += [d for d in rdirty if d is not None]
         return out

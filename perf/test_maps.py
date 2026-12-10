@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from swarm_rescue.maps.map_medium_02 import MapMedium02
-from swarm_rescue.simulation.elements.normal_wall import NormalBox
+from swarm_rescue.simulation.elements.disappearing_wall import DisappearingWall
+from swarm_rescue.simulation.elements.normal_wall import NormalBox, NormalWall
 from swarm_rescue.simulation.elements.rescue_center import RescueCenter
 from swarm_rescue.simulation.elements.return_area import ReturnArea
 from swarm_rescue.simulation.elements.sensor_disablers import NoComZone
@@ -12,6 +15,7 @@ from swarm_rescue.simulation.elements.wounded_person import WoundedPerson
 from swarm_rescue.simulation.gui_map.closed_playground import ClosedPlayground
 from swarm_rescue.simulation.gui_map.map_abstract import MapAbstract as _MapAbstract
 from swarm_rescue.simulation.utils.misc_data import MiscData
+from swarm_rescue.simulation.utils.pose import Pose
 
 
 class MapMedium02NoCom(MapMedium02):
@@ -215,3 +219,62 @@ class MapBlesse01(_SmallMap):
                          ((200, 250), 60, 175), ((200, -75), 60, 175)):             # passage y -75..75, x 200..260
             box = NormalBox(up_left_point=ul, width=w, height=h)
             pg.add(box, box.wall_coordinates)
+
+
+class MapGrillage01(_SmallMap):
+    """Banc de CARTE pour agent_slam (1100 x 750, base à l'est) : ce qui trompe le filtre des petits groupes.
+      - une grille de barreaux (fentes de 18 px, infranchissables) et une rangée de poteaux de 16 px ;
+      - des amas isolés de 8, 16, 24 et 32 px (vrais obstacles) ;
+      - des blessés fixes et deux mobiles, seuls au milieu du vide ;
+      - deux drones garés au loin (PARKED : video.py les garde), à prendre ni pour des murs ni pour des blessés ;
+      - deux portes qui disparaissent (pas 700 et 1400)."""
+    SIZE = (1100, 750)
+    RETURN = ((160, 170), (450, 0))
+    RESCUE = ((50, 160), (522, 0))
+    START, COLS, N, PARKED = (420.0, 0.0), 2, 3, True
+    WOUNDED = [(-480, 320), (-480, -320), (-260, 0), (60, 300), (200, -300), (-100, -120), (120, 80)]
+    DOORS = [((-300, 190), (-300, 110), 700), ((-120, -200), (-30, -200), 1400)]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for w, path in zip(self._wounded_persons[-2:], ([(-100, 100)], [(320, 80)])):   # les deux derniers bougent
+            w.add_pose_to_path(Pose(np.array(self._wounded_persons_pos[self._wounded_persons.index(w)], float)))
+            for pt in path:
+                w.add_pose_to_path(Pose(np.array(pt, float)))
+        # les deux drones garés, loin de la base
+        for d, pos in zip(self._drones[1:], ((-420, 60), (330, 300))):
+            d.initial_coordinates = (pos, 0)
+            d.move_to((pos, 0), allow_overlapping=True)
+
+    def walls(self, pg):
+        def wall(a, b):
+            w = NormalWall(pos_start=a, pos_end=b)
+            pg.add(w, w.wall_coordinates)
+
+        def box(x, y, size):
+            b = NormalBox(up_left_point=(x - size / 2, y + size / 2), width=size, height=size)
+            pg.add(b, b.wall_coordinates)
+
+        y = 375
+        while y > 20:                                   # grille : barreaux de 50 px, fentes de 18 px
+            wall((100, y), (100, max(y - 50, 20)))
+            y -= 68
+        for x in range(-260, 41, 50):                   # rangée de poteaux
+            box(x, 250, 16)
+        for x, size in ((-420, 8), (-340, 16), (-260, 24), (-180, 32)):
+            box(x, -280, size)
+        box(250, 150, 24)
+        box(250, -120, 12)
+        # pièce de l'ouest (porte 1) et pièce du sud (porte 2)
+        wall((-300, 375), (-300, 190))
+        wall((-300, 110), (-300, -60))
+        wall((-300, -60), (-550, -60))
+        wall((-250, -200), (-120, -200))
+        wall((-30, -200), (100, -200))
+        wall((100, -200), (100, -375))
+        self.doors = []
+        for a, b, t in self.DOORS:
+            d = DisappearingWall(pos_start=a, pos_end=b, disappear_after_timesteps=t)
+            pg.add(d, d.wall_coordinates)
+            self.doors.append((a, b, t))
+
