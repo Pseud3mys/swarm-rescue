@@ -1,0 +1,328 @@
+{
+"carte": "MapIntermediate01",
+"base": [
+295.0,
+205.0
+],
+"sites": [
+{
+"contexte": "porte",
+"x": -226,
+"y": 167,
+"note": "gauche / droite vus en venant du côté base",
+"n_classes": 6,
+"classes": [
+{
+"nom": "jambage gauche",
+"x": -226,
+"y": 103,
+"nx": -0.0,
+"ny": 1.0
+},
+{
+"nom": "jambage droit",
+"x": -226,
+"y": 231,
+"nx": 0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche côté fond près",
+"x": -243,
+"y": 60,
+"nx": -1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche côté fond loin",
+"x": -243,
+"y": -25,
+"nx": -1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche côté base près",
+"x": -209,
+"y": 60,
+"nx": 1.0,
+"ny": 0.0
+},
+{
+"nom": "gauche côté base loin",
+"x": -209,
+"y": -25,
+"nx": 1.0,
+"ny": 0.0
+}
+]
+},
+{
+"contexte": "porte",
+"x": 12,
+"y": -169,
+"note": "gauche / droite vus en venant du côté base",
+"n_classes": 6,
+"classes": [
+{
+"nom": "jambage droit",
+"x": 12,
+"y": -107,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "jambage gauche",
+"x": 12,
+"y": -231,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "droit côté base près",
+"x": 29,
+"y": -64,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "droit côté base loin",
+"x": 29,
+"y": 21,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "droit côté fond près",
+"x": -5,
+"y": -64,
+"nx": -1.0,
+"ny": 0.0
+},
+{
+"nom": "droit côté fond loin",
+"x": -5,
+"y": 21,
+"nx": -1.0,
+"ny": 0.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": -394,
+"y": -243,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 3,
+"classes": [
+{
+"nom": "droite près",
+"x": -381,
+"y": -203,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "droite loin",
+"x": -381,
+"y": -128,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche près",
+"x": -354,
+"y": -230,
+"nx": -0.0,
+"ny": 1.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": -230,
+"y": -243,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 3,
+"classes": [
+{
+"nom": "droite près",
+"x": -270,
+"y": -230,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche près",
+"x": -243,
+"y": -203,
+"nx": -1.0,
+"ny": 0.0
+},
+{
+"nom": "gauche loin",
+"x": -243,
+"y": -128,
+"nx": -1.0,
+"ny": 0.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": -221,
+"y": -244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 2,
+"classes": [
+{
+"nom": "gauche près",
+"x": -181,
+"y": -231,
+"nx": -0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche loin",
+"x": -106,
+"y": -231,
+"nx": -0.0,
+"ny": 1.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": 393,
+"y": -244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 4,
+"classes": [
+{
+"nom": "droite près",
+"x": 353,
+"y": -231,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "droite loin",
+"x": 278,
+"y": -231,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche près",
+"x": 380,
+"y": -204,
+"nx": -1.0,
+"ny": 0.0
+},
+{
+"nom": "gauche loin",
+"x": 380,
+"y": -129,
+"nx": -1.0,
+"ny": 0.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": 17,
+"y": 244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 4,
+"classes": [
+{
+"nom": "droite près",
+"x": 57,
+"y": 231,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "droite loin",
+"x": 132,
+"y": 230,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche près",
+"x": 30,
+"y": 204,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche loin",
+"x": 30,
+"y": 129,
+"nx": 1.0,
+"ny": -0.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": 7,
+"y": 244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 2,
+"classes": [
+{
+"nom": "gauche près",
+"x": -33,
+"y": 231,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche loin",
+"x": -108,
+"y": 231,
+"nx": -0.0,
+"ny": -1.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": -393,
+"y": 244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 4,
+"classes": [
+{
+"nom": "droite près",
+"x": -353,
+"y": 231,
+"nx": 0.0,
+"ny": -1.0
+},
+{
+"nom": "droite loin",
+"x": -278,
+"y": 231,
+"nx": 0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche près",
+"x": -380,
+"y": 204,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche loin",
+"x": -380,
+"y": 129,
+"nx": 1.0,
+"ny": -0.0
+}
+]
+}
+]
+}

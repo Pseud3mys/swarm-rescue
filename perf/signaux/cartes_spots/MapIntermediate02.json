@@ -1,0 +1,106 @@
+{
+"carte": "MapIntermediate02",
+"base": [
+496.0,
+206.0
+],
+"sites": [
+{
+"contexte": "angle intérieur",
+"x": -594,
+"y": -243,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 3,
+"classes": [
+{
+"nom": "droite loin",
+"x": -581,
+"y": -128,
+"nx": 1.0,
+"ny": -0.0
+},
+{
+"nom": "gauche près",
+"x": -554,
+"y": -230,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche loin",
+"x": -479,
+"y": -230,
+"nx": 0.0,
+"ny": 1.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": 593,
+"y": -244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 4,
+"classes": [
+{
+"nom": "droite près",
+"x": 553,
+"y": -231,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "droite loin",
+"x": 478,
+"y": -231,
+"nx": 0.0,
+"ny": 1.0
+},
+{
+"nom": "gauche près",
+"x": 580,
+"y": -204,
+"nx": -1.0,
+"ny": 0.0
+},
+{
+"nom": "gauche loin",
+"x": 580,
+"y": -129,
+"nx": -1.0,
+"ny": 0.0
+}
+]
+},
+{
+"contexte": "angle intérieur",
+"x": -593,
+"y": 244,
+"note": "gauche / droite vus depuis l'espace ouvert, face à l'angle",
+"n_classes": 3,
+"classes": [
+{
+"nom": "droite près",
+"x": -553,
+"y": 231,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "droite loin",
+"x": -478,
+"y": 231,
+"nx": -0.0,
+"ny": -1.0
+},
+{
+"nom": "gauche loin",
+"x": -580,
+"y": 129,
+"nx": 1.0,
+"ny": -0.0
+}
+]
+}
+]
+}

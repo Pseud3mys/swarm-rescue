@@ -26,6 +26,8 @@ NEAR, NEAR_IN, FAR = 30.0, 40.0, 115.0
 POSE_ERR = 15.0                 # erreur de pose mesurée en simulation (le long de la face) : -9 à +18 px
 MIN_SEP = 40.0                  # deux postes de sites différents plus proches que cela : confondables
 OTHER_END = 30.0                # l'autre extrémité doit être au moins `along + OTHER_END` : sinon près / loin ambigu
+BASE_CLEAR = 120.0              # pas de poste contre ou près du centre de secours
+APPROACH = 60.0                 # libre devant le poste, pour que le donneur puisse venir
 PRIORITY = ("porte", "couloir", "fin de mur", "angle extérieur", "angle intérieur", "carré")
 
 
@@ -94,11 +96,19 @@ def vertices(P, c: Carte):
     return out
 
 
+def _bloc(P):
+    """Bloc compact isolé (petit ou moyen carré)."""
+    w, h = np.ptp(P[:, 0]), np.ptp(P[:, 1])
+    return len(P) == 4 and 20 <= min(w, h) and max(w, h) <= 220 and min(w, h) * 2 >= max(w, h)
+
+
 def wall_ends(c: Carte, eps):
     """Bouts de mur : deux sommets convexes reliés par un chant court. C milieu du chant, u vers l'extérieur du bout,
     th épaisseur, L longueur du mur derrière le bout, lone = l'autre extrémité de ce mur est aussi un bout."""
     ends, polys = [], contours(c, eps)
     for k, P in enumerate(polys):
+        if _bloc(P):
+            continue
         VS = vertices(P, c)
         n = len(VS)
         for i in range(n):
@@ -161,7 +171,7 @@ def side_positions(c, e, s, label, other_lone):
             continue
         p = e["C"] - e["u"] * al + perp * (e["th"] / 2 + GAP)
         if c.valid(p, perp):
-            out.append((f"{label} {tag}", p))
+            out.append((f"{label} {tag}", p, perp))
     return out
 
 
@@ -169,7 +179,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
     eps = eps if eps is not None else (7.0 if c.grid else 2.0)
     ends, polys = wall_ends(c, eps)
     dist = base_distance(c, base_xy)
-    sites, used = [], set()
+    sites, used, couloirs = [], set(), set()
 
     # 1. couloirs : deux bouts côte à côte, murs parallèles ; 2. portes : un bout face à un autre mur
     for i, e in enumerate(ends):
@@ -187,6 +197,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
                     pos += side_positions(c, end, s_in, label, end["lone"])
                 sites.append(_site("couloir", (e["C"] + f["C"]) / 2, pos, "gauche / droite vus en entrant"))
                 used |= {i, j}
+                couloirs |= {i, j}
     for i, e in enumerate(ends):
         if i in used:
             continue
@@ -209,18 +220,24 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
         for q, nrm, err, owner in ((e["C"] + e["u"] * GAP, e["u"], 5.0, e["C"]),
                                    (e["C"] + e["u"] * (g - GAP), -e["u"], POSE_ERR, e["C"] + e["u"] * g)):
             if c.valid(q, nrm, err):
-                pos.append(("jambage droit" if float((owner - mid) @ right_of(h)) > 0 else "jambage gauche", q))
+                pos.append(("jambage droit" if float((owner - mid) @ right_of(h)) > 0 else "jambage gauche", q, nrm))
         if len(pos) == 2:
+            # une porte est un bout de mur avec plus d'information : aux deux jambages s'ajoutent les faces des bouts,
+            # côté base ou côté fond, près ou loin
+            facing = [j for j, f in enumerate(ends) if j != i and float(np.hypot(*(f["C"] - (e["C"] + e["u"] * g)))) < 30]
+            for j in [i] + facing[:1]:
+                end = ends[j]
+                jamb = "droit" if float((end["C"] - mid) @ right_of(h)) > 0 else "gauche"
+                for sg in (1, -1):
+                    face = "côté base" if float((right_of(-end["u"]) * sg) @ side_base) > 0 else "côté fond"
+                    pos += side_positions(c, end, sg, f"{jamb} {face}", end["lone"])
+                couloirs.add(j)                                          # ses faces sont prises par la porte
             sites.append(_site("porte", mid, pos, note))
-            used.add(i)
-            # un bout en face (porte à deux jambages en bouts de mur) : même porte, vue de l'autre bout
-            for j, f in enumerate(ends):
-                if float(np.hypot(*(f["C"] - (e["C"] + e["u"] * g)))) < 30:
-                    used.add(j)
+            used |= {i, *facing}
 
-    # 3. bouts de mur isolés
+    # 3. fins de mur : aussi celles qui font un passage (leurs faces restent libres ; le bout est alors le jambage)
     for i, e in enumerate(ends):
-        if i in used:
+        if i in couloirs:
             continue
         pos = []
         for s, label in ((1, "droite"), (-1, "gauche")):
@@ -228,15 +245,13 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
             pos += side_positions(c, e, s, label, e["lone"])
         tip = e["C"] + e["u"] * GAP
         if c.valid(tip, e["u"], 4.0):
-            pos.append(("bout", tip))
+            pos.append(("bout", tip, e["u"]))
         sites.append(_site("fin de mur", e["C"], pos, "gauche / droite vus depuis l'au-delà du bout, face au mur"))
 
     # 4. carrés (petits et moyens blocs isolés) et 5. angles
     end_pts = [e["C"] for e in ends]
     for P in polys:
-        xs, ys = P[:, 0], P[:, 1]
-        w, h_ = xs.max() - xs.min(), ys.max() - ys.min()
-        if len(P) == 4 and 20 <= min(w, h_) and max(w, h_) <= 220 and min(w, h_) * 2 >= max(w, h_):
+        if _bloc(P):
             ctr = P.mean(axis=0)
             pos = []
             for i in range(4):
@@ -248,7 +263,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
                 p = (A + B) / 2 + n * GAP
                 if c.valid(p, n, 8.0):
                     name = "haut" if n[1] > 0.7 else "bas" if n[1] < -0.7 else "droite" if n[0] > 0 else "gauche"
-                    pos.append((name, p))
+                    pos.append((name, p, n))
             sites.append(_site("carré", ctr, pos, "faces nommées dans les axes de la carte"))
             continue
         for v in vertices(P, c):
@@ -274,7 +289,7 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
                         continue
                     p = V + d * al + nd * GAP
                     if c.valid(p, nd):
-                        pos.append((f"{side} {tag}", p))
+                        pos.append((f"{side} {tag}", p, nd))
             sites.append(_site("angle extérieur" if v["convex"] else "angle intérieur", V, pos,
                                "gauche / droite vus depuis l'espace ouvert, face à l'angle"))
 
@@ -283,18 +298,23 @@ def detect(c: Carte, base_xy=None, naturels=(), eps=None):
     taken, out = [], []
     for s in sorted(sites, key=lambda s: PRIORITY.index(s["contexte"])):
         pos, names = [], set()
-        for name, p in s["positions"]:
+        for name, p, n in s["positions"]:
+            room = c.ray(p, n, 70.0)
+            if room is not None and room < APPROACH:
+                continue                                                  # pas la place de venir pousser le blessé
+            if base_xy is not None and np.hypot(*(p - c.off - np.asarray(base_xy))) < BASE_CLEAR:
+                continue                                                  # centre de secours : solide, et il prendrait le blessé
             if name in names or any(np.hypot(*(p - q)) < MIN_SEP for q in taken + nat):
                 continue
             names.add(name)
-            pos.append((name, p))
+            pos.append((name, p, n))
         if len(pos) < 2:
             continue
-        taken += [p for _, p in pos]
+        taken += [p for _, p, _ in pos]
         out.append(dict(contexte=s["contexte"], x=round(float(s["ancre"][0] - c.off[0])),
                         y=round(float(s["ancre"][1] - c.off[1])), note=s["note"], n_classes=len(pos),
-                        classes=[dict(nom=nm, x=round(float(p[0] - c.off[0])), y=round(float(p[1] - c.off[1])))
-                                 for nm, p in pos]))
+                        classes=[dict(nom=nm, x=round(float(p[0] - c.off[0])), y=round(float(p[1] - c.off[1])),
+                                      nx=round(float(n[0]), 2), ny=round(float(n[1]), 2)) for nm, p, n in pos]))
     return out
 
 

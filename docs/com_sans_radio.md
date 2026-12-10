@@ -200,3 +200,9 @@ Combinaisons utiles :
 
 Limites de ce travail : drones scriptés (pas l'agent réel), une graine par essai, petites cartes. Rien n'est branché dans
 l'agent réel : changer un comportement collectif se décide avec toi.
+
+## 10. Blessé collé à un repère (suite)
+
+Le meilleur support trouvé après ces essais : voir [com_postes.md](com_postes.md) (postes par contexte, pose et lecture
+mesurées, intégration). Les classes par distance au mur ont été écartées : des blessés naturels tombent à ces distances.
+Le clignotement en marchant (`essai_m1_rafales.py`) n'a lu aucun message.

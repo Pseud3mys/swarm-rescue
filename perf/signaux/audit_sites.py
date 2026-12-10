@@ -57,7 +57,12 @@ def annoter(c, sites, nat, path):
         return int(round(x + c.off[0])), int(H - 1 - round(y + c.off[1]))
     for s in sites:
         for cl in s["classes"]:
-            cv2.circle(img, px(cl["x"], cl["y"]), 12, COL[cl["nom"]], -1)
+            nm, p = cl["nom"], px(cl["x"], cl["y"])
+            col = COL.get(nm) or COL[("droite " if nm.startswith("droit") else "gauche ") + nm.split()[-1]]
+            cv2.circle(img, p, 12, col, -1)
+            if "côté" in nm:                                  # faces d'une porte : b = côté base, f = côté fond
+                cv2.putText(img, "b" if "base" in nm else "f", (p[0] - 4, p[1] + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
+                            (255, 255, 255), 1)
         a = px(s["x"], s["y"])
         cv2.putText(img, f"{LETTRE[s['contexte']]}{s['n_classes']}", (a[0] - 10, a[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                     (0, 0, 0), 1)
