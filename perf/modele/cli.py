@@ -149,7 +149,7 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--drones", type=int, nargs="+", default=[10], help="nombres de drones (6 au moins) ; l'ancien modèle : 10")
     ap.add_argument("--n", type=int, default=48)
-    ap.add_argument("--p", help=f"réglages (.json avec la clé p) ; défaut : {FICHIER} s'il existe")
+    ap.add_argument("--p", help="réglages (.json avec la clé p) en plus de ceux du dépôt")
     ap.add_argument("--out")
     ap.add_argument("--modele", choices=["ref", "ancien"], default="ref", help="log : quel modèle")
     ap.add_argument("--seed", type=int, default=0, help="log, video : graine")

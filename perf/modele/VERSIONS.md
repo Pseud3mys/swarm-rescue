@@ -1,5 +1,7 @@
 # Versions utiles du modèle réel : suivi
 
+Mécanismes, options et scores du modèle : `MECANISMES.md`.
+
 Demande de l'utilisateur (2026-12-10) : un document qui suit chaque version utile, V1, V6, V8 et V9mf. Les autres
 versions (V0, V2 à V5, V7, V9 à V9bg, V10) sont des essais ; leur détail est dans `ETAT.md`. Réglages :
 `perf/modele/reglages.py` (`VERSIONS`). Rappel : seul l'agent réel compte ; le modèle sert à trouver ce qui pèche
@@ -181,6 +183,21 @@ comportement sauf le bug 1.
   les blessés pour signer » demande donc de changer la règle de pose (où ils s'arrêtent), pas de couper `rlib`.
   À faire, pas encore essayé.
 - Essai sur 4 petites cartes non fait pour V11 (pas adoptée).
+
+**À reprendre avec les idées de pose (mis de côté le 2026-12-10, à la demande de l'utilisateur)** : retester V9mf3
+(`rdiv`, dépose là où les routes se séparent), sans gain seule mais peut-être utile combinée. Idées de pose :
+points de rendez-vous pour communiquer, blessé posé comme signe codé (« branche finie », « un explorateur est déjà
+là », avec date de lecture transmissible), garder les blessés et les rapprocher de la base jusqu'à la fin, surtout
+aux fins de zone.
+
+V9mf3 sur la grande carte (radio 250, dernier ramené) :
+
+| | graine 1 | graine 2 | graine 3 | moyenne |
+|---|---|---|---|---|
+| V9mf2 | 7190 | 7190 | 7625 | 7335 |
+| V9mf3 | 7060 | 6705 | 7745 | **7170** |
+
+Un peu mieux en moyenne (-165), mais pas sur toutes les graines : du même ordre que le bruit.
 
 Essai écarté : `rpose` (le porteur pose son blessé pour aller finir un coin proche), 7230 sur la grande carte, et
 c'est une règle isolée de plus. Retiré.

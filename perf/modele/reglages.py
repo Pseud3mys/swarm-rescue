@@ -73,11 +73,12 @@ Navette (navette.py)
           nwait : attente au point de rencontre au-delà du passage prévu
 """
 import json
-import os
 
 MAPS = ["MapMedium02+zones", "MapFinal_2025_26_01", "MapFinal_2025_26_02+zones", "MapFinal_2025_26_03"]
-P0 = dict(opp=1.0, wm=0.5, keep=60.0, dfs=1.0, gs=4.0, sp=100.0, conf=300.0, xc=1e9, lost=0.0, hold=400.0,
-          link=150.0, pmin=150.0, own=0, oback=250.0, ohold=600.0, omarg=200.0,
+# Les valeurs d'opp, wm, dfs, gs, sp et pmin viennent de la recherche commune du 2026-12-04 (`cherche`, 4 cartes, radio
+# 250). Elles vivaient dans debug_export/reference/ref_reglage.json, hors dépôt : tout est ici désormais.
+P0 = dict(opp=1.6575518823671849, wm=0.5088698350877889, keep=60.0, dfs=0.8638634210261432, gs=0.1349156087513368, sp=127.94114016344496, conf=300.0, xc=1e9, lost=0.0, hold=400.0,
+          link=150.0, pmin=449.99964392956105, own=0, oback=250.0, ohold=600.0, omarg=200.0,
           pred=0, ph=800.0, pq=0.8,
           nav=0, ww=600.0, wc=1.0, nmin=100.0, nmax=2, nwait=150.0,
           tb=0, r0=10.0, rw=50.0, lq=0.8, abs=0, msg=1, eng=0, suiv=0, smin=60, recul=150.0, info=0, relais=0, carte_parfaite=0, loin=0.0, lpt=0,
@@ -130,10 +131,9 @@ VERSIONS = {
 STABLE = "V8"     # version stable du modèle : celle à laquelle on compare (agent, nouvelles versions). docs/README.md
 BOUNDS = dict(opp=(0, 2), wm=(0, 1.5), dfs=(0, 3), gs=(0, 12), sp=(40, 300), xc=(500, 5000), lost=(0, 600), hold=(10, 1200),
               pmin=(0, 600))
-FICHIER = "debug_export/reference/ref_reglage.json"
+FICHIER = "debug_export/reference/ref_reglage.json"     # sortie de `cherche` ; jamais relu sans --p
 
 
 def charger(fichier=None):
-    """P0 complété par le fichier de réglages (par défaut celui de la recherche, s'il existe)."""
-    f = fichier or (FICHIER if os.path.exists(FICHIER) else None)
-    return dict(P0, **json.load(open(f))["p"]) if f else dict(P0)
+    """Les réglages du dépôt (P0) ; avec un fichier (.json avec la clé p, --p), complétés par lui."""
+    return dict(P0, **json.load(open(fichier))["p"]) if fichier else dict(P0)
