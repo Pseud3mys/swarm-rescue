@@ -488,42 +488,6 @@ class RoutePlanner:
             return pts
         chain.reverse()
         cells = np.stack((cx[chain], cy[chain]), 1)
-        return _smooth(org + (cells + 0.5) * res, cells, clear, org, res)
+        out = org + (cells + 0.5) * res
+        return cv2.approxPolyDP(out.astype(np.float32), 4.0, False)[:, 0].astype(float)   # jamais à plus de 4 px
 
-
-def _smooth(pts, cells, clear, origin, res):
-    """Segments droits tant que la ligne reste aussi dégagée que la route qu'elle remplace.
-
-    Depuis chaque sommet, on cherche le plus loin visible en doublant le saut puis par dichotomie : peu d'essais."""
-    room = np.minimum(clear[cells[:, 0], cells[:, 1]], BODY + 8.0)
-    hx, hy = clear.shape[0] - 1, clear.shape[1] - 1
-    ox, oy = float(origin[0]), float(origin[1])
-
-    def visible(i, j):
-        ax, ay, bx, by = (pts[i, 0] - ox) / res, (pts[i, 1] - oy) / res, (pts[j, 0] - ox) / res, (pts[j, 1] - oy) / res
-        m = int(max(abs(bx - ax), abs(by - ay))) + 2
-        t = np.arange(m) / (m - 1)
-        x = np.minimum(np.maximum((ax + (bx - ax) * t).astype(np.intp), 0), hx)
-        y = np.minimum(np.maximum((ay + (by - ay) * t).astype(np.intp), 0), hy)
-        return clear[x, y].min() >= room[i + 1:j + 1].min() - 0.1
-
-    out, i, last = [pts[0]], 0, len(pts) - 1
-    while i < last:
-        good, step, bad = i + 1, 4, None
-        while good < last:
-            k = min(i + step, last)
-            if k > good:
-                if not visible(i, k):
-                    bad = k
-                    break
-                good = k
-            step *= 2
-        while bad is not None and bad - good > 2:
-            k = (good + bad) // 2
-            if visible(i, k):
-                good = k
-            else:
-                bad = k
-        out.append(pts[good])
-        i = good
-    return np.array(out)

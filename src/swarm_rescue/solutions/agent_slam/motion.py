@@ -53,28 +53,84 @@ def follow(path, pos, carrying: bool, v_cap: float = None, seen: float = None) -
     return u * v
 
 
+SWEEP = 16.0          # px : demi-largeur balayée ; au-delà, un mur longé ne limite que la vitesse de côté
+SLIDE = 0.3           # le freinage enlève plus de 70 % de la vitesse voulue : glisser le long de l'obstacle
+
+
+def _along_walls(P, guard):
+    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle à la marche :
+    (côté, distance au mur d'après la droite ajustée, indices des rayons de ce mur)."""
+    out = []
+    for k in (1.0, -1.0):
+        idx = np.flatnonzero((P[:, 1] * k >= SWEEP) & (np.linalg.norm(P, axis=1) < 80.0))
+        if len(idx) < 5 or np.ptp(P[idx, 0]) < 20.0:
+            continue
+        slope, off = np.polyfit(P[idx, 0], P[idx, 1], 1)
+        if abs(slope) < 0.36 and float(np.sqrt(np.mean((P[idx, 1] - slope * P[idx, 0] - off) ** 2))) < 4.0:
+            out.append((k, abs(off) / math.sqrt(1.0 + slope * slope), idx))
+    return out
+
+
 def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool) -> np.ndarray:
-    """cmd, vitesse : repère du drone. Chaque rayon limite la vitesse vers lui à ce qu'on peut encore freiner."""
+    """cmd, vitesse : repère du drone. Chaque rayon limite la vitesse vers lui à ce qu'on peut encore freiner.
+
+    Deux exceptions (reprises de swarm/controller.py) : un mur qu'on longe ne limite que la vitesse vers lui, pas la
+    marche ; si le freinage ôte presque toute la vitesse voulue, elle est réorientée le long de l'obstacle."""
     acc = ACC_CARRY if carrying else ACC
     brake = 0.6 * acc
+    guard = BODY + 4.0
     r = np.asarray(lidar, float)
     use = np.isfinite(r) & (r < 150.0)
     if ignore is not None:
         use &= ~ignore
-    u = cmd_body.copy()
     if not use.any():
-        return u
+        return cmd_body.copy()
     N = np.stack((np.cos(angles[use]), np.sin(angles[use])), 1)
-    gap = r[use] - BODY - 4.0
-    vlim = np.where(gap > 0, np.sqrt(2.0 * brake * np.maximum(gap, 0.0)), np.maximum(0.2 * gap, -1.0))
-    b = (vlim - DRAG * (N @ vel_body)) / acc            # contrainte : N u <= b
-    for _ in range(20):
-        viol = N @ u - b
-        i = int(np.argmax(viol))
-        if viol[i] <= 1e-3:
-            break
-        u = u - viol[i] * N[i]
-        m = float(np.linalg.norm(u))
-        if m > 1.0:
-            u = u / m
-    return u
+    d = r[use]
+    room = d - guard
+    N_all, room_all = N, room                     # pour la normale moyenne du glissement
+    want = DRAG * vel_body + acc * cmd_body       # vitesse voulue après la commande
+    speed = float(np.linalg.norm(want))
+    if speed > 0.3:
+        u = want / speed
+        side = np.array((-u[1], u[0]))
+        keep = np.ones(len(d), bool)
+        extra_n, extra_room = [], []
+        for k, dist, idx in _along_walls(np.stack((d * (N @ u), d * (N @ side)), 1), guard):
+            keep[idx] = False
+            extra_n.append(side * k)
+            extra_room.append(dist - guard)
+        if extra_n:
+            N = np.vstack((N[keep], extra_n))
+            room = np.concatenate((room[keep], extra_room))
+    vlim = np.where(room > 0, np.sqrt(2.0 * brake * np.maximum(room, 0.0)), np.maximum(0.2 * room, -1.0))
+    b = (vlim - DRAG * (N @ vel_body)) / acc      # contrainte : N u <= b
+
+    def solve(c):
+        c = c.copy()
+        for _ in range(20):
+            viol = N @ c - b
+            i = int(np.argmax(viol))
+            if viol[i] <= 1e-3:
+                break
+            c = c - viol[i] * N[i]
+            m = float(np.linalg.norm(c))
+            if m > 1.0:
+                c = c / m
+        return c
+
+    out = solve(cmd_body)
+    if speed > 0.5 and float((DRAG * vel_body + acc * out) @ want) / speed < SLIDE * speed:
+        w = np.maximum(60.0 - (room_all + guard), 0.0)
+        nm = (w[:, None] * N_all).sum(0)
+        nn = float(np.linalg.norm(nm))
+        if nn > 1e-6:
+            tg = np.array((-nm[1], nm[0])) / nn
+            if float(tg @ want) < 0.0:
+                tg = -tg
+            slid = (tg * speed - DRAG * vel_body) / acc
+            m = float(np.linalg.norm(slid))
+            slid = solve(slid / m if m > 1.0 else slid)
+            if float((DRAG * vel_body + acc * slid) @ tg) > float((DRAG * vel_body + acc * out) @ tg):
+                out = slid
+    return out

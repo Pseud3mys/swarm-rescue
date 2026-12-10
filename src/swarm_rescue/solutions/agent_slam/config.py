@@ -106,7 +106,7 @@ class Params:
     sm_coarse_sig_th: float = math.radians(1.5)
     sm_min_points: int = 25
     sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
-    sm_prior_xy: float = 6.0           # px : poids de la pose prévue dans le recalage (écart-type)
+    sm_prior_xy: float = 2.0           # px : poids de la pose prévue dans le recalage (écart-type)
     sm_prior_th: float = math.radians(3.0)
     sm_floor_xy: float = 0.8           # px : plancher de l'écart-type renvoyé
     sm_floor_th: float = math.radians(0.25)

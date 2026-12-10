@@ -116,6 +116,18 @@ class Navigator:
         self._lap("route", t0)
         return out
 
+    def rotation(self) -> float:
+        """Commande de rotation : avant du drone vers le sens de la marche , 0 à l'arrêt."""
+        if self.pose is None:
+            return 0.0
+        pose, a = self.pose, self.slam.T_gl[2]
+        vx = math.cos(a) * pose.vx - math.sin(a) * pose.vy
+        vy = math.sin(a) * pose.vx + math.cos(a) * pose.vy
+        if math.hypot(vx, vy) < 1.5:
+            return 0.0
+        err = (math.atan2(vy, vx) - pose.theta + math.pi) % (2 * math.pi) - math.pi
+        return float(np.clip(1.5 * err, -0.6, 0.6)) if abs(err) > 0.1 else 0.0
+
     def command(self, f: Frame, want=None, ignore=None):
         """-> (avant, latéral). `want` : vitesse imposée (approche à vue) ; `ignore` : rayons du corps qu'on vise."""
         t0 = time.perf_counter()

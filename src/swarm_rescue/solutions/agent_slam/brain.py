@@ -55,7 +55,8 @@ class Brain:
         fwd, lat = self.nav.command(f, want=self._approach(f, pos), ignore=self._ignored(f))
         grasp = 1 if f.carrying or (self.kind == "wounded" and self.goal is not None
                                     and np.linalg.norm(self.goal - pos) < 70.0) else 0
-        return fwd, lat, self._turn_load(f, pos, pose.theta), grasp
+        rot = self._turn_load(f, pos, pose.theta) if f.carrying else self.nav.rotation()
+        return fwd, lat, rot, grasp
 
     def _turn_load(self, f: Frame, pos, th) -> float:
         """Près du centre : tourner pour que le blessé porté (vu par le sémantique) soit du côté du centre."""

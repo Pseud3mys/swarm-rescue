@@ -51,7 +51,7 @@ class Explorer:
         if self.phase == 3:
             nav.clear_goal()
         fwd, lat = nav.command(f)
-        return fwd, lat, 0.0, 0
+        return fwd, lat, nav.rotation(), 0
 
     def _mark(self, f: Frame) -> None:
         pl, th = self.nav.planner, self.nav.pose.theta

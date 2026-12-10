@@ -5,20 +5,22 @@
 
 Dessin : noir = mur posé par le drone ; rouge = vrai mur pas posé (ou posé ailleurs) ; quadrillage = blocs de la
 passe 1 ; magenta = route large (passe 1) ; bleu = route fine (passe 2) ; vert = vrai drone ; orange = pose estimée ;
-croix = but. En haut à droite : zoom autour du drone.
+croix = but. Le vrai drone est un carré orienté (le trait montre l'avant) ; ronds bruns = vrais blessés (pleins : mobiles).
+La vidéo s'ouvre pendant l'écriture (ffmpeg).
 """
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "perf"), HERE]
 
 TRUE, EST, COARSE, FINE = (40, 170, 40), (0, 140, 255), (200, 0, 200), (230, 90, 0)    # BGR
-ZOOM_PX, ZOOM = 180, 3          # côté du zoom (px monde) et grossissement
+HURT = (40, 70, 140)            # vrais blessés
 TOP = 90                        # bandeau de texte
 
 
@@ -35,6 +37,7 @@ def main():
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
+    stem = os.path.splitext(out)[0]
     os.makedirs(os.path.dirname(out), exist_ok=True)
 
     os.environ["SWARM_DEBUG"] = "0"
@@ -43,6 +46,7 @@ def main():
     import cv2
     import numpy as np
     from bench import find_map
+    from video import open_video                           # perf/video.py : H.264 fragmenté
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
     from swarm_rescue.solutions.agent_slam.drone import SlamDrone
     from swarm_rescue.solutions.agent_slam.explore import Explorer
@@ -59,9 +63,9 @@ def main():
         G = nav.slam.render_map()
         k = a.scale
         W, H = G.L.shape
-        img_walls = the_map.explored_map._map_playground
-        walls = (img_walls[..., 0] if img_walls.ndim == 3 else img_walls) < 128
         if "truth" not in S:                                  # vrais murs sur la grille du drone
+            img_walls = the_map.explored_map._map_playground
+            walls = (img_walls[..., 0] if img_walls.ndim == 3 else img_walls) < 128
             ix, iy = np.mgrid[0:W, 0:H]
             xy = G.cell_center(ix, iy)
             col = (xy[..., 0] + walls.shape[1] / 2).astype(int)
@@ -69,6 +73,9 @@ def main():
             ok = (col >= 0) & (col < walls.shape[1]) & (row >= 0) & (row < walls.shape[0])
             S["truth"] = np.zeros((W, H), bool)
             S["truth"][ok] = walls[row[ok], col[ok]]
+            S["near"] = cv2.dilate(S["truth"].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+            start = [np.array(w.true_position(), float) for w in the_map._wounded_persons]
+            S["hurt0"] = start
         img = np.full((W, H, 3), 150, np.uint8)
         img[G.L < -0.5] = (240, 240, 240)
         img[S["truth"] & ~(G.L > p.lo_occ)] = (120, 120, 225)
@@ -100,13 +107,13 @@ def main():
         true = np.array(drone.true_position(), float)
         line(np.array(S["true"]), TRUE, 1)
         line(np.array(S["est"]), EST, 1)
-        coarse = None
-        if nav.goal is not None:
+        if nav.goal is None:
+            S["coarse"] = (None, None)
+        elif S.get("coarse", (None, None))[0] is not nav.path:      # refaite seulement quand la route change
             found = nav.planner.nearest_reachable(nav.goal, 90.0)
-            if found is not None:
-                cells = np.array(nav.planner.coarse_cells(found[1]))
-                coarse = nav.planner.center(cells[:, 0], cells[:, 1])
-        line(coarse, COARSE, 2)
+            cells = None if found is None else np.array(nav.planner.coarse_cells(found[1]))
+            S["coarse"] = (nav.path, None if cells is None else nav.planner.center(cells[:, 0], cells[:, 1]))
+        line(S["coarse"][1], COARSE, 2)
         if nav.path is not None:
             d = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(nav.path, axis=0), axis=1))))
             line(nav.path[:max(int(np.searchsorted(d, 250.0, "right")) + 1, 2)], FINE, 2)
@@ -114,25 +121,30 @@ def main():
                 cv2.circle(img, tuple(int(v) for v in q), 3, FINE, -1)
         if nav.goal is not None:
             cv2.drawMarker(img, tuple(int(v) for v in px(nav.goal)[0]), COARSE, cv2.MARKER_TILTED_CROSS, 14, 2)
-        r = int(round(14.0 / G.res * k))
-        cv2.circle(img, tuple(int(v) for v in px(true)[0]), r, TRUE, 2, cv2.LINE_AA)
-        cv2.circle(img, tuple(int(v) for v in px(pose)[0]), r, EST, 2, cv2.LINE_AA)
-        # zoom autour du drone
-        half = int(ZOOM_PX / 2 / G.res * k)
-        c = px(true)[0]
-        pad = cv2.copyMakeBorder(img, half, half, half, half, cv2.BORDER_CONSTANT, value=(150, 150, 150))
-        crop = pad[c[1]:c[1] + 2 * half, c[0]:c[0] + 2 * half]
-        side = min(int(ZOOM_PX * ZOOM / G.res * k / 2), img.shape[0] // 2, img.shape[1] // 3)
-        crop = cv2.resize(crop, (side, side), interpolation=cv2.INTER_NEAREST)
-        img[4:4 + side, img.shape[1] - side - 4:img.shape[1] - 4] = crop
-        cv2.rectangle(img, (img.shape[1] - side - 4, 4), (img.shape[1] - 4, 4 + side), (0, 0, 0), 2)
+        r = int(round(12.0 / G.res * k))                       # demi-côté du corps : 12 px (17 aux coins)
+        th = drone.true_angle()
+        hurt = [np.array(w.true_position(), float) for w in the_map._wounded_persons]
+        moved = [np.linalg.norm(h - h0) > 15.0 for h, h0 in zip(hurt, S["hurt0"])]
+        for h, mv in zip(hurt, moved):
+            cv2.circle(img, tuple(int(v) for v in px(h)[0]), int(round(12.0 / G.res * k)), HURT, -1 if mv else 2, cv2.LINE_AA)
 
+        def square(canvas, center, half, thick):
+            """Carré orienté (cap monde `th` ; l'axe y de l'image est vers le bas) et trait vers l'avant."""
+            u = np.array((np.cos(th), -np.sin(th)))
+            n = np.array((-u[1], u[0]))
+            c = np.asarray(center, float)
+            q = np.array([c + half * (sx * u + sy * n) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+            cv2.polylines(canvas, [q.round().astype(np.int32)], True, TRUE, thick, cv2.LINE_AA)
+            cv2.line(canvas, tuple(c.round().astype(int).tolist()), tuple((c + 1.8 * half * u).round().astype(int).tolist()),
+                     TRUE, thick, cv2.LINE_AA)
+
+        square(img, px(true)[0], r, 2)
+        cv2.circle(img, tuple(int(v) for v in px(pose)[0]), r, EST, 2, cv2.LINE_AA)
         frame = np.full((TOP + img.shape[0], img.shape[1], 3), 255, np.uint8)
         frame[TOP:] = img
         err = S["err"]
         occ = G.L > p.lo_occ
-        near = cv2.dilate(S["truth"].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        good = 100.0 * (occ & near).sum() / max(occ.sum(), 1)
+        good = 100.0 * (occ & S["near"]).sum() / max(occ.sum(), 1)
         carrying = len(drone.grasped_wounded_persons()) > 0
         speed = float(np.linalg.norm(S["true"][-1] - S["true"][-2])) if len(S["true"]) > 1 else 0.0
         txt = [(f"{a.map}   pas {S['n']}   vitesse {speed:.1f} px/pas   {brain.kind}{'  (porte un blesse)' if carrying else ''}   "
@@ -144,7 +156,7 @@ def main():
             cv2.putText(frame, s, (8, 18 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
         frame = frame[:frame.shape[0] // 2 * 2, :frame.shape[1] // 2 * 2]
         if S["video"] is None:
-            S["video"] = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), a.fps, (frame.shape[1], frame.shape[0]))
+            S["video"] = open_video(stem, (frame.shape[1], frame.shape[0]), a.fps)
         S["video"].write(frame)
         S["frames"] += 1
 
@@ -161,7 +173,9 @@ def main():
                 S["est"].append(nav.pos.copy())
                 S["err"].append(float(np.linalg.norm(nav.pos - true)))
                 if S["n"] % a.every == 0:
+                    t0 = time.perf_counter()
                     render(self)
+                    S["draw"] = S.get("draw", 0.0) + time.perf_counter() - t0
             return cmd
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=(), seed=a.seed)
@@ -183,6 +197,20 @@ def main():
     if S["video"] is not None:
         S["video"].release()
     e = np.array(S["err"])
+    if not os.path.exists(out):                             # sans ffmpeg : .avi
+        out = stem + ".avi"
+    if brain is not None:
+        G = brain.nav.slam.render_map()
+        img_walls = the_map.explored_map._map_playground
+        walls = (img_walls[..., 0] if img_walls.ndim == 3 else img_walls) < 128
+        dw = cv2.distanceTransform((~walls).astype(np.uint8), cv2.DIST_L2, 5)
+        xy = G.cell_center(*np.nonzero(G.L > brain.nav.p.lo_occ))
+        col = np.clip((xy[:, 0] + walls.shape[1] / 2).astype(int), 0, walls.shape[1] - 1)
+        row = np.clip((walls.shape[0] / 2 - xy[:, 1]).astype(int), 0, walls.shape[0] - 1)
+        dist = dw[row, col]
+        print(f"murs poses : {len(dist)} cases, a plus de 4 px du vrai {100 * (dist > 4).mean():.1f} %, "
+              f"plus de 8 px {100 * (dist > 8).mean():.1f} %")
+    print(f"dessin {1e3 * S.get('draw', 0.0) / max(S['frames'], 1):.0f} ms/image")
     print(f"{out} : {S['frames']} images, {S['frames'] / a.fps:.0f} s, {os.path.getsize(out) / 1e6:.1f} Mo ; "
           f"{S['n']} pas, erreur de pose p50 / p95 {np.median(e):.1f} / {np.percentile(e, 95):.1f} px")
 
