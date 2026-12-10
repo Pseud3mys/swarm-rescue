@@ -1,0 +1,83 @@
+"""Paramètres de agent_slam, commentés. Le code fait foi ; le pourquoi des choix est dans README.md.
+
+Unités : px, rad, pas de simulation.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+
+@dataclass
+class Params:
+    # ================================================================== SIMULATEUR (mesuré ou lu, ne pas régler)
+    accel_per_cmd: float = 0.55        # px/pas² pour une commande de 1
+    accel_per_cmd_carry: float = 0.18  # en portant (masse x3)
+    drag: float = 0.95                 # v = drag v + accel u
+    ang_per_cmd: float = 0.176         # rad/pas pour une commande de rotation de 1
+    robot_radius: float = 14.0         # px : corps du drone (12 px sur les côtés, 17 aux coins)
+    gps_phi: float = 0.98              # biais GPS AR(1)
+    gps_sigma: float = 5.0
+    compass_phi: float = 0.98          # biais boussole AR(1)
+    compass_sigma: float = math.radians(4.0)
+    odom_sigma_dist: float = 0.2
+    odom_sigma_alpha: float = math.radians(8.0)
+    odom_sigma_theta: float = math.radians(1.0)
+    lidar_sigma: float = 2.5
+    lidar_max_range: float = 300.0
+
+    # ================================================================== PRÉVISION (predict.py, repris de swarm/)
+    gps_meas_sigma: float = 0.7
+    compass_meas_sigma: float = math.radians(0.7)
+    gate_chi2: float = 11.0
+    landmark_sigma_r: float = 2.5
+    landmark_sigma_b: float = math.radians(1.5)
+    accel_model_trust: float = 0.15
+    rot_model_sigma: float = math.radians(0.12)
+    rot_model_sigma_carry: float = math.radians(2.0)
+    rot_shock_deg: float = 4.0
+    rot_drift_deg: float = 5.0
+    rot_drift_decay: float = 0.8
+    rot_follow_steps: int = 5
+    contact_range: float = 40.0
+    vel_model_sigma: float = 5.0
+    vel_model_sigma_carry: float = 5.0
+    vel_model_sigma_blind: float = 0.4
+    shock_vel_var: float = 1.0
+
+    # ================================================================== CARTE 3 PX (gridmap.py, submap.py)
+    res: float = 3.0                   # px par case
+    lo_hit: float = 0.9                # log-odds ajouté par un impact
+    lo_free: float = -0.4              # log-odds ajouté par un passage libre
+    lo_min: float = -6.0               # saturation : une case peut encore changer (murs qui disparaissent)
+    lo_max: float = 8.0
+    lo_occ: float = 1.0                # case occupée au-delà
+    free_margin: float = 4.5           # px : le libre s'arrête avant l'impact (bruit lidar 2,5 px)
+    far_buffer: float = 16.0           # px : rayon sans impact -> libre jusqu'à portée max - ça
+    hit_max: float = 300.0 - 3 * 2.5   # rayon plus long = pas d'impact
+    hit_min: float = 8.0               # px : plus court = corps du drone ou erreur
+    body_mask_px: float = 18.0         # px : demi-largeur du masque autour d'un blessé / drone vu par le sémantique
+
+    # ================================================================== SOUS-CARTES (submap.py)
+    submap_scans: int = 60             # scans insérés dans une sous-carte avant qu'elle soit finie
+    submap_half: float = 450.0         # px : demi-côté de la grille d'une sous-carte
+    insert_move_px: float = 4.0        # on insère un scan si le drone a bougé de ça...
+    insert_turn_deg: float = 2.0       # ... ou tourné de ça...
+    insert_max_period: int = 10        # ... ou au moins tous les N pas
+
+    # ================================================================== RECALAGE (scanmatch.py)
+    sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
+    sm_iters: int = 8                  # Gauss-Newton
+    sm_min_points: int = 25
+    sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
+    sm_prior_xy: float = 6.0           # px : poids de la pose prévue dans le recalage (écart-type)
+    sm_prior_th: float = math.radians(3.0)
+    sm_floor_xy: float = 0.8           # px : plancher de l'écart-type renvoyé
+    sm_floor_th: float = math.radians(0.25)
+    sm_n_eff: float = 20.0             # points indépendants équivalents (impacts voisins corrélés)
+    sm_skip_period: int = 1            # recalage tous les N pas
+    # recherche par grille (après un choc ou un recalage raté)
+    csm_xy: float = 18.0               # px : demi-fenêtre en position
+    csm_th: float = math.radians(10.0) # demi-fenêtre en angle
+    csm_dth: float = math.radians(1.0) # pas en angle
+    csm_bad_streak: int = 3            # recalages ratés de suite avant recherche par grille

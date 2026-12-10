@@ -1,0 +1,431 @@
+# agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
+
+Plan de départ, écrit le 2026-12-10. Rien n'est encore codé. L'ancien agent (`solutions/swarm/`) reste intact et
+reste celui du concours tant que celui-ci ne le bat pas.
+
+Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).
+
+---
+
+## 1. Les buts
+
+1. **Une pose précise** avec GPS, sans GPS, en portant, et qui ne se perd pas après un choc.
+2. **Une carte en 3 px**, aux murs fins et qui ne se décalent pas d'un passage à l'autre.
+3. **Une carte sémantique** (pièces, couloirs, portes, passages étroits), base commune pour les règles de
+   circulation, la dépose, l'exploration et les postes.
+4. **Une planification en deux passes** dont le coût dépend peu de la taille de la carte.
+5. **Aller vite** : pas de plafond fixe à 4 px/pas. La vitesse est limitée par la physique, par ce que le drone voit
+   et par les autres drones, pas par prudence générale.
+6. **Coût de calcul** : pas plus que l'ancien agent, environ 5 ms par drone et par pas pour la carte.
+
+---
+
+## 2. Ce que le simulateur impose
+
+Chiffres lus dans le code du simulateur (`simulation/`) et mesurés par l'ancien agent.
+
+### Capteurs
+
+| Capteur | Ce qu'il donne | Bruit |
+|---|---|---|
+| Lidar | 181 rayons sur 360° (tous les 2°), portée 300 px | blanc, σ 2,5 px, sur tous les rayons |
+| Odomètre | distance, direction, rotation du dernier pas | distance σ 0,2 px ; direction σ 8° ; rotation σ 1°/pas |
+| Commande de rotation | vitesse angulaire = commande x 0,176 rad/pas | écart au modèle 0,07°/pas (hors choc et portage) |
+| GPS | position | erreur lente AR(1), σ 5 px, corrélée sur environ 50 pas |
+| Boussole | cap | erreur lente AR(1), σ 4°, corrélée sur environ 50 pas |
+| Sémantique | blessés, drones, centre de secours ; 35 rayons, portée 200 px | distance à la surface + 2,5 px |
+
+- Une **zone sans GPS coupe aussi la boussole**. Il ne reste que l'odomètre, la commande et le lidar.
+- Le **blessé porté est invisible au lidar**. Les autres drones sont visibles. Une épave ne l'est plus.
+- À 300 px, deux impacts lidar voisins sont à 10 px l'un de l'autre.
+
+### Physique
+
+- Le drone se déplace dans toutes les directions, sans avoir à tourner. Vitesse : `v = 0,95 v + 0,55 u`, avec u
+  (avant, latéral) dans le disque unité.
+- Vitesse max : **11 px/pas** sans blessé, **3,6 px/pas** en portant (masse x3, poussée 0,18).
+- Distance d'arrêt à pleine poussée : **environ 60 px depuis 11 px/pas** (13 pas), environ 22 px depuis 3,6 px/pas en
+  portant.
+- Le blessé est accroché par un pivot, il se balance. Ce couple fausse la rotation en portant.
+- **Murs** : 6 px d'épaisseur partout. Droits sur certaines cartes ; obliques et ronds sur d'autres (suites de
+  segments de 29 px et plus, jusqu'à 17 angles sur une carte). Quelques boîtes. Murs qui disparaissent en cours de
+  partie. Blessés qui bougent.
+- **Contact** (mur, boîte ou drone) : 1 point de vie, au plus 1 tous les 30 pas, 40 points au départ. La vitesse du
+  choc ne compte pas.
+- Corps du drone : 12 à 17 px du centre selon la direction (forme du dessin).
+
+### Calcul
+
+0,2 s par pas pour 10 drones, soit 20 ms par drone pour tout. Mesuré sur l'ancien agent (`perf/README.md`) : carte
+45-65 ms et planification 50-70 ms par pas pour les 10 drones.
+
+---
+
+## 3. Ce qu'on reprend de l'ancien agent, ce qu'on laisse
+
+| Ancien | Décision | Pourquoi |
+|---|---|---|
+| Modèle de mouvement mesuré (`estimator.py`) | **repris** dans le filtre de prévision | il est bon (cap à 0,07°/pas hors choc) |
+| Détection de choc (désaccord odomètre / commande) | **reprise** | elle déclenchera la recherche large du recalage |
+| Masquage des drones et blessés dans les scans (`perception.py`) | **repris** | sinon ils deviennent des murs |
+| Carte en couches additionnées, 8 px, jamais corrigée | **laissée** | murs épais et décalés |
+| Recalage Hector local (`scanmatch.py`) | **laissé** | se fait piéger après un choc, pas de fermeture de boucle |
+| Coins de mur (`landmarks.py`) | **laissés pour l'instant** | rares ou faux sur les murs ronds |
+| Carte topologique (`topo.py`) et passages (`keypoints.py`) | **idées reprises, calcul refait** (§ 6) | recalculée sur toute la carte tous les 40 pas, liée à la grille 8 px |
+| Dijkstra sur toute la grille (`pathing.py`) | **remplacé** par les deux passes (§ 7) | coût qui grandit avec la carte |
+| Plafond `v_cruise = 4 px/pas` | **retiré** (§ 8) | |
+
+### Pourquoi l'ancienne carte a des murs épais et décalés
+
+1. Un scan est écrit avec la pose du moment. Si la pose est corrigée plus tard, les anciens scans restent mal placés.
+2. Une couche par drone, additionnées : chaque drone a son propre biais, donc sa propre version des murs.
+3. Des cases de 8 px pour des murs de 6 px : un mur à cheval sur deux cases fait 16 px.
+4. Le recalage ne cherche qu'autour de la pose prévue, sans fermeture de boucle.
+5. En portant, le cap ne vient plus que de l'odomètre (1°/pas).
+
+---
+
+## 4. Vue d'ensemble
+
+```
+capteurs
+   │
+   ├─► prévision (filtre de Kalman : odomètre, commande, GPS, boussole)
+   │        │
+   │        ▼
+   ├─► recalage scan -> sous-carte (lidar)  ──►  graphe de poses  ◄── fermetures de boucle
+   │                                                  │
+   │                                                  ▼
+   │                                   carte globale 3 px (assemblage des sous-cartes)
+   │                                                  │
+   │                         ┌────────────────────────┼─────────────────────────┐
+   │                         ▼                        ▼                         ▼
+   │               carte sémantique          passe 1 : graphe de portes   couches d'objets
+   │          (pièces, couloirs, portes)      (coût vers toutes les cibles) (blessés, zones)
+   │                         │                        │
+   │                         └──────────►  passe 2 : route fine 3 px  ◄────────┘
+   │                                                  │
+   │                                                  ▼
+   │                                  profil de vitesse + suivi (LQR)
+   │                                                  │
+   └──────────────────────────────►  filtre de sécurité (lidar brut)  ──►  commande
+```
+
+Découpage en fichiers prévu (un rôle par fichier, comme `swarm/`) :
+
+| Fichier | Rôle |
+|---|---|
+| `drone.py` | seul fichier qui touche au simulateur |
+| `config.py` | tous les paramètres, commentés |
+| `predict.py` | filtre de prévision |
+| `scanmatch.py` | recalage scan -> sous-carte (recherche par grille + Gauss-Newton) |
+| `submap.py` | sous-cartes 3 px |
+| `posegraph.py` | graphe de poses, optimisation, fermeture de boucle |
+| `gridmap.py` | carte globale 3 px, assemblage, cases modifiées par bloc |
+| `semantic.py` | carte sémantique |
+| `coarse.py` | passe 1 |
+| `fine.py` | passe 2 |
+| `motion.py` | profil de vitesse, tables selon le portage, suivi |
+| `safety.py` | filtre de sécurité, gestion des contacts |
+| `brain.py` | ordre des étapes d'un pas, missions |
+
+---
+
+## 5. Localisation et carte : SLAM à graphe avec sous-cartes
+
+Principe de Cartographer (Google) et de slam_toolbox, références actuelles en SLAM lidar 2D, réécrit en numpy,
+scipy et cv2.
+
+### 5.1 Prévision
+
+Petit filtre de Kalman : odomètre, modèle de commande (repris de l'ancien), GPS et boussole quand ils marchent.
+Il donne la pose de départ du recalage et son incertitude.
+
+### 5.2 Recalage de chaque scan sur la sous-carte en cours (3 px)
+
+- **En temps normal** : Gauss-Newton sur un champ de vraisemblance (sous-carte lissée), depuis la pose prévue.
+  Moins de 1 ms.
+- **Après un choc, ou si le recalage devient mauvais** : recherche par grille sur une fenêtre de positions et
+  d'angles (méthode d'Olson, de grossier à fin), puis Gauss-Newton. Elle ne se fait pas piéger par un mauvais
+  minimum.
+- **Test d'ambiguïté** : si une direction est mal fixée (couloir droit, mur en arc de cercle), elle reçoit une
+  grande incertitude et le filtre n'y corrige presque rien.
+- **En portant** : le recalage donne le cap à chaque pas, donc la dérive de l'odomètre ne s'accumule plus. Pas de
+  modèle du balancement du blessé.
+
+### 5.3 Sous-cartes
+
+Une petite grille 3 px par tranche de trajet (environ 150 px ou 100 pas), attachée à une pose du graphe. La carte
+globale est l'assemblage des sous-cartes. Quand une pose est corrigée, sa sous-carte bouge d'un bloc : les vieux
+scans suivent la correction.
+
+### 5.4 Graphe de poses
+
+- Un nœud tous les 10 à 20 pas : environ 300 nœuds sur une partie.
+- Liens : odomètre, recalages, fermetures de boucle.
+- GPS et boussole sur les nœuds, mais seulement environ tous les 100 pas (leur erreur est corrélée sur 50 pas :
+  plus souvent, on compterait plusieurs fois la même erreur).
+- Optimisation par Gauss-Newton creux (scipy), quelques ms, seulement après une fermeture de boucle. Pondération
+  robuste contre une fausse fermeture.
+- Coût lié à la longueur du trajet, pas à la taille de la carte.
+
+### 5.5 Fermeture de boucle
+
+Quand je repasse près d'une ancienne sous-carte (dans 3 σ de ma pose), recherche plus large sur elle. Acceptée
+seulement si le score est net et la géométrie non ambiguë.
+
+### 5.6 Cas difficiles
+
+- **Drone perdu** (score de recalage effondré plusieurs scans de suite) : incertitude agrandie, recherche sur les
+  sous-cartes proches.
+- **Corps qui bougent** : drones et blessés masqués dans les scans (repris de l'ancien).
+- **Murs qui disparaissent** : une case vue libre récemment l'emporte sur une sous-carte ancienne.
+- **Option directions de murs** : si la carte a deux directions de murs nettes, comparer celles du scan donne un cap
+  qui ne dérive pas. Coupée sinon (cartes à murs ronds). Bonus, pas une pièce du système.
+
+### 5.7 Carte globale 3 px
+
+Log-odds en 3 px. Mur de 6 px = 2 cases. Environ 200 000 cases sur une carte de 1700x1100 (400 Ko par drone).
+Les cases modifiées sont notées **par bloc** (§ 7), pour que la carte sémantique et la passe 1 ne recalculent que là.
+Une grille 6 px se tire par regroupement 2x2 si un calcul veut moins de cases.
+
+### Alternatives écartées
+
+| Méthode | Pourquoi non |
+|---|---|
+| ORB-SLAM | fait pour des images de caméra ; on n'a pas de caméra |
+| Filtre particulaire (GMapping) | coût multiplié par le nombre de particules |
+| KISS-ICP | pas de fermeture de boucle ; point à point marche mal avec 180 points bruités |
+| Hector en 3 px | les erreurs de pose deviennent plus visibles, rien ne les corrige après coup |
+| Coins et segments comme base | rares ou faux sur les murs ronds |
+
+---
+
+## 6. Carte sémantique
+
+### 6.1 Ce que fait l'ancien agent
+
+- **`topo.py`** : sur la carte fusionnée en 8 px, distance au mur (l'inconnu compte comme libre) ; noyaux de pièce =
+  cases à plus de 48 px d'un mur (`topo_room_core`) ; noyaux étendus sans traverser les murs ; le reste = couloirs ;
+  interfaces entre régions = passages, avec leur largeur ; arbre depuis la base.
+- **Recalcul** sur toute la carte tous les 40 pas (`topo_period`, environ 8 ms), au même pas pour tous les drones.
+- **Mode plan** (`teamplan.py`) : un drone par pièce ouverte, dépose derrière la porte côté pièce parente, frontières
+  rangées par région.
+- **Mode tasks** : la carte topologique sert à travers **`keypoints.py`**. Passages classés par largeur : « un »
+  (moins de 50 px, un seul drone à la fois), « deux » (moins de 70 px, pas de croisement avec un porteur), « large ».
+  Utilisés par l'évitement (`brain_avoid.py` : croisement impossible, places pour céder), le sens de circulation, les
+  points d'attente (`brain_tasks.py`).
+- **Limites** : un seul seuil (48 px) décide pièce ou couloir ; recalcul de toute la carte ; dépend de la grille
+  8 px ; les identifiants changent quand la carte grandit (en partie corrigé par `_inherit_ids`).
+
+### 6.2 Ce que je propose : segmentation par squelette
+
+C'est la méthode qui sort en tête de la comparaison de Bormann et al. (2016) sur la segmentation de pièces.
+
+1. **Squelette de l'espace libre** sur la carte 3 px, avec la **distance au mur** en chaque point.
+2. **Points critiques** : sur le squelette, là où la distance au mur passe par un minimum local nettement plus bas
+   que de chaque côté. Ce sont les **portes** et les **étranglements**. Leur largeur = 2 x distance au mur, exacte à
+   3 px près.
+3. **Lignes de coupe** : du point critique aux deux murs les plus proches. Elles découpent l'espace libre en
+   **régions**.
+4. **Classement des régions** par leur forme, sans seuil unique : couloir = long et étroit, à largeur presque
+   constante (le long du squelette) ; pièce = le reste ; petites régions recollées à leur voisine.
+5. **Passages** classés par largeur, comme l'ancien (« un », « deux », « large »). Les seuils sont recalculés à
+   partir de la taille du drone et de son enveloppe en portant.
+6. **Régions ouvertes** : celles qui touchent l'inconnu (à explorer).
+
+**Mise à jour par bloc** : le squelette n'est recalculé que dans les blocs modifiés (avec une marge), puis le petit
+graphe des régions est recollé. Identifiants stables : une région garde le nom de son point le plus dégagé, une
+porte celui de sa position (comme `geom.pos_key`).
+
+**Si la nouvelle méthode ne marche pas mieux** sur le banc (§ 11), on reprend celle de `topo.py` en 3 px et par blocs.
+
+### 6.3 Couches d'objets et de zones
+
+Sur la même carte : blessés (avec classe normal / mobile), centre de secours, zone de retour, zones sans GPS, sans
+radio, mortelles. Une région peut porter ces informations (« pièce sans radio »).
+
+### 6.4 Entrées et sorties de zone, dans la carte topologique
+
+Les zones sans radio (et sans GPS) sont **détectées par le drone lui-même** : la radio (ou le GPS) se coupe ou revient
+entre deux pas. Le bord de la zone est entre ces deux poses.
+- Si une **ligne de coupe** de la carte sémantique (porte, étranglement) croise le trajet près de ce point, c'est
+  elle l'entrée : la porte reçoit l'étiquette « entrée de zone sans radio », et les régions de l'autre côté sont
+  marquées « sans radio ».
+- Sinon (bord de zone au milieu d'une pièce), on ajoute une **ligne de coupe virtuelle** le long du bord, qui coupe
+  la région en deux. Le bord se précise à chaque nouveau passage (chaque passage donne un point du bord).
+- Les entrées sont des arêtes du graphe des régions comme les portes : la planification et les règles de circulation
+  les voient de la même façon (attendre à l'entrée, se compter dedans, cf. `docs/com_sans_radio.md`).
+- Même mécanisme pour les zones sans GPS ; les zones mortelles sont repérées par les épaves, comme dans l'ancien
+  agent.
+
+### 6.5 Ce qui s'en servira
+
+Passe 2 (sens de circulation, garder le milieu, ralentir aux portes), points de dépose, exploration par pièce,
+places pour céder, postes de la com sans radio (`docs/com_sans_radio.md`), répartition des tâches plus tard.
+
+---
+
+## 7. Planification en deux passes
+
+### Passe 1 : graphe de portes par blocs (méthode HPA\*)
+
+- La carte est découpée en blocs d'environ 48 px (16 x 16 cases).
+- Les **points de passage** entre blocs voisins sont calculés sur la grille 3 px : un passage étroit n'est jamais
+  raté.
+- Dans chaque bloc, les distances entre ses points de passage sont gardées en mémoire. Un changement de carte ne fait
+  recalculer que le bloc touché.
+- Un Dijkstra sur ce graphe (quelques milliers de nœuds) donne le coût vers **toutes** les cibles en une fois :
+  blessés, frontières, base. La répartition des tâches en a besoin.
+- Les coûts tiennent compte de la carte sémantique (porte étroite plus chère en portant, par exemple).
+- L'inconnu est traversable à coût élevé, comme dans l'ancien agent.
+
+Les triangles ont été écartés : il faudrait extraire des polygones propres d'une grille bruitée. Le squelette de la
+carte sémantique est une autre base possible pour cette passe, à garder en réserve.
+
+### Passe 2 : route fine en 3 px
+
+- A\* dans une bande de ±30 à 45 px autour de la route de la passe 1.
+- Coûts : distance aux murs, tenir sa droite dans les passages « deux », blessés à contourner, drones (plus tard).
+- En portant : obstacles gonflés de la place du blessé qui se balance.
+- Bande bouchée : on l'élargit ; si ça ne suffit pas, la porte est marquée fermée dans la passe 1 et on replanifie.
+- Résultat lissé (segments droits tant que la ligne de vue est libre) pour le profil de vitesse.
+
+---
+
+## 8. Vitesse, trajectoire et contrôleur
+
+### 8.1 Pas de plafond fixe
+
+Le drone n'est plus bridé à 4 px/pas. La vitesse en chaque point de la route est **le minimum** de :
+
+1. la **physique** : 11 px/pas, 3,6 en portant ;
+2. le **freinage avant ce qu'on ne voit pas** : pouvoir s'arrêter avant le premier point inconnu ou occupé le long de
+   la route (avec la marge de pose) ;
+3. les **virages** : changer de direction demande de la poussée ; le profil la répartit avant et après ;
+4. les **autres drones** (plus tard) : pas de vitesse max sur un tronçon qu'un autre drone peut occuper.
+
+Conséquences :
+- **Route connue où je suis seul** (revenir à la base, réexplorer une porte qui s'est ouverte) : seules les
+  contraintes 1 et 3, donc **pleine vitesse** dans les lignes droites.
+- **Inconnu** : la contrainte 2 limite près des angles. En pièce dégagée, le lidar voit à 300 px, bien plus que les
+  60 px d'arrêt : pleine vitesse aussi.
+- **En portant** : le drone connaît forcément sa route de retour (il est venu par là) ; seul plafond, la physique
+  (3,6 px/pas), sauf croisement d'un autre drone.
+
+La précision de pose et de carte gagnée (§ 5) sert ici : la marge autour des murs dépend de σ de la pose. Meilleure
+pose, marge plus petite, virages plus serrés à la même vitesse.
+
+### 8.2 Tables selon le poids et la force
+
+Calculées une fois depuis `v = 0,95 v + a u` (a = 0,55 ou 0,18) : distance d'arrêt selon la vitesse, vitesse max
+selon l'angle du virage et la place disponible, temps pour parcourir un tronçon. Avec et sans blessé.
+Elles servent au profil de vitesse, à la passe 2 (un virage serré est-il faisable à cette vitesse ?), et plus tard à
+l'évitement (où un autre drone peut-il être dans 10 pas ?).
+
+### 8.3 Profil de vitesse au plus vite
+
+Sur la route lissée : vitesse max dans chaque virage, puis un aller et un retour le long du chemin pour respecter
+l'accélération et le freinage (méthode classique, quelques ms au plus, seulement quand la route change).
+
+### 8.4 Suivi
+
+Commande prévue par le profil, plus une correction LQR sur l'écart de position et de vitesse. Le modèle est linéaire,
+le calcul est minime. Cap tenu fixe (le lidar et le sémantique voient à 360°, et ça aide l'estimation).
+
+**Plus tard, si besoin** : commande prédictive (MPC), un petit problème quadratique à chaque pas, utile si
+l'évitement entre drones demande d'anticiper des contraintes.
+
+---
+
+## 9. Collisions et sécurité
+
+Un contact coûte 1 point de vie quelle que soit la vitesse. Le but est zéro contact, pas des contacts doux. Quatre
+couches, de la plus lente à la plus rapide :
+
+1. **Planification** : distance aux murs dans le coût de la passe 2 ; gonflage = corps du drone + marge selon σ de la
+   pose et la vitesse ; enveloppe du blessé en portant.
+2. **Profil de vitesse** : toujours pouvoir s'arrêter avant ce qu'on ne voit pas (§ 8.1).
+3. **Filtre de sécurité à chaque pas, sur le lidar brut** (pas sur la carte) : la commande voulue est modifiée le
+   moins possible pour garantir que le drone peut encore s'arrêter avant chaque impact lidar dans sa direction
+   (méthode des fonctions barrières de contrôle, CBF). En 2D, c'est un calcul fermé, sans solveur. Murs et drones y
+   sont traités pareil (les drones sont des impacts lidar). Plus tard, la vitesse des autres drones s'y ajoute
+   (vélocités réciproques, type ORCA).
+4. **Après un contact** (désaccord odomètre / commande) : le recalage passe en recherche large (§ 5.2), l'événement
+   est noté pour les mesures, et la route est recalculée si le drone a été déporté.
+
+Pour le moment, un drone seul : seuls les murs comptent. Les couches 1 à 3 sont écrites pour accepter des drones
+ensuite, sans les changer de place.
+
+---
+
+## 10. Plus tard : plusieurs drones
+
+- La **sous-carte avec sa pose** est l'unité à échanger. Un recalage entre sous-cartes de deux drones relie leurs
+  graphes (SLAM multi-robots) au lieu d'additionner des couches décalées.
+- Carte sémantique commune : mêmes identifiants de portes (position) chez tous.
+- Évitement, sens de circulation, places : se brancheront sur la passe 2 et le filtre de sécurité.
+- Les règles de coordination sont des choix d'ensemble : à décider ensemble avant de les coder.
+
+---
+
+## 11. Mesures
+
+**Banc de rejeu, un drone seul** (`perf/slam/`) : l'ancien agent pilote, on enregistre capteurs, commandes et vraie
+pose ; on rejoue hors simulateur. Parties sans fenêtre.
+
+| Carte | Pour quoi |
+|---|---|
+| MapIntermediate01 (800x500, zone sans GPS) | essais simples et comparaisons rapides |
+| MapMedium02 (1113x750, zones sans GPS et sans radio) | plus grand, zone sans GPS ; une version avec chocs provoqués |
+| Finales 2025-26 n°1, 2, 3 (1700x1100) | essais larges ; n°2 a des murs ronds, n°3 une zone sans GPS |
+| MapGrande01 | coût de calcul sur grande carte |
+
+Le GPS peut aussi être coupé au rejeu, sur toute la partie, pour tester le pire cas.
+
+**Ordre de travail** : d'abord une approche qui marche, ensuite l'optimiser. Une bonne idée n'est pas abandonnée
+parce que sa première version est lente.
+
+| Mesure | Comment |
+|---|---|
+| Erreur de position | médiane et 95e centile, avec GPS / sans GPS / en portant |
+| Erreur de cap | médiane et 95e centile |
+| Murs | part des cases mur à moins de 3 px d'un vrai mur ; épaisseur moyenne |
+| Décalage entre passages | écart du même mur vu à deux passages |
+| Choc | pas avant de retrouver une pose juste |
+| Carte sémantique | portes trouvées contre portes vraies (carte tirée des vrais murs) ; changements d'identifiants dans le temps |
+| Planification | temps par appel, selon la taille de la carte ; longueur de route contre l'optimum |
+| Conduite | temps de trajet, vitesse moyenne, contacts |
+| Calcul | ms par pas, moyenne et pire cas |
+
+Référence : l'ancien estimateur rejoué sur les mêmes enregistrements.
+
+---
+
+## 12. Étapes
+
+Chaque étape a un critère de passage mesuré sur le banc.
+
+| # | Étape | Passe si |
+|---|---|---|
+| 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus |
+| 1 | Prévision + recalage scan -> sous-carte en 3 px, sans boucle | erreurs plus basses que l'ancien, coût tenu |
+| 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages |
+| 3 | Robustesse : chocs, drone perdu, portage, murs qui disparaissent | pose retrouvée après choc |
+| 4 | Carte sémantique | portes justes et identifiants stables |
+| 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte |
+| 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien |
+| 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul |
+| 8 | Plusieurs drones (§ 10) | à définir |
+
+---
+
+## 13. Risques
+
+- **Temps de calcul en Python de la recherche par grille** : elle ne tourne qu'en cas de besoin ; les optimisations
+  du graphe seront étalées entre drones pour ne pas tomber toutes au même pas.
+- **Fausse fermeture de boucle** dans un couloir ou le long d'un arc : test d'ambiguïté et pondération robuste.
+- **Squelette bruité** (petites branches parasites) : élagage par longueur et par distance au mur ; repli sur la
+  méthode de `topo.py` si besoin.
+- **Vitesse élevée et pose fausse** : la marge suit σ de la pose, et le filtre de sécurité travaille sur le lidar
+  brut, qui ne dépend pas de la pose.

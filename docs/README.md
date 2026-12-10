@@ -98,6 +98,7 @@ blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait
 | `docs/comparaison.md` | agent réel contre modèle réel et oracles : points, dernier sauvetage, où l'agent perd, limites | **à refaire quand une version stable change** |
 | `src/swarm_rescue/solutions/swarm/README.md` | architecture : qui fait quoi (modules), un pas de `Brain.step`, pose, carte, objets, radio | à jour (structure) ; résultats datés |
 | `src/swarm_rescue/solutions/swarm/MECANISMES.md` | toutes les règles spéciales codées à la main, avec où les trouver | **à jour, à tenir** |
+| `src/swarm_rescue/solutions/agent_slam/README.md` | nouvel agent (SLAM 3 px, carte sémantique, planification en deux passes, conduite rapide) : plan complet, rien de codé | plan, à tenir |
 | `src/swarm_rescue/solutions/swarm/ZONES.md` | zones sans radio et mortelles : fait, mesures, à faire | à jour |
 | `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
 | `codegraph/v1/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python codegraph/v1/agent_graph.py` le régénère et signale les références mortes) ; tout l'outillage de graphe est dans `codegraph/` (voir son README) |
