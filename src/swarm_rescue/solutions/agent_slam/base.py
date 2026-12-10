@@ -4,7 +4,7 @@
     pose = nav.update(frame)                      # SLAM
     if nav.due(t):  nav.replan(frame.carrying)    # carte 3 px -> grille de route, coût vers partout
                     nav.set_goal(point)           # ou nav.frontiers() pour explorer
-    fwd, lat = nav.command(frame)                 # suivi de la route, filtre de sécurité sur le lidar brut
+    fwd, lat = nav.command(frame)                 # contrôleur prédictif : route, vitesse et sécurité (control.py)
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 from .config import Params
+from .control import SAFE, drive
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
 from .route import RoutePlanner
 from .slam import Frame, Slam
@@ -22,19 +23,24 @@ PLAN_PERIOD = 5
 
 # Les deux modes de conduite ; la couche du dessus choisit (nav.mode), la base ne décide pas.
 MODES = {
-    "libre": dict(v_cap=None, stop_before_unseen=False),     # zone connue, sûr d'y être seul
-    "prudent": dict(v_cap=6.0, stop_before_unseen=True),     # inconnu, ou autres drones possibles
+    "libre": dict(v_cap=None, stop_before_unseen=False, drone_margin=0.0),   # zone connue, sûr d'y être seul
+    "decouverte": dict(v_cap=None, stop_before_unseen=True, drone_margin=0.0),   # inconnu, sûr d'être seul
+    "prudent": dict(v_cap=6.0, stop_before_unseen=True, drone_margin=12.0),  # inconnu, ou autres drones possibles
 }
 
 
 class Navigator:
-    def __init__(self, size_area, params: Params | None = None):
+    def __init__(self, size_area, params: Params | None = None, controller: str = "ancien"):
+        """controller : « ancien » (suivi + filtre, motion.py) ou « mpc » (prédictif, control.py : plus rapide de
+        12 % au banc mais 6 à 10 ms/pas contre 0,3)."""
+        self.controller = controller
         self.p = params or Params()
         self.slam = Slam(size_area, self.p)
         g = self.slam.grid
         self.planner = RoutePlanner(g.origin, g.shape, self.p.lo_occ)
-        self.mode = "libre"              # « prudent » bloque encore au banc (drive.py), pas par défaut
-        self.n_filter = 0                 # pas où le filtre de sécurité a changé la commande
+        self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
+        self.mode = "libre"
+        self.bodies: list = []            # blessés vus [position, dernier pas] : la route les contourne
         self.pose = None
         self.pos = None
         self.goal = None
@@ -52,8 +58,24 @@ class Navigator:
         self.pose = self.slam.step(f)
         if self.pose is not None:
             self.pos = np.array((self.pose.x, self.pose.y))
+            self._see_bodies(f)
         self._lap("slam", t0)
         return self.pose
+
+    def _see_bodies(self, f: Frame) -> None:
+        th = self.pose.theta
+        for k, d, ang, grasped in (f.sem if f.sem is not None else ()):
+            if k != 1.0 or d <= 0 or grasped > 0.5 or (f.carrying and d < 40.0):
+                continue
+            q = self.pos + d * np.array((math.cos(th + ang), math.sin(th + ang)))
+            for b in self.bodies:
+                if np.linalg.norm(b[0] - q) < 30.0:
+                    b[0], b[1] = 0.7 * b[0] + 0.3 * q, f.t
+                    break
+            else:
+                self.bodies.append([q, f.t])
+        # tout près et plus vu : il n'est plus là
+        self.bodies = [b for b in self.bodies if not (f.t - b[1] > 40 and np.linalg.norm(b[0] - self.pos) < 100.0)]
 
     def due(self, t) -> bool:
         return self.path is None or t - self._last_plan >= PLAN_PERIOD
@@ -64,6 +86,8 @@ class Navigator:
         grid = self.slam.render_map()
         dirty = self.slam.take_dirty()
         t0 = self._lap("carte", t0)
+        self.planner.set_bodies([b[0] for b in self.bodies          # sauf celui qu'on va chercher
+                                 if self.goal is None or np.linalg.norm(b[0] - self.goal) > 45.0])
         self.planner.update(grid.L, dirty)
         self.planner.plan(self.pos, carrying)
         self._lap("route", t0)
@@ -95,11 +119,38 @@ class Navigator:
         t0 = time.perf_counter()
         pose = self.pose
         c, s = math.cos(pose.theta), math.sin(pose.theta)
-        R = np.array(((c, s), (-s, c)))                          # monde -> drone
         cg, sg = math.cos(self.slam.T_gl[2]), math.sin(self.slam.T_gl[2])
         vel = np.array((cg * pose.vx - sg * pose.vy, sg * pose.vx + cg * pose.vy))
+        m = MODES[self.mode]
+        if self.controller == "ancien":
+            return self._command_old(f, pose, vel, m, want, ignore, t0)
+        hits, radius = np.zeros((0, 2)), np.zeros(0)
+        if f.lidar is not None:
+            r = np.asarray(f.lidar, float)
+            use = np.isfinite(r) & (r < 295.0)
+            if ignore is not None:
+                use &= ~ignore
+            a = f.angles + pose.theta
+            hits = self.pos + r[use, None] * np.stack((np.cos(a[use]), np.sin(a[use])), 1)
+            radius = np.full(len(r), SAFE)
+            for k, d, ang, _ in (f.sem if f.sem is not None else ()):
+                if k == 3.0 and d > 0:                          # un autre drone : il bouge, plus de marge
+                    da = np.abs((f.angles - ang + math.pi) % (2 * math.pi) - math.pi)
+                    radius[da < math.atan2(20.0, d)] = SAFE + m["drone_margin"]
+            radius = radius[use]
+        seen = None
+        if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
+            seen = self.planner.seen_ahead(self.path)
+        if want is None and self.path is None:
+            want = np.zeros(2)
+        u = drive(self.pos, vel, self.path, hits, f.carrying, m["v_cap"], seen, want, radius)
+        self._lap("conduite", t0)
+        return float(c * u[0] + s * u[1]), float(-s * u[0] + c * u[1])
+
+    def _command_old(self, f, pose, vel, m, want, ignore, t0):
+        c, s = math.cos(pose.theta), math.sin(pose.theta)
+        R = np.array(((c, s), (-s, c)))                          # monde -> drone
         if want is None:
-            m = MODES[self.mode]
             want = np.zeros(2)
             if self.path is not None:
                 seen = self.planner.seen_ahead(self.path) if m["stop_before_unseen"] and len(self.path) > 1 else None
@@ -109,8 +160,6 @@ class Navigator:
         if n > 1.0:
             u /= n
         if f.lidar is not None:
-            safe = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
-            self.n_filter += bool(np.linalg.norm(safe - u) > 0.2)
-            u = safe
+            u = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])

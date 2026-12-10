@@ -19,11 +19,35 @@ sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "perf")]
 REACHED = 45.0            # px : point atteint
 
 
+def free_points(the_map, start, wounded, n):
+    """Points au hasard (toujours les mêmes) : reliés au départ, à 45 px des murs et 80 px des blessés."""
+    import cv2
+    import numpy as np
+    img = the_map.explored_map._map_playground
+    walls = (img[..., 0] if img.ndim == 3 else img) < 128
+    H, W = walls.shape
+    d = cv2.distanceTransform((~walls).astype(np.uint8), cv2.DIST_L2, 5)
+    _, lab = cv2.connectedComponents((d > 24).astype(np.uint8))
+    home = lab[int(H / 2 - start[1]), int(start[0] + W / 2)]
+    rows, cols = np.nonzero((d > 45) & (lab == home))
+    rng = np.random.default_rng(5)
+    out, cur = [], start
+    while len(out) < n - 1:
+        i = rng.integers(len(rows))
+        p = np.array((cols[i] - W / 2, H / 2 - rows[i]), float)
+        if 250 < np.linalg.norm(p - cur) and all(np.linalg.norm(p - w) > 80 for w in wounded):
+            out.append(p)
+            cur = p
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--map", default="MapMedium02")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--ctl", choices=("ancien", "mpc"), default="ancien")
+    ap.add_argument("--points", type=int, default=7)
     a = ap.parse_args()
 
     os.environ["SWARM_DEBUG"] = "0"
@@ -38,12 +62,12 @@ def main():
     import pyglet
     pyglet.options.dpi_scaling = "real"
 
-    S = dict(points=[], i=0, lap=0, pos=[], lap_of=[], health=[], ms=[], laps=2, filtre={})
+    S = dict(points=[], i=0, lap=0, pos=[], lap_of=[], health=[], ms=[], laps=2)
 
     class Driver:
         """Remplace la mission : va au point suivant."""
         def __init__(self, size_area):
-            self.nav = Navigator(size_area)
+            self.nav = Navigator(size_area, controller=a.ctl)
 
         def step(self, f):
             nav = self.nav
@@ -63,8 +87,6 @@ def main():
                 nav.set_goal(goal, 90.0)
             nav.mode = "prudent" if S["lap"] == 0 else "libre"
             fwd, lat = nav.command(f)
-            S["filtre"][S["lap"]] = S["filtre"].get(S["lap"], 0) + nav.n_filter
-            nav.n_filter = 0
             if os.environ.get("DRIVE_DEBUG") and f.t % 100 == 0:
                 print(f"pas {f.t} pos {np.round(nav.pos).astype(int)} but {np.round(goal).astype(int)} "
                       f"coût {nav.cost_to(goal, 90.0)} route {None if nav.path is None else np.round(nav.path[:4]).astype(int).tolist()} "
@@ -75,6 +97,7 @@ def main():
         def control(self):
             if self._brain is None:
                 self._brain = Driver(self.size_area)
+                S["points"] = S["make"]()
             t0 = time.perf_counter()
             cmd = super().control()
             S["ms"].append(1e3 * (time.perf_counter() - t0))
@@ -87,11 +110,11 @@ def main():
     the_map._max_timestep_limit = a.steps
     start = np.array(the_map.drones[0].true_position(), float)
     wounded = [np.array(w[0] if isinstance(w[0], (tuple, list)) else w, float) for w in the_map._wounded_persons_pos]
-    S["points"] = wounded + [start]
     for d in list(the_map.drones)[1:]:
         the_map.playground.remove(d, definitive=True)
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()
+    S["make"] = lambda: free_points(the_map, start, wounded, a.points) + [start]   # la carte naît au 1er pas
     t_run = time.perf_counter()
     gui.run()
     t_run = time.perf_counter() - t_run
@@ -105,7 +128,7 @@ def main():
     dist = d_wall[row, col]
     step = np.concatenate(([0.0], np.linalg.norm(np.diff(P, axis=0), axis=1)))
     sim = (1e3 * t_run - sum(S["ms"])) / max(len(P), 1)
-    print(f"BANC {a.map} : {len(S['points'])} points par tour ; agent {np.mean(S['ms']):.1f} ms/pas = "
+    print(f"BANC {a.map} {a.ctl} : {len(S['points'])} points par tour ; agent {np.mean(S['ms']):.1f} ms/pas = "
           f"{100 * np.mean(S['ms']) / sim:.0f} % du simulateur")
     for k, name in ((0, "découverte"), (1, "zone connue")):
         sel = lap == k
@@ -115,8 +138,7 @@ def main():
         done = "" if lap.max() > k else f" (NON FINI, point {S['i']}/{len(S['points'])})"
         print(f"  tour {k + 1} {name:11s} : {sel.sum()} pas{done}, {step[sel].sum():.0f} px, vitesse moyenne "
               f"{step[sel].mean():.1f} (p90 {np.percentile(step[sel], 90):.1f}), santé perdue "
-              f"{H[max(idx[0] - 1, 0)] - H[idx[-1]]:.0f}, mur au plus près {np.percentile(dist[sel], 1):.0f} px (p1), "
-              f"filtre actif {100 * S['filtre'].get(k, 0) / sel.sum():.0f} % des pas")
+              f"{H[max(idx[0] - 1, 0)] - H[idx[-1]]:.0f}, mur au plus près {np.percentile(dist[sel], 1):.0f} px (p1)")
 
 
 if __name__ == "__main__":

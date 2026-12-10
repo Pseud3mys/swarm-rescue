@@ -30,9 +30,11 @@ def main():
     ap.add_argument("--every", type=int, default=2)
     ap.add_argument("--fps", type=int, default=20)
     ap.add_argument("--scale", type=int, default=2)
+    ap.add_argument("--explore", action="store_true", help="explorer puis revoir tous les murs (explore.py)")
+    ap.add_argument("--ctl", choices=("ancien", "mpc"), default="mpc")
     ap.add_argument("--out")
     a = ap.parse_args()
-    out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"vol_{a.map}.mp4"))
+    out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
     os.makedirs(os.path.dirname(out), exist_ok=True)
 
     os.environ["SWARM_DEBUG"] = "0"
@@ -43,6 +45,7 @@ def main():
     from bench import find_map
     from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
     from swarm_rescue.solutions.agent_slam.drone import SlamDrone
+    from swarm_rescue.solutions.agent_slam.explore import Explorer
     from swarm_rescue.solutions.agent_slam.route import B, CELL
     import pyglet
     pyglet.options.dpi_scaling = "real"
@@ -87,6 +90,12 @@ def main():
             cv2.line(img, (x, 0), (x, H * k), (205, 190, 175), 1)
         for y in range(H * k, 0, -int(B * CELL / G.res * k)):
             cv2.line(img, (0, y), (W * k, y), (205, 190, 175), 1)
+        if getattr(brain, "phase", 1) >= 2:                      # passage 2 : ce qui a été revu, teinté
+            seen = np.kron(brain.seen, np.ones((2, 2), np.uint8))[:W, :H]
+            m = np.flipud(np.pad(seen, ((0, W - seen.shape[0]), (0, H - seen.shape[1]))).T)
+            m = cv2.resize(m, (W * k, H * k), interpolation=cv2.INTER_NEAREST) > 0
+            free = m & (img[..., 0] > 200)
+            img[free] = (img[free] * np.array((0.82, 1.0, 0.82))).astype(np.uint8)
         pose = nav.pos
         true = np.array(drone.true_position(), float)
         line(np.array(S["true"]), TRUE, 1)
@@ -125,7 +134,8 @@ def main():
         near = cv2.dilate(S["truth"].astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
         good = 100.0 * (occ & near).sum() / max(occ.sum(), 1)
         carrying = len(drone.grasped_wounded_persons()) > 0
-        txt = [(f"{a.map}   pas {S['n']}   {brain.kind}{'  (porte un blesse)' if carrying else ''}   "
+        speed = float(np.linalg.norm(S["true"][-1] - S["true"][-2])) if len(S["true"]) > 1 else 0.0
+        txt = [(f"{a.map}   pas {S['n']}   vitesse {speed:.1f} px/pas   {brain.kind}{'  (porte un blesse)' if carrying else ''}   "
                 f"sante {drone.drone_health:.0f}", (0, 0, 0)),
                (f"erreur de pose : {err[-1]:.1f} px (mediane {np.median(err):.1f}, p95 {np.percentile(err, 95):.1f})", EST),
                (f"cases mur a 3 px d'un vrai mur : {good:.0f} %", (60, 60, 200)),
@@ -140,6 +150,8 @@ def main():
 
     class Probe(SlamDrone):
         def control(self):
+            if a.explore and self._brain is None:
+                self._brain = Explorer(self.size_area, a.ctl)
             cmd = super().control()
             S["n"] += 1
             nav = self._brain.nav
@@ -159,6 +171,15 @@ def main():
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()
     gui.run()
+    brain = the_map.drones[0]._brain if the_map.drones else None
+    if a.explore and brain is not None:
+        v = np.linalg.norm(np.diff(np.array(S["true"]), axis=0), axis=1)
+        t1 = len(v) if brain.phase2_at is None else brain.phase2_at
+        t2 = len(v) if brain.done_at is None else brain.done_at
+        print(f"passage 1 : {t1} pas, vitesse moyenne {v[:t1].mean():.1f} ; passage 2 : "
+              f"{(t2 - t1) if brain.phase2_at else 0} pas{'' if brain.done_at else ' (non fini)'}, vitesse moyenne "
+              f"{v[t1:t2].mean() if t2 > t1 else 0:.1f} ; sante finale {the_map.drones[0].drone_health:.0f} / 40 ; "
+              f"exploré {the_map.explored_map.score() * 100:.0f} %")
     if S["video"] is not None:
         S["video"].release()
     e = np.array(S["err"])

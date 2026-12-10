@@ -30,12 +30,13 @@ DONE_CHANGED = 6        # bloc entièrement vu : fini, il faut un vrai changemen
 OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entre libre et mur ...
 KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
+BODY_R = 14.0           # px : rayon d'un blessé, obstacle de route (pas dans la carte)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
 
 
-def cost_of(occ, known, clear, carrying: bool) -> np.ndarray:
-    hard = BODY + (8.0 if carrying else 2.0)
+def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarray:
+    hard = BODY + (8.0 if carrying else margin)
     soft = hard + 24.0
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
@@ -69,6 +70,7 @@ class RoutePlanner:
     def __init__(self, grid_origin, shape3, lo_occ: float):
         self.origin = np.asarray(grid_origin, float)
         self.lo_occ = lo_occ
+        self.margin = 2.0               # px au-delà du corps : celle du contrôleur utilisé
         self.n6 = (shape3[0] // 2, shape3[1] // 2)
         self.nb = ((self.n6[0] + B - 1) // B, (self.n6[1] + B - 1) // B)
         full = (self.nb[0] * B, self.nb[1] * B)
@@ -77,6 +79,10 @@ class RoutePlanner:
         self.occ[self.n6[0]:] = self.occ[:, self.n6[1]:] = True       # hors carte
         self.clear = np.full(full, 1e3, np.float32)
         self._occ0, self._known0 = self.occ.copy(), self.known.copy()   # état au dernier calcul de chaque bloc
+        self._mocc = self.occ.copy()                    # murs de la carte seuls ; occ = murs + corps à contourner
+        self._body = np.zeros(full, bool)
+        self._bodies: list = []
+        self._urgent = False
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
         self._pending: set = set()                      # blocs changés, pas encore refaits
@@ -94,6 +100,19 @@ class RoutePlanner:
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * CELL
 
     # ------------------------------------------------------------------ carte
+    def set_bodies(self, points) -> None:
+        """Corps à contourner (blessés) : pris en compte au prochain update, sans attendre."""
+        new = np.zeros(self.occ.shape, bool)
+        r = int(BODY_R / CELL) + 1
+        for p in points:
+            ix, iy = self.cell(p)
+            X, Y = np.mgrid[max(ix - r, 0):ix + r + 1, max(iy - r, 0):iy + r + 1]
+            c = self.center(X, Y)
+            new[X, Y] |= ((c - np.asarray(p, float)) ** 2).sum(-1) <= BODY_R ** 2
+        self._bodies = [np.asarray(p, float) for p in points]
+        if not np.array_equal(new, self._body):
+            self._body, self._urgent = new, True
+
     def update(self, L, dirty=None) -> None:
         """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""
         self.L = L
@@ -108,8 +127,10 @@ class RoutePlanner:
             hi, lo = Q.max((1, 3)), Q.min((1, 3))
             s = (slice(x0, x1), slice(y0, y1))
             # hystérésis : un mur ne disparaît que redevenu franchement libre (pas de clignotement)
-            self.occ[s] = (hi > self.lo_occ) | (self.occ[s] & (hi > 0.0))
+            self._mocc[s] = (hi > self.lo_occ) | (self._mocc[s] & (hi > 0.0))
             self.known[s] = (hi > 0.3) | (lo < -0.3)
+
+        np.logical_or(self._mocc, self._body, out=self.occ)
 
         def per_block(a):
             return a.reshape(self.nb[0], B, self.nb[1], B).sum((1, 3))
@@ -132,11 +153,14 @@ class RoutePlanner:
             self.clear[s] = d[i:i + B, j:j + B]
             self._occ0[s], self._known0[s] = self.occ[s], self.known[s]
             self._pending.add((int(bx), int(by)))
+        if self._urgent:
+            self._urgent = False
+            self._flush()
 
     # ------------------------------------------------------------------ blocs (cache)
     def _cost_block(self, bx, by):
         s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying).ravel()
+        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin).ravel()
 
     def _border(self, m, axis, bx, by):
         """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""
@@ -313,7 +337,17 @@ class RoutePlanner:
         s = (slice(x0, kx[-1] + 2), slice(y0, ky[-1] + 2))
         free = self.known[s] & ~self.occ[s] & (self.clear[s] >= BODY)
         unk = cv2.dilate((~self.known[s]).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-        n, lab = cv2.connectedComponents((free & unk).astype(np.uint8), connectivity=8)
+        return self._clusters(free & unk, x0, y0, min_cells)
+
+    def unseen_walls(self, seen, min_cells: int = 4):
+        """Murs connus pas encore revus (`seen` : cases 6 px vues pendant ce passage) : cases libres d'où y aller."""
+        free = ~self.occ & self.known & (self.clear >= BODY + self.margin)
+        todo = (self.occ & self.known & ~seen).astype(np.uint8)
+        near = cv2.dilate(todo, np.ones((11, 11), np.uint8)) > 0
+        return self._clusters(free & near, 0, 0, min_cells)
+
+    def _clusters(self, mask, x0, y0, min_cells):
+        n, lab = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
         if n <= 1:
             return []
         ix, iy = np.nonzero(lab)
@@ -410,6 +444,12 @@ class RoutePlanner:
         L = self.L[lo[0]:hi[0], lo[1]:hi[1]]
         org = self.origin + lo * res
         occ = L > self.lo_occ
+        for p in self._bodies:
+            u = (p - org) / res - 0.5
+            if -6 < u[0] < L.shape[0] + 6 and -6 < u[1] < L.shape[1] + 6:
+                disc = np.zeros(L.shape, np.uint8)
+                cv2.circle(disc, (int(round(u[1])), int(round(u[0]))), int(BODY_R / res), 1, -1)
+                occ |= disc > 0
         clear = np.minimum(cv2.distanceTransform((~occ).astype(np.uint8), cv2.DIST_L2, 5), 1e3) * res
         mask = np.zeros(L.shape, np.uint8)
         q = ((pts - org) / res).astype(np.int32)[:, ::-1]                  # (colonne = iy, ligne = ix)
@@ -418,7 +458,7 @@ class RoutePlanner:
         ids = np.full(L.shape, -1, np.int32)
         sel = mask > 0
         ids[sel] = np.arange(n)
-        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying)
+        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying, self.margin)
         Wd, Hd = L.shape
         rows, cols, vals = [], [], []
         for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):

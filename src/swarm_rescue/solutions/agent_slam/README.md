@@ -736,6 +736,14 @@ banc), puis à 10.
 
 Ensuite, en bonus si le temps le permet : se recaler sur les sous-cartes des autres quand le GPS manque (§ 10.3).
 
+### Noté, pas encore fait
+
+- **Sauvetage d'un blessé : une routine à part** (comme dans `swarm/`). La version minimale de `brain.py` bloque parfois
+  à la dépose, près du centre de secours (vu sur la vidéo de MapMedium02). À reprendre de l'ancien agent : approche,
+  orientation du blessé porté, secours quand il n'est pas pris au contact.
+- **Cartes de test pour cette routine** : départ avec un blessé déjà en main (dépose seule) et départ sans (prise puis
+  dépose), à plusieurs positions autour du centre.
+
 ---
 
 ## 13. Risques
