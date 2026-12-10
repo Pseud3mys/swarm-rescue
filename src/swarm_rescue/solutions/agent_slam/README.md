@@ -5,7 +5,8 @@ fermetures de boucle, temps de calcul, robustesse), **étapes 4 et 4b** (carte s
 bilans dans `perf/slam/RESULTATS.md`, vues PNG par `perf/slam/snapshots.py`. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
-Pour l'instant : **un drone seul**, sans partage d'information. Communication et carte partagée : § 10 (conçu, pas codé).
+Pour l'instant : **un drone seul**. Prochaine étape (4c) : la com de bas niveau pour la carte, la sémantique et les
+zones (§ 10, § 12). Position, trajet et circulation viendront après la conduite (étape 7c).
 
 ---
 
@@ -195,8 +196,10 @@ moins de 3 px).
 ### 5.7 Carte globale 3 px
 
 Log-odds en 3 px. Mur de 6 px = 2 cases. Environ 200 000 cases sur une carte de 1700x1100 (400 Ko par drone).
-Les cases modifiées seront notées **par bloc** (§ 6.5, § 7), pour que la carte sémantique et la passe 1 ne
-recalculent que là (pas encore fait : la carte est réassemblée entière à la demande).
+Assemblage **incrémental** (étape 4b) : une sous-carte n'est replaquée que sur sa zone utile, et seulement si son
+contenu ou sa correction a changé ; son ancienne contribution est retirée d'abord. Les zones replaquées sont notées
+pour que la carte sémantique (et plus tard la passe 1) ne recalcule que là. Une sous-carte reçue d'un autre drone
+entre de la même façon (§ 10.3).
 Une grille 6 px se tire par regroupement 2x2 si un calcul veut moins de cases.
 
 ### Alternatives écartées
@@ -295,7 +298,7 @@ Mesures : `perf/slam/RESULTATS.md`, étape 4b.
 ### 6.6 Ce qui s'en servira
 
 Passe 2 (sens de circulation, garder le milieu, ralentir aux portes), points de dépose, exploration par pièce,
-places pour céder, postes de la com sans radio (`docs/com_sans_radio.md`), répartition des tâches plus tard.
+places d'attente aux portes (§ 9.2), postes de la com sans radio (`docs/com_sans_radio.md`), répartition des tâches plus tard.
 
 ---
 
@@ -372,6 +375,8 @@ l'évitement entre drones demande d'anticiper des contraintes.
 ---
 
 ## 9. Collisions et sécurité
+
+### 9.1 Un drone face aux murs
 
 Un contact coûte 1 point de vie quelle que soit la vitesse. Le but est zéro contact, pas des contacts doux. Quatre
 couches, de la plus lente à la plus rapide :
@@ -516,6 +521,9 @@ jour de temps en temps. Seul ajout : garder chaque sous-carte reçue, compressé
 
 Priorité dans le paquet : résumé, état, intention, zones, objets, poses, sémantique, sous-cartes.
 
+Par étape (§ 12) : résumé, zones, poses, sémantique et sous-cartes à l'étape 4c ; état, intention et objets à
+l'étape 7c, quand la conduite et la détection des blessés existeront.
+
 Les 10 drones produisent ensemble environ 0,7 ko de sous-cartes par pas. Le budget de 4 ko laisse de la place pour
 rattraper un retard.
 
@@ -605,6 +613,10 @@ double avec la charge du PC : comparer sur la même machine quand c'est possible
 Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan de chaque étape faite :
 `perf/slam/RESULTATS.md`. Ordre de travail : d'abord une version qui marche, ensuite l'optimiser.
 
+**La com suit chaque mécanisme.** Quand un mécanisme est fini pour un drone, une étape « c » le rend partageable
+entre drones, avant de passer au suivant. Ainsi la com est écrite pour des données qui ne bougent plus, et chaque
+mécanisme est testé à plusieurs avant qu'on empile le suivant dessus.
+
 | # | Étape | Passe si | État |
 |---|---|---|---|
 | 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus | **fait** (2026-12-10) |
@@ -612,12 +624,28 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages | **fait** : meilleur que l'ancien partout |
 | 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) ; 40 à 70 ms pour 10 drones, dans le budget total (§ 11) si plan et contrôle restent sous 40 à 70 ms |
 | 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
-| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **première version faite** : portes, entrées de couloir, bouts de mur (fins de pièce), entrées de zone ; largeurs à 3-6 px |
+| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **fait** : portes, entrées de couloir, bouts de mur (fins de pièce), entrées de zone ; largeurs à 3-6 px |
 | 4b | Sémantique par blocs, partage | coût peu dépendant de la taille de carte ; bloc reçu non recalculé | **fait** : grande carte 3,8 -> 1,3-2,6 ms/pas, 1 % des blocs refaits par calcul ; bloc reçu posé sans recalcul, mêmes identifiants. Passages en trop : pas traité |
+| 4c | **Com de bas niveau : carte, sémantique, zones** (§ 10) | murs pas plus épais ni plus faux à 10 drones qu'à 1 ; mêmes passages et identifiants chez tous ; paquet sous 4 ko ; coût dans le budget | **en cours** |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
-| 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
+| 5c | Com de la passe 1 : passages fermés ou bouchés, vus par un drone, connus de tous | un passage bouché n'est essayé qu'une fois par l'essaim | à faire |
+| 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité (un drone) | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
-| 8 | Plusieurs drones : com de bas niveau, carte partagée (§ 10), voies et passages réservés (§ 9.2) | murs pas plus épais à 10 drones qu'à 1 ; zéro contact entre drones dans les passages étroits | conçu, à valider |
+| 7c | **Com position et trajet, circulation** (§ 9.2, § 10.4) : état à chaque pas, intention (suite des passages avec heures), voies, passages « un » réservés, places d'attente, file | zéro contact entre drones dans les passages étroits ; pas d'attente inutile | à faire, règles à valider (§ 10.7) |
+| 8 | Agent complet à 10 drones, répartition des tâches branchée sur les nouvelles données, comparé à l'ancien | meilleur que l'ancien à 10 | à faire |
+
+### Étape 4c en détail
+
+| # | Quoi | Mesure |
+|---|---|---|
+| 4c.0 | **Banc à 10 drones** : partie où l'ancien agent pilote les 10 drones ; on garde les capteurs de chacun, les vraies poses, et qui entend qui à chaque pas. Rejeu hors simulateur avec une radio simulée (portée 250 px, délai 2 pas, zones sans radio). | enregistrements m02 et f01 (zone sans radio), f03 (sans GPS) |
+| 4c.1 | **Protocole** : paquet par pas ; données à propriétaire et révision ; résumé par vecteurs de versions ; relais par tous ; flux par priorité ; budget par paquet ; données figées à l'envoi. Repris de `swarm/comms.py`, allégé. | octets par paquet, délai de propagation |
+| 4c.2 | **Sous-cartes** : compression 4 bits, envoi des finies, corrections de poses d'ancre ; chez le receveur, plaquées dans la carte unique, gardées compressées. | murs justes / faux et épaisseur, 10 drones contre 1 |
+| 4c.3 | **Décalage par drone** : recalage croisé entre sous-cartes qui se recouvrent ; poids de la sous-carte reçue selon l'incertitude. | écart des mêmes murs vus par deux drones, sans GPS |
+| 4c.4 | **Sémantique et zones** : blocs avec leur nombre de cases connues (le plus renseigné gagne) ; entrées de zone en données à propriétaire. | mêmes passages, identifiants et régions chez tous |
+| 4c.5 | **Coût et fluidité** : temps de com et de carte par pas pour 10 drones ; pics étalés. | dans le budget (§ 11) |
+
+Ensuite, en bonus si le temps le permet : se recaler sur les sous-cartes des autres quand le GPS manque (§ 10.3).
 
 ---
 
