@@ -16,6 +16,7 @@ ce pas mesure).
 from __future__ import annotations
 
 import math
+import zlib
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -78,6 +79,11 @@ class Slam:
         self._sum = np.zeros(self.grid.shape, np.float32)
         self._rend: dict = {}
         self.render_dirty: list = []        # boîtes (ix0, ix1, iy0, iy1) changées depuis le dernier take_dirty()
+        # com (README § 10.3) : sous-cartes reçues des autres drones, gardées compressées, plaquées dans la même carte
+        self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
+        self.offsets: dict = {}             # origine -> décalage (x, y, cap) estimé (4c.3) ; absent = nul
+        self._pub: dict = {}                # sid -> correction C publiée
+        self._last_pose_pub = -10 ** 9
 
     # ------------------------------------------------------------------ un pas
     def _lap(self, name, t):
@@ -311,10 +317,79 @@ class Slam:
             dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 0.5))
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
+        for k, r in self.remote.items():                     # sous-cartes des autres drones
+            if r["q"] is None or r["C"] is None:
+                continue
+            C = compose(self.offsets[k[0]], r["C"]) if k[0] in self.offsets else r["C"]
+            old = self._rend.get(("r",) + k)
+            if old is not None and abs(old["C"][0] - C[0]) < 0.3 and abs(old["C"][1] - C[1]) < 0.3 \
+                    and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
+                continue
+            L = self._remote_L(r)
+            if old is not None:
+                dirty.append(self._plaque(L, r["origin"], old["C"], r["box"], -0.5 * p.comm_w))
+            dirty.append(self._plaque(L, r["origin"], C, r["box"], 0.5 * p.comm_w))
+            self._rend[("r",) + k] = dict(C=np.array(C, float))
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         self.render_dirty += [d for d in dirty if d is not None]
         return out
+
+    # ------------------------------------------------------------------ com (étape 4c)
+    def _correction(self, s):
+        a = getattr(s, "node", None)
+        if not self.p.use_graph or a is None:
+            return np.zeros(3)
+        G = self.graph
+        return compose(G.nodes[a].x, inverse(G.nodes[a].local))
+
+    def comm_out(self, t: int) -> list:
+        """Ce que ce drone publie : chaque sous-carte finie une fois (compressée, avec sa correction), puis les
+        corrections qui ont bougé (tous les `comm_pose_period` pas). [(flux, clé, données, octets)]"""
+        p, out = self.p, []
+        for s in self.submaps.all:
+            if not s.finished or s.id in self._pub:
+                continue
+            box = _used_box(s.grid.L)
+            if box is None:
+                continue
+            C = self._correction(s)
+            q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
+            z = zlib.compress(q.tobytes(), 6)
+            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C))
+            out.append(("carte", ("sub", s.id), data, len(z) + 40))
+            self._pub[s.id] = C
+        if t - self._last_pose_pub >= p.comm_pose_period:
+            self._last_pose_pub = t
+            for s in self.submaps.all:
+                if s.id not in self._pub:
+                    continue
+                C, old = self._correction(s), self._pub[s.id]
+                if math.hypot(C[0] - old[0], C[1] - old[1]) > p.comm_pose_px or \
+                        abs(wrap(C[2] - old[2])) > math.radians(p.comm_pose_deg):
+                    out.append(("petit", ("pose", s.id), tuple(float(v) for v in C), 16))
+                    self._pub[s.id] = C
+        return out
+
+    def comm_in(self, it) -> None:
+        """Donnée reçue (comm_map.Item) : sous-carte ou correction d'un autre drone."""
+        k = (it.origin, it.key[1])
+        if it.key[0] == "sub":
+            origin, box, z, C = it.data
+            r = self.remote.get(k)
+            C = r["C"] if r is not None and r.get("C_rev", -1) > it.rev else np.array(C)
+            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_rev=it.rev)
+        elif it.key[0] == "pose":
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_rev=-1))
+            if it.rev > r["C_rev"]:
+                r["C"], r["C_rev"] = np.array(it.data, float), it.rev
+
+    def _remote_L(self, r):
+        b = r["box"]
+        q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
+        L = np.zeros((b[1], b[3]), np.float32)             # sous-carte jusqu'à sa boîte (le reste n'est pas lu)
+        L[b[0]:, b[2]:] = q.astype(np.float32) * self.p.comm_q
+        return L
 
     def take_dirty(self) -> list:
         """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là)."""

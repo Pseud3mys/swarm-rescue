@@ -55,6 +55,26 @@ def load(path, nogps: bool, steps: int):
     return D
 
 
+def load_multi(path, steps: int = 0):
+    """Partie à plusieurs drones (record.py --drones N) : liste de D, un par drone, comme `load`."""
+    z = np.load(path, allow_pickle=False)
+    out = []
+    for i in z["ids"].tolist():
+        D = {k: z[k] for k in ("angles", "walls", "size", "map", "zones", "seed")}
+        pre = f"d{i}_"
+        for k in z.files:
+            if k.startswith(pre):
+                D[k[len(pre):]] = z[k]
+        n = len(D["t"]) if not steps else min(steps, len(D["t"]))
+        for k in list(D):
+            if k not in ("angles", "walls", "size", "map", "zones", "seed"):
+                D[k] = D[k][:n]
+        D["gps_on"] = np.isfinite(D["gps"][:, 0])
+        D["id"] = i
+        out.append(D)
+    return out
+
+
 def frames(D):
     n = len(D["t"])
     for i in range(n):
@@ -168,6 +188,11 @@ def map_metrics(D, traj, params: Params):
             continue
         last = (x, y, th, i)
         g.insert(x, y, th, L, D["angles"], mask_bodies(L, D["angles"], D["sem"][i], params))
+    return grid_metrics(D, g, params), g
+
+
+def grid_metrics(D, g, params: Params) -> dict:
+    """Murs d'une grille comparés aux vrais murs (voir l'en-tête)."""
     walls, dist, Ww, Hh = truth_fields(D)
     occ = g.L > params.lo_occ
     ix, iy = np.nonzero(occ)
@@ -193,7 +218,8 @@ def map_metrics(D, traj, params: Params):
     ecart = float(np.mean(d)) if len(d) else 0.0           # px : distance moyenne des cases murs au vrai mur
     ecart95 = float(np.percentile(d, 95)) if len(d) else 0.0
     return {"justes": float((d <= 3.0).mean()) if len(d) else 0.0, "fausses": float((d > 6.0).mean()) if len(d) else 0.0,
-            "ecart": ecart, "ecart95": ecart95, "trouves": found, "cases": int(len(d))}, g
+            "ecart": ecart, "ecart95": ecart95, "trouves": found, "cases": int(len(d)),
+            "connu": int((np.abs(g.L) > 0.5).sum())}
 
 
 def fmt_pose(pm):

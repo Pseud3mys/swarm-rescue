@@ -321,3 +321,38 @@ vus par le premier drone. Ces passages devront s'échanger aussi (§ 10 du READM
 - Le recollage des régions est global : 3 à 27 ms par calcul sur g01 selon la charge. À rendre local si la grande
   carte le demande.
 - Passages en trop et entrées de couloir manquées : inchangé, à revoir si la planification en souffre.
+
+## Étape 4c : com de l'étage carte (en cours)
+
+**Banc** (`perf/slam/multi_bench.py`) : parties à 10 drones enregistrées (`record.py --drones 10`, l'ancien agent
+pilote), rejouées hors simulateur avec la radio réelle de la partie (qui a reçu qui, à chaque pas), délai 1 pas.
+`--ids` pour 2 ou 3 drones choisis, `--watch` pour suivre ce qu'un drone sait des autres.
+
+**Codé** (`comm_map.py`, `slam.py`) : données à propriétaire et révision, résumés par vecteurs de versions, relais par
+tous, deux flux (petit d'abord, puis sous-cartes), plafond de 4 ko par paquet. Chaque sous-carte finie est publiée
+une fois (compressée, 1 cran = 0,4 log-odds), ses corrections ensuite quand elles bougent. Le receveur la garde
+compressée et la plaque dans sa carte, avec le même poids que les siennes. Pas encore : décalage par drone, poids
+selon la qualité, sémantique, zones.
+
+**10 drones, fin de partie** (murs faux = cases murs à plus de 6 px d'un vrai mur) :
+
+| Partie | Murs faux, chaque drone seul | Murs faux avec la com | Connu par drone, seul -> avec la com | Paquet moyen / max | Com, ms/pas par drone | Délai d'une sous-carte, médiane / p95 |
+|---|---|---|---|---|---|---|
+| m02 (toutes zones) | 0 à 7,2 % | 0,0 % chez tous | 14 000-67 000 -> 73 600 cases | 0,4-0,7 / 5,3 ko | 0,3 | 71 / 664 pas |
+| f01 (sans radio) | 0 à 7,7 % | 0,2 à 6,0 % (4,7 % pour la plupart) | 52 000-124 000 -> 199 000 | 0,2-1,4 / 6,9 ko | 0,1-0,3 | 408 / 1338 pas |
+| f03 (sans GPS 16 %) | 0 à 13 % | 1,4 à 5,0 % | 68 000-107 000 -> 170 000 | 0,6-1,5 / 7,3 ko | 0,3-0,5 | 152 / 626 pas |
+
+**Prison** (m02, 2 drones, le drone 0 immobile à la base, `record.py --freeze 0`) : quand l'explorateur repasse à
+portée (pas 600 et 1200), le prisonnier connaît 100 % de sa carte et 97-99 % de ses murs au même endroit ;
+entre deux passages, il reste sur ce qu'il avait (53 %) ; à la fin, l'explorateur est loin : 89 % de ses murs,
+2,5 % de murs faux (dernières sous-cartes et corrections pas reçues). Reçu : 34 sous-cartes (106 ko), 32 corrections
+(1 ko).
+
+**Ce qu'on en retient**
+- Le protocole et le plaquage sont justes (prison) ; la com coûte 0,1 à 0,5 ms/pas par drone ; 10 SLAM et leur com
+  rejoués en 50 ms/pas sur m02.
+- Quand tous les drones ont une bonne pose (m02), tous ont la même carte, sans murs plus épais.
+- Sinon (f01, f03), les sous-cartes d'un drone mal recalé entrent au même poids chez tous et salissent la carte des
+  bons : il faut le décalage par drone et un poids selon la qualité (4c.3).
+- Délais longs : surtout les rencontres (zones sans radio, drones dispersés). Une sous-carte n'est publiée qu'une
+  fois finie (30 à 60 pas après son ouverture) : les sous-cartes en cours pourraient partir à une rencontre.

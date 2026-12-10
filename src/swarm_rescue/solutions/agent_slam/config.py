@@ -65,6 +65,14 @@ class Params:
     insert_turn_deg: float = 3.0       # ... ou tourné de ça...
     insert_max_period: int = 10        # ... ou au moins tous les N pas
 
+    # ================================================================== COM (comm_map.py, slam.py ; README § 10)
+    comm_q: float = 0.4                # log-odds par cran de la sous-carte compressée (= un passage libre)
+    comm_pose_period: int = 20         # pas entre deux publications des corrections de sous-cartes
+    comm_pose_px: float = 1.0          # correction publiée si elle a bougé de plus de ça...
+    comm_pose_deg: float = 0.2         # ... ou tourné de plus de ça
+    comm_w: float = 1.0                # poids d'une sous-carte reçue (1 = comme les miennes)
+    comm_budget: int = 4000            # octets par paquet
+
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
     sm_h0: float = 4.0                 # impacts : plancher de normalisation du champ (un impact isolé pèse peu)

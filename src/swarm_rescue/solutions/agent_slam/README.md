@@ -469,11 +469,34 @@ enchères et les postes restent au-dessus et s'en servent.
 
 ### 10.2 La radio du simulateur
 
-- Portée 250 px, diffusion à tous ceux à portée, coupée dans une zone sans radio.
-- Délai : un paquet construit au pas k est lu par le voisin au pas k+2.
-- Un aller-retour (paquet, puis accusé par son résumé) prend 4 pas.
-- **Aucune limite de taille.** Le message est passé tel quel, sans copie : tout doit être figé ou copié à l'envoi.
-- La vraie limite est notre calcul : lire, décompresser, plaquer. On se fixe environ **4 ko par paquet**.
+Diagnostic complet : `docs/radio.md`. **Il n'y a pas de simulation physique de la radio.**
+
+- **Règles** : distance strictement sous 250 px ; ni l'émetteur ni le receveur dans une zone sans radio ; aucun des
+  deux détruit. Diffusion à tous ceux à portée. Les murs ne bloquent rien.
+- **Aucune limite de taille ni de débit**, aucune perte, aucun bruit (200 Mo passés en un pas).
+- **Délai** : 1 pas si le paquet est fabriqué dans `define_message_for_all`, 2 pas s'il l'est dans `control` (ancien
+  agent). **Nous le fabriquons dans `define_message_for_all` : 1 pas.** Un aller-retour (paquet, puis accusé par le
+  résumé du voisin) prend alors 2 pas.
+- **Conséquence sur l'ordre d'un pas** : les capteurs donnent les mêmes valeurs dans les deux fonctions pendant un
+  même pas. Mais ce qui est calculé dans `control` (pose filtrée, carte, route) n'est pas encore à jour au moment de
+  l'envoi. Pour gagner le pas, le calcul se fait dans `define_message_for_all` :
+  1. `define_message_for_all` : lire les capteurs, pas du SLAM, lire les paquets reçus, publier, fabriquer le paquet ;
+  2. `control` : sémantique, plan, commande, à partir de ce qui vient d'être calculé.
+
+  À câbler ainsi dans `drone.py` (étape 7) ; le banc rejoue déjà cet ordre.
+
+**Ce qu'on optimise donc** : pas la taille des paquets, mais
+- le **nombre de pas** avant qu'une donnée arrive (fabriquer au bon moment, envoyer tout de suite ce qui est neuf) ;
+- le **temps de calcul** : fabriquer le paquet, lire, décompresser, plaquer. Le « budget » du paquet (§ 10.4) est un
+  plafond de calcul chez le receveur, pas une limite radio.
+
+**Pièges** (`docs/radio.md`) :
+- un message « vide » (0, [], False) est jeté sans erreur ; un tableau numpy envoyé seul fait planter la partie :
+  toujours envoyer un objet `Packet` ;
+- le receveur obtient **le même objet** que l'émetteur, pas une copie : tout ce qui part est figé (tuples, bytes),
+  jamais modifié après l'envoi ;
+- **interdit** (triche, ou exploitation d'un défaut) : `sender.position` (vraie position de l'autre drone) et
+  `comms_in_range` (liste les voisins même en zone sans radio). On ne sait d'un voisin que ce qu'il envoie.
 
 ### 10.3 Garder ou non la carte des 9 autres
 
@@ -524,8 +547,9 @@ Priorité dans le paquet : résumé, état, intention, zones, objets, poses, sé
 Par étape (§ 12) : résumé, zones, poses, sémantique et sous-cartes à l'étape 4c ; état, intention et objets à
 l'étape 7c, quand la conduite et la détection des blessés existeront.
 
-Les 10 drones produisent ensemble environ 0,7 ko de sous-cartes par pas. Le budget de 4 ko laisse de la place pour
-rattraper un retard.
+Les 10 drones produisent ensemble environ 0,7 ko de sous-cartes par pas. Les tailles ne comptent que comme mesure du
+calcul : un plafond d'environ 4 ko par paquet (une sous-carte et demie à plaquer) étale le rattrapage d'un retard
+sur plusieurs pas au lieu de tout plaquer au même pas.
 
 Les **passages de zone** doivent circuler : ils ferment des régions. Mesuré à l'étape 4b : sans eux, un drone qui
 reçoit tous les blocs trouve 6 régions sur 8.
@@ -552,12 +576,60 @@ reçoit tous les blocs trouve 6 régions sur 8.
 - Bloc de sémantique reçu : pas de recherche de passages (mesuré : 30 ms pour 117 blocs, contre environ 100 ms à
   calculer).
 
-### 10.7 À décider ensemble
+### 10.7 La com de l'étage carte (`comm_map.py`, étape 4c)
+
+La com est rangée par étages, un fichier par étage :
+- **carte** (cet étage) : sous-cartes, leurs corrections, sémantique, zones ;
+- **position et trajet** : étape 7c ;
+- **tâches** : étape 8.
+
+Les étages du dessus pourront reprendre le même protocole (classe `Comm`).
+
+**À chaque pas, pour chaque drone :**
+1. **Publier.** Le SLAM donne ses nouvelles données :
+   - une sous-carte finie, une seule fois (compressée, avec sa correction) ;
+   - les corrections de ses sous-cartes qui ont bougé de plus de 1 px, tous les 20 pas.
+
+   Chaque donnée reçoit une révision.
+2. **Recevoir.** Pour chaque donnée d'un paquet de voisin :
+   - gardée si sa révision est plus haute que celle que j'ai ;
+   - passée au SLAM, qui plaque la sous-carte ou met à jour sa correction.
+
+   Le résumé du voisin est noté.
+3. **Envoyer.** Je compare mon résumé à celui de chaque voisin entendu depuis moins de 5 pas. Je lui envoie ce qui
+   lui manque, dans cet ordre :
+   - par révisions croissantes ;
+   - mes données d'abord, puis celles qui manquent au plus de voisins ;
+   - le flux « petit » (corrections, zones, blocs) avant le flux « carte » (sous-cartes) ;
+   - dans le plafond de 4 ko (plafond de calcul, § 10.2).
+
+   Pendant le délai d'accusé (2 pas), je continue la plage au lieu de la renvoyer.
+
+**Seul** (personne à portée, zone sans radio) : rien ne part. Tout reste en mémoire et part à la première rencontre,
+grâce aux résumés. Rien ne se perd.
+
+**Ton idée : « j'ai découvert cette partie, je dois l'envoyer »**
+- **Déjà là en partie** :
+  - par les résumés, le drone sait ce que ses voisins ont, et ne leur renvoie pas ;
+  - ses propres données passent en premier.
+- **Mieux, à faire (suite de 4c.1)** : juger la **nouveauté** d'une sous-carte quand je la publie, c'est-à-dire la
+  part de ses cases que ma carte ne connaissait pas encore (ni par moi, ni par les autres).
+  - **Neuve** : flux prioritaire.
+  - **Redite** (pièce déjà vue par un autre) : envoyée s'il reste de la place. Elle sert quand même (murs plus sûrs),
+    mais pas en urgence.
+- **Le drone sait aussi s'il est seul à connaître une partie** : une sous-carte neuve qu'aucun voisin n'a encore dans
+  son résumé. Ça intéresse l'étage du dessus (revenir vers les autres avant d'aller plus loin, comme pour les entrées
+  de zone sans radio), pas celui-ci. L'étage carte donnera cette liste.
+
+**Codé** : protocole, sous-cartes et corrections, plaquage chez le receveur, banc `perf/slam/multi_bench.py`.
+**Pas encore** : nouveauté, sémantique et zones (4c.4), décalage par drone (4c.3).
+
+### 10.8 À décider ensemble
 
 Les règles de coordination sont des choix d'ensemble. À valider avant de les coder :
 - la règle de passage des passages étroits (§ 9.2) ;
 - la priorité des porteurs ;
-- le budget du paquet.
+- le plafond de calcul par paquet.
 
 ---
 
@@ -617,6 +689,10 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 entre drones, avant de passer au suivant. Ainsi la com est écrite pour des données qui ne bougent plus, et chaque
 mécanisme est testé à plusieurs avant qu'on empile le suivant dessus.
 
+**Un drone pour développer, plusieurs pour la com.** Les mécanismes (étapes 5, 6, 7) se développent et se mesurent
+sur un drone seul. Les étapes « c » se testent d'abord à 2 ou 3 drones choisis (conditions contrôlées, `--ids` du
+banc), puis à 10.
+
 | # | Étape | Passe si | État |
 |---|---|---|---|
 | 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus | **fait** (2026-12-10) |
@@ -626,12 +702,12 @@ mécanisme est testé à plusieurs avant qu'on empile le suivant dessus.
 | 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
 | 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **fait** : portes, entrées de couloir, bouts de mur (fins de pièce), entrées de zone ; largeurs à 3-6 px |
 | 4b | Sémantique par blocs, partage | coût peu dépendant de la taille de carte ; bloc reçu non recalculé | **fait** : grande carte 3,8 -> 1,3-2,6 ms/pas, 1 % des blocs refaits par calcul ; bloc reçu posé sans recalcul, mêmes identifiants. Passages en trop : pas traité |
-| 4c | **Com de bas niveau : carte, sémantique, zones** (§ 10) | murs pas plus épais ni plus faux à 10 drones qu'à 1 ; mêmes passages et identifiants chez tous ; paquet sous 4 ko ; coût dans le budget | **en cours** |
+| 4c | **Com de l'étage carte : carte, sémantique, zones** (§ 10, `comm_map.py`) | murs pas plus épais ni plus faux à 10 drones qu'à 1 ; mêmes passages et identifiants chez tous ; donnée reçue en peu de pas ; coût de calcul dans le budget | **en cours** |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 5c | Com de la passe 1 : passages fermés ou bouchés, vus par un drone, connus de tous | un passage bouché n'est essayé qu'une fois par l'essaim | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité (un drone) | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
-| 7c | **Com position et trajet, circulation** (§ 9.2, § 10.4) : état à chaque pas, intention (suite des passages avec heures), voies, passages « un » réservés, places d'attente, file | zéro contact entre drones dans les passages étroits ; pas d'attente inutile | à faire, règles à valider (§ 10.7) |
+| 7c | **Com position et trajet, circulation** (§ 9.2, § 10.4) : état à chaque pas, intention (suite des passages avec heures), voies, passages « un » réservés, places d'attente, file | zéro contact entre drones dans les passages étroits ; pas d'attente inutile | à faire, règles à valider (§ 10.8) |
 | 8 | Agent complet à 10 drones, répartition des tâches branchée sur les nouvelles données, comparé à l'ancien | meilleur que l'ancien à 10 | à faire |
 
 ### Étape 4c en détail
@@ -639,7 +715,7 @@ mécanisme est testé à plusieurs avant qu'on empile le suivant dessus.
 | # | Quoi | Mesure |
 |---|---|---|
 | 4c.0 | **Banc à 10 drones** : partie où l'ancien agent pilote les 10 drones ; on garde les capteurs de chacun, les vraies poses, et qui entend qui à chaque pas. Rejeu hors simulateur avec une radio simulée (portée 250 px, délai 2 pas, zones sans radio). | enregistrements m02 et f01 (zone sans radio), f03 (sans GPS) |
-| 4c.1 | **Protocole** : paquet par pas ; données à propriétaire et révision ; résumé par vecteurs de versions ; relais par tous ; flux par priorité ; budget par paquet ; données figées à l'envoi. Repris de `swarm/comms.py`, allégé. | octets par paquet, délai de propagation |
+| 4c.1 | **Protocole** : paquet par pas ; données à propriétaire et révision ; résumé par vecteurs de versions ; relais par tous ; flux par priorité ; budget par paquet ; données figées à l'envoi. Repris de `swarm/comms.py`, allégé. Puis nouveauté des sous-cartes (neuve d'abord, § 10.7). | octets par paquet, délai de propagation |
 | 4c.2 | **Sous-cartes** : compression 4 bits, envoi des finies, corrections de poses d'ancre ; chez le receveur, plaquées dans la carte unique, gardées compressées. | murs justes / faux et épaisseur, 10 drones contre 1 |
 | 4c.3 | **Décalage par drone** : recalage croisé entre sous-cartes qui se recouvrent ; poids de la sous-carte reçue selon l'incertitude. | écart des mêmes murs vus par deux drones, sans GPS |
 | 4c.4 | **Sémantique et zones** : blocs avec leur nombre de cases connues (le plus renseigné gagne) ; entrées de zone en données à propriétaire. | mêmes passages, identifiants et régions chez tous |

@@ -1,9 +1,12 @@
-"""Enregistre une partie d'UN drone (l'ancien agent pilote) pour le banc de rejeu de agent_slam.
+"""Enregistre une partie (l'ancien agent pilote) pour le banc de rejeu de agent_slam.
 
     python perf/slam/record.py --map MapFinal_2025_26_02 --steps 2000 --out debug_export/slam/f02.npz
     python perf/slam/record.py --map MapMedium02 --zones NO_GPS_ZONE --kick 150 --out debug_export/slam/m02_kick.npz
 
-Les 9 autres drones sont retirés de la carte au départ. À chaque pas, on garde ce que le drone reçoit (lidar, odomètre,
+Par défaut un drone seul : les 9 autres sont retirés de la carte au départ. --drones N en garde N (banc de la com,
+étape 4c) : chaque drone a ses données sous le préfixe `d<k>_`, plus `heard` (masque des drones dont il a reçu un
+message à ce pas) ; `load_multi` (replay.py) les relit. --freeze K : le drone K ne bouge pas (banc « prison » :
+il ne voit le monde que par la com). À chaque pas, on garde ce que le drone reçoit (lidar, odomètre,
 GPS, boussole, sémantique), la commande qu'il envoie, la vraie pose, la santé, le portage et la pose estimée par
 l'ancien agent (référence « en vrai »). Le GPS et la boussole valent NaN quand ils sont coupés.
 
@@ -35,6 +38,8 @@ def main():
     ap.add_argument("--kick", type=int, default=0)
     ap.add_argument("--kick-v", type=float, default=5.0)
     ap.add_argument("--kick-deg", type=float, default=15.0)
+    ap.add_argument("--drones", type=int, default=1)
+    ap.add_argument("--freeze", type=int, nargs="*", default=[], help="drones immobiles (prison) : capteurs gardés")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -50,14 +55,21 @@ def main():
     pyglet.options.dpi_scaling = "real"                   # APRÈS l'import d'arcade (sinon fenêtre 0 px, Windows)
 
     rng = np.random.default_rng(a.seed + 1000)
-    K = {"t": [], "true": [], "gps": [], "compass": [], "odom": [], "lidar": [], "sem": [], "cmd": [], "carry": [],
-         "health": [], "comm": [], "old": [], "old_cov": [], "kick": []}
+    keys = ("t", "true", "gps", "compass", "odom", "lidar", "sem", "cmd", "carry", "health", "comm", "old", "old_cov",
+            "kick", "heard")
+    KK = {}                                                # identifiant du drone -> ses listes
     angles_box = {}
     kind_code = {"wounded": 1, "rescue": 2, "drone": 3}
 
     class Rec(SwarmDrone):
         def control(self):
+            K = KK.setdefault(int(self.identifier), {k: [] for k in keys})
             t = self._t
+            m = 0
+            for snd, msg in self.communicator.received_messages:
+                if msg is not None:
+                    m |= 1 << int(snd.agent.identifier)
+            K["heard"].append(m)
             K["t"].append(t)
             K["true"].append((*self.true_position(), self.true_angle()))
             g = self.measured_gps_position()
@@ -78,6 +90,8 @@ def main():
             K["health"].append(float(self.drone_health))
             K["comm"].append(not self.communicator_is_disabled())
             cmd = super().control()
+            if int(self.identifier) in a.freeze:                   # prison : il ne bouge pas, il voit par la com
+                cmd = {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
             K["cmd"].append((cmd["forward"], cmd["lateral"], cmd["rotation"], cmd["grasper"]))
             b = self._brain
             if b is not None and b.ekf.initialized:
@@ -101,7 +115,7 @@ def main():
     the_map = find_map(a.map)(drone_type=Rec, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
     the_map._max_timestep_limit = a.steps
     pg = the_map.playground
-    for d in list(the_map.drones)[1:]:
+    for d in list(the_map.drones)[a.drones:]:
         pg.remove(d, definitive=True)
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     t0 = time.time()
@@ -110,9 +124,16 @@ def main():
     img = the_map.explored_map._map_playground
     img = img[..., 0] if img.ndim == 3 else img
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    out = {k: np.array(v) for k, v in K.items()}
+    ids = sorted(KK)
+    if a.drones == 1:
+        out = {k: np.array(v) for k, v in KK[ids[0]].items()}
+        extra = out
+    else:
+        extra = {f"d{i}_{k}": np.array(v) for i in ids for k, v in KK[i].items()}
+        extra["ids"] = np.array(ids)
+        out = {k: np.array(v) for k, v in KK[ids[0]].items()}          # résumé affiché : premier drone
     np.savez_compressed(a.out, angles=angles_box.get("a"), walls=(img < 128), size=np.array(the_map._size_area),
-                        map=a.map, zones=" ".join(a.zones), seed=a.seed, **out)
+                        map=a.map, zones=" ".join(a.zones), seed=a.seed, **extra)
     T = out["true"]
     O = out["old"]
     ok = np.isfinite(O[:, 0])
@@ -121,6 +142,11 @@ def main():
           f"portant {out['carry'].mean() * 100:.0f} % ; chocs provoqués {int(out['kick'].sum())} ; "
           f"santé {out['health'][0]:.0f} -> {out['health'][-1]:.0f} ; ancien agent erreur p50 {np.median(err):.1f} "
           f"p95 {np.percentile(err, 95):.1f} px")
+    if a.drones > 1:
+        for i in ids:
+            h = np.array(KK[i]["heard"])
+            print(f"   drone {i} : {len(h)} pas, entend en moyenne {np.mean([bin(int(x)).count('1') for x in h]):.1f} "
+                  f"drones, radio coupée {100 * (1 - np.mean(KK[i]['comm'])):.0f} %, santé {KK[i]['health'][-1]:.0f}")
 
 
 if __name__ == "__main__":
