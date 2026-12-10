@@ -162,8 +162,8 @@ Statut de la preuve entre crochets. Détail dans le document cité.
 5. **Fin de partie longue sur F01** [une partie, sans effet sur le score] : 2300 pas entre le dernier sauvetage et
    l'arrêt (série e9db78b, § 7.4).
 6. **Autres graines sur toutes les cartes** et temps de calcul mesurés sans parallélisme (série e9db78b, § 7.5).
-7. **Grande carte** (idée, pas commencée) : une carte plus grande, jouable par l'agent et le modèle
-   (`perf/modele/ETAT.md`, « Grande carte »).
+7. **Grande carte** (dessinée le 10/12, jouée par le modèle seulement, pas par l'agent) : `MapGrande01`, 3400 x 2200, trois grandes zones à un
+   seul passage chacune ; pour observer la répartition de l'essaim (`perf/modele/ETAT.md`, « Grande carte »).
 8. Zones : intention annoncée avant d'entrer dans une zone sans radio, épave attribuée à un drone vivant (`ZONES.md`, « À faire »).
 9. **Le monde change après avoir été vu : blessés mobiles et portes** [blessés : observé ; portes : lu dans le code].
    Un seul problème sous deux formes, à traiter par une solution commune : l'agent garde comme vrai ce qu'il a vu une

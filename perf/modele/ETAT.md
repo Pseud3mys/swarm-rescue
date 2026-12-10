@@ -87,11 +87,19 @@ Par ordre de points en jeu. Tout changement de comportement du vrai agent se dé
 5. ~~Fin de partie : regrouper les cartes~~ : abandonné, le partage parfait des cartes ne gagne rien une fois les
    petites frontières corrigées.
 
-### Grande carte (prévue, pas commencée)
-Idée : une carte plus grande que les finales, jouable par l'agent et par le modèle, pour voir si les écarts
-entre versions grandissent quand la recherche dure plus. Le modèle lit les cartes du jeu (`perf/reference.py`,
-`bench.find_map` + `GuiSR`) : une carte ajoutée au jeu marche dans les deux sans autre travail. À faire avant de la
-dessiner : choisir taille, nombre de blessés, zones, limite de pas (0,2 s par pas en temps réel, `perf/COMPETITION.md`).
+### Grande carte (dessinée le 2026-12-10, jouée par le modèle seulement)
+`MapGrande01` (`src/swarm_rescue/maps/map_grande_01.py`) : 3400 x 2200 px, 10 drones, 31 blessés, 15 000 pas. Trois
+grandes zones (nord : halls ; sud : 16 pièces dont une rangée en enfilade ; est : au bout d'un couloir de 1600 px),
+chacune reliée à la base par un seul passage. Zones spéciales en option. But : voir si l'essaim finit une zone avant
+la suivante, ramène en explorant, se sépare en groupes. Vérifié par `reference.Arena` : tous les blessés atteignables,
+chemin au centre 281 à 4641 px (moyenne 2223). `perf/reference.py MapGrande01` est trop lent tel quel (plus de 5 min).
+Images : `map_data/screenshots/MapGrande01.png` (toutes zones) et `MapGrande01_sans_zones.png`.
+Sans zones, graine 0 : modèle oracle, dernier sauvé au pas 5075 (score estimé 96,62) ; V9mf radio 250, dernier 7370
+(95,09), 97 % exploré au pas 5205, 49 blessés déposés en route par le relais topologique. Le modèle garde les blessés
+mobiles à leur départ. Journaux (format record_debug) et vidéos : `debug_export/grande_2026-12-10/` ; journal du modèle
+oracle : `perf/modele_essaim.py transport <carte> --log <fichier>`.
+Vidéos du modèle (`dessin.blesses`) : blessé à sa vraie place (déposes comprises), jaune = su de 2 drones ou plus,
+orange = d'un seul, gris = de personne ; pâle = cru là où il n'est plus ; chiffre = plusieurs blessés au même endroit.
 
 ### Commandes utiles
 - `python perf/tableau_points.py [--versions V6 V8] [--drones 6] [--var V8:poche=1]` : points officiels par poste

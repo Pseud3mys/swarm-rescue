@@ -5,6 +5,7 @@ Arena : vrais murs, vrais chemins, lidar 300 px, sémantique 130 px, trajectoire
     python perf/modele_essaim.py cherche --n 60 [--test cartes...]     # cherche UN réglage commun, vérifié sur d'autres cartes
     python perf/modele_essaim.py video MapFinal_2025_26_02 [--regle "postes + profondeur"] [--out x.mp4]     # vidéo, couleurs du debug
     python perf/modele_essaim.py transport MapFinal_2025_26_02     # vidéo du transport seul (tout connu au départ)
+    python perf/modele_essaim.py transport MapFinal_2025_26_02 --log x.json     # son journal (format record_debug), sans vidéo
 (« Carte+zones » : zone mortelle inconnue au départ ; le premier drone qui y entre meurt, et dès lors tout l'essaim la connaît
  et la contourne (aucune vérification). Les zones sans radio et sans GPS n'existent pas dans ce modèle.
  --regle : un nom de RULES ou un .json)
@@ -403,8 +404,9 @@ def search(ex, n, seeds, seed=0):
     return best
 
 
-def play_transport(ar, v=SPEED["mesuree"], rec=None):
-    """Modèle A joué dans le temps : tous les blessés et toute la carte connus au pas 0, chaque drone suit sa liste."""
+def play_transport(ar, v=SPEED["mesuree"], rec=None, log=None):
+    """Modèle A joué dans le temps : tous les blessés et toute la carte connus au pas 0, chaque drone suit sa liste.
+    `log` : Logger (journal au format de perf/record_debug.py), blessés connus = ceux pas encore pris."""
     load = R.transport(ar, v)[3]
     W = [c for _, c, _ in ar.wounded]
     pos, st, acc, busy, trav = list(ar.starts), ["IDLE"] * ND, [0.0] * ND, [0] * ND, [0.0] * ND
@@ -420,6 +422,8 @@ def play_transport(ar, v=SPEED["mesuree"], rec=None):
             rec.append(dict(t=t, pos=list(pos), kind=list(st), tgt=tgt, A=np.zeros((ND, ND), bool), world=full, own=none,
                             path=[path(ar, pos[i], st[i], tgt[i]) for i in range(ND)], found=set(range(len(W))),
                             taken=set(taken), saved=len(saved)))
+        if log is not None:
+            log.step(t, pos, st, tgt, [W[k] for k in range(len(W)) if k not in taken], 1.0)
         for i in range(ND):
             if busy[i] > t:
                 continue
@@ -444,10 +448,23 @@ def main():
     ap.add_argument("--regle", nargs="*", default=None)
     ap.add_argument("--speed", choices=list(SPEED), default="mesuree", help="vidéo seulement")
     ap.add_argument("--out")
+    ap.add_argument("--log", help="transport : journal au format de perf/record_debug.py, sans vidéo")
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
     os.chdir(ROOT)
     load = lambda r: (r, RULES[r]) if r in RULES else (os.path.splitext(os.path.basename(r))[0], json.load(open(r))["p"])
+    if a.cmd == "transport" and a.log:
+        ar = arena(a.maps[0])
+        lg = Logger(ar, f"oracle {a.maps[0]}")
+        r = play_transport(ar, SPEED[a.speed], log=lg)
+        sv = list(r["saved"].values())
+        res = lg.finish(r["end"], sv, len(ar.wounded) + len(ar.lost), 1.0, 0, score(ar, r["saved"], 1.0, 0, max(sv)))
+        os.makedirs(os.path.dirname(os.path.abspath(a.log)), exist_ok=True)
+        with open(a.log, "w") as h:
+            json.dump(res, h)
+        print(f"écrit {a.log} : sauvés {marks(res['summary']['rescues'])}, dernier {max(sv)}, "
+              f"moyen {np.mean(sv):.0f}, score {res['summary']['score']}")
+        return
     if a.cmd in ("video", "transport"):
         ar, rec, v = arena(a.maps[0]), [], SPEED[a.speed]
         if a.cmd == "transport":
