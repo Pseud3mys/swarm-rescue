@@ -34,7 +34,8 @@ def _single_peak(s: float, k: int) -> float:
 
 
 class Field:
-    """Champs lissés d'une grille, recalculés quand la grille a changé (au plus tous les `period` insertions)."""
+    """Champs lissés d'une grille, recalculés quand la grille a changé (au plus tous les `period` insertions), chaque
+    niveau seulement quand on le demande (le grossier ne sert qu'aux cas incertains et à la recherche)."""
 
     def __init__(self, params: Params, period: int = 3):
         self.p = params
@@ -48,31 +49,51 @@ class Field:
         if self.levels is None or g.version - self.version >= self.period:
             self.version = g.version
             self.origin, self.res = g.origin.copy(), g.res
-            self.levels = []
-            for s in (2.0 * self.p.sm_blur_cells, self.p.sm_blur_cells):
-                k = int(2 * math.ceil(3 * s) + 1)
-                B = cv2.GaussianBlur(g.hits, (k, k), s, borderType=cv2.BORDER_CONSTANT)
-                # nombre d'impacts lissé, rapporté au maximum local (fenêtre ~ 4 sigma) : chaque mur culmine à 1 en son
-                # centre, quel que soit le nombre de passages ; un impact isolé reste faible (plancher h0 impacts).
-                # Les log-odds saturent sur ~3 cases (bruit lidar 2,5 px) : un champ tiré d'eux est plat (mesuré).
-                w = int(2 * math.ceil(2 * s) + 1)
-                Mx = cv2.dilate(B, np.ones((w, w), np.uint8))
-                M = (B / np.maximum(Mx, self.p.sm_h0 * _single_peak(s, k))).astype(np.float32)
-                gx, gy = np.gradient(M)                    # par case
-                self.levels.append(np.ascontiguousarray(np.stack((M, gx, gy), -1).astype(np.float32)))
+            self.levels = _Levels(g.hits, self.p)
         return self.levels
+
+
+class _Levels:
+    """levels[0] : grossier (lissage 2 x sm_blur_cells), levels[1] : fin ; tableaux (W, H, 3) = (M, gx, gy)."""
+
+    def __init__(self, hits, p: Params):
+        self.hits, self.p = hits, p
+        self._c = [None, None]
+
+    def __getitem__(self, lvl):
+        if self._c[lvl] is None:
+            self._c[lvl] = _build(self.hits, (2.0 if lvl == 0 else 1.0) * self.p.sm_blur_cells, self.p)
+        return self._c[lvl]
+
+
+def _build(hits, s, p: Params):
+    k = int(2 * math.ceil(3 * s) + 1)
+    B = cv2.GaussianBlur(hits, (k, k), s, borderType=cv2.BORDER_CONSTANT)
+    # nombre d'impacts lissé, rapporté au maximum local (fenêtre ~ 4 sigma) : chaque mur culmine à 1 en son centre, quel
+    # que soit le nombre de passages ; un impact isolé reste faible (plancher h0 impacts). Les log-odds saturent sur
+    # ~3 cases (bruit lidar 2,5 px) : un champ tiré d'eux est plat (mesuré).
+    w = int(2 * math.ceil(2 * s) + 1)
+    Mx = cv2.dilate(B, np.ones((w, w), np.uint8))
+    F = np.zeros(hits.shape + (3,), np.float32)
+    M = F[..., 0]
+    np.divide(B, np.maximum(Mx, p.sm_h0 * _single_peak(s, k)), out=M)
+    F[1:-1, :, 1] = 0.5 * (M[2:] - M[:-2])                  # gradients par case (différences centrées)
+    F[:, 1:-1, 2] = 0.5 * (M[:, 2:] - M[:, :-2])
+    return F
 
 
 def _sample(F, origin, res, q):
     """Interpolation bilinéaire du champ F (W, H, 3) = (M, gx, gy) aux points monde q (n, 2). Gradients par px."""
     u = (q[:, 0] - origin[0]) / res - 0.5
     v = (q[:, 1] - origin[1]) / res - 0.5
-    i0 = np.minimum(np.maximum(u.astype(np.intp), 0), F.shape[0] - 2)      # u > -1 : troncature = plancher
-    j0 = np.minimum(np.maximum(v.astype(np.intp), 0), F.shape[1] - 2)
+    W, H = F.shape[0], F.shape[1]
+    i0 = np.minimum(np.maximum(u.astype(np.intp), 0), W - 2)      # u > -1 : troncature = plancher
+    j0 = np.minimum(np.maximum(v.astype(np.intp), 0), H - 2)
     a = np.minimum(np.maximum(u - i0, 0.0), 1.0)[:, None]
     b = np.minimum(np.maximum(v - j0, 0.0), 1.0)[:, None]
-    out = ((1 - a) * (1 - b) * F[i0, j0] + a * (1 - b) * F[i0 + 1, j0]
-           + (1 - a) * b * F[i0, j0 + 1] + a * b * F[i0 + 1, j0 + 1])
+    Ff = F.reshape(-1, 3)
+    k = i0 * H + j0
+    out = ((1 - a) * ((1 - b) * Ff[k] + b * Ff[k + 1]) + a * ((1 - b) * Ff[k + H] + b * Ff[k + H + 1]))
     return out[:, 0], out[:, 1] / res, out[:, 2] / res
 
 

@@ -61,16 +61,18 @@ class Params:
     # ================================================================== SOUS-CARTES (submap.py)
     submap_scans: int = 60             # scans insérés dans une sous-carte avant qu'elle soit finie
     submap_half: float = 450.0         # px : demi-côté de la grille d'une sous-carte
-    insert_move_px: float = 4.0        # on insère un scan si le drone a bougé de ça...
-    insert_turn_deg: float = 2.0       # ... ou tourné de ça...
+    insert_move_px: float = 8.0        # on insère un scan si le drone a bougé de ça...
+    insert_turn_deg: float = 3.0       # ... ou tourné de ça...
     insert_max_period: int = 10        # ... ou au moins tous les N pas
 
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
     sm_h0: float = 4.0                 # impacts : plancher de normalisation du champ (un impact isolé pèse peu)
-    sm_iters: int = 6                  # Gauss-Newton, niveau fin
+    sm_iters: int = 4                  # Gauss-Newton, niveau fin
     sm_iters_coarse: int = 4           # niveau grossier
-    sm_max_points: int = 120           # impacts utilisés au plus                  # Gauss-Newton
+    sm_max_points: int = 100           # impacts utilisés au plus
+    sm_coarse_sig: float = 3.0         # px : au-delà (ou après un échec), Gauss-Newton commence au niveau grossier
+    sm_coarse_sig_th: float = math.radians(1.5)
     sm_min_points: int = 25
     sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
     sm_prior_xy: float = 6.0           # px : poids de la pose prévue dans le recalage (écart-type)
@@ -78,7 +80,9 @@ class Params:
     sm_floor_xy: float = 0.8           # px : plancher de l'écart-type renvoyé
     sm_floor_th: float = math.radians(0.25)
     sm_n_eff: float = 20.0             # points indépendants équivalents (impacts voisins corrélés)
-    sm_skip_period: int = 1            # recalage tous les N pas
+    sm_skip_period: int = 2            # recalage tous les N pas quand le suivi est sûr (à chaque pas en portant,
+                                       # après un choc ou un échec : le modèle de rotation ne tient plus le cap)
+    sm_skip_sig_th: float = math.radians(0.8)
     # recherche par grille (après un choc ou un recalage raté)
     csm_xy: float = 18.0               # px : demi-fenêtre en position
     csm_th: float = math.radians(10.0) # demi-fenêtre en angle
@@ -87,8 +91,12 @@ class Params:
 
     # ================================================================== GRAPHE (posegraph.py, slam.py)
     use_graph: bool = True             # False : étape 1 (GPS et boussole dans le filtre, pas de graphe)
+    global_insert: bool = False        # carte globale tenue à chaque scan (sinon : render_map à la demande)
     node_period: int = 10              # pas entre deux nœuds
     opt_period: int = 20               # pas entre deux optimisations (et après chaque fermeture de boucle)
+    opt_window: int = 40               # nœuds libres d'une optimisation de routine (les plus anciens sont fixés)
+    opt_full_period: int = 400         # pas entre deux optimisations complètes...
+    loop_full_m2: float = 25.0         # ... ou fermeture qui contredit le graphe (Mahalanobis²) : complète
     gps_meas_sigma_graph: float = 1.0  # px : bruit blanc résiduel du GPS (le gros est dans le biais)
     compass_meas_sigma_graph: float = math.radians(0.5)
     seq_sig_xy: float = 0.5            # px : lien entre nœuds successifs, base...

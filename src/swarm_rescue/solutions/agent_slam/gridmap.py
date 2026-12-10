@@ -72,14 +72,16 @@ class Grid:
         sub = self.L[lo[0]:hi[0], lo[1]:hi[1]]
         sub[patch > 0] += p.lo_free * w
         if hit.any():
-            hc = np.floor(self.to_cell_f(np.stack((x + r[hit] * c[hit], y + r[hit] * s[hit]), 1))).astype(int)
-            inside = (hc[:, 0] >= 0) & (hc[:, 1] >= 0) & (hc[:, 0] < self.L.shape[0]) & (hc[:, 1] < self.L.shape[1])
-            hc = np.unique(hc[inside], axis=0)
-            self.L[hc[:, 0], hc[:, 1]] += p.lo_hit * w
-            self.hits[hc[:, 0], hc[:, 1]] += w
+            hc = np.floor(self.to_cell_f(np.stack((x + r[hit] * c[hit], y + r[hit] * s[hit]), 1))).astype(np.intp)
+            Wd, Hd = self.L.shape
+            inside = (hc[:, 0] >= 0) & (hc[:, 1] >= 0) & (hc[:, 0] < Wd) & (hc[:, 1] < Hd)
+            k = hc[inside, 0] * Hd + hc[inside, 1]
+            Lf, Hf = self.L.reshape(-1), self.hits.reshape(-1)
+            Lf[k] += p.lo_hit * w           # index répétés : ajoutés une seule fois (un impact par case et par scan)
+            Hf[k] += w
         np.clip(sub, p.lo_min, p.lo_max, out=sub)
         if hit.any():
-            self.L[hc[:, 0], hc[:, 1]] = np.clip(self.L[hc[:, 0], hc[:, 1]], p.lo_min, p.lo_max)
+            Lf[k] = np.minimum(np.maximum(Lf[k], p.lo_min), p.lo_max)
         self.version += 1
 
 

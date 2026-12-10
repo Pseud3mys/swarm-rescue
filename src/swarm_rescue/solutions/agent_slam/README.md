@@ -1,7 +1,7 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
 Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 2** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
-fermetures de boucle) ; résultats et bilans dans `perf/slam/RESULTATS.md`. Prochaine tâche : le temps de calcul. L'ancien agent (`solutions/swarm/`) reste intact et
+fermetures de boucle) ; et 2b (temps de calcul) ; résultats et bilans dans `perf/slam/RESULTATS.md`. En cours : étape 3. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
 Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).
@@ -177,8 +177,11 @@ seulement si le score est net et la géométrie non ambiguë.
 
 ### 5.6 Cas difficiles
 
-- **Drone perdu** (score de recalage effondré plusieurs scans de suite) : incertitude agrandie, recherche sur les
-  sous-cartes proches.
+- **Pas de relocalisation globale** : le drone part toujours de la base avec le GPS et sa pose est suivie en continu, il
+  n'est jamais « perdu » n'importe où. Le vrai risque est un **faux recalage après un choc** (tourné et poussé par un
+  autre drone, en zone sans GPS) : le recalage local se cale sur le mauvais mur. Parade : recherche par grille bornée
+  par l'incertitude connue, et contrôle de cohérence (un recalage qui contredit l'odomètre et les recalages suivants
+  est retiré).
 - **Corps qui bougent** : drones et blessés masqués dans les scans (repris de l'ancien).
 - **Murs qui disparaissent** : une case vue libre récemment l'emporte sur une sous-carte ancienne.
 - **Option directions de murs** : si la carte a deux directions de murs nettes, comparer celles du scan donne un cap
@@ -405,19 +408,21 @@ Référence : l'ancien estimateur rejoué sur les mêmes enregistrements.
 
 ## 12. Étapes
 
-Chaque étape a un critère de passage mesuré sur le banc.
+Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan de chaque étape faite :
+`perf/slam/RESULTATS.md`. Ordre de travail : d'abord une version qui marche, ensuite l'optimiser.
 
-| # | Étape | Passe si |
-|---|---|---|
-| 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus |
-| 1 | Prévision + recalage scan -> sous-carte en 3 px, sans boucle | erreurs plus basses que l'ancien, coût tenu |
-| 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages |
-| 3 | Robustesse : chocs, drone perdu, portage, murs qui disparaissent | pose retrouvée après choc |
-| 4 | Carte sémantique | portes justes et identifiants stables |
-| 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte |
-| 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien |
-| 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul |
-| 8 | Plusieurs drones (§ 10) | à définir |
+| # | Étape | Passe si | État |
+|---|---|---|---|
+| 0 | Banc de rejeu et mesure de l'ancien estimateur | chiffres de référence obtenus | **fait** (2026-12-10) |
+| 1 | Prévision + recalage scan -> sous-carte en 3 px, sans boucle | erreurs plus basses que l'ancien | **fait** : cap meilleur, position moins bonne avec GPS (réglé par l'étape 2) |
+| 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages | **fait** : meilleur que l'ancien partout |
+| 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) |
+| 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | en cours |
+| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | à faire |
+| 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
+| 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
+| 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
+| 8 | Plusieurs drones (§ 10) | à définir | à faire |
 
 ---
 

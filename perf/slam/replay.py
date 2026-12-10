@@ -100,7 +100,9 @@ def run_new(D, params=None):
     for f in frames(D):
         q = s.step(f)
         out.append((np.nan,) * 3 if q is None else (q.x, q.y, q.theta))
-    return np.array(out), np.array(s.timing), dict(s.stats, submaps=len(s.submaps.all), slam=s)
+    n = max(len(out), 1)
+    tsec = {k: round(v / n, 2) for k, v in s.tsec.items()}
+    return np.array(out), np.array(s.timing), dict(s.stats, submaps=len(s.submaps.all), ms=tsec, slam=s)
 
 
 def final_trajectory(est, extra):

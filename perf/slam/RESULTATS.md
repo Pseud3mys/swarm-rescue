@@ -153,3 +153,48 @@ Fermetures de boucle : 52 à 68 acceptées par partie de 2000 pas (sur 82 à 88 
 - **Temps** : 11 à 29 ms/pas mesurés avec deux bancs en parallèle, hors budget (environ 5 ms visés). Postes : recalage
   (environ la moitié), insertion des scans (3 grilles par scan), champs de recalage, graphe. L'optimisation est la
   prochaine tâche, avant l'étape 3 (README, « d'abord marcher, ensuite optimiser »).
+
+## Étape 2b : temps de calcul (2026-12-10)
+
+**Mesure** : minutage par poste dans `Slam.step` (prévision, recalage, insertion, graphe, boucle), affiché par
+`replay.py`. Avant : 15 ms/pas sur 800 pas de f02, dont 8,6 pour le recalage.
+
+**Fait** (aucun changement de méthode)
+- Recalage : Gauss-Newton au seul niveau fin quand le suivi est sûr (le grossier sert si σ > 3 px ou 1,5°, ou après un
+  échec) ; 4 itérations ; au plus 100 impacts ; lecture du champ par index plat ; champs calculés à la demande, niveau
+  par niveau, gradients par différences centrées.
+- Recalage **un pas sur deux** quand le suivi est sûr. À chaque pas en portant, après un choc ou un échec : le modèle
+  de rotation ne tient plus le cap.
+- Insertion : plus de `np.unique` (un index répété n'est ajouté qu'une fois) ; un scan inséré tous les 8 px ou 3°
+  (contre 4 px ou 2°) ; plus de troisième insertion dans une carte globale, assemblée à la demande depuis les
+  sous-cartes.
+- Graphe : 2 itérations en routine, 4 après une fermeture.
+- **Graphe à fenêtre** : en routine, seuls les 40 derniers nœuds bougent ; les anciens sont fixés, mais leurs liens
+  avec la fenêtre comptent (une fermeture sur un vieux nœud recale le présent sur la vieille carte). Optimisation
+  complète tous les 400 pas, ou quand une fermeture contredit nettement le graphe. Le coût ne grandit plus avec la
+  durée de la partie : sur f02 (2000 pas), graphe 2,05 -> 1,13 ms/pas, total 6,9 -> 5,4 ms/pas, précision inchangée.
+
+**Résultats** (parties complètes, avant le graphe à fenêtre ; zones réelles ; trajectoire finale)
+
+| Partie | ms/pas | Position p50 / p95 / max | Cap p50 / p95 | Ancien agent p95 / cap p95 | Murs justes / faux | Écart des murs au vrai mur, moyen / p95 |
+|---|---|---|---|---|---|---|
+| i01 | 4,0 | 1,4 / 10,7 / 12,3 | 0,54 / 1,26 | 14,3 / 3,98 | 73 % / 11,1 % | 1,8 / 8,0 px (ancien 1,4 / 10,0) |
+| m02 | 5,8 | 2,4 / 6,0 / 7,9 | 0,44 / 1,31 | 12,1 / 4,03 | 94 % / 0,9 % | 0,7 / 4,0 (ancien 1,1 / 6,0) |
+| m02k | 6,6 | 3,1 / 9,9 / 11,6 | 0,50 / 1,59 | 16,5 / 4,68 | 85 % / 7,5 % | 1,2 / 7,0 (ancien 1,2 / 7,0) |
+| f01 | 6,1 | 2,6 / 4,5 / 5,9 | 0,39 / 1,20 | 14,3 / 5,40 | 95 % / 0,0 % | 0,5 / 3,6 (ancien 0,9 / 4,0) |
+| f02 | 6,9 | 2,2 / 5,7 / 7,3 | 0,36 / 1,07 | 8,8 / 4,63 | 94 % / 0,6 % | 0,6 / 4,0 (ancien 0,5 / 3,0) |
+| f03 | 7,7 | 1,9 / 6,5 / 9,3 | 0,48 / 1,39 | 10,5 / 4,62 | 96 % / 1,3 % | 0,6 / 3,0 (ancien 1,1 / 6,0) |
+| g01 (grande carte) | 6,7 | 3,5 / 6,5 / 9,1 | 0,56 / 1,63 | 10,9 / 4,92 | 93 % / 1,3 % | 0,9 / 5,0 (ancien 1,0 / 5,0) |
+
+Répartition typique (f02) : prévision 0,8, recalage 2,4, insertion 1,0, graphe 2,0 (1,1 avec fenêtre), boucle
+0,6 ms/pas. Pics : 40 à 190 ms lors d'une optimisation complète ou d'une recherche ; à étaler entre drones quand ils
+seront dix.
+
+GPS et boussole coupés après 20 pas : p95 de 9 à 18 px sur toutes les parties, 3 à 4,7 ms/pas.
+
+**Ce qu'on en retient**
+- Dans le budget (environ 5 ms/pas en moyenne pour un drone) et indépendant de la taille de la carte (grande carte :
+  6,7 ms, comme les autres).
+- La précision s'est encore améliorée en passant (insertion plus espacée, moins de bruit dans les sous-cartes).
+- Reste i01 : 11 % de murs faux, pour le nouveau comme pour l'ancien (petite carte, zone sans GPS sur 30 % du temps).
+- **Pose en ligne** : p95 de 6,6 à 17,3 px (i01 le pire, en zone sans GPS) : à traiter à l'étape 3.

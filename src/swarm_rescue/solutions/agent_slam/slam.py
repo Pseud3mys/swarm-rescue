@@ -62,19 +62,27 @@ class Slam:
         self._gps_n = self._cmp_n = 0       # pas avec GPS / boussole depuis le dernier nœud qui en avait
         self._last_node_t = -10 ** 9
         self._last_opt_t = 0
+        self._last_full_t = 0
         self._last_loop_t = 0
         self._pts = None
         self.stats = {"match": 0, "search": 0, "fail": 0, "rej": 0, "forced": 0, "loop_try": 0, "loop_ok": 0,
                       "loop_amb": 0, "opt": 0}
         self.timing: list = []
+        self.tsec: dict = {}                # ms cumulées par poste (prévision, recalage, insertion, graphe, boucle)
         W, H = size_area
         m = 30.0
         self.grid = Grid((-W / 2 - m, -H / 2 - m), (int(math.ceil((W + 2 * m) / p.res)),
                                                     int(math.ceil((H + 2 * m) / p.res))), p)
 
     # ------------------------------------------------------------------ un pas
+    def _lap(self, name, t):
+        now = time.perf_counter()
+        self.tsec[name] = self.tsec.get(name, 0.0) + 1e3 * (now - t)
+        return now
+
     def step(self, f: Frame):
         t0 = time.perf_counter()
+        tl = t0
         p, ekf = self.p, self.ekf
         fwd, lat, rot = f.last_cmd
         ekf.predict(f.odom, f.gps is not None, f.compass is not None, (fwd, lat), rot,
@@ -99,7 +107,12 @@ class Slam:
         mask = mask_bodies(f.lidar, f.angles, f.sem, p) if f.lidar is not None else None
         pts = scan_points(f.lidar, f.angles, mask, p) if f.lidar is not None else None
         self._pts = pts
-        matched = self._frontend(pts, shock)
+        tl = self._lap("prévision", tl)
+        pose0 = ekf.pose()
+        skip = (p.sm_skip_period > 1 and f.t % p.sm_skip_period != 0 and not f.carrying and not shock
+                and self._bad == 0 and pose0.cov[2, 2] < p.sm_skip_sig_th ** 2)
+        matched = self._frontend(pts, shock) if not skip else True
+        tl = self._lap("recalage", tl)
         if not matched:
             self._fails += 1
 
@@ -113,6 +126,7 @@ class Slam:
             self.submaps.insert(f.t, pose.x, pose.y, pose.theta, f.lidar, f.angles, mask,
                                 (pose.sigma, math.sqrt(max(pose.cov[2, 2], 0.0))))
             new_submap = len(self.submaps.all) > n0
+        tl = self._lap("insertion", tl)
         if p.use_graph:
             if new_submap or f.t - self._last_node_t >= p.node_period:
                 k = self._add_node(f, loc)
@@ -120,15 +134,20 @@ class Slam:
                     self.submaps.all[-1].node = k
                 if f.t - self._last_loop_t >= p.loop_period and pts is not None:
                     self._last_loop_t = f.t
-                    if self._try_loop(k, pts):
-                        self._optimize(f.t)
+                    ok = self._try_loop(k, pts)
+                    tl = self._lap("boucle", tl)
+                    if ok:
+                        # la fermeture contredit-elle nettement le graphe ? alors la vieille carte doit bouger : complet
+                        full = self.graph.loop_residual(self.graph.edges[-1]) > p.loop_full_m2
+                        self._optimize(f.t, iters=4, full=full)
                 if f.t - self._last_opt_t >= p.opt_period:
-                    self._optimize(f.t)
+                    self._optimize(f.t, full=f.t - self._last_full_t >= p.opt_full_period)
+            tl = self._lap("graphe", tl)
             g = compose(self.T_gl, loc)
         else:
             g = loc
         self.traj.append((f.t, *g))
-        if f.lidar is not None and self._last_ins is not None and self._last_ins[0] == f.t:
+        if p.global_insert and f.lidar is not None and self._last_ins is not None and self._last_ins[0] == f.t:
             self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
@@ -144,8 +163,9 @@ class Slam:
         prior = (pose.x, pose.y, pose.theta)
         wide = shock or self._bad >= p.csm_bad_streak
         sig = (max(3 * pose.sigma, 6.0), max(3 * math.sqrt(max(pose.cov[2, 2], 0.0)), math.radians(3.0)))
+        coarse = self._bad > 0 or pose.sigma > p.sm_coarse_sig or pose.cov[2, 2] > p.sm_coarse_sig_th ** 2
         res = (search(levels, ref.grid.origin, p.res, pts, prior, p) if wide
-               else match(levels, ref.grid.origin, p.res, pts, prior, p, prior_sig=sig))
+               else match(levels, ref.grid.origin, p.res, pts, prior, p, prior_sig=sig, coarse_first=coarse))
         self.stats["search" if wide else "match"] += 1
         if res is None:
             self._bad += 1
@@ -224,11 +244,14 @@ class Slam:
         self.stats["loop_ok"] += 1
         return True
 
-    def _optimize(self, t: int) -> None:
+    def _optimize(self, t: int, iters: int = 2, full: bool = False) -> None:
         G = self.graph
         if len(G.nodes) < 2:
             return
-        G.optimize()
+        G.optimize(iters, window=0 if full else self.p.opt_window)
+        if full:
+            self._last_full_t = t
+            self.stats["opt_full"] = self.stats.get("opt_full", 0) + 1
         last = G.nodes[-1]
         self.T_gl = compose(last.x, inverse(last.local))
         self._last_opt_t = t
@@ -238,6 +261,8 @@ class Slam:
     def final_trajectory(self, n: int) -> np.ndarray:
         """Trajectoire globale de chaque pas avec le graphe FINAL (lissée après coup) ; NaN avant l'initialisation."""
         out = np.full((n, 3), np.nan)
+        if self.p.use_graph and self.graph.nodes:
+            self.graph.optimize(6)                           # lissage final complet (mesure, hors temps réel)
         if not self.p.use_graph:
             for t, x, y, th in self.traj:
                 if t < n:
