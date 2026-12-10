@@ -188,7 +188,9 @@ moins de 3 px).
   par l'incertitude connue, et contrôle de cohérence (un recalage qui contredit l'odomètre et les recalages suivants
   est retiré).
 - **Corps qui bougent** : drones et blessés masqués dans les scans (repris de l'ancien).
-- **Murs qui disparaissent** : une case vue libre récemment l'emporte sur une sous-carte ancienne.
+- **Murs qui disparaissent** (portes) : une case vue libre récemment l'emporte sur une sous-carte ancienne.
+- **Libre** : éventail plein jusqu'à 80 px, puis le long des rayons seulement ; un scan ne libère jamais les cases
+  voisines de ses propres impacts.
 - **Option directions de murs** : si la carte a deux directions de murs nettes, comparer celles du scan donne un cap
   qui ne dérive pas. Coupée sinon (cartes à murs ronds). Bonus, pas une pièce du système.
 
@@ -554,19 +556,22 @@ Ensuite, en bonus si le temps le permet : se recaler sur les sous-cartes des aut
 - **Petits groupes en doute** (`isolated.py`) : cachés de la carte tant qu'on ne les a pas vus à moins de 140 px.
   Sans rien reconnaître : c'est un mur (certaines cartes ont de petits obstacles pièges).
 
-### Défauts de carte connus
+### Carte : ce qui a été corrigé, ce qui reste
 
-- Des murs bien vus restent absents, surtout les petits tirets et ceux vus de loin : chaque sous-carte ne compte que
-  pour moitié dans la carte globale.
-- Un mur fin vu de derrière peut être recalé sur sa face avant : le recalage ignore de quel côté un point a été vu.
-- Corrections à l'essai (`perf/slam/RESULTATS.md`, « Essais de carte »).
+- **Corrigé** : au-delà de 80 px, un scan ne libère que le long de ses rayons. L'éventail plein effaçait les murs
+  fins tombés entre deux rayons (7 px d'écart à 200 px, 10 à 300). Murs absents divisés par 1,6 à 2.
+- **Reste** : plus de noir mal placé (le libre nettoie moins) ; murs de 10 à 13 px pour 6 px (9 à 10 px même avec
+  les positions vraies : bruit du lidar) ; un mur glisse d'une case quand une correction de pose déplace sa
+  sous-carte (le levier est la pose, pas la carte).
+- **Essayé sans gain** : replacer les sous-cartes sans interpolation ; verrou des murs déjà posés ; ignorer au
+  recalage les murs vus de l'autre côté ; filtre d'amas par la forme sur la carte assemblée.
 
 ### Pour un agent de base, avant l'essaim
 
 1. **Mission** : `brain.py` a encore sa propre liste de blessés, sans les pistes.
 2. **Sauvetage, une routine à part** (comme dans `swarm/`) : saisir (même un mobile), porter, déposer, finir en zone
    de retour. La version actuelle bloque parfois à la dépose. Cartes de test : départ avec un blessé en main, et sans.
-3. **Carte** : les deux défauts ci-dessus.
+3. **Carte** : le noir mal placé et la précision de la pose (ci-dessus).
 4. **Mesure** contre l'ancien agent sur des parties complètes (étape 7).
 
 Calcul d'un drone seul : 15 à 17 ms par pas. À 10 drones, serré pour la limite de 200 ms.

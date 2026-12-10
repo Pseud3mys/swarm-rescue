@@ -155,8 +155,7 @@ class Slam:
             self._last_ins = (f.t, pose.x, pose.y, pose.theta)
             n0 = len(self.submaps.all)
             self.submaps.insert(f.t, pose.x, pose.y, pose.theta, f.lidar, f.angles, mask,
-                                (pose.sigma, math.sqrt(max(pose.cov[2, 2], 0.0))),
-                                self._lock if p.wall_lock > 0 else None)
+                                (pose.sigma, math.sqrt(max(pose.cov[2, 2], 0.0))))
             new_submap = len(self.submaps.all) > n0
         tl = self._lap("insertion", tl)
         if p.use_graph:
@@ -183,24 +182,6 @@ class Slam:
             self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
-
-    def _lock(self, grid):
-        """-> lock(ix, iy) pour une sous-carte : ses cases (repère local) qui sont des murs établis de la carte assemblée
-        (dernier dessin ; la sous-carte est placée comme le drone, par la correction courante du graphe)."""
-        T, o, r = self.T_gl, self.grid.origin, self.p.res
-        c, s = math.cos(T[2]), math.sin(T[2])
-        W, H = self._sum.shape
-
-        def lock(ix, iy):
-            lx = grid.origin[0] + (ix + 0.5) * r
-            ly = grid.origin[1] + (iy + 0.5) * r
-            gx = np.floor((T[0] + c * lx - s * ly - o[0]) / r).astype(int)
-            gy = np.floor((T[1] + s * lx + c * ly - o[1]) / r).astype(int)
-            inside = (gx >= 0) & (gy >= 0) & (gx < W) & (gy < H)
-            out = np.zeros(len(ix), bool)
-            out[inside] = self._sum[gx[inside], gy[inside]] > self.p.wall_lock
-            return out
-        return lock
 
     def _is_wall(self, pts) -> np.ndarray:
         """Points (global) déjà mur dans la carte assemblée, à une case près."""

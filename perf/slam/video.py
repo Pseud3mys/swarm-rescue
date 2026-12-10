@@ -38,6 +38,7 @@ def main():
     ap.add_argument("--scale", type=int, default=2)
     ap.add_argument("--explore", action="store_true", help="explorer puis revoir tous les murs (explore.py)")
     ap.add_argument("--ctl", choices=("ancien", "courbe", "mpc"), default="mpc")
+    ap.add_argument("--amas", action="store_true", help="dessiner les groupes isolés (doute, corps, mur)")
     ap.add_argument("--simple", action="store_true",
                     help="vue dépouillée : vrais murs dessous, murs posés par-dessus, vrais blessés, pistes du drone")
     ap.add_argument("--out")
@@ -163,7 +164,7 @@ def main():
                      TRUE, thick, cv2.LINE_AA)
 
         iso = nav.slam.isolated
-        for c, rad, st in zip(iso.c, iso.rad, iso.state):
+        for c, rad, st in (zip(iso.c, iso.rad, iso.state) if a.amas else ()):
             if a.simple and st == 2:                          # vue simple : seulement ce qui est caché
                 continue
             q0 = px(c)[0]
@@ -226,7 +227,9 @@ def main():
                (f"erreur de pose : {err[-1]:.1f} px (mediane {np.median(err):.1f}, p95 {np.percentile(err, 95):.1f})", EST),
                (f"cases mur a 3 px d'un vrai mur : {good:.0f} %", (60, 60, 200)),
                ("magenta : route large    bleu : route fine    vert : vrai drone    orange : pose estimee", (0, 0, 0)),
-               ("groupes isoles : jaune = doute (cache), rouge = corps, turquoise = mur ; croix violette = suivi", (0, 0, 0))]
+               ("groupes isoles : jaune = doute (cache), rouge = corps, turquoise = mur ; croix violette = suivi"
+                if a.amas else "croix violette : piste du drone (grise : perdue)    rond brun : vrai blesse (plein : mobile)",
+                (0, 0, 0))]
         if a.simple:
             txt = [txt[0], ("noir : mur pose    rose : vrai mur pas pose    rond brun : vrai blesse (plein : mobile)", (0, 0, 0)),
                    ("croix violette : piste du drone    croix grise : perdue    vert : vrai drone", TRACK)]

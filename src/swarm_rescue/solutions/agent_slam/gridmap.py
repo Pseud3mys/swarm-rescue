@@ -42,10 +42,8 @@ class Grid:
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * self.res
 
     # ------------------------------------------------------------------ insertion
-    def insert(self, x: float, y: float, th: float, ranges, angles, mask=None, w: float = 1.0, lock=None) -> None:
-        """Insère un scan pris à la pose (x, y, th). `mask` : rayons sur un corps mobile (ni impact, libre avant).
-        `lock(ix, iy)` : cases de cette grille qui sont des murs établis de la carte assemblée ; seul un rayon sûr (impact
-        proche, bien derrière) les libère : une porte ouverte s'efface, un mur vu de loin ou en biais non."""
+    def insert(self, x: float, y: float, th: float, ranges, angles, mask=None, w: float = 1.0) -> None:
+        """Insère un scan pris à la pose (x, y, th). `mask` : rayons sur un corps mobile (ni impact, libre avant)."""
         p = self.p
         r = np.asarray(ranges, float)
         a = np.asarray(angles, float) + th
@@ -88,19 +86,6 @@ class Grid:
             near = np.zeros(patch.shape, np.uint8)
             near[q_[:, 0], q_[:, 1]] = 1
             patch[cv2.dilate(near, np.ones((3, 3), np.uint8)) > 0] = 0
-        if lock is not None and patch.any():
-            ii, jj = np.nonzero(patch)
-            locked = lock(ii + lo[0], jj + lo[1])
-            if locked.any():
-                sure = np.zeros(patch.shape, np.uint8)
-                ray = hit & (r < p.lock_sure_px)
-                if ray.any():
-                    s0 = np.repeat(self.to_cell_f((x, y))[None], int(ray.sum()), 0)
-                    segs = np.stack((s0, ends[ray]), 1)
-                    segs = np.round((segs - lo - 0.5) * (1 << SHIFT)).astype(np.int32)[:, :, ::-1]
-                    cv2.polylines(sure, list(segs.reshape(-1, 2, 1, 2)), False, 1, lineType=cv2.LINE_8, shift=SHIFT)
-                drop = locked & (sure[ii, jj] == 0)
-                patch[ii[drop], jj[drop]] = 0
         sub[patch > 0] += p.lo_free * w
         if hit.any():
             Wd, Hd = self.L.shape
