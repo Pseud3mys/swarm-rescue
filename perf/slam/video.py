@@ -5,7 +5,9 @@
 
 Dessin : noir = mur posé par le drone ; rouge = vrai mur pas posé (ou posé ailleurs) ; quadrillage = blocs de la
 passe 1 ; magenta = route large (passe 1) ; bleu = route fine (passe 2) ; vert = vrai drone ; orange = pose estimée ;
-croix = but. Le vrai drone est un carré orienté (le trait montre l'avant) ; ronds bruns = vrais blessés (pleins : mobiles).
+croix = but. Avec --simple : seulement les murs (vrais dessous, posés dessus), les blessés et les pistes.
+Petits groupes lidar isolés (isolated.py) : ronds jaunes = en doute (cachés), rouges = corps reconnu,
+turquoise = jugé mur ; croix violettes = corps suivis (trait : vitesse). Le vrai drone est un carré orienté (le trait montre l'avant) ; ronds bruns = vrais blessés (pleins : mobiles).
 La vidéo s'ouvre pendant l'écriture (ffmpeg).
 """
 from __future__ import annotations
@@ -21,7 +23,9 @@ sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "perf"), HERE]
 
 TRUE, EST, COARSE, FINE = (40, 170, 40), (0, 140, 255), (200, 0, 200), (230, 90, 0)    # BGR
 HURT = (40, 70, 140)            # vrais blessés
-TOP = 90                        # bandeau de texte
+GROUP = ((0, 210, 255), (40, 40, 230), (210, 190, 0))          # doute, corps, mur
+TRACK = (160, 0, 120)
+TOP = 110                        # bandeau de texte
 
 
 def main():
@@ -34,6 +38,8 @@ def main():
     ap.add_argument("--scale", type=int, default=2)
     ap.add_argument("--explore", action="store_true", help="explorer puis revoir tous les murs (explore.py)")
     ap.add_argument("--ctl", choices=("ancien", "courbe", "mpc"), default="mpc")
+    ap.add_argument("--simple", action="store_true",
+                    help="vue dépouillée : vrais murs dessous, murs posés par-dessus, vrais blessés, pistes du drone")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
@@ -55,6 +61,9 @@ def main():
     pyglet.options.dpi_scaling = "real"
 
     S = dict(video=None, n=0, frames=0, err=[], true=[], est=[])
+
+    def brain_t():                      # pas du drone au sens du suivi
+        return S["n"] - 1
 
     def render(drone):
         brain = drone._brain
@@ -80,6 +89,10 @@ def main():
         img[G.L < -0.5] = (240, 240, 240)
         img[S["truth"] & ~(G.L > p.lo_occ)] = (120, 120, 225)
         img[G.L > p.lo_occ] = (25, 25, 25)
+        if a.simple:                                          # blanc, vrai mur rosé, mur posé noir
+            img[:] = (255, 255, 255)
+            img[S["truth"]] = (150, 150, 240)
+            img[G.L > p.lo_occ] = (25, 25, 25)
         img = np.ascontiguousarray(np.flipud(img.transpose(1, 0, 2)))
         img = cv2.resize(img, (W * k, H * k), interpolation=cv2.INTER_NEAREST)
 
@@ -89,15 +102,20 @@ def main():
             r = (H - (xy[:, 1] - G.origin[1]) / G.res) * k
             return np.stack((c, r), 1).round().astype(np.int32)
 
-        def line(xy, col, th):
+        def label(text, at, col):
+            cv2.putText(img, text, (int(at[0]), int(at[1])), cv2.FONT_HERSHEY_SIMPLEX, 0.45, col, 1, cv2.LINE_AA)
+
+        def line(xy, col, th, always=False):
+            if a.simple and not always:
+                return
             if xy is not None and len(xy) > 1:
                 cv2.polylines(img, [px(xy)], False, col, th, cv2.LINE_AA)
 
-        for x in range(0, W * k, int(B * CELL / G.res * k)):          # blocs de la passe 1
+        for x in range(0, 0 if a.simple else W * k, int(B * CELL / G.res * k)):          # blocs de la passe 1
             cv2.line(img, (x, 0), (x, H * k), (205, 190, 175), 1)
-        for y in range(H * k, 0, -int(B * CELL / G.res * k)):
+        for y in range(0 if a.simple else H * k, 0, -int(B * CELL / G.res * k)):
             cv2.line(img, (0, y), (W * k, y), (205, 190, 175), 1)
-        if getattr(brain, "phase", 1) >= 2:                      # passage 2 : ce qui a été revu, teinté
+        if getattr(brain, "phase", 1) >= 2 and not a.simple:                      # passage 2 : ce qui a été revu, teinté
             seen = np.kron(brain.seen, np.ones((2, 2), np.uint8))[:W, :H]
             m = np.flipud(np.pad(seen, ((0, W - seen.shape[0]), (0, H - seen.shape[1]))).T)
             m = cv2.resize(m, (W * k, H * k), interpolation=cv2.INTER_NEAREST) > 0
@@ -114,12 +132,12 @@ def main():
             cells = None if found is None else np.array(nav.planner.coarse_cells(found[1]))
             S["coarse"] = (nav.path, None if cells is None else nav.planner.center(cells[:, 0], cells[:, 1]))
         line(S["coarse"][1], COARSE, 2)
-        if nav.path is not None:
+        if nav.path is not None and not a.simple:
             d = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(nav.path, axis=0), axis=1))))
             line(nav.path[:max(int(np.searchsorted(d, 250.0, "right")) + 1, 2)], FINE, 2)
             for q in px(nav.path[1:4]):
                 cv2.circle(img, tuple(int(v) for v in q), 3, FINE, -1)
-        if nav.goal is not None:
+        if nav.goal is not None and not a.simple:
             cv2.drawMarker(img, tuple(int(v) for v in px(nav.goal)[0]), COARSE, cv2.MARKER_TILTED_CROSS, 14, 2)
         r = int(round(12.0 / G.res * k))                       # demi-côté du corps : 12 px (17 aux coins)
         th = drone.true_angle()
@@ -138,8 +156,52 @@ def main():
             cv2.line(canvas, tuple(c.round().astype(int).tolist()), tuple((c + 1.8 * half * u).round().astype(int).tolist()),
                      TRUE, thick, cv2.LINE_AA)
 
+        iso = nav.slam.isolated
+        for c, rad, st in (() if a.simple else zip(iso.c, iso.rad, iso.state)):
+            q0 = px(c)[0]
+            cv2.circle(img, (int(q0[0]), int(q0[1])), int(round((rad + 3.0) / G.res * k)), GROUP[st], 2, cv2.LINE_AA)
+            if st != 1:                                       # un corps a déjà l'étiquette de son suivi
+                label("amas ?" if st == 0 else "mur", q0 + (8, -8), GROUP[st])
+        t = brain_t()
+        ids = S.setdefault("ids", {})
+        for q in nav.slam.tracker.tracks:
+            c0 = q.at(t)
+            n = ids.setdefault(q, len(ids) + 1)
+            q0 = px(c0)[0]
+            col = (130, 130, 130) if q.lost else TRACK
+            cv2.drawMarker(img, (int(q0[0]), int(q0[1])), col, cv2.MARKER_CROSS, 12, 2)
+            line(np.array((c0, c0 + 30.0 * q.vel)), col, 2, True)
+            if len(q.path) > 1 and q.cat == "mobile":
+                line(np.array(q.path), col, 1, True)
+            kind = "blesse" if q.kind == 1 else "drone"
+            label(f"{kind} {n} {q.cat}" + (" (perdu)" if q.lost else "" if t - q.t <= 2 else f" (estime {t - q.t})"), q0 + (10, 14), col)
+        st = S.setdefault("suivi", dict(good=[], false=0, dup=0, miss=0, near=0, drone=0, cat={}))
+        H0 = np.array(hurt)
+        taken = set()
+        for q in nav.slam.tracker.tracks:
+            if q.lost:
+                continue
+            if q.kind != 1:
+                st["drone"] += 1                              # un seul drone ici : toute piste « drone » est fausse
+                continue
+            dist = np.linalg.norm(H0 - q.at(t), axis=1)
+            i = int(np.argmin(dist))
+            if dist[i] > 30.0:
+                st["false"] += 1
+            elif i in taken:
+                st["dup"] += 1
+            else:
+                taken.add(i)
+                st["good"].append(float(dist[i]))
+                key = (q.cat, bool(the_map._wounded_persons[i].path.length() > 1))
+                st["cat"][key] = st["cat"].get(key, 0) + 1
+        for i, h in enumerate(H0):
+            if np.linalg.norm(h - true) < 150.0:
+                st["near"] += 1
+                st["miss"] += i not in taken
         square(img, px(true)[0], r, 2)
-        cv2.circle(img, tuple(int(v) for v in px(pose)[0]), r, EST, 2, cv2.LINE_AA)
+        if not a.simple:
+            cv2.circle(img, tuple(int(v) for v in px(pose)[0]), r, EST, 2, cv2.LINE_AA)
         frame = np.full((TOP + img.shape[0], img.shape[1], 3), 255, np.uint8)
         frame[TOP:] = img
         err = S["err"]
@@ -151,7 +213,11 @@ def main():
                 f"sante {drone.drone_health:.0f}", (0, 0, 0)),
                (f"erreur de pose : {err[-1]:.1f} px (mediane {np.median(err):.1f}, p95 {np.percentile(err, 95):.1f})", EST),
                (f"cases mur a 3 px d'un vrai mur : {good:.0f} %", (60, 60, 200)),
-               ("magenta : route large (blocs)    bleu : route fine    vert : vrai drone    orange : pose estimee", (0, 0, 0))]
+               ("magenta : route large    bleu : route fine    vert : vrai drone    orange : pose estimee", (0, 0, 0)),
+               ("groupes isoles : jaune = doute (cache), rouge = corps, turquoise = mur ; croix violette = suivi", (0, 0, 0))]
+        if a.simple:
+            txt = [txt[0], ("noir : mur pose    rose : vrai mur pas pose    rond brun : vrai blesse (plein : mobile)", (0, 0, 0)),
+                   ("croix violette : piste du drone    croix grise : perdue    vert : vrai drone", TRACK)]
         for i, (s, col) in enumerate(txt):
             cv2.putText(frame, s, (8, 18 + 20 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
         frame = frame[:frame.shape[0] // 2 * 2, :frame.shape[1] // 2 * 2]
@@ -208,6 +274,31 @@ def main():
         col = np.clip((xy[:, 0] + walls.shape[1] / 2).astype(int), 0, walls.shape[1] - 1)
         row = np.clip((walls.shape[0] / 2 - xy[:, 1]).astype(int), 0, walls.shape[0] - 1)
         dist = dw[row, col]
+        st = S.get("suivi")
+        if st:
+            g_ = np.array(st["good"] or [0.0])
+            tot = max(len(st["good"]) + st["false"] + st["dup"], 1)
+            print(f"suivi : {len(S.get('ids', {}))} pistes creees pour {len(the_map._wounded_persons)} blesses ; "
+                  f"pistes-images justes {100 * len(st['good']) / tot:.0f} % (ecart median {np.median(g_):.1f} px, "
+                  f"p95 {np.percentile(g_, 95):.1f}), fausses {100 * st['false'] / tot:.0f} %, doublons {100 * st['dup'] / tot:.0f} % ; "
+                  f"blesse a moins de 150 px sans piste {100 * st['miss'] / max(st['near'], 1):.0f} % ; pistes drone fausses (images) {st['drone']}")
+        if st:
+            c_ = st["cat"]
+            for cat in ("?", "fixe", "mobile"):
+                a_, b_ = c_.get((cat, False), 0), c_.get((cat, True), 0)
+                print(f"classe « {cat} » : {100 * (a_ + b_) / max(len(st['good']), 1):.0f} % des pistes-images justes ; "
+                      f"en vrai fixes {a_}, mobiles {b_}")
+        mem = [q for q in brain.nav.slam.tracker.tracks if q.kind == 1]
+        print(f"memoire : {len(mem)} blesses gardes ({sum(q.lost for q in mem)} perdus de vue, "
+              f"{sum(q.cat == 'mobile' for q in mem)} mobiles) pour {len(the_map._wounded_persons)} blesses sur la carte")
+        iso = brain.nav.slam.isolated
+        hurt = np.array([w.true_position() for w in the_map._wounded_persons], float)
+        gc = np.clip((iso.c[:, 0] + walls.shape[1] / 2).astype(int), 0, walls.shape[1] - 1)
+        gr = np.clip((walls.shape[0] / 2 - iso.c[:, 1]).astype(int), 0, walls.shape[0] - 1)
+        for st, name in enumerate(("en doute", "corps", "juges mur")):
+            sel = iso.state == st
+            onw = dw[gr[sel], gc[sel]] <= 6
+            print(f"groupes {name} : {int(sel.sum())}, dont sur un vrai mur {int(onw.sum())}")
         print(f"murs poses : {len(dist)} cases, a plus de 4 px du vrai {100 * (dist > 4).mean():.1f} %, "
               f"plus de 8 px {100 * (dist > 8).mean():.1f} %")
     print(f"dessin {1e3 * S.get('draw', 0.0) / max(S['frames'], 1):.0f} ms/image")
