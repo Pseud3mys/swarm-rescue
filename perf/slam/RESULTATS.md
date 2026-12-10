@@ -384,3 +384,24 @@ Murs faux de la carte du moment, tous les 100 pas :
   de 11 à 15 px, **avec le GPS** et sans portage. Le graphe ne sait pas encore mieux à ce moment-là : piste du biais
   de boussole (4° x 200 px = 14 px) et du biais GPS, encore mal moyennés en début de partie. À examiner avant 4c.3
   (le décalage par drone se mesure mal si chaque carte a ce défaut).
+
+**Diagnostic du défaut de début de partie** (f01, pas 180-320)
+- Ce ne sont pas les fermetures de boucle (sans elles, mêmes chiffres), ni la fréquence d'optimisation.
+- Le GPS a fait une longue excursion (12 à 18 px pendant 150 pas), rare mais conforme à son modèle (mesuré sur 4
+  parties : σ 4-6 px, corrélation 0,25-0,43 à 50 pas, comme l'AR(1) à 0,98). À ce moment le graphe n'a rien pour la
+  voir : la pose et la carte récente la suivent ensemble. Le retour vers la base (fermeture) la corrige plus tard.
+- Liens entre nœuds successifs : cap réel σ 0,16-0,23° par lien sans blessé, 0,6-0,8° en portant, pour 0,15°
+  annoncé. Corriger l'incertitude annoncée n'aide pas (i01 : 7 % -> 18 % de murs faux) : annulé.
+
+**Ce que voit le drone** : murs faux à moins de 150 px de lui, une fois retirée sa propre erreur de pose (sa carte
+récente et sa pose ont le même biais ; c'est l'écart entre les deux qui fait les chocs) :
+
+| Partie | Absolu, médiane / max | Vu par le drone, médiane / p90 / max |
+|---|---|---|
+| f01 | 0 % / 94 % | 0 % / 0 % / 7,1 % |
+| i01 | 0 % / 46 % | 0 % / 0 % / 13,2 % (pas 650) |
+| m02 | 0 % / 5,9 % | 0 % / 0,4 % / 4,4 % |
+
+Conclusion : pour piloter, la carte du moment est juste autour du drone ; le défaut est un décalage d'ensemble
+(carte et pose ensemble). Il compte pour la com : deux drones n'ont pas le même décalage. C'est le rôle du décalage
+par drone (4c.3), estimé en recalant leurs sous-cartes l'une sur l'autre.
