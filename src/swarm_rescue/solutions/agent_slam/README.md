@@ -730,8 +730,8 @@ banc), puis à 10.
 | 4c.0 | **Banc à 10 drones** : partie où l'ancien agent pilote les 10 drones ; on garde les capteurs de chacun, les vraies poses, et qui entend qui à chaque pas. Rejeu hors simulateur avec une radio simulée (portée 250 px, délai 2 pas, zones sans radio). | enregistrements m02 et f01 (zone sans radio), f03 (sans GPS) |
 | 4c.1 | **Protocole** : paquet par pas ; données à propriétaire et révision ; résumé par vecteurs de versions ; relais par tous ; flux par priorité ; budget par paquet ; données figées à l'envoi. Repris de `swarm/comms.py`, allégé. Puis nouveauté des sous-cartes (neuve d'abord, § 10.7). | octets par paquet, délai de propagation |
 | 4c.2 | **Sous-cartes** : compression 4 bits, envoi des finies, corrections de poses d'ancre ; chez le receveur, plaquées dans la carte unique, gardées compressées. | murs justes / faux et épaisseur, 10 drones contre 1 |
-| 4c.3 | **Décalage par drone** : recalage croisé entre sous-cartes qui se recouvrent ; poids de la sous-carte reçue selon l'incertitude. | écart des mêmes murs vus par deux drones, sans GPS |
-| 4c.4 | **Sémantique et zones** : blocs avec leur nombre de cases connues (le plus renseigné gagne) ; entrées de zone en données à propriétaire. | mêmes passages, identifiants et régions chez tous |
+| 4c.3 | **Décalage par drone** : recalage croisé entre sous-cartes qui se recouvrent ; poids de la sous-carte reçue selon l'incertitude. **Essayé, coupé** (presque rien à corriger avec GPS, faux recalages, 7-19 ms/pas). | écart des mêmes murs vus par deux drones, sans GPS |
+| 4c.4 | **Sémantique et zones** : blocs avec leur nombre de cases connues (le plus renseigné gagne) ; entrées de zone en données à propriétaire. **Fait** : m02 98 % des passages et 90 % des identifiants communs ; f01 53 % / 40 %. | mêmes passages, identifiants et régions chez tous |
 | 4c.5 | **Coût et fluidité** : temps de com et de carte par pas pour 10 drones ; pics étalés. | dans le budget (§ 11) |
 
 Ensuite, en bonus si le temps le permet : se recaler sur les sous-cartes des autres quand le GPS manque (§ 10.3).
