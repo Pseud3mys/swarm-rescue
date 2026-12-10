@@ -86,10 +86,10 @@ def main():
                 continue
             S[i].step(next(gens[i]))
             tc = time.perf_counter()
-            for st, key, data, sz in S[i].comm_out(k):
+            for st, key, data, sz in S[i].comm_out(k, C[i].neighbors(k)):
                 C[i].publish(st, key, data, sz)
                 if key[0] == "sub":
-                    t_pub[(i, key)] = k
+                    t_pub.setdefault((i, key), k)
             pk = [P for (snd, P) in sent.get(k - a.delay, ()) if (int(heard[i][k]) >> snd) & 1]
             C[i].ingest(pk, k)
             for it in C[i].take_new():

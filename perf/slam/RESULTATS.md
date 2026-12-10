@@ -356,3 +356,31 @@ entre deux passages, il reste sur ce qu'il avait (53 %) ; à la fin, l'explorate
   bons : il faut le décalage par drone et un poids selon la qualité (4c.3).
 - Délais longs : surtout les rencontres (zones sans radio, drones dispersés). Une sous-carte n'est publiée qu'une
   fois finie (30 à 60 pas après son ouverture) : les sous-cartes en cours pourraient partir à une rencontre.
+
+**Sous-cartes en cours envoyées dès qu'un voisin est à portée** (tous les 5 pas si elles ont changé ; demande :
+pas d'écart de carte entre deux drones qui ont pu se parler). Prison : à chaque rencontre, le prisonnier connaît
+99-100 % de la carte de l'explorateur et 98-99 % de ses murs, sous-cartes en cours comprises (avant : 92 % des murs).
+m02 à 10 drones : qualité inchangée (0 % de murs faux chez tous), com 0,5-0,7 ms/pas par drone, carte globale 30-40
+ms par appel (tous les 40 pas).
+
+**Murs faux du prisonnier en fin de partie** : ce sont ceux de l'explorateur. Sa propre carte du moment a 2 à 6 %
+de murs faux entre les pas 200 et 1200 ; vers le pas 1300, une optimisation complète déplace 34 de ses sous-cartes de
+19 px et les efface, mais il est alors hors de portée. Avec les corrections à jour, le prisonnier tombe à 0,0 %.
+
+## Carte du moment d'un drone seul (trouvé pendant l'étape 4c)
+
+Jusqu'ici, les murs étaient mesurés sur la carte de fin de partie. La planification se fera sur la carte du moment.
+Murs faux de la carte du moment, tous les 100 pas :
+
+| Partie | Médiane | Pire | Où |
+|---|---|---|---|
+| m02 | 0,4 % | 7,1 % | pas 200 |
+| f01 | 0,1 % | 17,6 % | pas 200 à 800, puis 0 % |
+| i01 | 7,0 % | 21,3 % | pas 300 à 600 ; 7 % jusqu'à la fin |
+
+- Optimisation complète plus souvent (tous les 100 pas, ou dès qu'une fermeture contredit un peu le graphe) : **aucun
+  changement** entre les pas 200 et 500. Ce n'est pas la fréquence d'optimisation.
+- f01, pas 300 : les murs faux sont à 8-12 px des vrais, posés aux pas 185-230, quand la pose en ligne était fausse
+  de 11 à 15 px, **avec le GPS** et sans portage. Le graphe ne sait pas encore mieux à ce moment-là : piste du biais
+  de boussole (4° x 200 px = 14 px) et du biais GPS, encore mal moyennés en début de partie. À examiner avant 4c.3
+  (le décalage par drone se mesure mal si chaque carte a ce défaut).

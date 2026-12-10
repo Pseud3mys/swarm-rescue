@@ -83,6 +83,8 @@ class Slam:
         self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
         self.offsets: dict = {}             # origine -> décalage (x, y, cap) estimé (4c.3) ; absent = nul
         self._pub: dict = {}                # sid -> correction C publiée
+        self._pub_ver: dict = {}            # sid -> version de grille publiée (("fin",) : finie, publiée)
+        self._last_active_pub = -10 ** 9
         self._last_pose_pub = -10 ** 9
 
     # ------------------------------------------------------------------ un pas
@@ -322,14 +324,13 @@ class Slam:
                 continue
             C = compose(self.offsets[k[0]], r["C"]) if k[0] in self.offsets else r["C"]
             old = self._rend.get(("r",) + k)
-            if old is not None and abs(old["C"][0] - C[0]) < 0.3 and abs(old["C"][1] - C[1]) < 0.3 \
-                    and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
+            if old is not None and old["q"] is r["q"] and abs(old["C"][0] - C[0]) < 0.3 \
+                    and abs(old["C"][1] - C[1]) < 0.3 and abs(wrap(old["C"][2] - C[2])) < math.radians(0.05):
                 continue
-            L = self._remote_L(r)
-            if old is not None:
-                dirty.append(self._plaque(L, r["origin"], old["C"], r["box"], -0.5 * p.comm_w))
-            dirty.append(self._plaque(L, r["origin"], C, r["box"], 0.5 * p.comm_w))
-            self._rend[("r",) + k] = dict(C=np.array(C, float))
+            if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
+                dirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -0.5 * p.comm_w))
+            dirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], 0.5 * p.comm_w))
+            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"])
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         self.render_dirty += [d for d in dirty if d is not None]
@@ -343,13 +344,22 @@ class Slam:
         G = self.graph
         return compose(G.nodes[a].x, inverse(G.nodes[a].local))
 
-    def comm_out(self, t: int) -> list:
-        """Ce que ce drone publie : chaque sous-carte finie une fois (compressée, avec sa correction), puis les
-        corrections qui ont bougé (tous les `comm_pose_period` pas). [(flux, clé, données, octets)]"""
+    def comm_out(self, t: int, neighbors: bool = False) -> list:
+        """Ce que ce drone publie [(flux, clé, données, octets)] :
+          - chaque sous-carte finie, une fois (compressée, avec sa correction) ;
+          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé, au plus tous les
+            `comm_active_period` pas : deux drones qui se parlent n'ont pas d'écart de carte (même clé : la version
+            suivante remplace la précédente) ;
+          - les corrections qui ont bougé, tous les `comm_pose_period` pas."""
         p, out = self.p, []
+        active_ok = neighbors and t - self._last_active_pub >= p.comm_active_period
+        if active_ok:
+            self._last_active_pub = t
         for s in self.submaps.all:
-            if not s.finished or s.id in self._pub:
+            v = self._pub_ver.get(s.id)
+            if v == ("fin",) or (not s.finished and (not active_ok or v == s.grid.version)):
                 continue
+            self._pub_ver[s.id] = ("fin",) if s.finished else s.grid.version
             box = _used_box(s.grid.L)
             if box is None:
                 continue

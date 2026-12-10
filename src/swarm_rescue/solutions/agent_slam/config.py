@@ -68,6 +68,7 @@ class Params:
     # ================================================================== COM (comm_map.py, slam.py ; README § 10)
     comm_q: float = 0.4                # log-odds par cran de la sous-carte compressée (= un passage libre)
     comm_pose_period: int = 20         # pas entre deux publications des corrections de sous-cartes
+    comm_active_period: int = 5        # pas entre deux envois d'une sous-carte en cours (voisin à portée)
     comm_pose_px: float = 1.0          # correction publiée si elle a bougé de plus de ça...
     comm_pose_deg: float = 0.2         # ... ou tourné de plus de ça
     comm_w: float = 1.0                # poids d'une sous-carte reçue (1 = comme les miennes)

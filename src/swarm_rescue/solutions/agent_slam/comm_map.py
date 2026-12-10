@@ -90,6 +90,10 @@ class Comm:
                 if lo <= self.known[s][o] < hi:
                     self.known[s][o] = hi
 
+    def neighbors(self, t: int) -> bool:
+        """Un voisin entendu récemment (au plus `peer_ttl` pas) ?"""
+        return any(t - tk <= self.peer_ttl for tk, _ in self._peers.values())
+
     def take_new(self) -> list:
         out, self._new = self._new, []
         return out
