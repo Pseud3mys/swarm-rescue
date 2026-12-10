@@ -100,89 +100,117 @@ class PoseGraph:
 
     # ------------------------------------------------------------------ optimisation
     def optimize(self, iters: int = 4) -> None:
+        """Gauss-Newton creux ; assemblage vectorisé par type de facteur (blocs JᵀWJ par einsum)."""
         p = self.p
         N = len(self.nodes)
         if N < 2:
             return
-        gidx = {k: 3 * N + 2 * q for q, k in enumerate(sorted(self.bg))}
-        off = 3 * N + 2 * len(gidx)
-        cidx = {k: off + q for q, k in enumerate(sorted(self.bc))}
-        nv = off + len(cidx)
-        gps_nodes = sorted(self.bg)
-        cmp_nodes = sorted(self.bc)
+        gps_nodes = np.array(sorted(self.bg), int)
+        cmp_nodes = np.array(sorted(self.bc), int)
+        gidx = {int(k): 3 * N + 2 * q for q, k in enumerate(gps_nodes)}
+        off = 3 * N + 2 * len(gps_nodes)
+        cidx = {int(k): off + q for q, k in enumerate(cmp_nodes)}
+        nv = off + len(cmp_nodes)
+        E = self.edges
+        ei = np.array([e.i for e in E], int)
+        ej = np.array([e.j for e in E], int)
+        ez = np.array([e.z for e in E], float).reshape(-1, 3)
+        einfo = np.array([e.info for e in E], float).reshape(-1, 3, 3)
+        erob = np.array([e.robust for e in E], bool)
         for _ in range(iters):
-            rows, cols, vals, b = [], [], [], np.zeros(nv)
+            X = np.array([n.x for n in self.nodes])
+            rows, cols, vals = [], [], []
+            b = np.zeros(nv)
 
-            def add(idx, J, r, W):
-                """Ajoute JᵀWJ et JᵀWr (J : liste de blocs par variable)."""
-                for a, (ia, Ja) in enumerate(zip(idx, J)):
-                    b[ia:ia + Ja.shape[1]] += Ja.T @ W @ r
-                    for (ib, Jb) in zip(idx, J):
-                        blk = Ja.T @ W @ Jb
-                        rr, cc = np.meshgrid(np.arange(ia, ia + Ja.shape[1]), np.arange(ib, ib + Jb.shape[1]),
-                                             indexing="ij")
+            def block(idx_list, J_list, r, W):
+                """Facteurs vectorisés : idx_list[k] (F,) premier indice de la variable k, J_list[k] (F, m, dk),
+                r (F, m), W (F, m, m)."""
+                WJ = [np.einsum("fab,fbc->fac", W, J) for J in J_list]
+                Wr = np.einsum("fab,fb->fa", W, r)
+                for ka, (ia, Ja) in enumerate(zip(idx_list, J_list)):
+                    da = Ja.shape[2]
+                    np.add.at(b, ia[:, None] + np.arange(da)[None, :], np.einsum("fma,fm->fa", Ja, Wr))
+                    for kb, (ib, Jb) in enumerate(zip(idx_list, J_list)):
+                        db = Jb.shape[2]
+                        blk = np.einsum("fma,fmb->fab", Ja, WJ[kb])
+                        rr = ia[:, None, None] + np.arange(da)[None, :, None] + 0 * np.arange(db)[None, None, :]
+                        cc = ib[:, None, None] + 0 * np.arange(da)[None, :, None] + np.arange(db)[None, None, :]
                         rows.append(rr.ravel())
                         cols.append(cc.ravel())
                         vals.append(blk.ravel())
 
-            # facteurs relatifs
-            for e in self.edges:
-                xi, xj = self.nodes[e.i].x, self.nodes[e.j].x
-                c, s = math.cos(xi[2]), math.sin(xi[2])
-                dx, dy = xj[0] - xi[0], xj[1] - xi[1]
-                h = np.array((c * dx + s * dy, -s * dx + c * dy, wrap(xj[2] - xi[2])))
-                r = h - e.z
-                r[2] = wrap(r[2])
-                Ji = np.array(((-c, -s, -s * dx + c * dy), (s, -c, -c * dx - s * dy), (0, 0, -1.0)))
-                Jj = np.array(((c, s, 0), (-s, c, 0), (0, 0, 1.0)))
-                W = e.info
-                if e.robust:                                   # Cauchy (IRLS)
-                    m2 = float(r @ W @ r)
-                    W = W / (1.0 + m2 / p.loop_cauchy ** 2)
-                add([3 * e.i, 3 * e.j], [Ji, Jj], r, W)
-            # GPS et biais
-            prev = None
-            for k in gps_nodes:
-                n = self.nodes[k]
-                bi = gidx[k]
-                r = n.x[:2] + self.bg[k] - n.gps
-                add([3 * k, bi], [np.array(((1, 0, 0), (0, 1, 0.0))), np.eye(2)], r,
-                    np.eye(2) / p.gps_meas_sigma_graph ** 2)
-                if prev is None:
-                    add([bi], [np.eye(2)], self.bg[k], np.eye(2) / p.gps_sigma ** 2)
-                else:
-                    f = p.gps_phi ** max(n.gps_n, 1)
-                    var = p.gps_sigma ** 2 * max(1 - f * f, 1e-4)
-                    r = self.bg[k] - f * self.bg[prev]
-                    add([gidx[prev], bi], [-f * np.eye(2), np.eye(2)], r, np.eye(2) / var)
-                prev = k
-            prev = None
-            for k in cmp_nodes:
-                n = self.nodes[k]
-                ci = cidx[k]
-                r = np.array([wrap(n.x[2] + self.bc[k] - n.compass)])
-                add([3 * k, ci], [np.array(((0, 0, 1.0),)), np.eye(1)], r,
-                    np.eye(1) / p.compass_meas_sigma_graph ** 2)
-                if prev is None:
-                    add([ci], [np.eye(1)], np.array([self.bc[k]]), np.eye(1) / p.compass_sigma ** 2)
-                else:
-                    f = p.compass_phi ** max(n.cmp_n, 1)
-                    var = p.compass_sigma ** 2 * max(1 - f * f, 1e-4)
-                    r = np.array([self.bc[k] - f * self.bc[prev]])
-                    add([cidx[prev], ci], [-f * np.eye(1), np.eye(1)], r, np.eye(1) / var)
-                prev = k
+            if len(E):
+                xi, xj = X[ei], X[ej]
+                c, s = np.cos(xi[:, 2]), np.sin(xi[:, 2])
+                dx, dy = xj[:, 0] - xi[:, 0], xj[:, 1] - xi[:, 1]
+                h = np.stack((c * dx + s * dy, -s * dx + c * dy, wrap(xj[:, 2] - xi[:, 2])), 1)
+                r = h - ez
+                r[:, 2] = wrap(r[:, 2])
+                F = len(E)
+                Ji = np.zeros((F, 3, 3))
+                Ji[:, 0, 0], Ji[:, 0, 1], Ji[:, 0, 2] = -c, -s, -s * dx + c * dy
+                Ji[:, 1, 0], Ji[:, 1, 1], Ji[:, 1, 2] = s, -c, -c * dx - s * dy
+                Ji[:, 2, 2] = -1.0
+                Jj = np.zeros((F, 3, 3))
+                Jj[:, 0, 0], Jj[:, 0, 1] = c, s
+                Jj[:, 1, 0], Jj[:, 1, 1] = -s, c
+                Jj[:, 2, 2] = 1.0
+                W = einfo.copy()
+                if erob.any():                                 # Cauchy (IRLS) sur les fermetures de boucle
+                    m2 = np.einsum("fa,fab,fb->f", r, einfo, r)
+                    W[erob] /= (1.0 + m2[erob] / p.loop_cauchy ** 2)[:, None, None]
+                block([3 * ei, 3 * ej], [Ji, Jj], r, W)
+            if len(gps_nodes):
+                G = len(gps_nodes)
+                bg = np.array([self.bg[int(k)] for k in gps_nodes])
+                z = np.array([self.nodes[int(k)].gps for k in gps_nodes])
+                r = X[gps_nodes, :2] + bg - z
+                Jx = np.zeros((G, 2, 3))
+                Jx[:, 0, 0] = Jx[:, 1, 1] = 1.0
+                Jb = np.broadcast_to(np.eye(2), (G, 2, 2)).copy()
+                bi = np.array([gidx[int(k)] for k in gps_nodes])
+                block([3 * gps_nodes, bi], [Jx, Jb], r, np.broadcast_to(np.eye(2) / p.gps_meas_sigma_graph ** 2, (G, 2, 2)))
+                block([bi[:1]], [Jb[:1]], bg[:1], (np.eye(2) / p.gps_sigma ** 2)[None])
+                if G > 1:
+                    n_ = np.array([max(self.nodes[int(k)].gps_n, 1) for k in gps_nodes[1:]], float)
+                    f = p.gps_phi ** n_
+                    var = p.gps_sigma ** 2 * np.maximum(1 - f * f, 1e-4)
+                    r = bg[1:] - f[:, None] * bg[:-1]
+                    Jp = -f[:, None, None] * np.eye(2)[None]
+                    block([bi[:-1], bi[1:]], [Jp, Jb[1:]], r, np.eye(2)[None] / var[:, None, None])
+            if len(cmp_nodes):
+                C = len(cmp_nodes)
+                bc = np.array([self.bc[int(k)] for k in cmp_nodes])
+                z = np.array([self.nodes[int(k)].compass for k in cmp_nodes])
+                r = wrap(X[cmp_nodes, 2] + bc - z)[:, None]
+                Jx = np.zeros((C, 1, 3))
+                Jx[:, 0, 2] = 1.0
+                Jb = np.ones((C, 1, 1))
+                ci = np.array([cidx[int(k)] for k in cmp_nodes])
+                block([3 * cmp_nodes, ci], [Jx, Jb], r,
+                      np.full((C, 1, 1), 1.0 / p.compass_meas_sigma_graph ** 2))
+                block([ci[:1]], [Jb[:1]], bc[:1, None], np.full((1, 1, 1), 1.0 / p.compass_sigma ** 2))
+                if C > 1:
+                    n_ = np.array([max(self.nodes[int(k)].cmp_n, 1) for k in cmp_nodes[1:]], float)
+                    f = p.compass_phi ** n_
+                    var = p.compass_sigma ** 2 * np.maximum(1 - f * f, 1e-4)
+                    r = (bc[1:] - f * bc[:-1])[:, None]
+                    block([ci[:-1], ci[1:]], [-f[:, None, None], Jb[1:]], r, (1.0 / var)[:, None, None])
             # jauge : a priori faible sur le premier nœud (sans GPS ni boussole, sinon le système est singulier)
-            add([0], [np.eye(3)], self.nodes[0].x - self.nodes[0].local, np.diag((1e-4, 1e-4, 1e-2)))
+            block([np.array([0])], [np.eye(3)[None]], (X[0] - self.nodes[0].local)[None],
+                  np.diag((1e-4, 1e-4, 1e-2))[None])
+            rows.append(np.arange(nv))
+            cols.append(np.arange(nv))
+            vals.append(np.full(nv, 1e-6))
             H = coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(nv, nv)).tocsc()
-            H = H + coo_matrix((np.full(nv, 1e-6), (np.arange(nv), np.arange(nv))), shape=(nv, nv)).tocsc()
             dx = -spsolve(H, b)
             for k, n in enumerate(self.nodes):
                 n.x = n.x + dx[3 * k:3 * k + 3]
                 n.x[2] = wrap(n.x[2])
             for k in gps_nodes:
-                self.bg[k] = self.bg[k] + dx[gidx[k]:gidx[k] + 2]
+                self.bg[int(k)] = self.bg[int(k)] + dx[gidx[int(k)]:gidx[int(k)] + 2]
             for k in cmp_nodes:
-                self.bc[k] = self.bc[k] + dx[cidx[k]]
+                self.bc[int(k)] = self.bc[int(k)] + dx[cidx[int(k)]]
             if np.abs(dx[:3 * N]).max() < 1e-3:
                 break
         self.n_opt += 1

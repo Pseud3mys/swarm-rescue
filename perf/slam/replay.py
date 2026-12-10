@@ -177,7 +177,8 @@ def map_metrics(D, traj, params: Params):
     occ_img = cv2.dilate(occ_img, np.ones((5, 5), np.uint8))
     n_seen = int(seen_wall.sum())
     found = float((seen_wall & (occ_img > 0)).sum()) / max(n_seen, 1)
-    wall_len = n_seen / 6.0                                   # longueur approchée (murs de 6 px)
+    # épaisseur : surface des cases murs proches d'un vrai mur / longueur des vrais murs retrouvés (murs de 6 px)
+    wall_len = float((seen_wall & (occ_img > 0)).sum()) / 6.0
     near = d <= 6.0
     thick = float(near.sum()) * params.res ** 2 / max(wall_len, 1.0)
     return {"justes": float((d <= 3.0).mean()) if len(d) else 0.0, "fausses": float((d > 6.0).mean()) if len(d) else 0.0,

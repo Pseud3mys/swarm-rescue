@@ -68,7 +68,9 @@ class Params:
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
     sm_h0: float = 4.0                 # impacts : plancher de normalisation du champ (un impact isolé pèse peu)
-    sm_iters: int = 8                  # Gauss-Newton
+    sm_iters: int = 6                  # Gauss-Newton, niveau fin
+    sm_iters_coarse: int = 4           # niveau grossier
+    sm_max_points: int = 120           # impacts utilisés au plus                  # Gauss-Newton
     sm_min_points: int = 25
     sm_min_score: float = 0.35         # score moyen minimal d'un recalage accepté
     sm_prior_xy: float = 6.0           # px : poids de la pose prévue dans le recalage (écart-type)

@@ -59,24 +59,21 @@ class Field:
                 Mx = cv2.dilate(B, np.ones((w, w), np.uint8))
                 M = (B / np.maximum(Mx, self.p.sm_h0 * _single_peak(s, k))).astype(np.float32)
                 gx, gy = np.gradient(M)                    # par case
-                self.levels.append((M, gx.astype(np.float32), gy.astype(np.float32)))
+                self.levels.append(np.ascontiguousarray(np.stack((M, gx, gy), -1).astype(np.float32)))
         return self.levels
 
 
-def _sample(levels_one, origin, res, q):
-    """Interpolation bilinéaire de (M, gx, gy) aux points monde q (n, 2). Gradients rendus par px."""
-    M = levels_one[0]
+def _sample(F, origin, res, q):
+    """Interpolation bilinéaire du champ F (W, H, 3) = (M, gx, gy) aux points monde q (n, 2). Gradients par px."""
     u = (q[:, 0] - origin[0]) / res - 0.5
     v = (q[:, 1] - origin[1]) / res - 0.5
-    i0 = np.clip(np.floor(u).astype(int), 0, M.shape[0] - 2)
-    j0 = np.clip(np.floor(v).astype(int), 0, M.shape[1] - 2)
-    a = np.clip(u - i0, 0.0, 1.0)
-    b = np.clip(v - j0, 0.0, 1.0)
-    out = [(1 - a) * (1 - b) * G[i0, j0] + a * (1 - b) * G[i0 + 1, j0]
-           + (1 - a) * b * G[i0, j0 + 1] + a * b * G[i0 + 1, j0 + 1] for G in levels_one]
-    out[1] = out[1] / res
-    out[2] = out[2] / res
-    return out
+    i0 = np.clip(np.floor(u).astype(np.intp), 0, F.shape[0] - 2)
+    j0 = np.clip(np.floor(v).astype(np.intp), 0, F.shape[1] - 2)
+    a = np.clip(u - i0, 0.0, 1.0)[:, None]
+    b = np.clip(v - j0, 0.0, 1.0)[:, None]
+    out = ((1 - a) * (1 - b) * F[i0, j0] + a * (1 - b) * F[i0 + 1, j0]
+           + (1 - a) * b * F[i0, j0 + 1] + a * b * F[i0 + 1, j0 + 1])
+    return out[:, 0], out[:, 1] / res, out[:, 2] / res
 
 
 def scan_points(ranges, angles, mask, p: Params) -> Optional[np.ndarray]:
@@ -88,7 +85,10 @@ def scan_points(ranges, angles, mask, p: Params) -> Optional[np.ndarray]:
         ok &= ~np.asarray(mask, bool)[:-1]
     if ok.sum() < p.sm_min_points:
         return None
-    return np.stack((r[ok] * np.cos(a[ok]), r[ok] * np.sin(a[ok])), 1)
+    idx = np.nonzero(ok)[0]
+    if len(idx) > p.sm_max_points:                         # sous-échantillonnage régulier (impacts voisins corrélés)
+        idx = idx[np.linspace(0, len(idx) - 1, p.sm_max_points).astype(int)]
+    return np.stack((r[idx] * np.cos(a[idx]), r[idx] * np.sin(a[idx])), 1)
 
 
 def _project(xi, pts):
@@ -109,7 +109,7 @@ def match(levels, origin, res, pts, prior, p: Params, prior_sig=None, coarse_fir
     wscale = 1.0 / p.sm_n_eff * 1.0                         # poids du terme de prior relativement aux impacts
     H = None
     for lvl in ((0, 1) if coarse_first else (1,)):
-        for _ in range(p.sm_iters):
+        for _ in range(p.sm_iters_coarse if lvl == 0 else p.sm_iters):
             q, c, s = _project(xi, pts)
             M, gx, gy = _sample(levels[lvl], origin, res, q)
             res_ = 1.0 - M
@@ -153,7 +153,7 @@ def search(levels, origin, res, pts, prior, p: Params, win_xy=None, win_th=None)
     """Recherche par grille sur le champ grossier (au plus proche, entier), puis Gauss-Newton. (z, R, score) ou None."""
     win_xy = p.csm_xy if win_xy is None else win_xy
     win_th = p.csm_th if win_th is None else win_th
-    M = levels[0][0]
+    M = levels[0][..., 0]
     ths = prior[2] + np.arange(-win_th, win_th + 1e-9, p.csm_dth)
     k = int(round(win_xy / res))
     offs = np.arange(-k, k + 1)
