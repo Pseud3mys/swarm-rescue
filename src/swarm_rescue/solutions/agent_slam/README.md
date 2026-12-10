@@ -736,6 +736,23 @@ banc), puis à 10.
 
 Ensuite, en bonus si le temps le permet : se recaler sur les sous-cartes des autres quand le GPS manque (§ 10.3).
 
+### 6b : où on en est
+
+**Codé, en essai** :
+
+- `tracks.py` : suivi des blessés et des drones (position et vitesse). Le capteur sémantique reconnaît, le lidar donne la
+  position. Au-delà de 200 px, un petit groupe de points à la place prévue recale la piste. La route contourne les
+  blessés suivis, le filtre de sécurité les approche de plus près. Un blessé est « ? », « fixe » ou « mobile » (~1 px
+  par pas). Perdu de vue, il reste en mémoire avec sa trajectoire, pour le signaler aux autres.
+- Dans le simulateur, un blessé relâché repart en ligne droite vers le point de trajet qu'il visait (sa place pour un
+  fixe), sans contourner les murs, et il pousse aussi pendant qu'on le porte.
+- `isolated.py` : petits groupes de points isolés. Tant qu'on n'est pas fixé, ils sont cachés de la carte et du
+  recalage, mais gardés dans les sous-cartes. Regardés à moins de 140 px sans rien reconnaître : mur (certaines cartes
+  ont de petits obstacles pièges). Reconnus comme corps : ils restent cachés.
+
+**Reste à faire** : états pris, posé, sauvé ; mesurer les pistes de drones (à plusieurs) ; partage par radio (7c) ;
+blessés fixes qui laissent un peu de noir sur la carte.
+
 ### Noté, pas encore fait
 
 - **Sauvetage d'un blessé : une routine à part** (comme dans `swarm/`). La version minimale de `brain.py` bloque parfois

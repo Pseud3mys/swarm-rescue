@@ -89,7 +89,8 @@ def mask_bodies(ranges, angles, sem, params: Params):
     """Rayons lidar qui tombent sur un blessé (non porté) ou un drone vu par le sémantique.
 
     `sem` : tableau (n, 4) = (type, distance, angle, porté) ; type 1 blessé, 3 drone (cf. perf/slam/record.py).
-    Un rayon est masqué s'il est dans l'angle couvert par le corps et ne va pas beaucoup plus loin que lui."""
+    Un rayon est masqué s'il est dans l'angle couvert par le corps et s'arrête à sa distance : ni bien plus loin, ni sur un
+    obstacle devant lui (barreaux, coin de mur)."""
     r = np.asarray(ranges, float)
     a = np.asarray(angles, float)
     m = np.zeros(r.shape, bool)
@@ -100,5 +101,5 @@ def mask_bodies(ranges, angles, sem, params: Params):
             continue
         half = math.atan2(params.body_mask_px, max(d, 1.0))
         da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)
-        m |= (da <= half + math.radians(2.0)) & (r < d + 2 * params.body_mask_px)
+        m |= (da <= half + math.radians(2.0)) & (r < d + 2 * params.body_mask_px) & (r > d - 25.0)
     return m

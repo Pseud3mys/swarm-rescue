@@ -26,11 +26,13 @@ import numpy as np
 
 from .config import Params
 from .gridmap import Grid, mask_bodies
+from .isolated import IsolatedFilter
 from .posegraph import PoseGraph, compose, inverse, relative, wrap
 from .predict import PoseEKF, PX, PY, TH, VX, VY
 from .scanmatch import match, scan_points, search
 from .schema import Pose
 from .submap import SubmapSet
+from .tracks import Tracker
 
 
 @dataclass
@@ -53,6 +55,8 @@ class Slam:
         self.ekf = PoseEKF(p)
         self.submaps = SubmapSet(p)
         self.graph = PoseGraph(p)
+        self.tracker = Tracker()             # blessés et drones suivis (tracks.py)
+        self.isolated = IsolatedFilter()     # petits corps mobiles non reconnus (isolated.py)
         self.T_gl = np.zeros(3)             # global <- local
         self.traj_local: list = []          # (t, x, y, th) local, chaque pas
         self.traj: list = []                # (t, x, y, th) global, en ligne (ce que l'agent utilise)
@@ -125,8 +129,14 @@ class Slam:
         shock = shocks > self._shock_prev
         self._shock_prev = shocks
 
-        mask = mask_bodies(f.lidar, f.angles, f.sem, p) if f.lidar is not None else None
-        pts = scan_points(f.lidar, f.angles, mask, p) if f.lidar is not None else None
+        mask = hide = None                  # mask : corps reconnus, hors carte ; hide : plus les doutes, hors recalage
+        if f.lidar is not None:
+            pose0 = ekf.pose()
+            g0 = compose(self.T_gl, np.array((pose0.x, pose0.y, pose0.theta)))
+            mask = (mask_bodies(f.lidar, f.angles, f.sem, p)
+                    | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall))
+            hide = mask | self.isolated(g0, f.lidar, f.angles, mask)
+        pts = scan_points(f.lidar, f.angles, hide, p) if f.lidar is not None else None
         self._pts = pts
         tl = self._lap("prévision", tl)
         pose0 = ekf.pose()
@@ -172,6 +182,17 @@ class Slam:
             self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
+
+    def _is_wall(self, pts) -> np.ndarray:
+        """Points (global) déjà mur dans la carte assemblée, à une case près."""
+        u = np.floor((pts - self.grid.origin) / self.p.res).astype(int)
+        W, H = self._sum.shape
+        out = np.zeros(len(pts), bool)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                x, y = np.clip(u[:, 0] + dx, 0, W - 1), np.clip(u[:, 1] + dy, 0, H - 1)
+                out |= self._sum[x, y] > self.p.lo_occ
+        return out
 
     # ------------------------------------------------------------------ recalage local
     def _frontend(self, pts, shock) -> bool:
@@ -346,6 +367,7 @@ class Slam:
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
+        dirty += self.isolated.apply(out.L, self.grid.origin, p.res)     # petits groupes en doute
         self.render_dirty += [d for d in dirty if d is not None]
         self.render_dirty_remote += [d for d in rdirty if d is not None]
         return out

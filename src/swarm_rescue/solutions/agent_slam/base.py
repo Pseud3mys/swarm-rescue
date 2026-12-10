@@ -41,7 +41,7 @@ class Navigator:
         self.planner = RoutePlanner(g.origin, g.shape, self.p.lo_occ)
         self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
         self.mode = "libre"
-        self.bodies: list = []            # blessés vus [position, dernier pas] : la route les contourne
+        self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
         self.pos = None
@@ -60,24 +60,9 @@ class Navigator:
         self.pose = self.slam.step(f)
         if self.pose is not None:
             self.pos = np.array((self.pose.x, self.pose.y))
-            self._see_bodies(f)
+            self.bodies = [[k.at(f.t), k.t] for k in self.slam.tracker.wounded(f.t)]
         self._lap("slam", t0)
         return self.pose
-
-    def _see_bodies(self, f: Frame) -> None:
-        th = self.pose.theta
-        for k, d, ang, grasped in (f.sem if f.sem is not None else ()):
-            if k != 1.0 or d <= 0 or grasped > 0.5 or (f.carrying and d < 40.0):
-                continue
-            q = self.pos + d * np.array((math.cos(th + ang), math.sin(th + ang)))
-            for b in self.bodies:
-                if np.linalg.norm(b[0] - q) < 30.0:
-                    b[0], b[1] = 0.7 * b[0] + 0.3 * q, f.t
-                    break
-            else:
-                self.bodies.append([q, f.t])
-        # tout près et plus vu : il n'est plus là
-        self.bodies = [b for b in self.bodies if not (f.t - b[1] > 40 and np.linalg.norm(b[0] - self.pos) < 100.0)]
 
     def due(self, t) -> bool:
         return self.path is None or t - self._last_plan >= PLAN_PERIOD
@@ -194,6 +179,6 @@ class Navigator:
         if n > 1.0:
             u /= n
         if f.lidar is not None:
-            u = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
+            u = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])

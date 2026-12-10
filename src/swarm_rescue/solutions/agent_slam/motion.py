@@ -71,11 +71,12 @@ def _along_walls(P, guard):
     return out
 
 
-def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool) -> np.ndarray:
+def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool, soft=None) -> np.ndarray:
     """cmd, vitesse : repère du drone. Chaque rayon limite la vitesse vers lui à ce qu'on peut encore freiner.
 
     Deux exceptions (reprises de swarm/controller.py) : un mur qu'on longe ne limite que la vitesse vers lui, pas la
-    marche ; si le freinage ôte presque toute la vitesse voulue, elle est réorientée le long de l'obstacle."""
+    marche ; si le freinage ôte presque toute la vitesse voulue, elle est réorientée le long de l'obstacle.
+    soft : rayons sur un blessé, approchés de plus près (le toucher ne coûte rien)."""
     acc = ACC_CARRY if carrying else ACC
     brake = 0.6 * acc
     guard = BODY + 4.0
@@ -88,6 +89,8 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     N = np.stack((np.cos(angles[use]), np.sin(angles[use])), 1)
     d = r[use]
     room = d - guard
+    if soft is not None:
+        room = room + 4.0 * soft[use]
     N_all, room_all = N, room                     # pour la normale moyenne du glissement
     want = DRAG * vel_body + acc * cmd_body       # vitesse voulue après la commande
     speed = float(np.linalg.norm(want))
