@@ -458,3 +458,31 @@ reçue a été faite sur une carte plus ancienne que la mienne : passages commun
   carte, estimation, plan et contrôle de l'ancien) : 4c.5 doit le réduire.
 - La mesure « désaccord avec ma carte » n'est pas fiable : elle est haute même sur m02, où toutes les cartes sont
   justes (ma carte seule a son propre biais). Pas utilisée pour conclure.
+
+**f01 à 10 drones : la carte avec la com est moins bonne en absolu que les poses de l'ancien agent**
+
+Même mesure des deux côtés : grille 3 px, mêmes murs vrais. L'ancien est rejoué ici avec ses poses dans notre grille,
+pas avec sa carte en 8 px.
+
+| Carte | Écart moyen au vrai mur | Murs justes / faux |
+|---|---|---|
+| Poses de l'ancien, 10 drones ensemble | 0,6 px (p95 4,0) | 94 % / 0,8 % |
+| Notre carte avec la com, par drone | 1,1-1,2 px | 87-89 % / 4,6-5,2 % |
+
+Erreur de pose, px (médiane / p95), sur la même partie :
+
+| Drone | Notre SLAM en ligne | Notre SLAM final | Ancien agent |
+|---|---|---|---|
+| 0 | 6,4 / 12,4 | 6,3 / 11,3 | 5,3 / 9,2 |
+| 1 | 2,8 / 5,7 | 2,8 / 5,3 | 3,7 / 6,9 |
+| 5 | 5,7 / 13,4 | 3,9 / 12,0 | 5,0 / 8,8 |
+| 6 | 4,8 / 16,0 | 3,7 / 13,8 | 4,3 / 8,0 |
+
+- Ce n'est pas la com : c'est le SLAM de chaque drone (p95 11 à 14 px contre 8 à 9 px pour l'ancien, sur 3 drones sur 4).
+  Avec GPS, à 10 drones, les longues dérives du GPS de chacun passent dans sa pose et dans sa carte.
+- Piste, à vérifier : l'ancien agent fusionne à 10 drones des amers vus par plusieurs drones, ce qui moyenne les
+  biais GPS de chacun. Notre drone n'utilise que son GPS. Le même effet viendrait de contraintes entre les
+  sous-cartes de deux drones dans le graphe (§ 10.3, bonus).
+- Pour piloter, la carte reste juste autour du drone (diagnostic plus haut). La carte partagée, elle, hérite de ces
+  décalages.
+- Décision (utilisateur) : laisser en l'état pour finir l'étape 4, point ouvert.
