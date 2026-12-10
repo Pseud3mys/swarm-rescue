@@ -44,6 +44,7 @@ Liste de postes tirée de la vraie carte ; un donneur, puis un lecteur qui passe
 | fin de mur | 7 / 7 |
 | couloir | 2 / 2 |
 | angle intérieur | 5 / 5 |
+| angle extérieur | 3 / 3 |
 | carré | 2 / 2 |
 
 - Erreur de pose : -9 à +9 px le long de la face, -5 à +1 px vers la face.
