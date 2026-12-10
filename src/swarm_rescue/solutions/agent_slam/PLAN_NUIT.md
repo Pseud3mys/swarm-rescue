@@ -126,3 +126,16 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
 - Pistes à la prise / dépose : la piste du blessé tenu restait au point de saisie (écart médian 419 px au vrai
   blessé porté). Maintenant `Hand` la tient à la place de la charge (`held`, hors obstacles de route), la retire
   quand il est sauvé, la laisse au point de pose ou de chute sinon. Écart 9 à 12 px, 0 obstacle fantôme (banc).
+- Étape 2, blessé collé. Règles de `perf/signaux` reprises (`wallmsg.py`), mais lues dans NOTRE CARTE
+  (`wallmap.py`, demande utilisateur : « vu la précision de notre carte, en cas réel ») : scan virtuel dans la carte,
+  point de vue fixe devant le blessé, normale votée depuis un anneau autour de lui (ne dépend plus d'où passe le
+  lecteur), le donneur ne garde qu'un poste qui se relit pareil, pas de « bout » (deux faces trop proches), marge de
+  25 px le long du mur. Banc de vérité (`perf/slam/wallmsg_bench.py`, mêmes noms lus dans la vraie carte) :
+  MapMedium02 carte 100 % justes (89 postes) contre scan brut 77 % / 22 % illisibles ; MapGrillage01 avant les
+  portes 95 % / 0 faux contre scan 73 % / 20 % faux (après les portes la vérité figée ne vaut plus).
+  Pose (`handling_wall.py`, `hand.drop_at(point, mur=True)`) : postes cherchés en portant (pas d'arrêt), mise dans
+  l'axe en avançant, poussée 1,8 px/pas jusqu'au calage. Banc `perf/slam/wall_bench.py` : 4 poses sur 4 au bon
+  nom (vraie carte), blessé à 11-12 px du mur, relu juste par le lecteur (`track.msg`), 85 à 112 pas de la saisie au
+  départ, 0 vie perdue. Aucun poste : la main rend la décision au cerveau (sinon blessé posé en plein couloir, vu).
+  Coût : `postes_carte` 30-70 ms par appel (tous les 8 pas pendant la recherche), lecture ~10 ms : étape 6.
+  Vidéo : `debug_export/video_nuit_2026-12-10/depose01_mur.mp4`.

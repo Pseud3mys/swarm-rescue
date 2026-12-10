@@ -13,8 +13,9 @@ from .config import Params
 from .handling import Hand
 from .slam import Frame
 from .tracks import WOUNDED
+from .wallmap import LecteurCarte
 
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose")
+BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
 
 class Brain:
@@ -29,6 +30,10 @@ class Brain:
         self.blacklist: list = []     # (point, jusqu'au pas)
         self._progress = (0, None)    # (pas, position) : détection de blocage
         self.events: list = []        # (pas, quoi, détail) : journal de mission
+        self.plan_drop = None         # (piste, position) -> (point, mur) pour poser au lieu de livrer ; None : livrer
+        self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
+        self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
+        self.posed_at: list = []      # où on a posé des blessés exprès
 
     @property
     def goal(self):
@@ -42,7 +47,8 @@ class Brain:
     def wounded(self):
         """Blessés à prendre : pistes de blessés ni tenues ni sauvées (perdues de vue comprises)."""
         return [q for q in self.slam.tracker.tracks
-                if q.kind == WOUNDED and not getattr(q, "held", False) and not getattr(q, "saved", False)]
+                if q.kind == WOUNDED and not any(getattr(q, k, False) for k in ("held", "saved", "posed"))
+                and not any(np.linalg.norm(q.pos - p) < 35.0 for p in self.posed_at)]
 
     # ------------------------------------------------------------------ un pas
     def step(self, f: Frame):
@@ -54,6 +60,8 @@ class Brain:
         if self.home is None:
             self.home = pos.copy()
         self._see_rescue(f, pose, pos)
+        if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
+            self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         h = self.hand
         if f.carrying and h.state not in BUSY:             # blessé en main sans saisie de Hand (départ, reprise)
             h.track, h.state = None, "tenu"
@@ -61,14 +69,22 @@ class Brain:
             if h.track is not None:
                 h.track.held = True
             self.events.append((f.t, "saisi", np.round(pos).astype(int).tolist()))
-            h.deliver(self.rescue if self.rescue is not None else self.home)
-            self.kind = "rescue"
+            drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
+            if drop is not None:                           # poser ailleurs (relais, message au mur)
+                h.drop_at(*drop)
+                self.kind = "pose"
+            else:
+                h.deliver(self.rescue if self.rescue is not None else self.home)
+                self.kind = "rescue"
         if h.state in ("porte", "depose") and self.rescue is not None and h.mode == "secours" \
                 and np.linalg.norm(h.target - self.rescue) > 30.0:
             h.target = self.rescue.copy()                  # centre vu en route : on le vise
         if h.state in BUSY:
             out = h.step(f)
-            if h.state == "fini" and h.track is not None:
+            if h.state == "fini" and h.track is not None and h.mode == "pose":
+                h.track.posed = True                       # posé exprès : on ne le reprend pas (piste ou place,
+                self.posed_at.append(h.track.pos.copy())   # si le suivi refait une piste)
+            if h.state == "fini" and h.track is not None and h.mode == "secours":
                 h.track.saved = True
                 self.events.append((f.t, "dépose", np.round(pos).astype(int).tolist()))
             elif h.state == "echec":

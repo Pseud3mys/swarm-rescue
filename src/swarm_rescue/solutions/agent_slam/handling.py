@@ -22,6 +22,8 @@ import math
 
 import numpy as np
 
+from .handling_wall import WallDrop
+
 LEVER = 20.0            # px : centre du drone -> centre du blessé tenu (27,7 au mieux ; mesuré 12 à 28 : la liaison pivote)
 DEEP = 35.0             # px : dépose au centre, on vise au-delà de la surface vue
 STAND = 50.0            # px : point d'attente devant le blessé avant la saisie
@@ -42,9 +44,12 @@ def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-class Hand:
+class Hand(WallDrop):
     def __init__(self, nav, side: str = "devant", turn: str = "arrivee"):
         self.nav = nav
+        self.mur = False                # pose collée à un mur (handling_wall.py)
+        self.no_post = False            # pose au mur demandée, aucun poste trouvé : le cerveau reprend la main
+        self._wall_reset()
         self.side, self.turn = side, turn
         self.state = "idle"
         self.track = None
@@ -68,14 +73,19 @@ class Hand:
         self.toward = None if toward is None or not self.pick else np.asarray(toward, float)
         self._side_u = None             # direction (blessé -> drone) de la saisie choisie
         self.off = 0.0
+        self.no_post = False
         self._set("approche")
 
     def deliver(self, point) -> None:
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
         self._set("porte")
 
-    def drop_at(self, point) -> None:
+    def drop_at(self, point, mur: bool = False) -> None:
+        """Poser en `point` ; mur=True : collé au poste de mur le plus proche du point (message, handling_wall.py)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "pose", False
+        self.mur = mur
+        self.no_post = False
+        self._wall_reset()
         self._set("porte")
 
     def _set(self, s) -> None:
@@ -122,8 +132,11 @@ class Hand:
             q.saved = True
             if q in tr.tracks:
                 tr.tracks.remove(q)
-        else:
+        else:                                              # posé : immobile à nouveau, classe à refaire là
             q.pos, q.vel = self.load().copy(), np.zeros(2)
+            q.home, q.cat, q.since = q.pos.copy(), "?", self._t     # (q.n gardé : piste confirmée, pas effacée)
+            q.__dict__.pop("votes", None)
+            q.__dict__.pop("msg", None)
 
     def _wounded_at(self, t):
         q = self.track
@@ -147,8 +160,10 @@ class Hand:
                 d = w - nav.pos
                 self.off = float(np.clip(_wrap(math.atan2(d[1], d[0]) - nav.pose.theta), -0.8, 0.8))
             s = self.state
-        if s in ("tenu", "porte", "depose") and f.carrying:
+        if s in ("tenu", "porte", "depose", "aligne", "pousse") and f.carrying:
             self._follow(f)
+        if s in ("aligne", "pousse"):
+            return self._wall_step(f)
         if s == "tenu":
             fwd, lat = nav.command(f, want=np.zeros(2))
             return fwd, lat, 0.0, 1
@@ -313,6 +328,17 @@ class Hand:
         tgt = self.target
         ld = self.load()
         to_tgt = float(np.linalg.norm(tgt - ld))
+        if self.mode == "pose" and self.mur:
+            self._wall_look(f)
+            if self.state == "aligne":
+                return self._wall_step(f)
+            if to_tgt < 30.0 and self._looks >= 3:         # arrivé, cherché, rien : le cerveau décide (il le garde)
+                self.mur = False
+                self.no_post = True
+                self.log.append((f.t, "pas de poste"))
+                self._set("tenu")
+                fwd, lat = nav.command(f, want=np.zeros(2))
+                return fwd, lat, 0.0, 1
         near = to_tgt < DELIVER_NEAR
         if self.mode == "pose" and to_tgt < 8.0:
             self._set("pose")

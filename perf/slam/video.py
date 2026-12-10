@@ -44,6 +44,7 @@ def main():
     ap.add_argument("--side", default="devant", choices=("devant", "derriere"), help="blessé porté devant / derrière")
     ap.add_argument("--turn", default="arrivee", choices=("arrivee", "route"), help="derrière : demi-tour quand")
     ap.add_argument("--pick", action="store_true", help="saisie du côté qui le met dans l'axe de la route")
+    ap.add_argument("--mur", action="store_true", help="cerveau d'essai : chaque blessé collé au poste de mur le plus proche")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(ROOT, "debug_export", "slam", f"{'explo' if a.explore else 'vol'}_{a.map}.mp4"))
@@ -179,6 +180,13 @@ def main():
             q0 = px(c_)[0]
             cv2.drawMarker(img, (int(q0[0]), int(q0[1])), (0, 160, 0), cv2.MARKER_DIAMOND, 14, 2)
             label("passage ouvert", q0 + (8, -8), (0, 160, 0))
+        hd = getattr(brain, "hand", None)
+        if hd is not None and getattr(hd, "poste", None) is not None and hd.state in ("aligne", "pousse", "pose"):
+            pp = hd.poste
+            q0 = px(pp["p"])[0]
+            cv2.drawMarker(img, (int(q0[0]), int(q0[1])), (0, 140, 0), cv2.MARKER_SQUARE, 16, 2)
+            line(np.array((pp["p"], pp["p"] + 40.0 * pp["n"])), (0, 140, 0), 2, True)
+            label(f"poste {pp['nom'][0]} {'+' if pp['nom'][1] > 0 else '-'} {pp['nom'][2]}", q0 + (10, -12), (0, 120, 0))
         t = brain_t()
         ids = S.setdefault("ids", {})
         for q in nav.slam.tracker.tracks:
@@ -191,6 +199,8 @@ def main():
             if len(q.path) > 1 and q.cat == "mobile":
                 line(np.array(q.path), col, 1, True)
             kind = "blesse" if q.kind == 1 else "drone"
+            if getattr(q, "msg", None) is not None:                       # nom lu (blessé collé)
+                label(f"lu : {q.msg[0]} {'+' if q.msg[1] > 0 else '-'} {q.msg[2]}", q0 + (10, 30), (0, 120, 0))
             label(f"{kind} {n} {q.cat}" + (" (perdu)" if q.lost else "" if t - q.t <= 2 else f" (estime {t - q.t})"), q0 + (10, 14), col)
         st = S.setdefault("suivi", dict(good=[], false=0, dup=0, miss=0, near=0, drone=0, cat={}))
         H0 = np.array(hurt)
@@ -259,6 +269,9 @@ def main():
             if not a.explore and self._brain is None:            # cerveau à blessés (brain.py + handling.py)
                 self._brain = Brain(self.size_area, t_limit=a.steps, side=a.side, turn=a.turn)
                 self._brain.hand.pick = a.pick
+                if a.mur:                                         # cerveau d'essai : coller chaque blessé au mur
+                    self._brain.plan_drop = lambda track, pos: (pos.copy(), True)
+                    self._brain.read_walls = True
             cmd = super().control()
             S["n"] += 1
             nav = self._brain.nav
