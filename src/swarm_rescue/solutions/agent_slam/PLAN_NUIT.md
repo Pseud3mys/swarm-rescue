@@ -1,0 +1,110 @@
+# agent_slam : plan de la nuit du 2026-12-10
+
+But : coder dans la base tous les mécanismes d'exécution, pour qu'un cerveau (à terme le « modèle réel »,
+`perf/modele/`) se branche dessus. Pas de logique de mission ici : des manœuvres et des faits, appelables.
+
+## Ce qui manque au cerveau (lu dans le code le 2026-12-10)
+
+Le modèle réel V9mf2 décide : explorer une frontière (taille de l'inconnu derrière, profondeur depuis la base),
+prendre un blessé, le porter à la base ou le poser à un croisement (avec message), revenir au départ, tenir un poste.
+Pour chaque décision, la base doit offrir :
+
+| Il faut | Aujourd'hui | Où ça ira |
+|---|---|---|
+| blessés connus (fixe / mobile / perdu / tenu) | `brain.py` a sa propre liste, sans les pistes | `tracks.py` -> `nav.wounded()` |
+| saisir un blessé, même mobile | approche directe, pince à 70 px | `handling.py` (nouveau) |
+| porter : devant ou derrière, quand tourner | blessé devant, demi-tour près du centre (`_turn_load`) | `handling.py` |
+| déposer au centre de secours | bloque parfois | `handling.py` |
+| poser à un point, collé à un mur (message) | rien | `handling.py`, `wallmsg.py` (repris de `perf/signaux`) |
+| lire un blessé collé | rien | `wallmsg.py`, appelé sur les pistes de blessés |
+| portage à deux | rien (banc `perf/portage2` seulement) | `handling.py` : aide qui pousse ; porteur qui sent l'aide |
+| coût depuis la base (« profondeur ») | coût depuis le drone seulement | `route.py` : second champ, refait rarement |
+| zones : sans radio, sans GPS, mortelles | rien (sémantique sait recevoir des bords de zone, pas branchée) | `zones.py` (nouveau), sémantique branchée |
+| drones entre eux | rien (drones = impacts lidar) | `motion.py` : évitement à vue, sans radio |
+| porte qui s'ouvre (événement) | détecteur faux | `slam.py` |
+| radio | rien n'est envoyé | crochets prêts (`heard`, état publié) ; pas le protocole |
+
+## Ordre (chaque point : relire l'agent, planifier en détail, coder, banc, partie, commit)
+
+0. **En cours** : drones vus pas effacés (fait, pas commité) ; blocage du passage 2 sur MapGrillage01 à comprendre ;
+   détecteur de porte ouverte à refaire au niveau du scan (un rayon sûr traverse un mur établi).
+1. **Manœuvres de blessé** (`handling.py`) : saisir, porter (devant / derrière, tourner à l'arrivée ou en route),
+   déposer au centre, poser à un point. Cerveau minimal sur les pistes (`brain.py`). Banc puis parties.
+2. **Blessé collé à un mur** : pose rapide et lecture (`wallmsg.py`). Banc avec un cerveau fait pour l'essai.
+3. **Zones** (`zones.py`) : coupure de ma radio / GPS -> bords de zone dans la sémantique ; épave vue -> zone
+   mortelle dans la route ; crochets radio pour « un voisin s'est tu ». Relecture complète du code ensuite.
+4. **Drones entre eux** dans le contrôleur : croisement, sens opposés, sans bouchon, sans radio.
+5. **Portage à deux** : déclenché par un appel (le cerveau décidera), sans arrêt pendant la manœuvre.
+6. **Calcul** : sans changer le comportement ; tableau de ce qui coûte, et de ce qui grandit avec la carte.
+
+## Détail de chaque étape
+
+Règle de la nuit : ne pas rester bloqué. Si un problème résiste plus d'un essai ou deux, le noter ici et passer au
+suivant. Les outils de débogage évoluent avec le code : chaque mécanisme neuf a sa ligne de journal (pas, état, décision)
+et, s'il le faut, son dessin dans `perf/slam/video.py`.
+
+### 0. Restes (court)
+- Blocage du passage 2 (MapGrillage01) : lanceur sans vidéo, journal de la commande et du but. Si la cause n'est pas
+  l'étape 3, commit de l'étape 3 ; sinon correction ou retrait.
+- Porte ouverte : à chaque scan, un rayon libre (pas sur un corps) qui traverse franchement une case de mur établie
+  (vieille, sûre) compte pour cette case ; un groupe de cases traversées de plus de 30 px -> événement (pas, milieu,
+  longueur). Mesure : MapGrillage01, 2 portes, 0 faux.
+
+### 1. Manœuvres de blessé (`handling.py`)
+Un objet `Hand` dans la base, appelé par le cerveau : `take(track)`, `deliver(point | "secours")`,
+`drop_at(point, normale=None)`. Il rend une commande (vitesse voulue, rotation, pince) et un état
+(`approche`, `saisie`, `porte`, `depose`, `fini`, `echec`).
+- Saisie : point d'attente à ~60 px sur la droite blessé -> drone, puis glissement lent (≤ 1,6 px/pas) face au
+  blessé, pince fermée à 30 px ; blessé mobile : on vise sa position prévue (vitesse de la piste). Échec après
+  N pas -> `echec` (le cerveau choisit).
+- Le blessé se prend devant (le drone le regarde en le saisissant : levier de 27,7 px dans l'axe).
+- Portage, option `carry_side` : « devant » (aucun demi-tour) ou « derriere » (demi-tour). Option `turn` : « arrivee »
+  (près du centre) ou « route » (dès que la route est droite sur 80 px, en continuant d'avancer). Le banc compare les
+  4 réglages ; le meilleur devient le défaut.
+- Dépose au centre : le blessé doit toucher la zone ; finir face au centre, avancer jusqu'au relâchement par le
+  simulateur, puis s'écarter. Fin de partie : rentrer dans la zone de retour.
+- Pose à un point : arriver, freiner, ouvrir, reculer.
+- `brain.py` passe sur les pistes (`tracks.py`) et sur `Hand`. Banc : `perf/slam/hand_bench.py` (cartes de test,
+  départ blessé en main ou non, vrais capteurs), puis parties MapBlesse01, MapDepose01.
+
+### 2. Blessé collé (`wallmsg.py`, repris de `perf/signaux/selecteur.py` et `lecteur_local.py`)
+- Pose : `Hand.drop_at(..., mur=True)` : regarder 12 pas (`candidats`), choisir le poste stable le plus proche,
+  pousser le long de la normale jusqu'au calage, lâcher, reculer ; relire (vérification). Plus rapide que le banc
+  (210-310 pas) : pas d'arrêt pour regarder si le poste a déjà été vu en approchant.
+- Lecture : sur chaque piste de blessé fixe vue à moins de 120 px, `lire_scan` ; nom retenu à 3 lectures concordantes.
+  Rangé dans la piste (`track.msg`).
+- Banc : cerveau d'essai (prendre, poser au poste le plus proche, un second drone passe et lit).
+
+### 3. Zones (`zones.py`)
+- Entrée / sortie de zone sans radio : ma radio coupée ou revenue (`communicator`) -> bord orienté (dernière position
+  avec radio, sens de marche), envoyé à la sémantique (`zone_cross`, `zone_inside`, déjà écrits) ; lien entrée ->
+  sortie. Même chose pour le GPS.
+- Sémantique branchée dans `Navigator` (tous les 40 pas, blocs changés seulement) : la porte proche du bord devient
+  l'entrée ; régions marquées sans radio.
+- Épave : drone suivi immobile longtemps (`tracks.py`, catégorie fixe) + crochet `missing(t)` que la couche radio
+  remplira (« il manque quelqu'un ») ; sans radio : épave possible seulement. Zone mortelle confirmée -> disque
+  interdit dans la route (coût TIGHT), zone provisoire -> prudence (vitesse réduite).
+- Coupure vue de l'extérieur : crochet `heard(origine, t, position, vitesse)` ; un voisin entendu qui se tait en
+  marche -> soupçon (comme `swarm/brain_zones._watch_silences`). Sans radio, inactif ; testé avec une radio simulée.
+- Banc : MapMedium02 avec zones, MapTestSpecialZones. Relecture complète du code ensuite.
+
+### 4. Drones entre eux (contrôleur « ancien »)
+- Les pistes de drones donnent position et vitesse. Rencontre prévue (distance minimale sur 30 pas < 40 px) :
+  chacun s'écarte vers SA droite (règle commune, sans radio), vitesse réduite si l'écart manque.
+- Passage étroit (largeur < 2 corps) : le premier entré passe, l'autre attend à l'entrée, sur le côté.
+- Filtre de sécurité : marge plus grande sur un drone qui vient vers moi (vitesse relative).
+- Banc : deux drones face à face dans un couloir et dans une pièce, sens opposés et même sens (MapTraffic).
+
+### 5. Portage à deux
+- `Hand.assist(track_porteur)` : l'aide suit à 90 px derrière le blessé, reprend par l'arrière sur une ligne droite,
+  pousse le long de son levier ; lâche si blocage, choc, demi-tour ; lâche à 75 px du centre.
+- Le porteur sent l'aide (vitesse au-dessus de 3,6 px/pas) et vise plus vite. Sans radio.
+- Banc : cartes de `perf/portage2/lab.py` avec deux SlamDrone.
+
+### 6. Calcul
+Tableau par poste (ms/pas, moyenne et p99) sur 3 cartes, et mémoire selon la taille de la carte ; optimiser sans
+changer le comportement (vérifié : mêmes routes, mêmes commandes sur un rejeu).
+
+## Journal
+
+(rempli au fil de la nuit)

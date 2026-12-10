@@ -55,6 +55,12 @@ class Params:
     free_margin: float = 4.5           # px : le libre s'arrête avant l'impact (bruit lidar 2,5 px)
     free_fan_px: float = 80.0          # px : libre en éventail plein jusque-là, puis seulement le long des rayons
     far_buffer: float = 16.0         # px : rayon sans impact -> libre jusqu'à portée max - ça
+    drone_hide_px: float = 18.0        # px : cases noires effacées autour d'un drone suivi (corps : 12 à 17 px)
+    wounded_hide_px: float = 14.0      # px : idem autour d'un blessé suivi
+    open_solid: float = 3.0            # log-odds : case de mur sûre...
+    open_age: int = 20                 # ... depuis autant de dessins de carte (5 pas chacun) : mur établi
+    open_free: float = -1.0            # log-odds : mur établi vu franchement libre -> passage ouvert
+    open_min_px: float = 30.0          # px : longueur minimale d'un passage ouvert
     hit_max: float = 300.0 - 3 * 2.5   # rayon plus long = pas d'impact
     hit_min: float = 8.0               # px : plus court = corps du drone ou erreur
     body_mask_px: float = 18.0         # px : demi-largeur du masque autour d'un blessé / drone vu par le sémantique

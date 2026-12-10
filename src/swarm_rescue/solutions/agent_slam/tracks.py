@@ -8,11 +8,13 @@ direction à ~10° ; le lidar porte à 300 px et est précis mais ne reconnaît 
   - les rayons qui tombent sur une piste sont retirés (recalage et carte) ;
 Les petits groupes isolés jamais reconnus sont traités par isolated.py.
 
-Un blessé est « ? » (pas encore sûr), « fixe » ou « mobile ». Un mobile fait des allers-retours à vitesse constante
-(~1 px/pas) : seule la direction est estimée. Un fixe ne glisse pas. Les drones restent « ? ».
+Un blessé ou un drone est « ? » (pas encore sûr), « fixe » ou « mobile ». Un blessé mobile fait des allers-retours à
+vitesse constante (~1 px/pas) : seule la direction est estimée. Un fixe ne glisse pas.
 
 Un blessé confirmé n'est jamais oublié : perdu de vue ou parti, sa piste reste en mémoire (`lost`) avec sa dernière
 position et la trajectoire vue (`path`), pour le signaler aux autres. Revu près de là, il garde la même piste.
+Un drone fixe (garé, ou épave) perdu de vue est gardé aussi, et ses points restent retirés : un drone n'est pas un mur.
+Il est oublié quand sa place est vue vide.
 """
 from __future__ import annotations
 
@@ -78,8 +80,6 @@ class Track:
             self.path.append(self.pos.copy())
         if self.n <= 8:
             self.home += (np.asarray(z, float) - self.home) / self.n
-        if self.kind != WOUNDED:
-            return
         away = float(np.linalg.norm(self.pos - self.home))
         if self.cat != MOBILE and away > MOVED:
             self.cat = MOBILE
@@ -90,7 +90,7 @@ class Track:
                 self.cat = FIXED
         if self.cat == FIXED:
             self.vel[:] = 0.0
-        elif self.cat == MOBILE and n > 0.15:
+        elif self.cat == MOBILE and self.kind == WOUNDED and n > 0.15:
             self.vel *= V_WOUNDED / max(float(np.linalg.norm(self.vel)), 1e-6)
 
 
@@ -101,6 +101,10 @@ class Tracker:
 
     def wounded(self, t):
         return [k for k in self.tracks if k.kind == WOUNDED and not k.lost]
+
+    def bodies(self):
+        """Pistes dont les points ne sont pas des murs : suivies, plus les drones fixes perdus de vue."""
+        return [q for q in self.tracks if not q.lost or (q.kind == DRONE and q.cat == FIXED)]
 
     @staticmethod
     def _segments(r, hit):
@@ -175,13 +179,22 @@ class Tracker:
                 b = math.atan2(p[1] - pos[1], p[0] - pos[0])
                 i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
                 q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
+        for q in self.tracks:                   # drone fixe perdu de vue : sa place vide -> parti
+            if q.lost and q.kind == DRONE:
+                d = float(np.linalg.norm(q.pos - pos))
+                if d < 180.0:
+                    b = math.atan2(q.pos[1] - pos[1], q.pos[0] - pos[0])
+                    i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
+                    q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
         keep = []
         for q in self.tracks:                   # fantômes et doublons
             if not q.lost and (q.empty > EMPTY[q.cat] or t - q.t > (600 if q.cat == FIXED else 150)):
-                if q.kind != WOUNDED or q.n < KEEP_N:          # drone, ou détection fugace : oublié
+                if q.n < KEEP_N or (q.kind == DRONE and q.cat != FIXED):   # drone qui bouge, détection fugace
                     continue
                 q.pos, q.lost = q.at(q.t).copy(), True
                 q.vel[:] = 0.0
+            if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
+                continue
             if any(o.kind == q.kind and np.linalg.norm(o.at(t) - q.at(t)) < 20.0 for o in keep):
                 continue
             keep.append(q)
@@ -190,9 +203,7 @@ class Tracker:
         # ---- rayons à retirer
         mask = np.zeros(len(r), bool)
         self.on_wounded = np.zeros(len(r), bool)
-        for q in self.tracks:
-            if q.lost:
-                continue
+        for q in self.bodies():
             on = hit & (np.linalg.norm(P - q.at(t), axis=1) < ON_BODY)
             mask |= on
             if q.kind == WOUNDED:

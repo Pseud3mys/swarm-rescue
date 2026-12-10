@@ -171,6 +171,10 @@ def main():
             cv2.circle(img, (int(q0[0]), int(q0[1])), int(round((rad + 3.0) / G.res * k)), GROUP[st], 2, cv2.LINE_AA)
             if st != 1:                                       # un corps a déjà l'étiquette de son suivi
                 label("amas ?" if st == 0 else "mur", q0 + (8, -8), GROUP[st])
+        for _, c_, _ in getattr(nav.slam, "openings", []):
+            q0 = px(c_)[0]
+            cv2.drawMarker(img, (int(q0[0]), int(q0[1])), (0, 160, 0), cv2.MARKER_DIAMOND, 14, 2)
+            label("passage ouvert", q0 + (8, -8), (0, 160, 0))
         t = brain_t()
         ids = S.setdefault("ids", {})
         for q in nav.slam.tracker.tracks:
@@ -322,6 +326,8 @@ def main():
             u = np.floor((q - G.origin) / G.res).astype(int)
             near_ = cv2.dilate(occ_.view(np.uint8), np.ones((3, 3), np.uint8)) > 0
             print(f"porte ouverte au pas {opens} : {100 * near_[u[:, 0], u[:, 1]].mean():.0f} % de sa longueur encore noire")
+        for t_, c_, s_ in getattr(brain.nav.slam, "openings", []):
+            print(f"evenement passage ouvert : pas {t_}, ({c_[0]:.0f}, {c_[1]:.0f}), {s_:.0f} px")
         for d_ in list(the_map.drones)[1:]:                    # drones garés : pris pour des murs ?
             c_ = np.array(d_.true_position(), float)
             xy_ = G.cell_center(*np.nonzero(occ_))

@@ -325,6 +325,50 @@ class Slam:
                 out[t] = compose(nd.x, relative(nd.local, (x, y, th)))
         return out
 
+    def _watch_openings(self, L) -> None:
+        """Passage ouvert : des cases de mur établies (au-dessus de `open_solid` depuis `open_age` dessins) vues
+        franchement libres. Chaque groupe d'au moins `open_min_px` de long donne un événement (pas, centre monde,
+        longueur px) dans `openings`. Les fentes d'une grille (18 px) n'en sont pas."""
+        p = self.p
+        black = L > p.open_solid
+        if getattr(self, "_age", None) is None:
+            self._age = np.zeros(L.shape, np.uint16)
+            self.openings: list = []
+        opened = (self._age >= p.open_age) & (L < p.open_free)
+        np.add(self._age, 1, out=self._age, where=black & (self._age < 60000))
+        self._age[~black] = 0
+        if opened.any():
+            n, lab, st, cen = cv2.connectedComponentsWithStats(opened.view(np.uint8), connectivity=8)
+            t = self.traj[-1][0] if self.traj else 0
+            for k in range(1, n):
+                size = max(st[k, cv2.CC_STAT_WIDTH], st[k, cv2.CC_STAT_HEIGHT]) * p.res
+                if size >= p.open_min_px:
+                    c = self.grid.origin + (cen[k][::-1] + 0.5) * p.res      # (colonne, ligne) = (iy, ix)
+                    self.openings.append((t, c, float(size)))
+
+    def _hide_bodies(self, L) -> list:
+        """Efface de la carte rendue (pas des sous-cartes) les cases noires sous un corps suivi : ses points ont pu être
+        inscrits avant qu'il soit reconnu (vu de loin, collé à un mur). -> boîtes à redessiner (avant et maintenant)."""
+        p, o, r = self.p, self.grid.origin, self.p.res
+        W, H = L.shape
+        boxes, now = [], []
+        t = self.traj[-1][0] if self.traj else 0
+        for q in self.tracker.bodies():
+            c = q.at(t)
+            rad = p.drone_hide_px if q.kind == 3 else p.wounded_hide_px
+            lo = np.maximum(np.floor((c - rad - o) / r).astype(int), 0)
+            hi = np.minimum(np.ceil((c + rad - o) / r).astype(int) + 1, (W, H))
+            if (hi <= lo).any():
+                continue
+            gx, gy = np.mgrid[lo[0]:hi[0], lo[1]:hi[1]]
+            inside = ((o[0] + (gx + 0.5) * r - c[0]) ** 2 + (o[1] + (gy + 0.5) * r - c[1]) ** 2) <= rad ** 2
+            sub = L[lo[0]:hi[0], lo[1]:hi[1]]
+            sub[inside & (sub > 0)] = 0.0
+            now.append((int(lo[0]), int(hi[0]), int(lo[1]), int(hi[1])))
+        boxes = [b for b in getattr(self, "_body_boxes", []) + now]
+        self._body_boxes = now
+        return boxes
+
     def _same_place(self, a, b) -> bool:
         """Correction assez proche de celle déjà plaquée pour ne pas replaquer la sous-carte : une fraction de case
         ne change rien d'utile et replaquer partout après chaque optimisation fait des pics de calcul (carte, route)."""
@@ -372,7 +416,9 @@ class Slam:
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
+        self._watch_openings(out.L)                                                # portes ouvertes
         dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
+        dirty += self._hide_bodies(out.L)                                          # blessés et drones suivis
         self.render_dirty += [d for d in dirty if d is not None]
         self.render_dirty_remote += [d for d in rdirty if d is not None]
         return out
