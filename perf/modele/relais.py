@@ -150,7 +150,9 @@ def relais(P, g, pred=None):
             continue
         c = int(P.wpos[i0, q])
         T = croisement(ar, c, pasfini)
-        if T is None:                                       # sa branche est finie jusqu'à la base
+        # sa branche est finie jusqu'à la base ; ou le croisement est à la porte de la base (2026-12-10, MapGrande01 :
+        # tous les blessés posés à 40 px de la base, chaque drone qui en sortait faisait demi-tour pour les rentrer)
+        if T is None or ar.bdist[T] < p.get("rmin", 100.0):
             jobs.append((q, c, None))
             continue
         T0 = T

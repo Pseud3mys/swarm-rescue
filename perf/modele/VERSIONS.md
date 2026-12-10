@@ -119,6 +119,44 @@ Radio 250, par carte : dernier ramené (tout trouvé), en pas.
   dernier dépend de la queue (F02 limité par le nombre de porteurs), pas de là où le relais pose. Gardé en option,
   désactivé dans V9mf2.
 
+## Grande carte MapGrande01 : pourquoi on repasse dans des zones déjà vidées (2026-12-10)
+
+Partie V9mf, radio 250, graine 0 (`debug_export/grande_2026-12-10/`). Dernier ramené 7370. L'exploration reste à
+88,7 % de 3000 à 4500 pas. Remarques de l'utilisateur : « l'explorateur aurait dû finir ce petit bout avant de quitter
+la zone » ; « 5 explorateurs vont explorer exactement la même frontière ». Diagnostic par traces, sans changer le
+comportement sauf le bug 1.
+
+1. **Bug, corrigé : blessés posés à la porte de la base.** Le croisement pas fini le plus proche était la case de
+   sortie de la base, à 40 px, par où passent toutes les branches. Chaque drone qui sortait explorer voyait un blessé
+   libre à 40 px, faisait demi-tour et le rentrait (de 3440 à 3700 pas). Correction dans `relais` : un croisement à
+   moins de `rmin` de la base vaut la base. Grande carte : 7370 -> 6835. Les 4 cartes, radio 250 : V9mf2 1,190 ->
+   1,193 (F02 3708 -> 3725, F03 2803 -> 2813, le reste égal) : neutre, dans le bruit.
+2. **L'explorateur quitte la zone sans finir ses bouts de frontière.** Salle du haut, (632, 808) puis (672, 752) :
+   32 puis 10 cases de frontière, ouvertes de 1575 pas à la fin. À 1575, l'explorateur seul dans la salle choisit
+   (520, 344), 87 px plus loin de la base : avec `loin` = 1 son coût est -2214 contre -2034 pour l'ombre. Même cas à
+   droite vers 920 pas : deux explorateurs passent devant l'entrée d'une grande zone (11 000 cases, vers (1576, 216)),
+   partent plus loin vers le bas, et personne n'y revient avant 4645.
+   Cause : le coût d'exploration (`explorer`) ne compte que le trajet et la profondeur. Rien n'y dit ce que coûte de
+   laisser une frontière derrière soi : un autre trajet plus tard, depuis loin. Le but de l'utilisateur est de ne pas
+   avoir à repasser dans une zone après en avoir sorti les blessés. Il faudrait donc que le coût d'une frontière
+   compte le retour évité, au sens des branches topologiques. Non codé : un changement à discuter, pas une option de
+   plus.
+3. **Le porteur sort de la branche avec son blessé sans finir l'ombre.** À 2300, l'explorateur confirme un blessé à
+   (648, 1048) et le prend. Deux seuils l'ont laissé partir. `finir` ne retient un explorateur qu'à moins de `rfin`
+   (300 px) d'une frontière, et l'ombre était à 305 px de chemin. Et une branche n'est « pas finie » qu'à partir de
+   `umin` (20) cases non vues. Même cause que le point 2 : « fini » est jugé par des seuils de distance et de taille,
+   pas par « reste-t-il une frontière dans la branche que je quitte ».
+4. **Plusieurs explorateurs sur la même frontière.** De 3900 à 4950 pas, 3 à 7 drones visent la même frontière,
+   étalés sur 800 à 2000 px. Ils sortent de la base l'un après l'autre et chacun est hors de portée du précédent. La
+   mission de celui qui est parti est pourtant connue de ceux restés à la base (`P.last`, échangé au contact). Mais
+   l'exploration de V9mf ne s'en sert pas : `own` = 0 (`branches`) et la prédiction des absents n'est pas utilisée
+   (`pred` = 0). Le relais, lui, s'en sert pour les blessés déjà pris. Non codé : changement à discuter.
+   Vers 3820 pas, des drones alternent aussi EXPLORE et RELAY toutes les 5 pas, presque sans bouger : les groupes
+   radio changent d'un pas à l'autre et chaque groupe refait l'affectation avec d'autres drones. Pas encore creusé.
+
+Essai écarté : `rpose` (le porteur pose son blessé pour aller finir un coin proche), 7230 sur la grande carte, et
+c'est une règle isolée de plus. Retiré.
+
 ## Archivée : V10 (2026-12-10)
 
 Salles fermées (découpage de l'agent, `topo.py`), relais par celui qui sort, retour à la base tout le temps par un
