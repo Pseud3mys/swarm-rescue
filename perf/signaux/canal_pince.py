@@ -68,6 +68,28 @@ def wounded_seen(d):
             for g in groups]
 
 
+def wounded_seen_body(d):
+    """Blessés vus, dans le REPÈRE DU DRONE (ni GPS ni boussole) : [((x, y), drapeau)] ; direction et distance affinées
+    au lidar ; centre = surface + 12 px ; rayons regroupés à 25 px."""
+    pts = []
+    for s in d.semantic_values() or []:
+        if s.entity_type.name != "WOUNDED_PERSON" or not np.isfinite(s.distance):
+            continue
+        a, r = lidar_fix(d, s.angle, s.distance)
+        r += 12.0
+        pts.append((r * math.cos(a), r * math.sin(a), bool(s.grasped)))
+    groups = []
+    for p in pts:
+        for g in groups:
+            if math.hypot(g[0][0] - p[0], g[0][1] - p[1]) < 25.0:
+                g.append(p)
+                break
+        else:
+            groups.append([p])
+    return [((float(np.mean([q[0] for q in g])), float(np.mean([q[1] for q in g]))), any(q[2] for q in g))
+            for g in groups]
+
+
 def drones_seen(d):
     """Drones vus au sémantique : [(x, y monde du centre)] (rayons regroupés à 30 px ; direction affinée au lidar ;
     centre = surface + 10 px)."""
@@ -157,7 +179,9 @@ class FlagReader:
         self.tracks = []          # [pos, StreamDecoder, dernier pas vu]
         self.messages = []        # (t, Msg, position du blessé)
 
-    def observe(self, d, t):
+    def observe(self, d, t, still_only=False, still_v=0.9):
+        """still_only : n'avance le décodeur que si le blessé suivi est à l'arrêt (déplacement des positions moyennées sur 10 pas < still_v px/pas) ;
+        pendant la marche du porteur son drapeau reste à 1 et ne compte pas."""
         seen = wounded_seen(d)
         used = set()
         for tr in self.tracks:
@@ -175,7 +199,15 @@ class FlagReader:
                 p, f = seen[best[1]]
                 tr[0] = p
                 tr[2] = t
-                m = tr[1].push(t, int(f))
+                if len(tr) < 4:
+                    tr.append([])
+                tr[3] = (tr[3] + [p])[-10:]
+                moving = False
+                if len(tr[3]) >= 10:         # extrémités moyennées sur 4 pas : le bruit de position (3 px) ne fait pas "bouger"
+                    a0 = np.mean(tr[3][:4], axis=0)
+                    a1 = np.mean(tr[3][-4:], axis=0)
+                    moving = float(np.hypot(*(a1 - a0))) / 6.0 > still_v
+                m = None if (still_only and moving) else tr[1].push(t, int(f))
             if m is not None:
                 self.messages.append((t, m, tuple(tr[0])))
         for i, (p, f) in enumerate(seen):
@@ -193,8 +225,7 @@ class FlagReader:
         """Piste à viser : blessé porté vu le plus récemment (drapeau à 1 ou à 0 dans les 40 derniers symboles), le plus
         proche ; None s'il n'y en a pas."""
         x, y, _ = pose(d)
-        cand = [tr for tr in self.tracks if any(s is not None for s in tr[1].buf[-40:])
-                and any(s == 1 for s in tr[1].buf[-40:])]
+        cand = [tr for tr in self.tracks if any(s == 1 for s in tr[1].buf)]    # a déjà été vu porté (piste gardée 200 pas)
         if not cand:
             return None
         return min(cand, key=lambda tr: math.hypot(tr[0][0] - x, tr[0][1] - y))[0]

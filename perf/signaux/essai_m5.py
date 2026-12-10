@@ -54,14 +54,15 @@ def run(sens, speed, carry):
         carried = any(w[1] for w in wounded_seen(Wt))
         if vis:
             tr = vis[0]
-            res.append((bb.t, float(tr.pos[0]), float(tr.vel[0]), tr.moved_speed(bb.t), carried, tr.n))
+            res.append((bb.t, float(tr.pos[0]), float(tr.vel[0]), tr.moved_speed(bb.t), carried, tr.n, float(tr.vel[1])))
     b.step(150, on_step=rec)
     ok_dir = [r for r in res if abs(r[1]) < 120 and r[5] >= 6 and abs(r[3]) > 0.5]
     sign = [1 if r[2] > 0 else -1 for r in ok_dir]
     right = sum(1 for s in sign if s == sens)
     mid = [r for r in res if abs(r[1]) < 60]
     car_ok = [r[4] for r in res if abs(r[1]) < 150 and r[5] >= 4]
-    out = dict(sens=sens, vitesse_vue=round(float(np.mean([r[3] for r in mid])), 2) if mid else None,
+    ang = [abs(math.degrees(math.atan2(r[6], r[2] * sens))) for r in ok_dir]
+    out = dict(cap_erreur_deg=(round(float(np.mean(ang)), 1), round(float(np.percentile(ang, 90)), 1)) if ang else None, sens=sens, vitesse_vue=round(float(np.mean([r[3] for r in mid])), 2) if mid else None,
                sens_juste=f"{right}/{len(sign)}", porte_detecte=f"{sum(car_ok)}/{len(car_ok)}",
                vue_pas=len(res), sante=(P.drone_health, Wt.drone_health))
     b.close()
