@@ -17,7 +17,9 @@ from .config import Params
 from . import curve
 from .control import SAFE, drive
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
+from .avoid import give_way
 from .route import CELL, RoutePlanner
+from .tracks import DRONE
 from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
@@ -41,6 +43,7 @@ class Navigator:
         self.planner = RoutePlanner(g.origin, g.shape, self.p.lo_occ)
         self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
         self.mode = "libre"
+        self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
@@ -167,6 +170,14 @@ class Navigator:
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])
 
+    def room(self, p) -> float:
+        """Place libre autour de p (distance au mur, px ; grille de route)."""
+        ix, iy = self.planner.cell(p)
+        c = self.planner.clear
+        if 0 <= ix < c.shape[0] and 0 <= iy < c.shape[1]:
+            return float(c[ix, iy])
+        return 1e3
+
     def _command_old(self, f, pose, vel, m, want, ignore, t0):
         c, s = math.cos(pose.theta), math.sin(pose.theta)
         R = np.array(((c, s), (-s, c)))                          # monde -> drone
@@ -175,6 +186,11 @@ class Navigator:
             if self.path is not None:
                 seen = self.planner.seen_ahead(self.path) if m["stop_before_unseen"] and len(self.path) > 1 else None
                 want = follow(self.path, self.pos, f.carrying, m["v_cap"], seen)
+        if self.avoid:
+            others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
+                      if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+            if others:
+                want = give_way(self.pos, vel, want, others, self.room)
         u = R @ ((want - DRAG * vel) / (ACC_CARRY if f.carrying else ACC))
         n = float(np.linalg.norm(u))
         if n > 1.0:

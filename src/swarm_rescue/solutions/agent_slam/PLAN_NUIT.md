@@ -149,3 +149,13 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
   à plus de 200 px à la mort). Coût sémantique : 39 ms par mise à jour (max 89), ~1 ms/pas : étape 6. Avertissement
   numpy « overflow » dans semantic.py:352 (distanceTransform * r) : noté, pas cherché.
   Vidéo : `debug_export/video_nuit_2026-12-10/medium02_zones.mp4`.
+- Relecture après l'étape 3 : blessé lâché en route était compté sauvé (piste effacée) -> échec, piste gardée ;
+  lecteur de mur borné (nom acquis, blessé hors mur). Commit 5c1592d.
+- Étape 4, drones entre eux : `avoid.py` (à droite face à face, derrière = à sa vitesse, côte à côte = s'écarter,
+  passage étroit = celui qui n'y est pas attend), `nav.avoid` (DÉSACTIVÉ par défaut). Banc
+  `perf/slam/traffic_bench.py` (10 drones, MapBouchon01, sans radio). 750 pas : mieux (contacts 8 contre 14,
+  bouchon 131 contre 422). 1500 pas : pire (contacts 415 contre 81, vie perdue 26 contre 7), contacts presque tous
+  entre DEUX PORTEURS « rescue » à la sortie du couloir haut (100-250, 50-150). Porteurs exclus de la règle : encore
+  pire (1160, collés 679 pas en (100, 50)) : ce blocage porteur-porteur ne vient pas de la règle, il dépend du
+  déroulé ; une seule partie ne suffit pas. BLOQUÉ (> 30 min), noté : à reprendre avec plusieurs graines et la
+  vidéo de la paire de porteurs (même sens ? demi-tours ? filtre de sécurité ?). Passé à l'étape 5.
