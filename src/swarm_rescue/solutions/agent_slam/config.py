@@ -113,3 +113,20 @@ class Params:
     loop_max_sig: float = 3.0          # px : direction la moins bien fixée ; au-delà, ambigu (couloir, arc)
     loop_cauchy: float = 3.0           # pondération robuste (en écarts-types)
 
+
+    # ================================================================== CARTE SÉMANTIQUE (semantic.py)
+    sem_period: int = 40               # pas entre deux recalculs
+    sem_pool: int = 2                  # squelette et régions en cases de 2 x 3 = 6 px (largeurs mesurées en 3 px)
+    sem_pass_min: float = 14.0         # px : demi-largeur sous laquelle on ne passe pas (rayon du drone ; squelette ignoré)
+    sem_door_max: float = 60.0         # px : demi-largeur maximale d'un point critique (porte ou entrée de couloir)
+    sem_rise: float = 6.0              # px : de chaque côté, la distance au mur doit remonter d'au moins ça...
+    sem_rise_frac: float = 0.25        # ... ou de cette fraction de la demi-largeur, si c'est plus
+    sem_side_px: float = 90.0          # px : longueur de squelette regardée de chaque côté d'un point candidat
+    sem_corr_len: float = 60.0         # px : un côté qui reste étroit sur cette longueur est un couloir
+    sem_min_area: float = 3000.0       # px² : région plus petite recollée à sa voisine
+    sem_corr_elong: float = 3.0        # aire / largeur² au-delà : couloir...
+    sem_corr_cv: float = 0.35          # ... si la largeur varie peu le long du squelette (écart-type / moyenne)
+    sem_width_one: float = 50.0        # px : passage « un » (un seul drone à la fois) sous cette largeur...
+    sem_width_two: float = 70.0        # ... « deux » sous celle-ci, « large » au-delà
+    sem_zone_merge: float = 30.0       # px : deux passages de bord de zone plus proches sont le même
+    sem_zone_door: float = 25.0        # px : un bord de zone à moins de ça d'une porte est cette porte

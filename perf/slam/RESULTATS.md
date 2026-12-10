@@ -233,3 +233,39 @@ les étaler (pas différents par drone) pour rester sous 0,2 s.
 **Budget** : le nouvel agent doit faire moins que l'ancien sur le total de ce qu'il remplace (README § 11), environ
 110 ms par pas pour 10 drones hors estimation. Le SLAM coûte 40 à 70 ms pour 10 drones (mesure un drone seul,
 PC peu chargé). Il reste donc 40 à 70 ms pour la sémantique, le plan et le contrôle.
+
+## Étape 4 : carte sémantique (première version)
+
+`agent_slam/semantic.py`, banc `perf/slam/semantic_bench.py`, vues `perf/slam/snapshots.py` (PNG à 3 instants et à
+la fin, dans `debug_export/slam/vues/<partie>/`).
+
+**Méthode** (README § 6.2) : distance au mur, squelette, points critiques (minimum de largeur avec remontée des deux
+côtés = porte ; d'un côté, l'autre restant étroit sur 60 px = entrée de couloir), lignes de coupe vers les deux murs
+les plus proches, régions = composantes du libre déjà vu. Squelette et régions en cases de 6 px, largeurs mesurées
+en 3 px. Bords de zone : sur la porte la plus proche (moins de 25 px) sinon coupe virtuelle perpendiculaire au
+passage du drone. Région marquée sans radio / sans GPS si le drone y a eu le signal coupé plus souvent qu'allumé.
+
+**Référence** : la même méthode sur la vraie carte. On compte les vrais passages dont le point est vu libre par le
+SLAM.
+
+| Partie | Passages vus retrouvés (20 px) | En trop | Largeur, erreur médiane / max | Identifiants gardés (passages / régions) | ms par calcul (médiane) | ms/pas (tous les 40 pas) |
+|---|---|---|---|---|---|---|
+| m02 | 5 / 6 | 2 | 3,1 / 6,2 | 79 % / 90 % | 23 | 0,6 |
+| f01 | 5 / 5 | 4 | 3,0 / 18 | 77 % / 93 % | 35 | 0,9 |
+| f03 | 4 / 7 | 4 | 6,0 / 21 | 64 % / 84 % | 34 | 0,9 |
+| g01 (grande carte) | 3 / 8 | 1 | 2,2 / 9 | 56 % / 88 % | 157 | 4,0 |
+
+Bords de zone (m02) : entrée sans GPS posée sur une porte, entrée sans radio sur l'entrée d'un couloir, et trois
+coupes virtuelles là où le bord passe au milieu d'une pièce.
+
+**Ce qu'on en retient**
+- Les portes nettes sont retrouvées avec leur largeur à 3 px près.
+- Les « en trop » sont surtout des passages vers l'inconnu : trous entre des murs pas encore vus, ou fin d'un couloir
+  dont on n'a vu qu'un bout. Ils disparaissent quand la zone est vue.
+- Les manqués : entrées de couloir dont la position varie (plus de 20 px d'écart), pièces à peine vues.
+- Coût : 0,6 à 0,9 ms/pas par drone sur les cartes moyennes ; la grande carte (4 ms/pas) recalcule toute la carte :
+  à faire par blocs (seuls les blocs changés), et décaler les drones.
+- Corrigé en route : les régions débordaient par l'inconnu (une seule région au début des parties), petites taches
+  prises pour des portes de 18 px, portes de plus de 100 px manquées.
+- Limite connue : la vraie carte enregistrée de MapDoors01 remplit les pièces fermées : pas de référence de portes
+  sur cette carte.

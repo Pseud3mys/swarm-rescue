@@ -1,8 +1,8 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
 Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 3** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
-fermetures de boucle, temps de calcul, robustesse) ; résultats et bilans dans `perf/slam/RESULTATS.md`. Suite :
-étape 4. L'ancien agent (`solutions/swarm/`) reste intact et
+fermetures de boucle, temps de calcul, robustesse), **étape 4 en première version** (carte sémantique) ; résultats et
+bilans dans `perf/slam/RESULTATS.md`, vues PNG par `perf/slam/snapshots.py`. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
 Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).
@@ -433,7 +433,7 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages | **fait** : meilleur que l'ancien partout |
 | 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) ; 40 à 70 ms pour 10 drones, dans le budget total (§ 11) si plan et contrôle restent sous 40 à 70 ms |
 | 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
-| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | à faire |
+| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **première version** : portes nettes retrouvées (largeur à 3 px), entrées de zone posées ; reste le calcul par blocs (grande carte 4 ms/pas) et les passages en trop vers l'inconnu |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
