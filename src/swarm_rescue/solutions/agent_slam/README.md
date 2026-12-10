@@ -1,6 +1,7 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
-Plan de départ, écrit le 2026-12-10. Rien n'est encore codé. L'ancien agent (`solutions/swarm/`) reste intact et
+Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 2** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
+fermetures de boucle) ; résultats et bilans dans `perf/slam/RESULTATS.md`. Prochaine tâche : le temps de calcul. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
 Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).

@@ -14,8 +14,8 @@ Estimateurs :
 Mesures :
   pose : erreur de position p50 / p95 / max (px), avec GPS, sans GPS, en portant ; cap p50 / p95 (°) ;
   carte : reconstruite en 3 px avec la trajectoire FINALE de chaque estimateur (même insertion pour tous), comparée
-          aux vrais murs : part des cases murs à <= 3 px d'un vrai mur (justes) et à > 6 px (fausses), épaisseur
-          moyenne des murs (vraie : 6 px), part des vrais murs vus qui sont dans la carte ;
+          aux vrais murs : part des cases murs à <= 3 px d'un vrai mur (justes) et à > 6 px (fausses), distance
+          des cases murs au vrai mur (moyenne, p95 ; 0 = parfait), part des vrais murs vus qui sont dans la carte ;
   temps : ms par pas de l'estimateur (moyenne, p99, max).
 """
 from __future__ import annotations
@@ -177,12 +177,10 @@ def map_metrics(D, traj, params: Params):
     occ_img = cv2.dilate(occ_img, np.ones((5, 5), np.uint8))
     n_seen = int(seen_wall.sum())
     found = float((seen_wall & (occ_img > 0)).sum()) / max(n_seen, 1)
-    # épaisseur : surface des cases murs proches d'un vrai mur / longueur des vrais murs retrouvés (murs de 6 px)
-    wall_len = float((seen_wall & (occ_img > 0)).sum()) / 6.0
-    near = d <= 6.0
-    thick = float(near.sum()) * params.res ** 2 / max(wall_len, 1.0)
+    ecart = float(np.mean(d)) if len(d) else 0.0           # px : distance moyenne des cases murs au vrai mur
+    ecart95 = float(np.percentile(d, 95)) if len(d) else 0.0
     return {"justes": float((d <= 3.0).mean()) if len(d) else 0.0, "fausses": float((d > 6.0).mean()) if len(d) else 0.0,
-            "epaisseur": thick, "trouves": found, "cases": int(len(d))}, g
+            "ecart": ecart, "ecart95": ecart95, "trouves": found, "cases": int(len(d))}, g
 
 
 def fmt_pose(pm):
@@ -240,7 +238,7 @@ def main():
                 mm, g = map_metrics(D, traj, params)
                 row["carte"] = mm
                 print(f"{'':9s} carte : justes {100 * mm['justes']:.0f} % | fausses {100 * mm['fausses']:.1f} % | "
-                      f"épaisseur {mm['epaisseur']:.1f} px | vrais murs trouvés {100 * mm['trouves']:.0f} %")
+                      f"écart au vrai mur moyen {mm['ecart']:.1f} px, p95 {mm['ecart95']:.1f} px | vrais murs trouvés {100 * mm['trouves']:.0f} %")
                 if a.png and k == "new":
                     os.makedirs(a.png, exist_ok=True)
                     img = (np.clip(-g.L.T[::-1] * 20 + 128, 0, 255)).astype(np.uint8)

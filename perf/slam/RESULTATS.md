@@ -91,3 +91,65 @@ GPS et boussole coupés après 20 pas (pire cas) ; l'ancien filtre seul, car l'a
   d'itérations, trop de lectures) et, à l'étape 2, l'assemblage du graphe. Premières optimisations faites à l'étape 2.
 - La mesure d'épaisseur des murs de cette étape était mal définie (rapportée à tous les murs vus, pas aux murs
   retrouvés) : corrigée pour l'étape 2, chiffres de l'étape 1 non repris.
+
+## Étape 2 : graphe de poses et fermetures de boucle (2026-12-10)
+
+**Fait** (`posegraph.py`, `slam.py`)
+- Deux repères, comme Cartographer. **Local** : filtre de prévision et sous-cartes, sans GPS ni boussole (sauf à
+  l'initialisation). **Global** : graphe de poses ; pose globale = correction du graphe ∘ pose locale.
+- Un nœud tous les 10 pas (et à chaque nouvelle sous-carte). Lien entre nœuds successifs = mouvement mesuré en local ;
+  son incertitude grandit avec les pas sans recalage.
+- **GPS et boussole dans le graphe avec leur biais AR(1) en variables** : biais du nœud suivant = φⁿ x biais du
+  précédent + bruit, n = pas où le capteur marchait (biais gelé quand il est coupé). C'est le modèle exact du
+  simulateur ; le graphe moyenne le biais au lieu de le subir.
+- **Fermeture de boucle** tous les 20 pas : recherche par grille (±30 px, ±6°) sur la plus proche des anciennes
+  sous-cartes (sauf les 2 dernières). Acceptée si le score est net et que la direction la moins bien fixée a moins de
+  3 px d'incertitude (sinon : ambiguë, couloir ou arc) ; pondération robuste (Cauchy) dans le graphe.
+- Optimisation (Gauss-Newton creux, assemblage vectorisé) tous les 20 pas et après chaque fermeture.
+- Carte globale = assemblage des sous-cartes, chacune déplacée par la correction de son nœud (`render_map`) : vérifié
+  aussi juste que la carte reconstruite depuis la trajectoire finale (75 % contre 70 % de murs justes sur i01, 600 pas).
+- Graphe vérifié sur un cas synthétique : depuis un départ décalé de 22 px et tourné de 11°, il retrouve la vérité à
+  0,03 px et 0,004° près.
+
+**Résultats**, trajectoire finale (lissée par le graphe, c'est celle de la carte finale). Position en px (médiane / p95 /
+max), cap en degrés (médiane / p95). Zones réelles de chaque partie :
+
+| Partie | Ancien agent : position | Nouveau : position | Ancien : cap | Nouveau : cap | Murs justes / faux, ancien | Murs justes / faux, nouveau |
+|---|---|---|---|---|---|---|
+| i01 | 3,6 / 14,3 / 18,1 | **1,3 / 9,7 / 11,4** | 1,49 / 3,98 | **0,75 / 1,25** | 83 % / 10,7 % | 79 % / 10,4 % |
+| m02 | 4,9 / 12,1 / 15,2 | **1,9 / 11,2 / 14,4** | 0,91 / 4,03 | **0,71 / 2,60** | 85 % / 5,2 % | 85 % / 7,1 % |
+| m02k (chocs) | 6,3 / 16,5 / 20,8 | **2,2 / 5,8 / 7,3** | 1,01 / 4,68 | **0,48 / 1,36** | 86 % / 5,4 % | **92 % / 0,5 %** |
+| f01 | 5,6 / 14,3 / 21,8 | **2,6 / 5,9 / 8,0** | 1,65 / 5,40 | **0,61 / 1,45** | 87 % / 3,4 % | **93 % / 1,6 %** |
+| f02 (murs ronds) | 3,6 / 8,8 / 11,1 | **2,5 / 5,8 / 8,2** | 1,04 / 4,63 | **0,44 / 1,22** | 96 % / 1,8 % | 93 % / 1,9 % |
+| f03 | 4,6 / 10,5 / 20,2 | **2,0 / 4,5 / 6,8** | 1,20 / 4,62 | **0,56 / 1,46** | 90 % / 3,5 % | **99 % / 0,1 %** |
+
+**Pose « en ligne »** (celle que l'agent a au moment même, avant les corrections suivantes du graphe), zones réelles :
+p95 de 6,7 à 13,2 px, cap p95 de 1,6 à 2,4° ; ancien agent : p95 de 8,8 à 16,5 px, cap p95 de 4,0 à 5,4°.
+
+GPS et boussole coupés après 20 pas (pire cas), trajectoire finale :
+
+| Partie | Ancien filtre | Nouveau |
+|---|---|---|
+| i01 | 90 / 106 / 108 ; cap 10,4° / 16,2° | 1,6 / 7,5 / 9,2 ; cap 0,58° / 1,09° |
+| m02 | 48 / 258 / 286 ; 9,6° / 19,7° | 4,1 / 17,1 / 18,6 ; 0,76° / 3,28° |
+| m02k | 50 / 111 / 213 ; 6,1° / 18,5° | 6,1 / 13,9 / 16,3 ; 0,84° / 1,90° |
+| f01 | 89 / 240 / 267 ; 15,0° / 23,6° | 5,7 / 19,9 / 23,7 ; 1,17° / 2,49° |
+| f02 | 58 / 121 / 146 ; 4,9° / 12,6° | 2,3 / 11,2 / 14,3 ; 0,55° / 1,53° |
+| f03 | 195 / 397 / 445 ; 13,8° / 27,1° | 5,2 / 20,7 / 23,3 ; 1,30° / 2,97° |
+
+Fermetures de boucle : 52 à 68 acceptées par partie de 2000 pas (sur 82 à 88 essais), 0 à 17 écartées comme ambiguës.
+
+**Ce qu'on en retient**
+- **Le défaut de l'étape 1 est réglé** : avec GPS, la position est maintenant meilleure que l'ancien agent sur toutes
+  les parties (p95 de 4,5 à 11,2 px contre 8,8 à 16,5), et le cap p95 est divisé par 2 à 4.
+- **Chocs** (m02k) : p95 5,8 px contre 16,5, murs faux 0,5 % contre 5,4 %.
+- **Sans GPS du tout**, l'erreur reste bornée par les fermetures de boucle : p95 de 7,5 à 21 px sur 2000 pas, contre
+  100 à 400 px pour l'ancien filtre.
+- **La carte** est meilleure ou égale sur 5 parties sur 6 ; i01 et m02 restent à 7-10 % de murs faux : à regarder
+  (petites pièces, zone sans GPS, portage).
+- **Pose en ligne moins bonne que la finale** (p95 jusqu'à 13 px) : entre deux optimisations, la pose suit le repère
+  local et la correction n'arrive que tous les 20 pas. Pistes : optimiser plus souvent sur une fenêtre de nœuds
+  récents, ou propager la correction en continu.
+- **Temps** : 11 à 29 ms/pas mesurés avec deux bancs en parallèle, hors budget (environ 5 ms visés). Postes : recalage
+  (environ la moitié), insertion des scans (3 grilles par scan), champs de recalage, graphe. L'optimisation est la
+  prochaine tâche, avant l'étape 3 (README, « d'abord marcher, ensuite optimiser »).

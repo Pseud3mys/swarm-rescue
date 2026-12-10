@@ -67,10 +67,10 @@ def _sample(F, origin, res, q):
     """Interpolation bilinéaire du champ F (W, H, 3) = (M, gx, gy) aux points monde q (n, 2). Gradients par px."""
     u = (q[:, 0] - origin[0]) / res - 0.5
     v = (q[:, 1] - origin[1]) / res - 0.5
-    i0 = np.clip(np.floor(u).astype(np.intp), 0, F.shape[0] - 2)
-    j0 = np.clip(np.floor(v).astype(np.intp), 0, F.shape[1] - 2)
-    a = np.clip(u - i0, 0.0, 1.0)[:, None]
-    b = np.clip(v - j0, 0.0, 1.0)[:, None]
+    i0 = np.minimum(np.maximum(u.astype(np.intp), 0), F.shape[0] - 2)      # u > -1 : troncature = plancher
+    j0 = np.minimum(np.maximum(v.astype(np.intp), 0), F.shape[1] - 2)
+    a = np.minimum(np.maximum(u - i0, 0.0), 1.0)[:, None]
+    b = np.minimum(np.maximum(v - j0, 0.0), 1.0)[:, None]
     out = ((1 - a) * (1 - b) * F[i0, j0] + a * (1 - b) * F[i0 + 1, j0]
            + (1 - a) * b * F[i0, j0 + 1] + a * b * F[i0 + 1, j0 + 1])
     return out[:, 0], out[:, 1] / res, out[:, 2] / res
@@ -128,8 +128,9 @@ def match(levels, origin, res, pts, prior, p: Params, prior_sig=None, coarse_fir
                 step = -np.linalg.solve(Hd, gp)
             except np.linalg.LinAlgError:
                 return None
-            step[:2] = np.clip(step[:2], -res, res)
-            step[2] = float(np.clip(step[2], -0.02, 0.02))
+            step[0] = min(max(step[0], -res), res)
+            step[1] = min(max(step[1], -res), res)
+            step[2] = min(max(step[2], -0.02), 0.02)
             xi = xi + step
             if abs(step[2]) < 2e-5 and abs(step[0]) + abs(step[1]) < 0.02:
                 break
