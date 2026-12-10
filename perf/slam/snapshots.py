@@ -30,7 +30,7 @@ from swarm_rescue.solutions.agent_slam.posegraph import compose, relative  # noq
 from swarm_rescue.solutions.agent_slam.semantic import SemanticMap  # noqa: E402
 from swarm_rescue.solutions.agent_slam.slam import Slam  # noqa: E402
 
-COL_PASS = {"porte": (40, 40, 230), "couloir": (220, 120, 30), "zone": (30, 170, 30)}   # BGR
+COL_PASS = {"porte": (40, 40, 230), "couloir": (220, 120, 30), "zone": (30, 170, 30), "bout": (200, 0, 200)}   # BGR
 
 
 def graph_traj(s: Slam):
@@ -56,7 +56,7 @@ class Canvas:
     def w2p(self, xy):
         xy = np.asarray(xy, float).reshape(-1, 2)
         c = (xy[:, 0] - self.origin[0]) / self.res * self.k
-        r = (self.H - (xy[:, 1] - self.origin[1]) / self.res) * self.k
+        r = (self.H - (xy[:, 1] - self.origin[1]) / self.res) * self.k + getattr(self, "top", 0)
         return np.stack((c, r), 1).round().astype(np.int32)
 
     def base(self, L, Ltrue, sm: SemanticMap | None, p: Params):
@@ -76,7 +76,10 @@ class Canvas:
             img[(Ltrue > 0) & ~(L > p.lo_occ)] = (120, 120, 225)
         img[L > p.lo_occ] = (25, 25, 25)
         img = np.ascontiguousarray(np.flipud(img.transpose(1, 0, 2)))
-        self.img = cv2.resize(img, (self.W * self.k, self.H * self.k), interpolation=cv2.INTER_NEAREST)
+        img = cv2.resize(img, (self.W * self.k, self.H * self.k), interpolation=cv2.INTER_NEAREST)
+        self.top = 140                                      # bandeau de légende au-dessus de la carte
+        self.img = np.full((img.shape[0] + self.top, img.shape[1], 3), 255, np.uint8)
+        self.img[self.top:] = img
 
     def path(self, xy, col, th=1):
         xy = xy[np.isfinite(xy).all(1)]
@@ -151,7 +154,7 @@ def main():
                    (f"pose en ligne (erreur {e_on:.1f} px)", (0, 140, 255)),
                    (f"trajet recale par le graphe{' final' if final else ''} (erreur {e_rec:.1f} px)", (200, 60, 0)),
                    ("rouge : vrai mur pas pose ; noir : mur pose", (90, 90, 200)),
-                   ("passages : porte rouge, couloir bleu, bord de zone vert ; epais = entree de zone", (0, 0, 0)),
+                   ("passages : porte rouge, couloir bleu, bout de mur violet, bord de zone vert ; epais = entree de zone", (0, 0, 0)),
                    ("regions : id, P piece / C couloir, ? ouverte, zones sans radio / gps", (0, 0, 0))])
         cv2.imwrite(os.path.join(out, fname), cv.img)
         print(f"{fname} : {len(sm.regions)} régions, {len(sm.passages)} passages, erreur en ligne {e_on:.1f} px, "

@@ -23,6 +23,9 @@ Banc de rejeu d'un drone seul (`perf/slam/`). Le plan est dans `src/swarm_rescue
 | f02 | MapFinal_2025_26_02 (murs ronds) | aucune | 2000 | 0 % | 47 % | 0 |
 | f03 | MapFinal_2025_26_03 | sans GPS | 2000 | 31 % | 48 % | 0 |
 | g01 | MapGrande01 | sans GPS, sans radio | 2500 | 0 % | 47 % | 0 |
+| m02k2 | MapMedium02 | sans GPS | 2000 | 16 % | 54 % | 19 forts (8 px/pas, 30°) |
+| d01 | MapDoors01 (portes qui s'ouvrent) | aucune | 1500 | 0 % | 45 % | 0 |
+| i02 | MapIntermediate02 (grande salle sans mur intérieur) | sans radio | 1500 | 0 % | 58 % | 0 |
 
 Aucune zone mortelle : avec un seul drone, sa mort arrête la partie. Le drone n'a perdu aucun point de vie dans ces
 parties ; les chocs n'existent que dans `m02k`.
@@ -237,35 +240,50 @@ PC peu chargé). Il reste donc 40 à 70 ms pour la sémantique, le plan et le co
 ## Étape 4 : carte sémantique (première version)
 
 `agent_slam/semantic.py`, banc `perf/slam/semantic_bench.py`, vues `perf/slam/snapshots.py` (PNG à 3 instants et à
-la fin, dans `debug_export/slam/vues/<partie>/`).
+la fin, plus la vraie carte, dans `debug_export/slam/vues/<partie>/`).
 
-**Méthode** (README § 6.2) : distance au mur, squelette, points critiques (minimum de largeur avec remontée des deux
-côtés = porte ; d'un côté, l'autre restant étroit sur 60 px = entrée de couloir), lignes de coupe vers les deux murs
-les plus proches, régions = composantes du libre déjà vu. Squelette et régions en cases de 6 px, largeurs mesurées
-en 3 px. Bords de zone : sur la porte la plus proche (moins de 25 px) sinon coupe virtuelle perpendiculaire au
-passage du drone. Région marquée sans radio / sans GPS si le drone y a eu le signal coupé plus souvent qu'allumé.
+**Méthode** (README § 6.2) :
+- distance au mur et squelette en cases de 6 px, limité aux abords du libre déjà vu ;
+- **porte** : minimum de largeur avec remontée des deux côtés ; **entrée de couloir** : remontée d'un côté, l'autre
+  restant étroit sur 60 px ;
+- **bout de mur** (fin de pièce) : un mur droit s'arrête et son prolongement touche un mur perpendiculaire (jusqu'à
+  300 px) ; la coupe prolonge le mur ;
+- coupe = segment le plus court entre les deux bords, mesuré en 3 px, prolongé d'une case dans les murs ;
+- régions = composantes du libre déjà vu, coupé ; petites régions recollées ;
+- bords de zone : sur le passage le plus proche (moins de 25 px), sinon coupe virtuelle perpendiculaire au passage
+  du drone ; région marquée sans radio / sans GPS si le signal y a été coupé plus souvent qu'allumé.
 
-**Référence** : la même méthode sur la vraie carte. On compte les vrais passages dont le point est vu libre par le
-SLAM.
+**Référence** : la même méthode sur la vraie carte. On compte les vrais passages dont le milieu est vu libre par le
+SLAM, retrouvés à moins de 20 px.
 
-| Partie | Passages vus retrouvés (20 px) | En trop | Largeur, erreur médiane / max | Identifiants gardés (passages / régions) | ms par calcul (médiane) | ms/pas (tous les 40 pas) |
+| Partie | Passages vus retrouvés | En trop | Largeur, erreur médiane / max (px) | Identifiants gardés, passages / régions | ms par calcul (médiane) | ms/pas (tous les 40 pas) |
 |---|---|---|---|---|---|---|
-| m02 | 5 / 6 | 2 | 3,1 / 6,2 | 79 % / 90 % | 23 | 0,6 |
-| f01 | 5 / 5 | 4 | 3,0 / 18 | 77 % / 93 % | 35 | 0,9 |
-| f03 | 4 / 7 | 4 | 6,0 / 21 | 64 % / 84 % | 34 | 0,9 |
-| g01 (grande carte) | 3 / 8 | 1 | 2,2 / 9 | 56 % / 88 % | 157 | 4,0 |
+| i01 | 2 / 2 (les deux bouts de mur) | 3 | 2,9 / 4,3 | 93 % / 95 % | 20 | 0,6 |
+| m02 | 6 / 12 | 4 | 4,5 / 6,2 | 79 % / 89 % | 38 | 1,1 |
+| f01 | 9 / 12 | 8 | 7,8 / 18 | 90 % / 93 % | 67 | 2,0 |
+| f03 | 8 / 9 | 7 | 5,3 / 54 | 69 % / 86 % | 65 | 1,7 |
+| g01 (grande carte) | 5 / 11 | 4 | 6,0 / 21 | 71 % / 87 % | 145 | 3,8 |
 
-Bords de zone (m02) : entrée sans GPS posée sur une porte, entrée sans radio sur l'entrée d'un couloir, et trois
-coupes virtuelles là où le bord passe au milieu d'une pièce.
+Bords de zone : i01, la sortie de la zone sans GPS tombe sur un bout de mur ; m02, entrées sans GPS sur une porte et
+une entrée de couloir, entrée sans radio sur une entrée de couloir, deux coupes virtuelles ; f03, trois entrées sans
+GPS sur des portes et une coupe virtuelle.
+
+**Corrigé en route**
+- Les régions débordaient par l'inconnu (une seule région en début de partie) : régions sur le libre déjà vu.
+- Petites taches prises pour des portes de 18 px : largeur minimale = celle du drone (28 px).
+- Portes de plus de 100 px manquées : demi-largeur maximale 60 px.
+- Passages perdus quand une petite région voisine était recollée, ou quand la coupe passait loin du point du
+  squelette (bout de mur) : côtés lus au milieu de la coupe, sur la région d'accueil.
+- Coupe en biais au bout d'un mur : coupe la plus courte, perpendiculaire au mur d'en face.
+- Bouts de mur ajoutés (demande de l'utilisateur, cas de i01 et de m02 entre les régions 4 et 7 de la vraie carte).
 
 **Ce qu'on en retient**
-- Les portes nettes sont retrouvées avec leur largeur à 3 px près.
-- Les « en trop » sont surtout des passages vers l'inconnu : trous entre des murs pas encore vus, ou fin d'un couloir
-  dont on n'a vu qu'un bout. Ils disparaissent quand la zone est vue.
-- Les manqués : entrées de couloir dont la position varie (plus de 20 px d'écart), pièces à peine vues.
-- Coût : 0,6 à 0,9 ms/pas par drone sur les cartes moyennes ; la grande carte (4 ms/pas) recalcule toute la carte :
-  à faire par blocs (seuls les blocs changés), et décaler les drones.
-- Corrigé en route : les régions débordaient par l'inconnu (une seule région au début des parties), petites taches
-  prises pour des portes de 18 px, portes de plus de 100 px manquées.
-- Limite connue : la vraie carte enregistrée de MapDoors01 remplit les pièces fermées : pas de référence de portes
-  sur cette carte.
+- Les portes nettes et les bouts de mur sont retrouvés ; largeur à 3-6 px près en général.
+- Manqués : surtout des entrées de couloir (position floue, plus de 20 px d'écart), et des passages dont le mur d'en
+  face n'a jamais été vu (m02, régions 4 / 7 : le drone n'est pas allé dans ce coin ; la coupe ne peut pas se fermer).
+- En trop : surtout des passages vers l'inconnu (trous entre murs pas encore vus) ; ils disparaissent quand la zone
+  est vue.
+- Coût : 0,6 à 2 ms/pas par drone, 3,8 sur la grande carte, parce que toute la carte est recalculée. Étape 4b :
+  calcul par blocs, rien à refaire dans une zone finie, sémantique échangée avec les sous-cartes (README § 6.5).
+- Limite : la vraie carte enregistrée de MapDoors01 remplit les pièces fermées, pas de référence de portes sur cette
+  carte. MapIntermediate02 n'a pas de mur intérieur : une seule région, attendu.

@@ -58,8 +58,8 @@ Chiffres lus dans le code du simulateur (`simulation/`) et mesurés par l'ancien
 
 ### Calcul
 
-0,2 s par pas pour 10 drones, soit 20 ms par drone pour tout. Mesuré sur l'ancien agent (`perf/README.md`) : carte
-45-65 ms et planification 50-70 ms par pas pour les 10 drones.
+0,2 s par pas pour 10 drones, soit 20 ms par drone pour tout. Ce que coûte l'ancien agent, poste par poste, et la
+règle de budget : § 11.
 
 ---
 
@@ -157,24 +157,28 @@ Il donne la pose de départ du recalage et son incertitude.
 
 ### 5.3 Sous-cartes
 
-Une petite grille 3 px par tranche de trajet (environ 150 px ou 100 pas), attachée à une pose du graphe. La carte
-globale est l'assemblage des sous-cartes. Quand une pose est corrigée, sa sous-carte bouge d'un bloc : les vieux
-scans suivent la correction.
+Une grille 3 px de 900 x 900 px centrée sur la pose de sa création, attachée à un nœud du graphe. Une nouvelle
+sous-carte s'ouvre quand le drone est à plus de 75 px de la dernière ou après 60 scans ; une sous-carte est finie à
+150 px ou 120 scans. Un scan est inséré tous les 8 px ou 3° (ou 10 pas). La carte globale est l'assemblage des
+sous-cartes. Quand une pose est corrigée, sa sous-carte bouge d'un bloc : les vieux scans suivent la correction.
 
 ### 5.4 Graphe de poses
 
-- Un nœud tous les 10 à 20 pas : environ 300 nœuds sur une partie.
-- Liens : odomètre, recalages, fermetures de boucle.
-- GPS et boussole sur les nœuds, mais seulement environ tous les 100 pas (leur erreur est corrélée sur 50 pas :
-  plus souvent, on compterait plusieurs fois la même erreur).
-- Optimisation par Gauss-Newton creux (scipy), quelques ms, seulement après une fermeture de boucle. Pondération
-  robuste contre une fausse fermeture.
-- Coût lié à la longueur du trajet, pas à la taille de la carte.
+- Un nœud tous les 10 pas et à chaque nouvelle sous-carte : 200 nœuds sur 2000 pas.
+- Liens : mouvement mesuré en local entre nœuds successifs (incertitude qui grandit avec les pas sans recalage),
+  fermetures de boucle.
+- GPS et boussole sur chaque nœud, avec leur **biais AR(1) en variables** (modèle exact du simulateur, biais gelé
+  quand le capteur est coupé) : le graphe moyenne le biais au lieu de le subir.
+- Optimisation par Gauss-Newton creux (scipy) tous les 20 pas et après chaque fermeture, sur une **fenêtre** des 40
+  derniers nœuds ; complète tous les 400 pas ou quand une fermeture contredit nettement le graphe. Pondération robuste
+  (Cauchy) contre une fausse fermeture.
+- Coût indépendant de la taille de la carte et de la durée de la partie.
 
 ### 5.5 Fermeture de boucle
 
-Quand je repasse près d'une ancienne sous-carte (dans 3 σ de ma pose), recherche plus large sur elle. Acceptée
-seulement si le score est net et la géométrie non ambiguë.
+Tous les 20 pas, recherche par grille (±30 px, ±6°) du scan sur la plus proche des anciennes sous-cartes finies (à
+moins de 250 px). Acceptée seulement si le score est net et la géométrie non ambiguë (direction la moins bien fixée à
+moins de 3 px).
 
 ### 5.6 Cas difficiles
 
@@ -191,7 +195,8 @@ seulement si le score est net et la géométrie non ambiguë.
 ### 5.7 Carte globale 3 px
 
 Log-odds en 3 px. Mur de 6 px = 2 cases. Environ 200 000 cases sur une carte de 1700x1100 (400 Ko par drone).
-Les cases modifiées sont notées **par bloc** (§ 7), pour que la carte sémantique et la passe 1 ne recalculent que là.
+Les cases modifiées seront notées **par bloc** (§ 6.5, § 7), pour que la carte sémantique et la passe 1 ne
+recalculent que là (pas encore fait : la carte est réassemblée entière à la demande).
 Une grille 6 px se tire par regroupement 2x2 si un calcul veut moins de cases.
 
 ### Alternatives écartées
@@ -227,21 +232,25 @@ Une grille 6 px se tire par regroupement 2x2 si un calcul veut moins de cases.
 
 C'est la méthode qui sort en tête de la comparaison de Bormann et al. (2016) sur la segmentation de pièces.
 
-1. **Squelette de l'espace libre** sur la carte 3 px, avec la **distance au mur** en chaque point.
+1. **Squelette de l'espace libre** (l'inconnu compte comme libre), avec la **distance au mur** en chaque point. En
+   cases de 6 px (regroupement 2 x 2 de la carte 3 px), limité aux abords du libre déjà vu.
 2. **Points critiques** : sur le squelette, là où la distance au mur passe par un minimum local nettement plus bas
-   que de chaque côté. Ce sont les **portes** et les **étranglements**. Leur largeur = 2 x distance au mur, exacte à
-   3 px près.
-3. **Lignes de coupe** : du point critique aux deux murs les plus proches. Elles découpent l'espace libre en
-   **régions**.
-4. **Classement des régions** par leur forme, sans seuil unique : couloir = long et étroit, à largeur presque
+   que de chaque côté. Ce sont les **portes** et les **étranglements**. D'un seul côté, l'autre restant étroit sur
+   60 px : **entrée de couloir**.
+3. **Bouts de mur** (fin de pièce) : un mur droit s'arrête et, dans son prolongement, un mur perpendiculaire le
+   ferme. La coupe prolonge le mur jusqu'à l'autre, quelle que soit la distance (jusqu'à 300 px). Ces passages sont
+   trop larges ou trop peu marqués pour la règle des points critiques. Ils comptent pour la fin de pièce et de zone
+   et pour la pose des victimes.
+4. **Lignes de coupe** : la plus courte entre les deux bords, mesurée en 3 px (largeur exacte à 3 px près). Elles
+   découpent le **libre déjà vu** en **régions** (par l'inconnu, une région déborderait derrière un mur pas vu).
+5. **Classement des régions** par leur forme, sans seuil unique : couloir = long et étroit, à largeur presque
    constante (le long du squelette) ; pièce = le reste ; petites régions recollées à leur voisine.
-5. **Passages** classés par largeur, comme l'ancien (« un », « deux », « large »). Les seuils sont recalculés à
+6. **Passages** classés par largeur, comme l'ancien (« un », « deux », « large »). Les seuils sont recalculés à
    partir de la taille du drone et de son enveloppe en portant.
-6. **Régions ouvertes** : celles qui touchent l'inconnu (à explorer).
+7. **Régions ouvertes** : celles qui touchent l'inconnu (à explorer).
 
-**Mise à jour par bloc** : le squelette n'est recalculé que dans les blocs modifiés (avec une marge), puis le petit
-graphe des régions est recollé. Identifiants stables : une région garde le nom de son point le plus dégagé, une
-porte celui de sa position (comme `geom.pos_key`).
+Identifiants stables : une région garde celui de l'ancienne région qu'elle recouvre le plus, un passage celui de
+l'ancien passage le plus proche (moins de 15 px).
 
 **Si la nouvelle méthode ne marche pas mieux** sur le banc (§ 11), on reprend celle de `topo.py` en 3 px et par blocs.
 
@@ -264,7 +273,19 @@ entre deux pas. Le bord de la zone est entre ces deux poses.
 - Même mécanisme pour les zones sans GPS ; les zones mortelles sont repérées par les épaves, comme dans l'ancien
   agent.
 
-### 6.5 Ce qui s'en servira
+### 6.5 Calcul par blocs et partage (à faire, étape 4b)
+
+Aujourd'hui toute la carte est recalculée tous les 40 pas : 0,6 à 0,9 ms/pas par drone sur les cartes moyennes,
+4 ms/pas sur la grande carte. Le coût ne doit pas grandir avec la taille de la carte :
+- **Blocs** (environ 96 px) : un bloc n'est recalculé que si sa carte a changé (cases qui changent de libre / mur /
+  inconnu), avec une marge pour les passages qui le traversent. Une zone finie (autour de la base, pièces fouillées)
+  n'est plus jamais recalculée.
+- **Résultat rangé par bloc** : passages (position, largeur, sorte) et morceaux de régions, avec identifiants tirés
+  de la position. Le graphe des régions se recolle à partir des blocs.
+- **Partage entre drones** (§ 10) : la carte s'échange par sous-cartes ; la sémantique des blocs s'échange avec elle.
+  Un drone qui reçoit une zone déjà décrite n'a pas à la recalculer, seulement à la recoller.
+
+### 6.6 Ce qui s'en servira
 
 Passe 2 (sens de circulation, garder le milieu, ralentir aux portes), points de dépose, exploration par pièce,
 places pour céder, postes de la com sans radio (`docs/com_sans_radio.md`), répartition des tâches plus tard.
@@ -368,7 +389,8 @@ ensuite, sans les changer de place.
 
 - La **sous-carte avec sa pose** est l'unité à échanger. Un recalage entre sous-cartes de deux drones relie leurs
   graphes (SLAM multi-robots) au lieu d'additionner des couches décalées.
-- Carte sémantique commune : mêmes identifiants de portes (position) chez tous.
+- Carte sémantique commune : mêmes identifiants de portes (position) chez tous ; la sémantique des blocs se transmet
+  avec les sous-cartes, sans recalcul chez celui qui la reçoit (§ 6.5).
 - Évitement, sens de circulation, places : se brancheront sur la passe 2 et le filtre de sécurité.
 - Les règles de coordination sont des choix d'ensemble : à décider ensemble avant de les coder.
 
@@ -433,7 +455,8 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 2 | Graphe de poses, fermeture de boucle, carte réassemblée | plus de décalage entre passages | **fait** : meilleur que l'ancien partout |
 | 2b | Temps de calcul | environ 5 ms/pas pour un drone | **fait** : 4 à 7 ms/pas, graphe à fenêtre (coût indépendant de la durée) ; 40 à 70 ms pour 10 drones, dans le budget total (§ 11) si plan et contrôle restent sous 40 à 70 ms |
 | 3 | Robustesse : faux recalage après un choc, portage, murs qui disparaissent, pose en ligne | pas de faux recalage gardé ; pose en ligne proche de la finale | **fait** : aucun faux recalage gardé sur 19 chocs forts, portes ouvertes bien reprises, portage tenu ; pose en ligne sans GPS limitée par le biais de boussole inconnu |
-| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **première version** : portes nettes retrouvées (largeur à 3 px), entrées de zone posées ; reste le calcul par blocs (grande carte 4 ms/pas) et les passages en trop vers l'inconnu |
+| 4 | Carte sémantique, entrées et sorties de zone | portes justes et identifiants stables | **première version faite** : portes, entrées de couloir, bouts de mur (fins de pièce), entrées de zone ; largeurs à 3-6 px |
+| 4b | Sémantique par blocs, partage, moins de passages en trop | coût peu dépendant de la taille de carte ; bloc reçu non recalculé | à faire |
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |

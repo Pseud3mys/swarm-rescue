@@ -43,6 +43,7 @@ class Passage:
     kind: str = "porte"                # porte / couloir (entrée de couloir) / zone (coupe virtuelle)
     regions: tuple = (-1, -1)          # identifiants des régions de chaque côté (-1 : inconnu)
     tags: set = field(default_factory=set)   # entree_radio, entree_gps, vers_inconnu
+    # kind « bout » : fin de pièce, un mur s'arrête face à un mur perpendiculaire (coupe = son prolongement)
 
 
 @dataclass
@@ -122,17 +123,24 @@ class SemanticMap:
         t0 = self._lap("squelette", t0)
         crit = self._critical(sk, D, occ3, f)
         t0 = self._lap("points critiques", t0)
+        tips = self._wall_tips(occ3, unk3, crit)
+        t0 = self._lap("bouts de mur", t0)
 
         # lignes de coupe : passages, puis bords de zone (porte la plus proche, sinon coupe virtuelle)
         cut = np.zeros_like(occ)
         cands = []
         def line(o1, o2):                                   # extrémités en cases 3 px -> coupe en cases f
             a, b = (np.asarray(o1, float) + 0.5) / f - 0.5, (np.asarray(o2, float) + 0.5) / f - 0.5
+            u = (b - a) / max(np.linalg.norm(b - a), 1e-6)  # prolongée d'une case dans chaque mur : les murs fins
+            a, b = a - u, b + u                             # du SLAM laisseraient un trou au bout
             cv2.line(cut, (int(round(a[1])), int(round(a[0]))), (int(round(b[1])), int(round(b[0]))), 1, 1)
 
         for (ix, iy, d, kind, o1, o2) in crit:
             line(o1, o2)
             cands.append(dict(cell=(ix, iy), D=d, kind=kind, o1=o1, o2=o2, tags=set()))
+        for o1, o2 in tips:
+            line(o1, o2)
+            cands.append(dict(cell=None, D=None, kind="bout", o1=o1, o2=o2, tags=set()))
         for zk in ZONE_KINDS:
             for mid, din in self._zone_clusters(zk):
                 c = (mid - origin) / r
@@ -180,7 +188,7 @@ class SemanticMap:
             o1, o2 = np.asarray(cd["o1"], float), np.asarray(cd["o2"], float)
             u = o2 - o1
             nrm = np.array((-u[1], u[0])) / max(np.linalg.norm(u), 1e-6)
-            c = np.asarray(cd["cell"], float)
+            c = ((o1 + o2) / 2 + 0.5) / f - 0.5                     # milieu de la coupe, en cases f
             cd["sides"] = (_side_label(lab, c, nrm), _side_label(lab, c, -nrm))
         # petites régions recollées à leur voisine par le passage le plus large
         min_cells = p.sem_min_area / (r * r)
@@ -245,7 +253,7 @@ class SemanticMap:
         # passages
         passages = []
         for cd in cands:
-            s1, s2 = cd["sides"]
+            s1, s2 = (int(roots[x]) for x in cd["sides"])          # côtés recollés : leur région d'accueil
             r1 = int(new_ids[s1]) if s1 > 0 and real[s1] else -1
             r2 = int(new_ids[s2]) if s2 > 0 and real[s2] else -1
             if r1 == r2 and cd["kind"] != "zone":
@@ -255,7 +263,7 @@ class SemanticMap:
             w = _cut_len(cd) * r3 - r3
             o1 = origin + (np.asarray(cd["o1"], float) + 0.5) * r3
             o2 = origin + (np.asarray(cd["o2"], float) + 0.5) * r3
-            pos = origin + (np.asarray(cd["cell"], float) + 0.5) * r if cd["kind"] != "zone" else (o1 + o2) / 2
+            pos = (o1 + o2) / 2                                    # milieu de la coupe
             cls = "un" if w < p.sem_width_one else ("deux" if w < p.sem_width_two else "large")
             tags = set(cd["tags"])
             if (r1 >= 0 and regions[r1].open) or (r2 >= 0 and regions[r2].open) or min(r1, r2) < 0:
@@ -343,6 +351,76 @@ class SemanticMap:
                 kept.append((ix, iy, d0, kind, o1, o2))
         return kept
 
+    # ------------------------------------------------------------------ bouts de mur
+    def _wall_tips(self, occ3, unk3, crit):
+        """Fin de pièce : un mur droit s'arrête et, dans son prolongement, un mur perpendiculaire le ferme (quelle que
+        soit la distance, jusqu'à sem_tip_max). La coupe prolonge le mur jusqu'à l'autre. Renvoie [(o1, o2)] en cases
+        3 px. Ignoré si le prolongement traverse surtout de l'inconnu (mur d'en face pas encore vu) ou si un point
+        critique coupe déjà au même endroit."""
+        p, r = self.p, self.p.res
+        W, H = occ3.shape
+        ws = skeletonize(occ3 > 0)
+        nb = cv2.filter2D(ws.astype(np.uint8), -1, np.ones((3, 3), np.float32), borderType=cv2.BORDER_CONSTANT)
+        tx, ty = np.nonzero(ws & (nb == 2))                   # extrémités du squelette des murs
+        Rw = int(p.sem_tip_wall / r)
+        maxc = p.sem_tip_max / r
+        crit_mid = [((np.asarray(c[4], float) + np.asarray(c[5], float)) / 2) for c in crit]
+        ks = np.arange(3.0, maxc, 0.7)
+        out = []
+        for x, y in zip(tx.tolist(), ty.tolist()):
+            x0, x1, y0, y1 = max(x - Rw, 0), min(x + Rw + 1, W), max(y - Rw, 0), min(y + Rw + 1, H)
+            qx, qy = np.nonzero(ws[x0:x1, y0:y1])
+            vx, vy = qx + x0 - x, qy + y0 - y
+            if len(vx) < 0.6 * Rw:
+                continue
+            m = np.array((vx.mean(), vy.mean()))
+            if np.hypot(*m) < 0.3 * Rw:                       # pas un bout : du mur des deux côtés
+                continue
+            C = np.cov(np.stack((vx, vy)))
+            ev, evec = np.linalg.eigh(C)
+            if ev[0] > 0.08 * ev[1]:                          # mur pas droit
+                continue
+            d = evec[:, 1] * (-1 if np.dot(evec[:, 1], m) > 0 else 1)   # vers l'extérieur du mur
+            best = None
+            for da in np.radians((-8, -4, 0, 4, 8)):
+                c, s_ = math.cos(da), math.sin(da)
+                u = np.array((c * d[0] - s_ * d[1], s_ * d[0] + c * d[1]))
+                qx_ = np.round(x + ks * u[0]).astype(int)
+                qy_ = np.round(y + ks * u[1]).astype(int)
+                inside = (qx_ >= 0) & (qx_ < W) & (qy_ >= 0) & (qy_ < H)
+                if not inside.all():
+                    stop = int(np.argmin(inside))
+                    qx_, qy_ = qx_[:stop], qy_[:stop]
+                if len(qx_) == 0:
+                    continue
+                o = occ3[qx_, qy_] > 0
+                if not o.any():
+                    continue
+                j = int(np.argmax(o))
+                if j == 0 or unk3[qx_[:j], qy_[:j]].sum() > 0.2 * j:
+                    continue
+                if best is None or ks[j] < best[0]:
+                    best = (float(ks[j]), (int(qx_[j]), int(qy_[j])), u)
+            if best is None:
+                continue
+            k, hit, u = best
+            # le mur touché doit être à peu près perpendiculaire au mur prolongé
+            hx0, hx1, hy0, hy1 = max(hit[0] - Rw, 0), min(hit[0] + Rw + 1, W), max(hit[1] - Rw, 0), min(hit[1] + Rw + 1, H)
+            gx, gy = np.nonzero(occ3[hx0:hx1, hy0:hy1])
+            if len(gx) < 5:
+                continue
+            ev2, evec2 = np.linalg.eigh(np.cov(np.stack((gx, gy)).astype(float)))
+            if abs(float(np.dot(evec2[:, 1], u))) > 0.5:
+                continue
+            o1, o2 = (x, y), hit
+            mid = (np.array(o1, float) + np.array(o2, float)) / 2
+            near = max(10.0, 0.3 * k)
+            if any(np.hypot(*(cm - mid)) < near for cm in crit_mid) or \
+                    any(np.hypot(*((np.array(a, float) + np.array(b, float)) / 2 - mid)) < near for a, b in out):
+                continue
+            out.append((o1, o2))
+        return out
+
     # ------------------------------------------------------------------ zones
     def _zone_clusters(self, kind):
         out = []
@@ -414,8 +492,11 @@ def _contacts(occ, cx, cy, dcell):
     opp = (cosang < -0.5) & (d <= max(d[i1], 1.0) * 1.3 + 2.0)
     if not opp.any():
         return None
+    # coupe la plus courte entre les deux bords (bout de mur -> mur d'en face : perpendiculaire à celui-ci)
     j = np.nonzero(opp)[0]
-    i2 = int(j[np.argmin(d[j])])
+    i2 = int(j[np.argmin(np.hypot(vx[j] - vx[i1], vy[j] - vy[i1]))])
+    same = np.nonzero(cosang > 0.5)[0]
+    i1 = int(same[np.argmin(np.hypot(vx[same] - vx[i2], vy[same] - vy[i2]))])
     return (int(wx[i1] + x0), int(wy[i1] + y0)), (int(wx[i2] + x0), int(wy[i2] + y0))
 
 

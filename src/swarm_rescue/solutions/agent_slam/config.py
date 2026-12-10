@@ -128,5 +128,7 @@ class Params:
     sem_corr_cv: float = 0.35          # ... si la largeur varie peu le long du squelette (écart-type / moyenne)
     sem_width_one: float = 50.0        # px : passage « un » (un seul drone à la fois) sous cette largeur...
     sem_width_two: float = 70.0        # ... « deux » sous celle-ci, « large » au-delà
+    sem_tip_wall: float = 45.0         # px : longueur de mur droit regardée derrière un bout de mur
+    sem_tip_max: float = 300.0         # px : prolongement maximal d'un bout de mur jusqu'au mur perpendiculaire
     sem_zone_merge: float = 30.0       # px : deux passages de bord de zone plus proches sont le même
     sem_zone_door: float = 25.0        # px : un bord de zone à moins de ça d'une porte est cette porte
