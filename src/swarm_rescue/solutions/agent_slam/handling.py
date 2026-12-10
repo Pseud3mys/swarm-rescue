@@ -90,6 +90,41 @@ class Hand:
         th = self.nav.pose.theta + self.off
         return self.nav.pos + LEVER * np.array((math.cos(th), math.sin(th)))
 
+    def _follow(self, f) -> None:
+        """Piste du blessé tenu : à la place de la charge (le sémantique ne le voit plus) ; sans piste (prise hors
+        de la main), celle qui est sous la charge."""
+        tr = self.nav.slam.tracker
+        ld = self.load()
+        q = self.track
+        if q is None or q not in tr.tracks:
+            near = [(float(np.linalg.norm(o.at(f.t) - ld)), i) for i, o in enumerate(tr.tracks) if o.kind == 1]
+            d, i = min(near, default=(1e9, -1))
+            if d > 45.0:
+                q = None
+            else:
+                q = tr.tracks[i]
+            self.track = q
+        if q is None:
+            return
+        q.held = True
+        q.pos, q.vel, q.t, q.empty, q.lost = ld.copy(), np.zeros(2), f.t, 0, False
+        if len(q.path) and np.linalg.norm(q.path[-1] - ld) > 12.0:
+            q.path.append(ld.copy())
+
+    def _let_go(self, saved: bool) -> None:
+        """Lâché : sauvé -> la piste disparaît (il n'existe plus) ; sinon elle reste où on l'a laissé, à revoir."""
+        q = self.track
+        if q is None:
+            return
+        q.held = False
+        tr = self.nav.slam.tracker
+        if saved:
+            q.saved = True
+            if q in tr.tracks:
+                tr.tracks.remove(q)
+        else:
+            q.pos, q.vel = self.load().copy(), np.zeros(2)
+
     def _wounded_at(self, t):
         q = self.track
         if q is None:
@@ -112,6 +147,8 @@ class Hand:
                 d = w - nav.pos
                 self.off = float(np.clip(_wrap(math.atan2(d[1], d[0]) - nav.pose.theta), -0.8, 0.8))
             s = self.state
+        if s in ("tenu", "porte", "depose") and f.carrying:
+            self._follow(f)
         if s == "tenu":
             fwd, lat = nav.command(f, want=np.zeros(2))
             return fwd, lat, 0.0, 1
@@ -122,6 +159,7 @@ class Hand:
         if s in ("porte", "depose"):
             if not f.carrying:                             # lâché : sauvé (centre) ou tombé
                 self._set("fini" if s == "depose" or self.mode == "secours" else "echec")
+                self._let_go(saved=self.state == "fini" and self.mode == "secours")
                 fwd, lat = nav.command(f, want=np.zeros(2))
                 return fwd, lat, 0.0, 0
             return self._carry(f)
@@ -334,6 +372,8 @@ class Hand:
         k = self._t - self.t0
         th = nav.pose.theta
         back = -np.array((math.cos(th), math.sin(th)))
+        if k == 3:
+            self._let_go(saved=False)                      # posé : sa piste reste là, à revoir
         if k < 6:
             fwd, lat = nav.command(f, want=np.zeros(2))
             return fwd, lat, 0.0, 1 if k < 3 else 0

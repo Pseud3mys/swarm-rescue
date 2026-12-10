@@ -123,3 +123,6 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
   Saisie du côté qui met le blessé dans l'axe de la route (`hand.pick`, tour autour du blessé à vue, détour
   borné) : plus lent (MapBlesse01 2119, MapDepose01 2805) car le drone tourne en avançant ; option, coupée.
   Vidéos : `debug_export/video_nuit_2026-12-10/blesse01_devant.mp4`, `blesse01_derriere.mp4`.
+- Pistes à la prise / dépose : la piste du blessé tenu restait au point de saisie (écart médian 419 px au vrai
+  blessé porté). Maintenant `Hand` la tient à la place de la charge (`held`, hors obstacles de route), la retire
+  quand il est sauvé, la laisse au point de pose ou de chute sinon. Écart 9 à 12 px, 0 obstacle fantôme (banc).

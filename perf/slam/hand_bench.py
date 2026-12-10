@@ -41,7 +41,7 @@ def main():
     import pyglet
     pyglet.options.dpi_scaling = "real"
 
-    R = dict(n=0, hp=[], ms=[], carry=[], rub=0, states=[])
+    R = dict(n=0, hp=[], ms=[], carry=[], rub=0, states=[], ghost=0, checks=0, held_err=[])
 
     class Probe(SlamDrone):
         def control(self):
@@ -68,6 +68,14 @@ def main():
                 c = int(np.clip(w[0] + dw.shape[1] / 2, 0, dw.shape[1] - 1))
                 r = int(np.clip(dw.shape[0] / 2 - w[1], 0, dw.shape[0] - 1))
                 R["rub"] += int(dw[r, c] < 14.0)
+            if R["n"] % 10 == 0 and b.nav.pos is not None:     # pistes : obstacles fantômes, piste du blessé porté
+                tw = np.array([w.true_position() for w in the_map._wounded_persons], float).reshape(-1, 2)
+                for p_, _ in b.nav.bodies:
+                    R["ghost"] += int(len(tw) == 0 or np.linalg.norm(tw - p_, axis=1).min() > 30.0)
+                R["checks"] += 1
+                q = b.hand.track
+                if held and q is not None:
+                    R["held_err"].append(float(np.linalg.norm(q.pos - np.array(held[0].true_position(), float))))
             if a.every and R["n"] % a.every == 0 and b.nav.pos is not None:
                 tp = np.array(self.true_position(), float)
                 print(f"t {R['n']} {b.kind:8s} main {b.hand.state:8s} pos {np.round(tp).astype(int).tolist()} cap "
@@ -105,6 +113,9 @@ def main():
             print(f"  déposé au pas {t} ({t - t_saisi if t_saisi is not None else '?'} pas de portage) en {det}")
         elif what == "échec":
             print(f"  échec au pas {t} : {det}")
+    he = np.array(R["held_err"] or [np.nan])
+    print(f"  pistes : obstacles fantômes (blessé suivi à plus de 30 px de tout vrai blessé) {R['ghost']} sur "
+          f"{R['checks']} contrôles ; piste du blessé porté : écart médian {np.nanmedian(he):.1f} px, max {np.nanmax(he):.1f}")
     carry = np.array(R["carry"])
     print(f"  pas en portant {int(carry.sum())} ; journal de la main (fin) : {b.hand.log[-6:] if b else None}")
     if b and a.log:
