@@ -201,8 +201,12 @@ Combinaisons utiles :
 Limites de ce travail : drones scriptés (pas l'agent réel), une graine par essai, petites cartes. Rien n'est branché dans
 l'agent réel : changer un comportement collectif se décide avec toi.
 
-## 10. Blessé collé à un repère (suite)
+## 10. Blessé collé à un repère : la méthode retenue
 
-Le meilleur support trouvé après ces essais : voir [com_postes.md](com_postes.md) (postes par contexte, pose et lecture
-mesurées, intégration). Les classes par distance au mur ont été écartées : des blessés naturels tombent à ces distances.
-Le clignotement en marchant (`essai_m1_rafales.py`) n'a lu aucun message.
+Détails, mesures et intégration : [com_postes.md](com_postes.md).
+
+- Les classes par distance au mur ont été écartées : des blessés naturels tombent à ces distances.
+- Le message est la place du blessé collé près d'une extrémité ou d'un angle ; donneur et lecteur la nomment au lidar,
+  sans carte, GPS ni boussole.
+- Simulation : poses confirmées par le donneur relues justes 29 fois sur 29, environ 3 tentatives sur 4 aboutissent.
+- Le clignotement en marchant (`essai_m1_rafales.py`) n'a lu aucun message.

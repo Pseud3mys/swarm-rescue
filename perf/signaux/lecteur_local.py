@@ -15,7 +15,6 @@ import math
 import numpy as np
 
 from canal_pince import wounded_seen_body
-from marqueur import wall_points_body
 
 SEUIL_PRES = 65.0
 CHANT_MAX = 65.0                 # un chant (bout de mur) est court ; au-delà c'est une face
@@ -60,24 +59,21 @@ def _face(P, w):
     return c, u, nn
 
 
-def lire(d):
-    """((repère, côté, rang), distance à l'extrémité) ou None."""
-    ws = wounded_seen_body(d)
-    lid = d.lidar_values()
-    if not ws or lid is None:
-        return None
-    lid, A = np.asarray(lid), np.asarray(d.lidar().ray_angles)
-    w = np.array(min(ws, key=lambda x: math.hypot(*x[0]))[0])
-    P = wall_points_body(d, (float(w[0]), float(w[1])))
-    P = P[np.hypot(*(P - w).T) > 15.5] if len(P) else P          # points du blessé lui-même
-    if len(P) < 6:
-        return None
-    f = _face(P, w)
-    if f is None:
-        return None
-    c, u, n = f
-    foot = w - ((w - c) @ n) * n
-    on = P[np.abs((P - c) @ n) < 5.0]
+def points_murs(lid, A, w=None):
+    """Points du lidar (repère du drone) ; si un blessé est en w : sans ses rayons."""
+    lid, A = np.asarray(lid, float), np.asarray(A, float)
+    ok = np.isfinite(lid) & (lid < 290.0)
+    P = np.stack([lid[ok] * np.cos(A[ok]), lid[ok] * np.sin(A[ok])], axis=1)
+    if w is None or not len(P):
+        return P
+    ang = np.abs(((A[ok] - math.atan2(w[1], w[0])) + math.pi) % (2 * math.pi) - math.pi)
+    P = P[~((ang < math.radians(9.0)) & (np.abs(lid[ok] - math.hypot(*w)) < 18.0))]
+    return P[np.hypot(*(P - w).T) > 15.5] if len(P) else P
+
+
+def extremites(P, lid, A, foot, u, n):
+    """Les deux bouts de la face qui passe par `foot` (direction u, normale n) : ((distance, sens, nature), x2) ou None."""
+    on = P[np.abs((P - foot) @ n) < 5.0]
     s = np.sort((on - foot) @ u)
     s = s[np.abs(s) < 220.0]
     if len(s) < 4:
@@ -92,7 +88,6 @@ def lire(d):
 
     def bord(e, sg):                                             # nature de l'extrémité e (sens sg le long de u)
         t = u * sg
-        # rentrant : un mur monte depuis l'extrémité, du côté libre
         rel = P - (foot + u * e)
         up, al = rel @ n, rel @ t
         mur = (up > 9.0) & (up < 60.0) & (np.abs(al) < 10.0)
@@ -105,15 +100,32 @@ def lire(d):
         i = int(np.argmin(np.abs(((A - math.atan2(q[1], q[0])) + math.pi) % (2 * math.pi) - math.pi)))
         return "sortant" if (not np.isfinite(lid[i])) or lid[i] > r + 12.0 else None
 
-    ends = [(abs(float(s[lo])), -1, bord(float(s[lo]), -1)), (abs(float(s[hi])), 1, bord(float(s[hi]), 1))]
-    a, b = ends
+    return ((abs(float(s[lo])), -1, bord(float(s[lo]), -1), float(s[lo])),
+            (abs(float(s[hi])), 1, bord(float(s[hi]), 1), float(s[hi])))
+
+
+def lire_scan(lid, A, w):
+    """Nom du blessé en w (repère du drone) d'après un balayage lidar : ((repère, côté, rang), distance) ou None."""
+    lid, A, w = np.asarray(lid, float), np.asarray(A, float), np.asarray(w, float)
+    P = points_murs(lid, A, w)
+    if len(P) < 6:
+        return None
+    f = _face(P, w)
+    if f is None:
+        return None
+    c, u, n = f
+    foot = w - ((w - c) @ n) * n
+    ex = extremites(P, lid, A, foot, u, n)
+    if ex is None:
+        return None
+    a, b = ex
     if a[2] == b[2] == "sortant" and a[0] + b[0] <= CHANT_MAX:   # chant : moitié gauche / droite de la face
-        mid = foot + u * float(s[lo] + s[hi]) / 2
+        mid = foot + u * (a[3] + b[3]) / 2
         off = float((w - mid) @ droite_de(-n))
         if abs(off) < 4.0:
             return None
         return ("bout", 1 if off > 0 else -1, ""), abs(off)
-    near, other = sorted(ends)
+    near, other = sorted((a, b), key=lambda e: e[0])
     if near[2] is None:
         return None                                              # l'extrémité la plus proche n'est pas identifiée
     if other[2] is not None and other[0] < near[0] + 20.0:
@@ -121,3 +133,13 @@ def lire(d):
     t = u * near[1]
     side = 1 if (t[0] * n[1] - t[1] * n[0]) > 0 else -1
     return (near[2], side, "près" if near[0] < SEUIL_PRES else "loin"), near[0]
+
+
+def lire(d):
+    """((repère, côté, rang), distance à l'extrémité) ou None."""
+    ws = wounded_seen_body(d)
+    lid = d.lidar_values()
+    if not ws or lid is None:
+        return None
+    w = min(ws, key=lambda x: math.hypot(*x[0]))[0]
+    return lire_scan(lid, d.lidar().ray_angles, w)

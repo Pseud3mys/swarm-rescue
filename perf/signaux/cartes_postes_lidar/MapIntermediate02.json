@@ -1,0 +1,177 @@
+{
+"carte": "MapIntermediate02",
+"base": [
+496.0,
+206.0
+],
+"postes": [
+{
+"x": -580,
+"y": -202,
+"nx": 1.0,
+"ny": 0.02,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "près",
+"p_trouve": 1.0,
+"p_lu": 0.5,
+"p_faux": 0.0
+},
+{
+"x": -553,
+"y": -230,
+"nx": -0.0,
+"ny": 1.0,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "près",
+"p_trouve": 0.89,
+"p_lu": 0.5,
+"p_faux": 0.0
+},
+{
+"x": -478,
+"y": -230,
+"nx": 0.0,
+"ny": 1.0,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "loin",
+"p_trouve": 0.71,
+"p_lu": 0.44,
+"p_faux": 0.0
+},
+{
+"x": -580,
+"y": -128,
+"nx": 1.0,
+"ny": -0.01,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "loin",
+"p_trouve": 0.71,
+"p_lu": 0.33,
+"p_faux": 0.0
+},
+{
+"x": -580,
+"y": 204,
+"nx": 1.0,
+"ny": -0.01,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "près",
+"p_trouve": 1.0,
+"p_lu": 0.8,
+"p_faux": 0.0
+},
+{
+"x": -580,
+"y": 128,
+"nx": 1.0,
+"ny": -0.01,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "loin",
+"p_trouve": 0.8,
+"p_lu": 0.5,
+"p_faux": 0.0
+},
+{
+"x": -552,
+"y": 231,
+"nx": -0.01,
+"ny": -1.0,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "près",
+"p_trouve": 0.82,
+"p_lu": 0.67,
+"p_faux": 0.0
+},
+{
+"x": -477,
+"y": 231,
+"nx": -0.01,
+"ny": -1.0,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "loin",
+"p_trouve": 0.62,
+"p_lu": 0.33,
+"p_faux": 0.0
+},
+{
+"x": 477,
+"y": -230,
+"nx": 0.01,
+"ny": 1.0,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "loin",
+"p_trouve": 0.62,
+"p_lu": 0.71,
+"p_faux": 0.0
+},
+{
+"x": 553,
+"y": -230,
+"nx": 0.0,
+"ny": 1.0,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "près",
+"p_trouve": 0.88,
+"p_lu": 0.5,
+"p_faux": 0.0
+},
+{
+"x": 581,
+"y": -202,
+"nx": -1.0,
+"ny": 0.0,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "près",
+"p_trouve": 1.0,
+"p_lu": 0.8,
+"p_faux": 0.0
+},
+{
+"x": 581,
+"y": -127,
+"nx": -1.0,
+"ny": 0.0,
+"repere": "rentrant",
+"cote": "gauche",
+"rang": "loin",
+"p_trouve": 0.79,
+"p_lu": 0.75,
+"p_faux": 0.0
+},
+{
+"x": 581,
+"y": 119,
+"nx": -1.0,
+"ny": -0.0,
+"repere": "rentrant",
+"cote": "droite",
+"rang": "loin",
+"p_trouve": 0.07,
+"p_lu": 0.5,
+"p_faux": 0.12
+},
+{
+"x": 581,
+"y": 26,
+"nx": -1.0,
+"ny": 0.01,
+"repere": "sortant",
+"cote": "gauche",
+"rang": "loin",
+"p_trouve": 0.06,
+"p_lu": 0.25,
+"p_faux": 0.0
+}
+]
+}

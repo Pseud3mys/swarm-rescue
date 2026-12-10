@@ -1,0 +1,13 @@
+MapBouchon01             44 postes | trouvé >= 1 fois sur 2 :   42 | médianes p_trouve 0.75 p_lu 0.53 p_faux moyen 0.006
+MapDoors01              116 postes | trouvé >= 1 fois sur 2 :  110 | médianes p_trouve 0.80 p_lu 0.57 p_faux moyen 0.008
+MapFinal2022_23         191 postes | trouvé >= 1 fois sur 2 :  165 | médianes p_trouve 0.73 p_lu 0.50 p_faux moyen 0.010
+MapFinal_2023_24_01     131 postes | trouvé >= 1 fois sur 2 :  107 | médianes p_trouve 0.75 p_lu 0.50 p_faux moyen 0.005
+MapFinal_2023_24_02     137 postes | trouvé >= 1 fois sur 2 :  108 | médianes p_trouve 0.70 p_lu 0.46 p_faux moyen 0.005
+MapFinal_2023_24_03     189 postes | trouvé >= 1 fois sur 2 :  170 | médianes p_trouve 0.78 p_lu 0.57 p_faux moyen 0.007
+MapFinal_2024_25_01     121 postes | trouvé >= 1 fois sur 2 :   94 | médianes p_trouve 0.73 p_lu 0.50 p_faux moyen 0.006
+MapFinal_2025_26_01     123 postes | trouvé >= 1 fois sur 2 :   97 | médianes p_trouve 0.69 p_lu 0.50 p_faux moyen 0.007
+MapFinal_2025_26_02     123 postes | trouvé >= 1 fois sur 2 :   95 | médianes p_trouve 0.69 p_lu 0.45 p_faux moyen 0.006
+MapFinal_2025_26_03     170 postes | trouvé >= 1 fois sur 2 :  152 | médianes p_trouve 0.75 p_lu 0.57 p_faux moyen 0.005
+MapMedium01             111 postes | trouvé >= 1 fois sur 2 :   96 | médianes p_trouve 0.75 p_lu 0.55 p_faux moyen 0.007
+MapIntermediate01        29 postes | trouvé >= 1 fois sur 2 :   28 | médianes p_trouve 0.79 p_lu 0.56 p_faux moyen 0.008
+MapIntermediate02        14 postes | trouvé >= 1 fois sur 2 :   12 | médianes p_trouve 0.80 p_lu 0.50 p_faux moyen 0.009
