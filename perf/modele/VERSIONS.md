@@ -245,6 +245,46 @@ changent pas le classement. Comment un tas est ramené (un seul pris, les autres
 Essai écarté : `rpose` (le porteur pose son blessé pour aller finir un coin proche), 7230 sur la grande carte, et
 c'est une règle isolée de plus. Retiré.
 
+## Variante restreinte : ce que le vrai agent saura (2026-12-10)
+
+`perf/modele_restreint.py`, à part : rien n'est modifié dans `perf/modele/`. Les mêmes règles, avec seulement la
+carte vue (pas la vraie, pas de compte de l'inconnu, `tb=0`), un partage en retard (état 5 pas, carte 40) où chaque
+drone décide pour soi, des blessés sans numéro, et pas de message posé.
+
+Radio 250, 4 cartes x 3 graines (sortie : `debug_export/modele/restreint/complet.txt`, hors git) :
+
+| | Dernier / oracle | Note | Score estimé |
+|---|---|---|---|
+| V8 | 1,252 | 1,198 | 93,4 |
+| V9mf2 | 1,193 | 1,243 | 93,6 |
+| V8 restreint | 1,312 | 1,241 | 93,4 |
+| V9mf2 restreint | **1,232** | 1,298 | 93,4 |
+| V9mf3 restreint | 1,233 | 1,277 | 93,4 |
+
+Dernier ramené (pas), par carte. Les parties normales sont aussi dans les tableaux plus haut : inutile de les
+relancer (`--seul`).
+
+| | M02 | F01 | F02 | F03 |
+|---|---|---|---|---|
+| V8 | 972 | 3038 | 4183 | 2833 |
+| V9mf2 | 1063 | 2575 | 3725 | 2813 |
+| V9mf3 (tableau des 5 cartes) | 1063 | 2575 | 3725 | 2802 |
+| V8 restreint | 1023 | 3108 | 4555 | 2895 |
+| V9mf2 restreint | 1123 | 2772 | 3765 | 2798 |
+| V9mf3 restreint | 1123 | 2828 | 3765 | 2758 |
+
+- Le relais garde son avance sur le dernier ramené (0,06 -> 0,08). Règle fixée avant la mesure : le porter s'il en
+  garde au moins la moitié.
+- Il reste moins bon sur la note (sauvetage moyen), et le score estimé ne bouge pas.
+- Bascules explorer / blessé (20 -> 22 par partie) et trajets vers un blessé déjà parti (3) : petits. Frontières en
+  double : pas mesurées.
+- Pas mesuré : collisions, zones. Idéalisé : déplacements sur les vrais chemins, route d'un blessé annoncé connue,
+  quelques distances vraies (surtout les postes).
+
+**V9mf3 restreint** (12 parties, `v9mf3.txt`) : à égalité avec V9mf2 sur le dernier ramené (1,233 contre 1,232), un
+peu mieux sur la note (1,277 contre 1,298). Écart petit sur 12 parties : rien ne justifie de changer de version.
+`python perf/modele_restreint.py --versions V9mf3 --seul`
+
 ## Archivée : V10 (2026-12-10)
 
 Salles fermées (découpage de l'agent, `topo.py`), relais par celui qui sort, retour à la base tout le temps par un

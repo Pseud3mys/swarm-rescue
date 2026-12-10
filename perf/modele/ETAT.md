@@ -9,6 +9,10 @@ Note de travail, complétée à chaque commit. Lancement : `python perf/modele_r
 > rapporte aucun point : une règle ne vaut que si elle peut passer dans l'agent réel et y gagner, mesuré dans le
 > simulateur.
 
+**2026-12-10 : mode restreint** (`perf/modele_restreint.py`, `VERSIONS.md`). Ce que le vrai agent saura seulement : le
+relais V9mf2 tient (dernier 1,232 contre 1,312 pour V8), mais pas sur la note. V9mf3 y est à égalité
+avec V9mf2.
+
 À lire d'abord. Le détail des essais est dans les sections datées plus bas, de la plus ancienne à la plus récente ;
 elles gardent les noms de leur époque. Noms (`docs/README.md`, § 1) : **modèle / agent** (hors simulateur ou
 simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher). Ce fichier traite du **modèle réel** ; le
