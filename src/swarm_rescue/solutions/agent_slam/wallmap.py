@@ -108,6 +108,7 @@ class LecteurCarte:
     VOTES = 3
     EVERY = 6
     FRESH = 3           # pas : piste mesurée il y a au plus ça (vue au sémantique : à moins de 200 px)
+    FAILS = 4           # lectures vides de suite à la même place : on arrête de lire ce blessé
 
     def step(self, tracks, t, G, lo_occ, pos) -> None:
         for q in tracks:
@@ -117,12 +118,19 @@ class LecteurCarte:
                 continue
             if t - q.t > self.FRESH:
                 continue
+            votes = q.__dict__.setdefault("votes", {})
+            if votes and max(votes.values()) >= self.VOTES + 3:
+                continue                               # nom acquis
             w = q.at(t)
+            fails = q.__dict__.get("read_fail", (0, w))
+            if fails[0] >= self.FAILS and np.linalg.norm(w - fails[1]) < 15.0:
+                continue                               # pas contre un mur (ou illisible) et n'a pas bougé
             q.read_t = t
             r = lire_carte(G, lo_occ, w, pos)
             if r is None:
+                q.read_fail = (fails[0] + 1, w.copy())
                 continue
-            votes = q.__dict__.setdefault("votes", {})
+            q.read_fail = (0, w.copy())
             votes[r[0]] = votes.get(r[0], 0) + 1
             nom, k = max(votes.items(), key=lambda e: e[1])
             if k >= self.VOTES:

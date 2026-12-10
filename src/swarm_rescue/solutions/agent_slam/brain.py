@@ -93,6 +93,7 @@ class Brain:
             if h.state == "fini" and h.track is not None and h.mode == "pose":
                 h.track.posed = True                       # posé exprès : on ne le reprend pas (piste ou place,
                 self.posed_at.append(h.track.pos.copy())   # si le suivi refait une piste)
+                self.events.append((f.t, "posé", np.round(h.track.pos).astype(int).tolist()))
             if h.state == "fini" and h.track is not None and h.mode == "secours":
                 h.track.saved = True
                 self.events.append((f.t, "dépose", np.round(pos).astype(int).tolist()))

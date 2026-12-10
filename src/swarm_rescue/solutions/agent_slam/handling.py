@@ -137,6 +137,7 @@ class Hand(WallDrop):
             q.home, q.cat, q.since = q.pos.copy(), "?", self._t     # (q.n gardé : piste confirmée, pas effacée)
             q.__dict__.pop("votes", None)
             q.__dict__.pop("msg", None)
+            q.__dict__.pop("read_fail", None)
 
     def _wounded_at(self, t):
         q = self.track
@@ -172,9 +173,10 @@ class Hand(WallDrop):
         if s == "saisie":
             return self._grasp(f)
         if s in ("porte", "depose"):
-            if not f.carrying:                             # lâché : sauvé (centre) ou tombé
-                self._set("fini" if s == "depose" or self.mode == "secours" else "echec")
-                self._let_go(saved=self.state == "fini" and self.mode == "secours")
+            if not f.carrying:                             # lâché : sauvé (au centre) ou tombé en route
+                at_end = s == "depose" or float(np.linalg.norm(self.load() - self.target)) < 150.0
+                self._set("fini" if at_end else "echec")
+                self._let_go(saved=at_end and self.mode == "secours")
                 fwd, lat = nav.command(f, want=np.zeros(2))
                 return fwd, lat, 0.0, 0
             return self._carry(f)
