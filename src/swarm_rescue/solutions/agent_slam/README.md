@@ -1,11 +1,11 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
 Plan de départ, écrit le 2026-12-10. **Fait : étapes 0 à 3** (banc de rejeu, SLAM à sous-cartes, graphe de poses et
-fermetures de boucle, temps de calcul, robustesse), **étape 4 en première version** (carte sémantique) ; résultats et
+fermetures de boucle, temps de calcul, robustesse), **étapes 4 et 4b** (carte sémantique, calcul par blocs, échange de blocs) ; résultats et
 bilans dans `perf/slam/RESULTATS.md`, vues PNG par `perf/slam/snapshots.py`. L'ancien agent (`solutions/swarm/`) reste intact et
 reste celui du concours tant que celui-ci ne le bat pas.
 
-Pour l'instant : **un drone seul**, sans partage d'information. La carte sera partagée plus tard (§ 10).
+Pour l'instant : **un drone seul**, sans partage d'information. Communication et carte partagée : § 10 (conçu, pas codé).
 
 ---
 
@@ -319,7 +319,7 @@ carte sémantique est une autre base possible pour cette passe, à garder en ré
 ### Passe 2 : route fine en 3 px
 
 - A\* dans une bande de ±30 à 45 px autour de la route de la passe 1.
-- Coûts : distance aux murs, tenir sa droite dans les passages « deux », blessés à contourner, drones (plus tard).
+- Coûts : distance aux murs, voie à droite partout sauf dans les passages « un » (§ 9.2), blessés à contourner.
 - En portant : obstacles gonflés de la place du blessé qui se balance.
 - Bande bouchée : on l'élargit ; si ça ne suffit pas, la porte est marquée fermée dans la passe 1 et on replanifie.
 - Résultat lissé (segments droits tant que la ligne de vue est libre) pour le profil de vitesse.
@@ -390,16 +390,166 @@ couches, de la plus lente à la plus rapide :
 Pour le moment, un drone seul : seuls les murs comptent. Les couches 1 à 3 sont écrites pour accepter des drones
 ensuite, sans les changer de place.
 
+### 9.2 Drones entre eux (proposition, à valider ensemble)
+
+**Ce que fait l'ancien agent** (`brain_avoid.py`, 656 lignes, plus `pathing._lanes`, le stationnement et le
+freinage du contrôleur) :
+- à chaque pas, il prévoit les rencontres sur les routes annoncées ;
+- il applique des priorités par rôle (porteur d'abord) et fait serrer à droite ;
+- si le croisement est impossible, il cherche une place au vol (Dijkstra local) ;
+- dans une file, il règle sa vitesse sur celui de devant.
+
+Ça marche, mais tout se décide en aval, au dernier moment, et chaque règle en corrige une autre.
+
+**Ton idée** :
+- éviter les collisions surtout par le lidar et la sémantique ;
+- et par des routes qui se séparent : la route aller un peu écartée de la route retour partout ;
+- dans les passages étroits, au milieu, un seul drone à la fois ;
+- la com ne fait que compléter.
+
+| Point | Ce qui est bien | Ce qui serait mieux |
+|---|---|---|
+| Routes séparées partout | Deux drones qui se croisent sur leurs voies ne se gênent pas : rien à décider, aucun message. | Décalage selon la largeur : demi-largeur - rayon - marge, plafonné (22 px dans l'ancien `_lanes`). Dans une grande pièce, un petit décalage fixe suffit : pas de mur pour s'aligner. |
+| Milieu et un seul drone dans les passages étroits | Évite le cas le plus cher de l'ancien agent : deux drones nez à nez dans un couloir. | Le seuil vient de la classe du passage (`un` : moins de 50 px). En classe `deux`, deux voies tiennent : pas d'attente. |
+| Lidar et sémantique d'abord | Marche aussi sans radio. | « Qui passe en premier » demande quand même une règle commune (point 2 ci-dessous). |
+
+**Proposé** (faire le travail en amont, dans la route) :
+1. **Voies dans la passe 2** :
+   - coût d'écart à une ligne à droite du milieu, partout ;
+   - pas de voie dans un passage `un` : le coût de proximité des murs garde au milieu (une voie de décalage nul
+     faisait zigzaguer l'ancienne route).
+2. **Passage `un` réservé** :
+   - chaque drone annonce la suite des passages de sa route, avec ses heures d'entrée et de sortie (§ 10.4) ;
+   - règle commune : le premier arrivé passe ; un porteur passe d'abord si l'écart est petit ; à égalité, le plus
+     petit identifiant ;
+   - l'autre attend à la **place d'attente** de son côté.
+3. **Places d'attente** tirées de la sémantique, une fois par porte :
+   - de chaque côté, hors de l'axe du passage, à environ 40 px ;
+   - rangées dans le bloc avec le passage, donc partagées comme lui ;
+   - elles remplacent la place cherchée au vol.
+4. **Sans radio** : le premier vu dans le passage (lidar, détecteur de drones) passe, l'autre attend à sa place.
+5. **File** dans le même sens : vitesse réglée sur celui de devant (lidar, et sa vitesse annoncée).
+6. **Filtre de sécurité** (couche 3) : les drones y sont des impacts lidar ; avec la vitesse annoncée, on anticipe.
+7. **Stationnement et dépose** : places fixes en bord de pièce, hors des axes entre passages (sémantique).
+
+Pas repris :
+- la prévision des rencontres sur toutes les routes à chaque pas ;
+- les places cherchées au vol ;
+- les voies réservées aux porteurs.
+
 ---
 
-## 10. Plus tard : plusieurs drones
+## 10. Plusieurs drones : communication de bas niveau
 
-- La **sous-carte avec sa pose** est l'unité à échanger. Un recalage entre sous-cartes de deux drones relie leurs
-  graphes (SLAM multi-robots) au lieu d'additionner des couches décalées.
-- Carte sémantique commune : mêmes identifiants de portes (position) chez tous ; la sémantique des blocs se transmet
-  avec les sous-cartes, sans recalcul chez celui qui la reçoit (§ 6.5).
-- Évitement, sens de circulation, places : se brancheront sur la passe 2 et le filtre de sécurité.
-- Les règles de coordination sont des choix d'ensemble : à décider ensemble avant de les coder.
+Cette couche fait partie de l'agent : **carte, positions, zones et sémantique** passent par elle. Les tâches, les
+enchères et les postes restent au-dessus et s'en servent.
+
+### 10.1 Ce que fait l'ancien agent
+
+| Quoi | Comment (`swarm/comms.py`, `schema.py`, `fusion.py`) |
+|---|---|
+| Diffusion | Un paquet par pas : résumé, mon état, ce qui manque à mes voisins. Tout drone relaie tout. |
+| Cohérence | Chaque donnée a un seul propriétaire et une révision ; la plus haute gagne. Résumé = vecteur de versions par propriétaire ; le voisin envoie ce qui manque, par plages complètes. Un relais est élu pour que tous ne répondent pas. |
+| État | Position, vitesse, santé, mission, route à venir avec heures de passage, trace, tâche, zones (passages, liens, zones mortelles). |
+| Objets | Blessés et amers : l'estimation fusionnée du propriétaire, avec covariance. Fusion chez le receveur par somme d'informations. |
+| Carte | Tuiles 16 x 16 de la couche de chaque drone (8 px), 40 tuiles par pas au plus. Le receveur **additionne les couches** : une des causes des murs épais et décalés (§ 3). |
+
+À garder :
+- propriétaire unique et révision ;
+- résumé par vecteur de versions ;
+- relais par tous ;
+- objets fusionnés avec covariance.
+
+À changer : la carte.
+
+### 10.2 La radio du simulateur
+
+- Portée 250 px, diffusion à tous ceux à portée, coupée dans une zone sans radio.
+- Délai : un paquet construit au pas k est lu par le voisin au pas k+2.
+- Un aller-retour (paquet, puis accusé par son résumé) prend 4 pas.
+- **Aucune limite de taille.** Le message est passé tel quel, sans copie : tout doit être figé ou copié à l'envoi.
+- La vraie limite est notre calcul : lire, décompresser, plaquer. On se fixe environ **4 ko par paquet**.
+
+### 10.3 Garder ou non la carte des 9 autres
+
+Ta question :
+- chaque drone doit-il garder la carte des 9 autres ?
+- ou seulement des données de recalage, plus des mises à jour de temps en temps, avec une carte partagée intégrée ?
+
+| Option | Bien | Problème |
+|---|---|---|
+| A. Une couche par drone, additionnées (ancien agent) | simple | murs épais et décalés, 10 fois la mémoire |
+| B. Intégrer chaque sous-carte reçue dans ma carte, puis l'oublier | peu de mémoire | si sa pose est corrigée plus tard (fermeture de boucle chez l'autre), impossible de la retirer : murs doublés |
+| C. **Une seule carte**, faite de mes sous-cartes et des leurs ; les leurs gardées **compressées** | une seule version des murs ; correction possible | un peu de mémoire |
+
+**Proposé : C.** Ton idée tient presque entièrement : une seule carte intégrée, des données de recalage, des mises à
+jour de temps en temps. Seul ajout : garder chaque sous-carte reçue, compressée, pour pouvoir la replaquer.
+
+- **Taille** (mesurée sur m02 et f03) :
+  - une sous-carte finie fait **2,2 ko** compressée (4 bits par case) ;
+  - chaque drone en finit une tous les 30 pas ;
+  - 10 drones sur 2000 pas : environ 1,3 Mo en tout, rien en mémoire.
+- **Pas de couche à part** :
+  - la carte globale incrémentale (§ 5.7) sait déjà retirer puis replaquer une sous-carte quand sa pose change ;
+  - elle plaque avec un poids (`_plaque(..., w)`) : une sous-carte d'un autre drone entre avec un poids plus faible
+    si son décalage est incertain.
+- **Graphe de poses** :
+  - les sous-cartes des autres n'y entrent pas comme nœuds libres, sinon le coût grandirait avec l'essaim ;
+  - leur pose vient de leur propriétaire, qui connaît le mieux sa trajectoire ;
+  - j'estime seulement **un décalage (x, y, cap) par drone**, par recalage entre une de mes sous-cartes et une des
+    siennes qui se recouvrent, de temps en temps, comme une fermeture de boucle ;
+  - avec GPS, ce décalage est presque nul ; il compte sans GPS.
+- **Bonus** : sans GPS, me recaler sur la sous-carte d'un autre drone (pièce qu'il a déjà vue) borne ma dérive.
+
+### 10.4 Ce qui circule
+
+| Flux | Contenu | Taille | Quand |
+|---|---|---|---|
+| Résumé | vecteurs de versions par propriétaire et par flux | 150 o | chaque pas |
+| État | position, vitesse, σ, mission, santé, radio / GPS présents | 60 o | chaque pas |
+| Intention | suite des passages de la route (identifiants) avec heures d'entrée et de sortie, et les 200 px de route fine à venir | 100 o | à chaque changement, au moins tous les 10 pas |
+| Objets | blessés (estimation et covariance), zones mortelles | 30 o par objet | à chaque changement |
+| Zones | passages d'entrée et de sortie des zones sans radio / sans GPS (position, sens), régions marquées | 20 o par passage | à chaque changement |
+| Sous-cartes | sous-cartes finies, compressées | 2,2 ko | une fois (finie = figée) |
+| Poses des sous-cartes | corrections de mes ancres qui ont bougé de plus de 1 px | 12 o par sous-carte | tous les 20 pas |
+| Sémantique | blocs (§ 6.5) : passages avec identifiant, places d'attente | 30 o par passage | avec la sous-carte qui les a changés |
+
+Priorité dans le paquet : résumé, état, intention, zones, objets, poses, sémantique, sous-cartes.
+
+Les 10 drones produisent ensemble environ 0,7 ko de sous-cartes par pas. Le budget de 4 ko laisse de la place pour
+rattraper un retard.
+
+Les **passages de zone** doivent circuler : ils ferment des régions. Mesuré à l'étape 4b : sans eux, un drone qui
+reçoit tous les blocs trouve 6 régions sur 8.
+
+### 10.5 Cohérence et temps de partage
+
+- **Propriétaire** : toute donnée en a un (sous-carte, pose d'ancre, état, objet, passage de zone). Seul lui la
+  modifie ; la révision la plus haute gagne. L'ordre d'arrivée, les doublons et les pertes ne changent pas le
+  résultat.
+- **Blocs de sémantique** : calculés par plusieurs drones.
+  - Identifiant tiré de la position ; le plus petit gagne (fait).
+  - Un bloc reçu remplace le mien s'il repose sur plus de cases connues.
+  - Ensuite, mes propres changements le font recalculer si besoin.
+- **Même carte ?** Pas exactement, mais les mêmes murs aux mêmes endroits et les mêmes identifiants. C'est ce qu'il
+  faut pour se mettre d'accord sur une porte ou une place.
+- **Délai** : 2 pas par saut radio. Une sous-carte traverse un essaim en chaîne de 3 sauts en 6 à 10 pas.
+- **Zone sans radio** : rien ne part. À la sortie, les résumés font partir le retard dans l'ordre des priorités.
+
+### 10.6 Coût chez le receveur
+
+- Plaquer une sous-carte reçue : comme une des miennes (incrémental, quelques ms, une fois).
+- Recalage croisé : une fois par nouvelle paire de sous-cartes qui se recouvrent, étalé dans le temps comme les
+  fermetures de boucle.
+- Bloc de sémantique reçu : pas de recherche de passages (mesuré : 30 ms pour 117 blocs, contre environ 100 ms à
+  calculer).
+
+### 10.7 À décider ensemble
+
+Les règles de coordination sont des choix d'ensemble. À valider avant de les coder :
+- la règle de passage des passages étroits (§ 9.2) ;
+- la priorité des porteurs ;
+- le budget du paquet.
 
 ---
 
@@ -467,7 +617,7 @@ Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan
 | 5 | Passe 1 (graphe de portes) et coût vers toutes les cibles | coût peu dépendant de la taille de carte | à faire |
 | 6 | Passe 2, profil de vitesse, suivi, filtre de sécurité | zéro contact, trajets plus rapides que l'ancien | à faire |
 | 7 | Agent complet en vrai, un drone, comparé à l'ancien | meilleur que l'ancien seul | à faire |
-| 8 | Plusieurs drones (§ 10) | à définir | à faire |
+| 8 | Plusieurs drones : com de bas niveau, carte partagée (§ 10), voies et passages réservés (§ 9.2) | murs pas plus épais à 10 drones qu'à 1 ; zéro contact entre drones dans les passages étroits | conçu, à valider |
 
 ---
 
