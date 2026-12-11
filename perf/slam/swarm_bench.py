@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--map", default="MapMedium02")
     ap.add_argument("--n", type=int, default=0, help="drones gardés (0 : tous)")
     ap.add_argument("--steps", type=int, default=800)
+    ap.add_argument("--idle-stop", type=int, default=200, help="arrêt anticipé : tous les drones sans mission depuis "
+                    "ce nombre de pas (où qu'ils soient) ; 0 = jamais")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
@@ -61,7 +63,8 @@ def main():
     import pyglet
     pyglet.options.dpi_scaling = "real"
 
-    R = dict(t=0, truth=None, rows=[])
+    R = dict(t=0, truth=None, rows=[], idle=0, gui=None)
+    IDLE = {"attente", "fini", "idle", "home"}          # états de cerveau sans mission
 
     class Probe(SlamDrone):
         def control(self):
@@ -70,6 +73,13 @@ def main():
                 R["t"] += 1
                 if R["t"] % a.every == 0:
                     checkpoint()
+                ds = live()
+                R["idle"] = R["idle"] + 1 if ds and all(getattr(d._brain.brain, "state", d._brain.kind) in IDLE
+                                                        for d in ds) else 0
+                if a.idle_stop and R["idle"] >= a.idle_stop and R["gui"] is not None and not R["gui"]._terminate:
+                    print(f"ARRET ANTICIPE pas {R['t']} : tous sans mission depuis {a.idle_stop} pas", flush=True)
+                    checkpoint()
+                    R["gui"]._terminate = True
             return cmd
 
     def live():
@@ -156,6 +166,7 @@ def main():
         em.update_drones = upd
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
                 filename_video_capture=out(a.video))
+    R["gui"] = gui
     the_map.explored_map.reset()
     hp0 = sum(d.drone_health for d in the_map.drones)
     t0 = time.time()
