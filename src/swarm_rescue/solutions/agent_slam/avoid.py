@@ -64,3 +64,42 @@ def give_way(pos, vel, want, drones, room=None):
         out = out + _right(u) * SIDE * sp * k              # croisement : chacun à sa droite
         out = out - u * float(out @ u) * 0.5 * k           # en ralentissant
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bouchons (règles B et D, actives) : sans radio, d'après les pistes de drones (lidar + sémantique)
+#   B. ne pas coller : un drone devant moi, dans ma file (écart latéral < FILE_W), je ne vais pas plus vite que lui plus
+#      de quoi garder un écart d'un drone (GAP) ; il vient en face ou ne bouge pas : sa vitesse vers l'avant compte 0 ;
+#   D. ne pas pousser : bloqué ainsi (vitesse permise ~0), je ne pousse pas ; je fais seulement un pas à droite s'il y a
+#      la place d'un drone de ce côté (deux files : on se croise ; une seule : le filtre de sécurité m'arrête).
+# Deux files qui se croisent à droite (écart latéral ~32 px) ne se gênent pas : rien ne se déclenche quand tout roule.
+FILE_W = 30.0           # px : écart latéral en deçà duquel l'autre est dans ma file (2 x 13 + 4)
+LOOK = 90.0             # px : on regarde les drones devant à moins de ça
+BODIES = 26.0           # px : deux demi-largeurs de drone
+GAP = 28.0              # px : écart voulu entre deux drones qui se suivent (un drone)
+K_GAP = 0.12            # (px/pas) par px d'écart en trop
+STEP_ASIDE = 1.5        # px/pas : pas de côté quand je suis bloqué
+ROOM_SIDE = 30.0        # px : place libre voulue à droite pour s'y écarter (centre du pas de côté au mur)
+
+
+def keep_gap(pos, want, drones, room=None):
+    """want modifié (np.array 2) : B puis D. drones : [(position, vitesse)] des autres ; room(p) -> place libre (px)."""
+    sp = float(np.linalg.norm(want))
+    if sp < 0.3 or not drones:
+        return want
+    u = want / sp
+    r = _right(u)
+    lim = sp
+    for q, v in drones:
+        d = np.asarray(q, float) - pos
+        ahead, lat = float(d @ u), abs(float(d @ r))
+        if ahead <= 0.0 or ahead > LOOK or lat >= FILE_W:
+            continue
+        v_along = max(float(np.asarray(v, float) @ u), 0.0)
+        lim = min(lim, max(v_along + K_GAP * (ahead - BODIES - GAP), 0.0))
+    if lim >= sp:
+        return want
+    out = u * lim
+    if lim < 0.3 and (room is None or room(pos + r * 20.0) >= ROOM_SIDE):
+        out = out + r * STEP_ASIDE                      # D : bloqué, je ne pousse pas ; un pas à droite si la place y est
+    return out

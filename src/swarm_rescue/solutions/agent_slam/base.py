@@ -17,7 +17,7 @@ from .config import Params
 from . import curve
 from .control import SAFE, drive
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
-from .avoid import give_way
+from .avoid import give_way, keep_gap
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
 from .slam import Frame, Slam
@@ -44,6 +44,7 @@ class Navigator:
         self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
         self.mode = "libre"
         self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
+        self.gap = True                   # bouchons : ne pas coller, ne pas pousser (avoid.keep_gap), contrôleur « ancien »
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
@@ -194,10 +195,12 @@ class Navigator:
             if self.path is not None:
                 seen = self.planner.seen_ahead(self.path) if m["stop_before_unseen"] and len(self.path) > 1 else None
                 want = follow(self.path, self.pos, f.carrying, m["v_cap"], seen)
-        if self.avoid:
+        if self.avoid or self.gap:
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
-            if others:
+            if others and self.gap:
+                want = keep_gap(self.pos, want, others, self.room)
+            if others and self.avoid:
                 want = give_way(self.pos, vel, want, others, self.room)
         u = R @ ((want - DRAG * vel) / (ACC_CARRY if f.carrying else ACC))
         n = float(np.linalg.norm(u))

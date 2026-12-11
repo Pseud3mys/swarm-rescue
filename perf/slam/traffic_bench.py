@@ -2,7 +2,7 @@
 Mesures (vérité) : pas-paires de contact (centres < 30 px), vie perdue, sauvés, pas-drone de bouchon (un autre à
 moins de 60 px et les deux à moins de 0,3 px/pas), ms/pas par drone.
 
-    python perf/slam/traffic_bench.py --map MapBouchon01 --steps 1500 [--avoid]
+    python perf/slam/traffic_bench.py --map MapBouchon01 --steps 1500 [--avoid] [--no-gap]
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--avoid", action="store_true")
+    ap.add_argument("--no-gap", action="store_true", help="sans les règles de bouchon B / D (avoid.keep_gap)")
     ap.add_argument("--video", help="vidéo du simulateur (.mp4)")
     ap.add_argument("--n",type=int, default=0, help="nombre de drones gardés (0 : tous)")
     a = ap.parse_args()
@@ -42,6 +43,7 @@ def main():
             if self._brain is None:
                 self._brain = Brain(self.size_area, t_limit=a.steps)
                 self._brain.nav.avoid = a.avoid
+                self._brain.nav.gap = not a.no_gap
             t0 = time.perf_counter()
             cmd = super().control()
             R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control
@@ -87,7 +89,7 @@ def main():
     gui.run()
     hp = sum(d.drone_health for d in the_map.drones)
     dead = sum(d.is_dead for d in the_map.drones)
-    print(f"RESULTAT {a.map} {'avec' if a.avoid else 'sans'} évitement : {len(the_map.drones)} drones, {R['t']} pas, "
+    print(f"RESULTAT {a.map} {'avec' if a.avoid else 'sans'} évitement, {'sans' if a.no_gap else 'avec'} B/D : {len(the_map.drones)} drones, {R['t']} pas, "
           f"contacts {R['contact']} pas-paires, bouchon {R['jam']} pas-paires, vie perdue {hp0 - hp}, morts {dead}, "
           f"sauvés {int(getattr(gui, 'rescued_number', 0))}/{len(the_map._wounded_persons) + int(getattr(gui, 'rescued_number', 0))}, "
           f"{np.mean(R['ms']):.1f} ms/pas/drone ; contacts par 250 pas {dict(sorted(R.get('bins', {}).items()))}")
