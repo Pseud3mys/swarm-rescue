@@ -144,15 +144,51 @@ class SlamDebugView(SwarmDebugView):
             return [], []
         return list(pts[:, 0]) + [np.nan], list(pts[:, 1]) + [np.nan]
 
-    def _hurt_spots(self, groups) -> list:
+    @staticmethod
+    def _stale(w, newest) -> bool:
+        """Un drone n'a pas reçu la mise à jour : une source de sa croyance a une version plus récente ailleurs
+        qui dit autre chose (plus là, pas libre ou ailleurs)."""
+        for k in w.sources:
+            n = newest.get(k)
+            if n is not None and n[0] > w.t and (n[3] in ("oublie", "sauve", "tenu", "pris", "pose")
+                                                 or math.hypot(n[1] - w.pos[0], n[2] - w.pos[1]) > 60.0):
+                return True
+        return False
+
+    @staticmethod
+    def _newest(drones) -> dict:
+        """Source (origine, id) -> (pas, x, y, état) le plus récent connu d'un drone vivant (vue : on a le droit)."""
+        from swarm_rescue.solutions.agent_slam.tracks import WOUNDED
+        out = {}
+        for d in drones:
+            w = d._brain.world
+            for k, v in w.wounded_rx.items():
+                if k not in out or v[0] > out[k][0]:
+                    out[k] = (v[0], v[1], v[2], v[4])
+            for q in d._brain.slam.tracker.tracks:
+                if q.kind == WOUNDED and getattr(q, "id", None) is not None:
+                    k = (w.me, q.id)
+                    if k not in out or int(q.t) > out[k][0]:
+                        out[k] = (int(q.t), float(q.pos[0]), float(q.pos[1]), w.track_state(q))
+        return out
+
+    def _hurt_spots(self, groups, newest=None) -> list:
         """Blessés tels qu'un drone les croit (world.Wounded : mémoire partagée, étape 2). Pour le grand panneau, les
         croyances de tous sont regroupées à moins de GATE px (tracks.py), la plus récente d'abord."""
-        from swarm_rescue.solutions.agent_slam.tracks import GATE, MOBILE
+        import pyqtgraph as pg
+        from swarm_rescue.solutions.agent_slam.tracks import GATE, MOBILE, WOUNDED
+        newest = newest or {}
         out, kept = [], []
         for w in sorted(groups, key=lambda w: -w.t):
-            if w.state in ("sauve", "oublie") or any(np.linalg.norm(w.pos - c) < GATE for c in kept):
+            if any(np.linalg.norm(w.pos - c) < GATE for c in kept):
+                continue
+            if self._stale(w, newest):                       # croyance périmée : point discret, ne masque rien
+                out.append({"pos": np.array(w.pos), "brush": self._brush((225, 130, 30, 70)), "symbol": "o", "size": 5,
+                            "pen": pg.mkPen(None)})
                 continue
             kept.append(w.pos)
+            if w.state in ("sauve", "oublie"):
+                continue
             col, sym = {"pose": (W_POSED, "s"), "tenu": (W_HELD, "o"), "pris": (W_HELD, "o"),
                         "perdu": ((170, 170, 170), "o")}.get(w.state, (W_MOBILE, "t") if w.cat == MOBILE else (W_FREE, "o"))
             out.append({"pos": np.array(w.pos), "brush": self._brush(col), "symbol": sym})
@@ -169,6 +205,16 @@ class SlamDebugView(SwarmDebugView):
             if img is None:
                 return None
             walls = (img[..., 0] if img.ndim == 3 else img) < 128
+            rc = getattr(self.the_map, "_rescue_center", None)           # le centre est plein dans l'image : pas un mur
+            if rc is not None:
+                try:
+                    bbs = [sh.cache_bb() for sh in rc._pm_shapes]
+                    h_, w_ = walls.shape
+                    walls = walls.copy()
+                    walls[max(int(h_ / 2 - max(b.top for b in bbs)) - 3, 0):int(h_ / 2 - min(b.bottom for b in bbs)) + 3,
+                          max(int(w_ / 2 + min(b.left for b in bbs)) - 3, 0):int(w_ / 2 + max(b.right for b in bbs)) + 3] = False
+                except Exception:
+                    pass
             W, H = G.L.shape
             xy = G.cell_center(*np.mgrid[0:W, 0:H])
             col = (xy[..., 0] + walls.shape[1] / 2).astype(int)
@@ -185,12 +231,22 @@ class SlamDebugView(SwarmDebugView):
         live = [d for d in drones if not (d.removed or d.is_dead) and d._brain.nav.pos is not None]
         best, lo_occ = None, drones[0]._brain.p.lo_occ
         G0 = None
+        known = None
         for d in live:                                     # case par case, la valeur la plus sûre (|log-odds| max)
             G = self._map(d, t)
             G0 = G
             best = G.L.copy() if best is None else np.where(np.abs(G.L) > np.abs(best), G.L, best)
+            k = np.abs(G.L) > 0.5
+            known = k.astype(np.uint8) if known is None else known + k
         if best is not None:
-            big.img.setImage(_index(best, lo_occ), autoLevels=False)
+            if not getattr(self, "_lut_one", False):       # une couleur de plus : case connue d'un seul drone
+                lut = np.vstack([big.img.lut, [(200, 235, 255)]]).astype(np.uint8)
+                big.img.setLookupTable(lut)
+                big.img.setLevels((0, 2 * VIEW_CLIP + 1))
+                self._lut_one = True
+            idx = _index(best, lo_occ)
+            idx[(known == 1) & (best < 0)] = 2 * VIEW_CLIP + 1
+            big.img.setImage(idx, autoLevels=False)
             truth = self._truth_walls(G0)
             rgba = np.zeros(big.kill_img.image.shape, np.uint8)
             if truth is not None and truth.shape == best.shape:
@@ -244,7 +300,7 @@ class SlamDebugView(SwarmDebugView):
         seg = np.array(links).reshape(-1, 2)
         big.links.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.links.setData([], [])
         big.targets.setData(tgts)
-        spots = self._hurt_spots(tracks)
+        spots = self._hurt_spots(tracks, self._newest(live))
         if rescue is not None:
             spots.append({"pos": rescue, "brush": self._brush(RESCUE), "symbol": "s"})
         big.objects.setData(spots)

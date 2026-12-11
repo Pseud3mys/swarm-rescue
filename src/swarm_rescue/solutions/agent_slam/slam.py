@@ -402,6 +402,7 @@ class Slam(MapEvents, SlamComm):
         self._watch_openings(out.L, t_now)                                         # portes ouvertes
         dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
         dirty += self._hide_bodies(out.L)                                          # blessés et drones suivis
+        dirty += self._hide_rescue(out.L)                                          # centre de secours : sans mur
         own = [d for d in dirty if d is not None]
         rem = [d for d in rdirty if d is not None]
         if not self._dirty:

@@ -322,7 +322,12 @@ places d'attente aux portes (§ 9.2), postes de la com sans radio (`docs/com_san
   tient pas coûte presque l'infini.
 - Calcul tous les 5 pas.
 
-Pas fait : voie à droite, enveloppe du blessé porté, portes fermées remontées à la passe 1.
+- **Rouler à droite** (`_keep_right`, après la route) : dans un passage (largeur en travers de la marche ≤ 120 px),
+  la route passe sur la ligne du milieu, arrondie, puis est décalée à droite de la marche d'un demi-drone + 2 px. Mur
+  trop près (moins de 15 px du centre) : on revient vers le milieu d'autant. Couloir d'un drone : une seule route.
+  Pièces : route inchangée. Image hors ligne : `perf/slam/lanes_png.py`.
+
+Pas fait : enveloppe du blessé porté, portes fermées remontées à la passe 1.
 
 Les triangles ont été écartés : il faudrait extraire des polygones propres d'une grille bruitée.
 

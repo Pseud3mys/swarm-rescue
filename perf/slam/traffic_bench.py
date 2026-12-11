@@ -35,7 +35,7 @@ def main():
     import pyglet
     pyglet.options.dpi_scaling = "real"
 
-    R = dict(ms=[], contact=0, jam=0, t=0, prev={})
+    R = dict(ms=[], contact=0, jam=0, t=0, prev={}, run={}, long=[])
 
     class Probe(SlamDrone):
         def control(self):
@@ -66,7 +66,12 @@ def main():
                            bool(ds[i].grasped_wounded_persons()) + bool(ds[j].grasped_wounded_persons()),
                            ds[i]._brain.kind, ds[j]._brain.kind)
                     w[key] = w.get(key, 0) + 1
-                R["jam"] += dd < 60.0 and V[i] < 0.3 and V[j] < 0.3
+                jam = dd < 60.0 and V[i] < 0.3 and V[j] < 0.3
+                R["jam"] += jam
+                k = (id(ds[i]), id(ds[j]))                  # blocages longs : paire immobile de suite > 20 pas
+                R["run"][k] = R["run"].get(k, 0) + 1 if jam else 0
+                if R["run"][k] == 21:
+                    R["long"].append((R["t"], tuple(np.round((P[i] + P[j]) / 2).astype(int).tolist())))
         R["t"] += 1
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=(), seed=a.seed)
@@ -86,6 +91,7 @@ def main():
           f"contacts {R['contact']} pas-paires, bouchon {R['jam']} pas-paires, vie perdue {hp0 - hp}, morts {dead}, "
           f"sauvés {int(getattr(gui, 'rescued_number', 0))}/{len(the_map._wounded_persons) + int(getattr(gui, 'rescued_number', 0))}, "
           f"{np.mean(R['ms']):.1f} ms/pas/drone ; contacts par 250 pas {dict(sorted(R.get('bins', {}).items()))}")
+    print(f"  blocages > 20 pas : {len(R['long'])} (pas, lieu) {R['long'][:10]}")
     top = sorted(R.get("where", {}).items(), key=lambda e: -e[1])[:8]
     print("  contacts (lieu, porteurs, missions) :", top)
 

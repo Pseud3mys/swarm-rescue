@@ -129,7 +129,10 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
         nn = float(np.linalg.norm(nm))
         if nn > 1e-6:
             tg = np.array((-nm[1], nm[0])) / nn
-            if float(tg @ want) < 0.0:
+            if abs(float(tg @ want)) < 0.3 * speed:       # de face (autre drone) : chacun glisse à SA droite
+                if float(tg @ np.array((want[1], -want[0]))) < 0.0:
+                    tg = -tg
+            elif float(tg @ want) < 0.0:
                 tg = -tg
             slid = (tg * speed - DRAG * vel_body) / acc
             m = float(np.linalg.norm(slid))

@@ -34,11 +34,13 @@ TIGHT = 3000.0          # coût d'un mur ou d'un passage où le corps ne tient p
 BODY_R = 12.0           # px : rayon d'un blessé, obstacle de route (pas dans la carte)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
-# sens de circulation (repris de swarm/pathing._lanes, passe 2 seulement) : chacun roule à droite dans les passages
-LANE_HW_MAX = 60.0      # px : voies là où la demi-largeur locale est au plus ça (couloirs, portes ; pas les pièces)
-LANE_MAX = 22.0         # px : décalage maximal de la ligne de voie par rapport au milieu
-LANE_GAP = 6.0          # px : marge au mur (en plus du corps) de la ligne de voie
-TRAFFIC = 1.0           # surcoût par case x écart à la ligne de voie (0 sur la voie, 4 au plus)
+# sens de circulation (règle simple, après la route) : ligne du milieu du passage, arrondie, décalée à droite de la marche
+LANE_HW_MAX = 60.0      # px : passage = largeur en travers de la marche au plus 2 x ça (pas les pièces)
+LANE_OFF = 16.0         # px : décalage à droite du milieu : un demi-drone + 2
+LANE_WALL = 15.0        # px : au moins ça du centre au mur après décalage (demi-drone de côté + 2), sinon vers le milieu
+LANE_STEP = 6.0         # px entre points de la route refaite
+LANE_SMOOTH = 6         # passes d'arrondi (moyenne 1/4 1/2 1/4)
+LANE_RAY = 90.0         # px : portée des rayons en travers
 
 
 def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarray:
@@ -73,7 +75,7 @@ _NEIGH = _block_graph()
 
 
 class RoutePlanner:
-    lanes = True            # sens de circulation dans la passe 2 (False : comme avant)
+    lanes = True            # rouler à droite (_keep_right) ; False : route telle quelle
 
     def __init__(self, grid_origin, shape3, lo_occ: float):
         self.origin = np.asarray(grid_origin, float)
@@ -453,37 +455,60 @@ class RoutePlanner:
         out = self._fine(pts[:cut])
         if cut < len(pts):                  # au-delà : un sommet tous les 48 px, il sera affiné en s'approchant
             out = np.concatenate((out, pts[cut:-1:8], pts[-1:]))
-        return out
+        return self._keep_right(out)
 
-    @staticmethod
-    def _lanes(occ, clear, res):
-        """Voies de circulation sur la fenêtre 3 px (swarm/pathing._lanes) : là où le passage est assez étroit, une
-        ligne de voie à DROITE du milieu, décalée de o = demi-largeur - corps - LANE_GAP (au plus LANE_MAX) ; aucune voie
-        dans un passage où deux drones ne tiennent pas côte à côte (on y reste au milieu).
-        -> (masque, gx, gy (vers le milieu), écart au milieu (px), décalage o (px)) ou None."""
-        free = ~occ
-        d = clear / res                                               # cases jusqu'au mur
-        hw = np.where(free, d, 0.0).astype(np.float32)
-        for _ in range(int(math.ceil(LANE_HW_MAX / res))):           # demi-largeur locale : max de d voisin,
-            hw = np.where(free, np.maximum(hw, cv2.dilate(hw, np.ones((3, 3), np.uint8))), 0.0)   # sans traverser
-        gx, gy = np.gradient(np.minimum(d, 50.0).astype(np.float32))
-        gn = np.hypot(gx, gy)
-        half = hw * res + 0.5 * res                                   # la carte épaissit les murs d'une demi-case
-        mask = free & (hw * res <= LANE_HW_MAX) & (gn > 0.3) & (2.0 * half >= 4.0 * BODY + 3.0 * LANE_GAP)
-        if not mask.any():
-            return None
-        o = np.clip(half - BODY - LANE_GAP, 0.0, LANE_MAX)
-        mpx = np.maximum(hw - d, 0.0) * res
-        g = np.maximum(gn, 1e-6)
-        return mask, np.where(mask, gx / g, 0.0), np.where(mask, gy / g, 0.0), mpx, o
+    def _rays(self, Q, V):
+        """Distance (px) de chaque point de Q au premier mur dans la direction V (carte 3 px), au plus LANE_RAY."""
+        res = CELL / 2
+        k = np.arange(0.0, LANE_RAY + res, res)
+        X = Q[:, None, :] + V[:, None, :] * k[None, :, None]
+        c = np.floor((X - self.origin) / res).astype(int)
+        W, H = self.L.shape
+        inside = (c[..., 0] >= 0) & (c[..., 1] >= 0) & (c[..., 0] < W) & (c[..., 1] < H)
+        wall = ~inside
+        wall[inside] = self.L[c[..., 0][inside], c[..., 1][inside]] > self.lo_occ
+        hit = wall.any(1)
+        return np.where(hit, k[np.argmax(wall, 1)], LANE_RAY)
 
-    @staticmethod
-    def _lane_dev(lane, sl, ux, uy):
-        """Écart à la ligne de voie (0 sur la voie, au plus 4) des cases `sl` pour un sens de marche u ; 0 hors voie."""
-        lm, gx, gy, mpx, o = (a[sl] for a in lane)
-        side = gx * (-uy) + gy * ux                                   # le milieu à ma gauche (+1) : je suis à droite
-        oo = o
-        return np.where(lm, np.minimum(((mpx * side - oo) / np.maximum(oo, 4.0)) ** 2, 4.0), 0.0)
+    def _keep_right(self, P):
+        """Rouler à droite : dans un passage (largeur en travers <= 2 LANE_HW_MAX), la route passe sur la ligne du milieu,
+        arrondie, puis est décalée à droite de la marche de LANE_OFF ; si le mur est alors à moins de LANE_WALL, on revient
+        vers le milieu d'autant. Couloir d'un drone de large : décalage nul, une seule route. Pièces : route inchangée."""
+        if not self.lanes or len(P) < 2:
+            return P
+        s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))))
+        if s[-1] < 3 * LANE_STEP:
+            return P
+        q = np.append(np.arange(0.0, s[-1], LANE_STEP), s[-1])
+        Q = np.stack((np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])), 1)
+
+        def frame(Q):
+            U = np.empty_like(Q)                                         # sens de marche sur +-3 points (marches de 3 px)
+            k = 3
+            U[:] = np.roll(Q, -k, 0) - np.roll(Q, k, 0)
+            U[:k] = Q[min(k, len(Q) - 1)] - Q[0]
+            U[-k:] = Q[-1] - Q[max(len(Q) - 1 - k, 0)]
+            U /= np.maximum(np.linalg.norm(U, axis=1, keepdims=True), 1e-6)
+            R = np.stack((U[:, 1], -U[:, 0]), 1)                         # droite de la marche (y vers le haut)
+            dr, dl = self._rays(Q, R), self._rays(Q, -R)
+            return R, dr, dl, (dr + dl <= 2 * LANE_HW_MAX) & (dr < LANE_RAY) & (dl < LANE_RAY)
+
+        def smooth(x, n=2):                                              # médiane sur 5 puis moyenne sur 5
+            x = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(x, 2, mode="edge"), 5), axis=1)
+            for _ in range(n):
+                x = np.convolve(np.pad(x, 2, mode="edge"), np.ones(5) / 5, "valid")
+            return x
+
+        R, dr, dl, nar = frame(Q)
+        mid = smooth(np.where(nar, 0.5 * (dr - dl), 0.0))
+        M = Q + R * mid[:, None]                                         # sur la ligne du milieu
+        for _ in range(LANE_SMOOTH):                                     # arrondi (bouts fixes)
+            M[1:-1] = 0.5 * M[1:-1] + 0.25 * (M[:-2] + M[2:])
+        R, dr, dl, nar = frame(M)
+        off = smooth(np.where(nar, np.clip(np.minimum(LANE_OFF, dr - LANE_WALL), 0.0, None), 0.0))
+        out = M + R * np.minimum(off, np.maximum(dr - LANE_WALL, 0.0))[:, None]   # jamais plus près du mur que LANE_WALL
+        out[0], out[-1] = P[0], P[-1]
+        return cv2.approxPolyDP(out.astype(np.float32), 2.0, False)[:, 0].astype(float)
 
     def _fine(self, pts):
         """Passe 2 : Dijkstra 3 px dans la bande autour de `pts` (points monde de la passe 1)."""
@@ -511,15 +536,6 @@ class RoutePlanner:
         sel = mask > 0
         ids[sel] = np.arange(n)
         cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying, self.margin)
-        lane = self._lanes(occ, clear, res) if self.lanes else None
-        if lane is not None:
-            # dans une voie, le coût de proximité des murs (qui ramène tout le monde au milieu) ne reste que tout près du
-            # mur ; la ligne de voie fait le reste (comme swarm/pathing)
-            hard = BODY + (8.0 if self.carrying else self.margin)
-            near = BODY + LANE_GAP + 4.0
-            c2 = 1.0 + 2.0 * np.clip((near - clear) / max(near - hard, 1.0), 0.0, 1.0)
-            c2 = np.where(clear < hard, 15.0, np.where(np.abs(L) > 0.3, c2, UNKNOWN * c2))
-            cost = np.where(lane[0] & (cost < TIGHT), np.minimum(cost, c2), cost)
         Wd, Hd = L.shape
         rows, cols, vals = [], [], []
         for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
@@ -531,14 +547,7 @@ class RoutePlanner:
             w = 0.25 * ln * (cost[sa][ok] + cost[sb][ok])      # 0,5 (case) x 0,5 (moyenne)
             rows += [a[ok], b[ok]]
             cols += [b[ok], a[ok]]
-            if lane is None:
-                vals += [w, w]
-                continue
-            # arêtes orientées : a -> b (sens u) et b -> a (sens -u) ; surcoût = écart à la ligne de voie au départ
-            ux, uy = dx / ln, dy / ln
-            dev_fw = self._lane_dev(lane, sa, ux, uy)[ok]
-            dev_bw = self._lane_dev(lane, sb, -ux, -uy)[ok]
-            vals += [w + 0.5 * ln * TRAFFIC * dev_fw, w + 0.5 * ln * TRAFFIC * dev_bw]
+            vals += [w, w]
         G = csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
         cx, cy = np.nonzero(sel)
 

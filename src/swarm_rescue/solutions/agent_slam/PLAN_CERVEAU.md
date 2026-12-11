@@ -58,6 +58,7 @@ Plan écrit le 2026-12-11, décisions prises le même jour (fin du document).
 
 | `config.comm_budget` | 4000 octets par paquet : un drone qui revenait avec sa carte mettait des dizaines de pas à la passer | corrigé : sans plafond |
 | `map_events._hide_bodies` | cases noires sous un blessé laissées par une sous-carte reçue (blessé inconnu de moi) | corrigé : blessés de la mémoire partagée cachés aussi |
+| `map_events._hide_rescue` | murs (190 cases noires de 3 px sur 262 connues, MapMedium02, 5 drones, 200 pas) sur le centre de secours : rayons hors des ±5,5° du sémantique, sous-cartes reçues | corrigé : enveloppe des points du centre effacée de la carte rendue, 0 à 6 cases restantes ; la route reste à voir (pas d'obstacle sur le centre) |
 
 Repris de swarm le 2026-12-11 (demandé) : sens de circulation dans la passe 2 de la route (`route._lanes`,
 `_lane_dev`, comme `swarm/pathing._lanes`) : dans un passage où deux drones tiennent côte à côte, chacun roule à 22 px
@@ -80,6 +81,7 @@ plus tard où chercher une porte).
 | Pénalités symétriques : deux drones quittent la même cible ensemble | ancien agent, mode plan | règle à un seul élu : le moins cher garde, l'autre cède |
 | 41 % des pas vers une frontière déjà vue par un autre | modèle, grande carte | signes « fini » et « quelqu'un est là » |
 | Une branche finie n'est connue que par radio | tous | blessé posé comme signe |
+| Blessé emporté : sa vieille annonce « libre » reste en fantôme (fusion par position seule) | agent_slam `world.py` | ancre publiée avec l'annonce d'un blessé en mouvement : les annonces libres plus anciennes à moins de `GATE` de l'ancre tombent dans son groupe |
 
 ## Architecture visée
 

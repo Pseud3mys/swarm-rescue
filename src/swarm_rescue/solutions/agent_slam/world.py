@@ -3,9 +3,10 @@ secours et des épaves, construit sur net.py (flux « etat », relayé par tous,
 
 Ce que chaque drone publie (clé -> données), en SON repère global (corrigé à la réception par Slam.offset_at) :
   ("drone",)            (pas, x, y, mission, porte)                   tous les DRONE_EVERY pas
-  ("blesse", id)        (pas vu, x, y, catégorie, état)                quand il change (état, > MOVE px) ou tous les
+  ("blesse", id)        (pas vu, x, y, catégorie, état[, (ax, ay)])    quand il change (état, > MOVE px) ou tous les
                                                                        WOUNDED_EVERY pas ; état « oublie » quand ma
-                                                                       piste disparaît
+                                                                       piste disparaît. (ax, ay) : sa place avant d'être
+                                                                       tenu / pris / sauvé (ancre, voir Fusion)
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
   ("epave", (x, y))     (pas, x, y)                                    épave confirmée (zones.py), une fois
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
@@ -17,6 +18,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
 
 Fusion (comme swarm/world.fuse_tracks, en plus simple) : toutes les pistes, les miennes d'abord puis par fraîcheur,
 regroupées à moins de GATE px ; dans un groupe, la plus récente donne l'état et la position, sauf « sauve » qui gagne.
+Ancre : un blessé qui bouge (tenu, pris, sauvé, posé) ne fusionne plus par position avec les vieilles annonces de sa
+place d'origine. Chaque annonce de blessé en mouvement porte donc l'ancre (sa dernière place libre) : toute annonce libre
+plus ancienne à moins de GATE px de l'ancre est le même blessé et tombe dans son groupe (pas de fantôme à l'ancienne place).
 Elle est déterministe : deux drones qui ont les mêmes données obtiennent les mêmes blessés.
 """
 from __future__ import annotations
@@ -27,6 +31,9 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .tracks import GATE, WOUNDED
+
+MOVING = ("tenu", "pris", "sauve", "pose")      # états où le blessé n'est plus à sa place d'origine
+FREEISH = ("libre", "perdu")
 
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
@@ -49,10 +56,12 @@ class World:
     def __init__(self, me: int):
         self.me = me
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
-        self.wounded_rx: dict = {}      # (origine, id) -> (pas, x, y, cat, état), en mon repère
+        self.wounded_rx: dict = {}      # (origine, id) -> (pas, x, y, cat, état, ancre), en mon repère
         self.rescue_rx: dict = {}       # origine -> (x, y)
         self.wrecks_rx: dict = {}       # (origine, clé) -> (pas, x, y)
         self._pub_w: dict = {}          # id -> (pas publié, x, y, état)
+        self._an: dict = {}             # id de ma piste -> (état, ancre ou None)
+        self._free_pos: dict = {}       # id de ma piste -> dernière place où elle était libre
         self._pub_r = None
         self._pub_wrecks: set = set()
         self.gates_rx: dict = {}        # (origine, kind, x, y) -> (x, y, ux, uy), en mon repère
@@ -85,8 +94,8 @@ class World:
             t, x, y, kind, carrying = it.data
             self.drones[it.origin] = (t, *move(x, y), kind, carrying)
         elif k == "blesse":
-            t, x, y, cat, st = it.data
-            self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st)
+            t, x, y, cat, st, *an = it.data
+            self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st, move(*an[0]) if an and an[0] else None)
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
         elif k == "epave":
@@ -116,6 +125,19 @@ class World:
             return "pris"
         return "perdu" if q.lost else "libre"
 
+    def _anchor(self, q, st):
+        """Ancre de ma piste q : sa dernière place libre, tant qu'elle est tenue / prise / sauvée / posée."""
+        if st not in MOVING:
+            self._free_pos[q.id] = (float(q.pos[0]), float(q.pos[1]))
+            self._an[q.id] = (st, None)
+            return None
+        old = self._an.get(q.id)
+        a = old[1] if old and old[0] in MOVING else None
+        if a is None:
+            a = self._free_pos.get(q.id, (float(q.pos[0]), float(q.pos[1])))
+        self._an[q.id] = (st, a)
+        return a
+
     def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None) -> list:
         """[(flux, clé, données, octets)] à publier ce pas."""
         out = []
@@ -128,12 +150,14 @@ class World:
                 continue
             live.add(q.id)
             st = self.track_state(q)
+            an = self._anchor(q, st)
             old = self._pub_w.get(q.id)
             if old is not None and old[3] == st and t - old[0] < WOUNDED_EVERY \
                     and math.hypot(q.pos[0] - old[1], q.pos[1] - old[2]) < MOVE:
                 continue
             self._pub_w[q.id] = (t, float(q.pos[0]), float(q.pos[1]), st)
-            out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st), 24))
+            out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ()),
+                        24 + (8 if an else 0)))
         for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme)
             _, x, y, _ = self._pub_w.pop(i)
             out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie"), 24))
@@ -172,16 +196,30 @@ class World:
     # ------------------------------------------------------------------ lecture
     def wounded(self, tracks) -> list:
         """Blessés fusionnés : mes pistes et celles reçues. Les « oublie » ne comptent pas."""
-        mine = [((self.me, getattr(q, "id", -1)), int(q.t), q.pos, q.cat, self.track_state(q), q)
-                for q in tracks if q.kind == WOUNDED]
-        rx = [(k, v[0], np.array(v[1:3]), v[3], v[4], None) for k, v in self.wounded_rx.items() if v[4] != "oublie"]
-        rx.sort(key=lambda e: (-e[1], e[0]))
+        mine = []
+        for q in tracks:
+            if q.kind == WOUNDED:
+                st = self.track_state(q)
+                mine.append(((self.me, getattr(q, "id", -1)), int(q.t), q.pos, q.cat, st, q, self._anchor(q, st)))
+        rx = [(k, v[0], np.array(v[1:3]), v[3], v[4], None, v[5]) for k, v in self.wounded_rx.items() if v[4] != "oublie"]
+        allr = sorted(mine + rx, key=lambda e: (-e[1], e[0]))
         groups: list = []
-        for src, t, pos, cat, st, q in mine + rx:
+        anchors: list = []                                # (ancre, pas, groupe) des blessés en mouvement
+        for src, t, pos, cat, st, q, an in allr:
+            g = None
+            if st in FREEISH:                             # vieille annonce de la place d'origine d'un blessé emporté
+                g = next((a[2] for a in anchors if a[1] > t and math.hypot(pos[0] - a[0][0], pos[1] - a[0][1]) < GATE), None)
+                if g is not None:
+                    g.sources.append(src)
+                    continue
             g = next((g for g in groups if np.linalg.norm(g.pos - pos) < GATE), None)
             if g is None:
                 groups.append(Wounded(np.array(pos, float), st, t, cat, [src], q))
+                if an and st in MOVING:
+                    anchors.append((an, t, groups[-1]))
                 continue
+            if an and st in MOVING and not any(a[2] is g for a in anchors):
+                anchors.append((an, t, g))
             g.sources.append(src)
             if q is not None and g.mine is None:
                 g.mine = q
