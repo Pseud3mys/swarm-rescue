@@ -41,6 +41,7 @@ LANE_WALL = 15.0        # px : au moins ça du centre au mur après décalage (d
 LANE_STEP = 6.0         # px entre points de la route refaite
 LANE_SMOOTH = 6         # passes d'arrondi (moyenne 1/4 1/2 1/4)
 LANE_RAY = 90.0         # px : portée des rayons en travers
+LANE_OUT = 60.0         # px : sortie / entrée d'un passage tout droit dans son axe (puis on rejoint la route)
 LANE_EXT = 48.0         # px : voie gardée avant / après un passage et à travers ses trous courts (entrées, angles)
 
 
@@ -471,6 +472,34 @@ class RoutePlanner:
         hit = wall.any(1)
         return np.where(hit, k[np.argmax(wall, 1)], LANE_RAY)
 
+    def _straight_mouths(self, M, nar, taper):
+        """A : sortir d'un passage (et y entrer) dans son axe, tout droit sur LANE_OUT px, au lieu de tourner dans
+        l'embouchure : les deux files se croisent plus loin. Mélange avec la route (poids 1 à l'embouchure, 0 à LANE_OUT),
+        pas si un mur est trop près de la ligne droite."""
+        n = int(LANE_OUT / LANE_STEP)
+        if not nar.any() or len(M) < 3:
+            return M
+        out = M.copy()
+        e = np.flatnonzero(np.diff(nar.astype(int)))                     # changements passage <-> pièce
+        for k in e:
+            if nar[k]:                                                   # sortie en k (passage), pièce après
+                a, sgn, rng = k, 1, range(k + 1, min(k + 1 + n, len(M) - 1))
+            else:                                                        # entrée en k + 1, pièce avant
+                a, sgn, rng = k + 1, -1, range(k, max(k - n, 0), -1)
+            u = M[min(a + 2, len(M) - 1)] - M[max(a - 2, 0)]
+            u /= max(float(np.linalg.norm(u)), 1e-6)
+            for j in rng:
+                d = abs(j - a) * LANE_STEP
+                S = M[a] + sgn * d * u
+                ix, iy = self.cell(S)
+                if self.clear[ix, iy] < LANE_WALL + 4.0:
+                    break
+                w = (1.0 - d / LANE_OUT) * taper[j]
+                out[j] = w * S + (1.0 - w) * M[j]
+        for _ in range(2):
+            out[1:-1] = 0.5 * out[1:-1] + 0.25 * (out[:-2] + out[2:])
+        return out
+
     def _keep_right(self, P):
         """Rouler à droite : dans un passage (largeur en travers <= 2 LANE_HW_MAX), la route passe sur la ligne du milieu,
         arrondie, puis est décalée à droite de la marche de LANE_OFF ; si le mur est alors à moins de LANE_WALL, on revient
@@ -518,6 +547,7 @@ class RoutePlanner:
         M = Q + R * mid[:, None]                                         # sur la ligne du milieu
         for _ in range(LANE_SMOOTH):                                     # arrondi (bouts fixes)
             M[1:-1] = 0.5 * M[1:-1] + 0.25 * (M[:-2] + M[2:])
+        M = self._straight_mouths(M, nar, taper)
         R, dr, dl, nar = frame(M)
         off = taper * smooth(extend(np.clip(np.minimum(LANE_OFF, dr - LANE_WALL), 0.0, None), nar))
         out = M + R * np.minimum(off, np.maximum(dr - LANE_WALL, 0.0))[:, None]   # jamais plus près du mur que LANE_WALL
