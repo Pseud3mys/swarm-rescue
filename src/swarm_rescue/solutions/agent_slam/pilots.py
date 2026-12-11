@@ -29,7 +29,6 @@ DRAG = 0.95
 V_MAX, V_MAX_CARRY = 11.0, 0.55 / 3.0 / 0.05
 ROT = 0.176               # rad/pas pour une commande de rotation de 1
 END = 40.0                # px de route restante : l'approche finale est celle de l'ancien suivi
-SIDE_MAX = 0.7            # part de la poussée au plus pour corriger de côté quand elle sature
 SAFE = 18.0               # px : centre du drone -> impact (corps 12 à 17 px)
 
 
@@ -73,24 +72,21 @@ def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-def thrust(v_next, vel, acc):
-    """Poussée (monde) pour avoir la vitesse v_next au pas suivant. Si elle sature, la correction de côté passe avant
-    l'accélération le long de la marche (sinon le drone sort du virage)."""
-    u = (v_next - DRAG * vel) / acc
-    m = float(np.linalg.norm(u))
-    if m <= 1.0:
+def push_default(v_next, vel, carrying):
+    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité."""
+    u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (ACC_CARRY if carrying else ACC)
+    n = float(np.linalg.norm(u))
+    return u / n if n > 1.0 else u
+
+
+def secure_default(u, vel, theta, lidar, angles, ignore, carrying, soft=None):
+    """Filtre de sécurité du contrôleur par défaut (motion.safety : murs, longer un mur, glisser, de face à droite),
+    en repère monde."""
+    if lidar is None:
         return u
-    n = float(np.linalg.norm(v_next))
-    if n < 0.5:
-        return u / m
-    ax = v_next / n
-    along = float(u @ ax)
-    side = u - along * ax
-    ms = float(np.linalg.norm(side))
-    if ms > SIDE_MAX:                     # jamais tout de côté : il reste toujours de quoi avancer
-        side, ms = side * (SIDE_MAX / ms), SIDE_MAX
-    rest = math.sqrt(1.0 - ms * ms)
-    return side + ax * min(max(along, -rest), rest)
+    R = np.array(((math.cos(theta), math.sin(theta)), (-math.sin(theta), math.cos(theta))))
+    return R.T @ motion.safety(R @ np.asarray(u, float), R @ np.asarray(vel, float), lidar, angles, ignore, carrying,
+                               soft)
 
 
 # ---------------------------------------------------------------------------------------------- ligne de course
@@ -362,91 +358,11 @@ class Load:
         return math.atan2(self.p_loc[1], self.p_loc[0])
 
 
-# ---------------------------------------------------------------------------------------------- filtre de sécurité
-def safety_hull(u, vel, theta, lidar, angles, ignore, acc, soft=None, load=None, guard=SAFE, guard_load=16.0):
-    """Filtre de motion.safety (repère monde ici) étendu à un blessé tenu : `load` = position du centre du blessé par
-    rapport au drone (monde). Pour chaque impact, la place est prise sur le corps le plus proche (drone ou blessé) et
-    la contrainte porte sur la vitesse dans la direction de ce corps vers l'impact."""
-    R = np.array(((math.cos(theta), math.sin(theta)), (-math.sin(theta), math.cos(theta))))
-    if load is None:
-        return R.T @ motion.safety(R @ u, R @ vel, lidar, angles, ignore, acc < 0.3, soft)
-    r = np.asarray(lidar, float)
-    use = np.isfinite(r) & (r < 150.0)
-    if ignore is not None:
-        use &= ~ignore
-    if not use.any():
-        return u
-    a = angles[use] + theta
-    H = r[use, None] * np.stack((np.cos(a), np.sin(a)), 1)          # impacts, relatifs au drone (monde)
-    dD = np.linalg.norm(H, axis=1)
-    rel = H - load[None, :]
-    dL = np.linalg.norm(rel, axis=1)
-    roomD, roomL = dD - guard, dL - guard_load
-    useL = roomL < roomD
-    room = np.where(useL, roomL, roomD)
-    N = np.where(useL[:, None], rel / np.maximum(dL, 1e-6)[:, None], H / np.maximum(dD, 1e-6)[:, None])
-    if soft is not None:
-        room = room + 4.0 * soft[use]
-    N_all, room_all = N, room
-    want = DRAG * vel + acc * np.asarray(u, float)
-    speed = float(np.linalg.norm(want))
-    if speed > 0.3:                                  # mur droit longé : ne limite que la vitesse vers lui (motion.py)
-        uu = want / speed
-        side = np.array((-uu[1], uu[0]))
-        P = np.stack((H @ uu, H @ side), 1)
-        keep = np.ones(len(room), bool)
-        extra_n, extra_room = [], []
-        for k, dist, idx in motion._along_walls(P, guard):
-            keep[idx] = False
-            extra_n.append(side * k)
-            extra_room.append(dist - max(guard, guard_load + abs(float(load @ side))))
-        if extra_n:
-            N = np.vstack((N[keep], extra_n))
-            room = np.concatenate((room[keep], extra_room))
-    brake = 0.6 * acc
-    vlim = np.where(room > 0, np.sqrt(2.0 * brake * np.maximum(room, 0.0)), np.maximum(0.2 * room, -1.0))
-    b = (vlim - DRAG * (N @ vel)) / acc
-
-    def solve(c):
-        c = np.asarray(c, float).copy()
-        for _ in range(20):
-            viol = N @ c - b
-            i = int(np.argmax(viol))
-            if viol[i] <= 1e-3:
-                break
-            c = c - viol[i] * N[i]
-            m = float(np.linalg.norm(c))
-            if m > 1.0:
-                c = c / m
-        return c
-
-    out = solve(u)
-    if speed > 0.5 and float((DRAG * vel + acc * out) @ want) / speed < motion.SLIDE * speed:   # glisser
-        w = np.maximum(60.0 - (room_all + guard), 0.0)
-        nm = (w[:, None] * N_all).sum(0)
-        nn = float(np.linalg.norm(nm))
-        if nn > 1e-6:
-            tg = np.array((-nm[1], nm[0])) / nn
-            if abs(float(tg @ want)) < 0.3 * speed:
-                if float(tg @ np.array((want[1], -want[0]))) < 0.0:
-                    tg = -tg
-            elif float(tg @ want) < 0.0:
-                tg = -tg
-            slid = (tg * speed - DRAG * vel) / acc
-            m = float(np.linalg.norm(slid))
-            slid = solve(slid / m if m > 1.0 else slid)
-            if float((DRAG * vel + acc * slid) @ tg) > float((DRAG * vel + acc * out) @ tg):
-                out = slid
-    return out
-
-
 # ---------------------------------------------------------------------------------------------- pilotes
 class Pilot:
-    """Trois couches, la même suite pour tous :
-      want(s)        -> (vitesse voulue au pas suivant, monde ; rotation ou None)   : SUIVI DE TRAJECTOIRE (ce pilote)
-      [give_way]     -> la couche par défaut du Navigator peut modifier la vitesse voulue (autres drones)
-      push(v, s)     -> poussée (monde, disque unité) qui donne cette vitesse (modèle exact)
-      secure(u, s)   -> filtre de sécurité (murs, glissement : motion.safety), le blessé compté pour le porteur."""
+    """Un pilote ne fait que le suivi de la ligne : want(s) -> (vitesse voulue au pas suivant, monde ; cap ou None).
+    Tout le reste est le contrôleur par défaut, le même pour tous (base.Navigator._command_pilots) : bouchons et
+    évitement (avoid.py), poussée (push_default), sécurité (secure_default = motion.safety)."""
     name = ""
     last_ms = (0.0, 0.0)      # (suivi, sécurité) du dernier pas
 
@@ -456,14 +372,11 @@ class Pilot:
     def want(self, s: DriveIn):
         raise NotImplementedError
 
-    def push(self, v, s: DriveIn):
-        return thrust(np.asarray(v, float), s.vel, ACC_CARRY if s.carrying else ACC)
+    def push(self, v, s: DriveIn):                     # celle du défaut, la même pour tous (ne pas redéfinir)
+        return push_default(v, s.vel, s.carrying)
 
-    def secure(self, u, s: DriveIn):
-        if s.lidar is None:
-            return u
-        acc = ACC_CARRY if s.carrying else ACC
-        return safety_hull(u, s.vel, s.theta, s.lidar, s.angles, s.ignore, acc, s.soft)
+    def secure(self, u, s: DriveIn):                   # celui du défaut, le même pour tous (ne pas redéfinir)
+        return secure_default(u, s.vel, s.theta, s.lidar, s.angles, s.ignore, s.carrying, s.soft)
 
     def track(self, s: DriveIn):
         v, rot = self.want(s)
@@ -494,11 +407,6 @@ class Ancien(Pilot):
                 want = motion.follow(s.path, s.pos, s.carrying, s.v_cap, s.seen)
         return np.asarray(want, float), None
 
-    def push(self, v, s):
-        u = (np.asarray(v, float) - DRAG * s.vel) / (ACC_CARRY if s.carrying else ACC)   # comme _command_old
-        n = float(np.linalg.norm(u))
-        return u / n if n > 1.0 else u
-
 
 class Rapide(Pilot):
     """Drone seul : ligne de course dans la place libre autour de la route, vitesse au plus juste, suivi exact."""
@@ -512,6 +420,10 @@ class Rapide(Pilot):
     QP = False            # True : ligne de courbure minimale (racing_line), plus chère
     REACH = 420.0
     W_REF = 0.02
+    LEAD = 4.0          # pas d'avance du cap sur la marche
+    LEAD_MIN = 25.0     # px
+    AIM = True          # cap vers la ligne devant (False : vers la vitesse, comme l'ancien)
+    K_ROT = 3.0         # gain de cap (rotation pleine à 19° d'erreur ; < 1/0.176 : pas de dépassement)
     STRING = False        # sprint : route tirée en droites d'abord
 
     def __init__(self):
@@ -537,6 +449,18 @@ class Rapide(Pilot):
         V = profile(P, acc, vmax, v_end, eta=self.ETA)
         self.line = Line(P, V, ended)
         self._path, self._t = s.path, s.t
+
+    def _aim(self, L, sp, speed, s):
+        """Cap vers le point de la ligne LEAD pas devant (au moins LEAD_MIN px) : le drone tourne avant le virage,
+        pas après comme en suivant sa vitesse. Rotation pleine (pas de zone morte) ; ne touche pas la poussée."""
+        if speed < 1.0 and L.s[-1] - sp < 5.0:
+            return face_motion(s.vel, s.theta)
+        q, _, _ = L.at(sp + max(self.LEAD_MIN, self.LEAD * speed))
+        d = q - s.pos
+        if float(np.hypot(d[0], d[1])) < 5.0:
+            return face_motion(s.vel, s.theta)
+        err = _wrap(math.atan2(d[1], d[0]) - s.theta)
+        return float(np.clip(self.K_ROT * err, -1.0, 1.0))
 
     def want(self, s):
         acc = ACC_CARRY if s.carrying else ACC
@@ -566,6 +490,8 @@ class Rapide(Pilot):
             self.dbg = dict(sp=round(sp), n=len(L.P), Ls=round(float(L.s[-1])), va=round(va, 2), e=round(e, 1),
                             Vmin=round(float(L.V.min()), 2), P1=np.round(L.P[1]).astype(int).tolist(),
                             P2=np.round(L.P[min(5, len(L.P) - 1)]).astype(int).tolist())
+            if self.AIM:
+                rot = self._aim(L, sp, speed, s)
             if L.ended and L.s[-1] - sp < END:           # fin de route : l'approche de l'ancien suivi (réglée avec
                 v_next = motion.follow(np.asarray(s.path, float), s.pos, s.carrying, s.v_cap, s.seen)   # le cerveau)
         return v_next, rot
@@ -662,16 +588,6 @@ class Porteur(Pilot):
 
     def reset(self):
         self.line = self._path = None
-
-    def secure(self, u, s):
-        if s.lidar is None:
-            return u
-        th = s.theta
-        if s.load is not None:
-            load = s.load.center(s.pos, th) - s.pos
-        else:
-            load = s.lever * np.array((math.cos(th + s.load_off), math.sin(th + s.load_off)))
-        return safety_hull(u, s.vel, th, s.lidar, s.angles, s.ignore, ACC_CARRY, s.soft, load=load)
 
     def want(self, s):
         acc = ACC_CARRY

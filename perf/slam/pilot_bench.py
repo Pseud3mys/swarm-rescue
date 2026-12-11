@@ -81,6 +81,9 @@ def run(a, pilot_name):
     S = dict(t=0, k=1, path=None, planner=None, done=False, contacts=0, rub=0, off=[], speed=[], ms=[], near=[],
              noise=np.zeros(3), lerr=[], slam_ms=[], perr=[], ms_track=[], grasped_at=None, lost=False, legs=None, hp0=None, log=[])
     pilot = pilots.PILOTS[pilot_name]()
+    for kv in a.set:                                     # réglage du pilote : NOM=valeur
+        k_, v_ = kv.split("=")
+        setattr(pilot, k_, type(getattr(pilot, k_))(eval(v_)))
     rng = np.random.default_rng(a.seed + 1)
 
     class Probe(DroneAbstract):
@@ -235,6 +238,9 @@ def run(a, pilot_name):
             else:
                 rot = pilots.face_motion(vel_e, th_e)
         # mesures
+        if np.hypot(*vel) > 3.0:                          # cap / marche (vrais)
+            S.setdefault("hd", []).append(abs(math.degrees(
+                (math.atan2(vel[1], vel[0]) - th + math.pi) % (2 * math.pi) - math.pi)))
         P = S["path"]
         Pq = P[:40]
         sg = np.diff(Pq, axis=0)
@@ -322,7 +328,8 @@ def run(a, pilot_name):
               *np.percentile(np.array(S['cand'])[:, 0], (50, 95)), *np.percentile(np.array(S['cand'])[:, 1], (50, 95))) if S.get('cand') else "")
           + (" | |W-P| p5/50/95 {:.1f}/{:.1f}/{:.1f}, angle à la traîne p50/p90 {:.0f}/{:.0f}°, blessé dans le repère drone p5/50/95 {:.0f}/{:.0f}/{:.0f}°".format(
               *np.nanpercentile(np.array(S['geo'])[:, 0], (5, 50, 95)), *np.nanpercentile(np.array(S['geo'])[:, 1], (50, 90)),
-              *np.nanpercentile(np.array(S['geo'])[:, 2], (5, 50, 95))) if S.get('geo') else "") + f" | passages {S['log']}", flush=True)
+              *np.nanpercentile(np.array(S['geo'])[:, 2], (5, 50, 95))) if S.get('geo') else "") + (" | cap/marche p50/p90 {:.0f}/{:.0f}°".format(*np.percentile(S['hd'], (50, 90))) if S.get('hd') else "")
+          + f" | passages {S['log']}", flush=True)
 
 
 if __name__ == "__main__":
@@ -331,6 +338,7 @@ if __name__ == "__main__":
     ap.add_argument("--pilot", nargs="+", default=["ancien", "rapide"])
     ap.add_argument("--carry", action="store_true")
     ap.add_argument("--variant", default="")
+    ap.add_argument("--set", nargs="*", default=[], help="réglage du pilote, NOM=valeur (ex. AIM=False)")
     ap.add_argument("--turn0", type=float, default=0.0, help="degrés : blessé saisi de travers")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=0)

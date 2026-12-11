@@ -338,15 +338,16 @@ Les triangles ont été écartés : il faudrait extraire des polygones propres d
 **Intention** : pas de plafond fixe à 4 px/pas. La vitesse est limitée par la physique (11 px/pas, 3,6 en portant),
 par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 
-**Comment c'est fait** : trois contrôleurs gardés, au choix (`Navigator(controller=...)`).
+**Comment c'est fait** : contrôleurs au choix (`Navigator(controller=...)`, variable `SLAM_CTL` pour l'agent).
 
 | Option | Principe | État |
 |---|---|---|
-| `ancien` (par défaut) | suivi de route et filtre de sécurité (`motion.py`) | le plus rapide à calculer (0,3 ms/pas) |
+| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu, `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
+| `ancien` | les mêmes couches avec le pilote `ancien` partout, porté compris : suivi de route et filtre de sécurité (`motion.py`), comme avant | le moins cher (0,3 ms/pas) |
 | `courbe` | route lissée, vitesse selon la courbure | essai : plus lent en zone connue |
 | `mpc` | conduites candidates simulées avec la physique exacte (`control.py`) | 6 à 10 ms/pas |
 
-Le drone tourne son avant vers le sens de la marche (la carte n'en souffre pas).
+Le drone tourne son avant vers le sens de la marche (la carte n'en souffre pas) ; avec `pilotes`, vers la ligne un peu devant.
 
 Pas fait : tables selon le portage, profil de vitesse calculé sur toute la route, suivi LQR.
 

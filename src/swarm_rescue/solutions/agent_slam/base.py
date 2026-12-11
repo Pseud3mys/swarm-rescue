@@ -17,8 +17,7 @@ import numpy as np
 from .config import Params
 from . import curve
 from .control import SAFE, drive
-from .pilots import PILOTS, DriveIn
-from .motion import ACC, ACC_CARRY, DRAG, follow, safety
+from .pilots import PILOTS, DriveIn, push_default, secure_default
 from .avoid import (FACE_MEM, FACE_MOVED, FACE_WAIT, JAM_BACK, JAM_COOL, JAM_HOLD, JAM_N, JAM_R, JAM_WAIT, STUCK_D,
                     YIELD_T, YIELD_V, back_off, give_way, keep_gap, must_yield, room_behind)
 from .route import CELL, RoutePlanner
@@ -138,6 +137,8 @@ class Navigator:
         """Commande de rotation : avant du drone vers le sens de la marche , 0 à l'arrêt."""
         if self.pose is None:
             return 0.0
+        if self.controller == "pilotes" and self.pilot_rot is not None:
+            return self.pilot_rot
         pose, a = self.pose, self.slam.T_gl[2]
         vx = math.cos(a) * pose.vx - math.sin(a) * pose.vy
         vy = math.sin(a) * pose.vx + math.cos(a) * pose.vy
@@ -156,9 +157,7 @@ class Navigator:
         m = MODES[self.mode]
         if self.controller == "courbe":
             return self._command_curve(f, pose, vel, m, want, ignore, t0)
-        if self.controller == "ancien":
-            return self._command_old(f, pose, vel, m, want, ignore, t0)
-        if self.controller == "pilotes":
+        if self.controller in ("pilotes", "ancien"):             # « ancien » : le pilote ancien partout, même porté
             return self._command_pilots(f, pose, vel, m, want, ignore, t0)
         hits, radius = np.zeros((0, 2)), np.zeros(0)
         if f.lidar is not None:
@@ -202,7 +201,10 @@ class Navigator:
         return float(u[0]), float(u[1])
 
     def _command_pilots(self, f, pose, vel, m, want, ignore, t0):
-        name = "porteur" if f.carrying else (self.pilot_force or ("sprint" if self.fast else "rapide"))
+        if self.controller == "ancien":
+            name = "ancien"
+        else:
+            name = "porteur" if f.carrying else (self.pilot_force or ("sprint" if self.fast else "rapide"))
         if name != self.pilot:
             self.pilots[name].reset()
             self.pilot = name
@@ -215,19 +217,21 @@ class Navigator:
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, t=f.t)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
-        if self.avoid:                                           # couche par défaut : les autres drones
+        if self.avoid or self.gap:                               # couche par défaut : les autres drones
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
-            if others:
+            if others and self.gap:
+                v = self._traffic(f, v, others, vel)
+            if others and self.avoid:
                 v = give_way(self.pos, vel, v, others, self.room)
-        u0 = pilot.push(v, s)
-        u = pilot.secure(u0, s)                                  # poussée, puis sécurité
+        u0 = push_default(v, vel, f.carrying)                   # poussée et sécurité du défaut, pour tous
+        u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
         if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
             print("PDBG", f.t, name, self.mode, "pos", np.round(self.pos).astype(int), "vel", np.round(vel, 2),
                   "want", None if want is None else np.round(want, 2), "path", None if self.path is None else
                   (len(self.path), np.round(self.path[-1]).astype(int)), "seen", seen, "v", np.round(v, 2),
                   "u0", np.round(u0, 2), "u", np.round(u, 2))
-        self.pilot_rot = rot if name == "porteur" else None
+        self.pilot_rot = rot if name == "porteur" or want is None else None   # cap du pilote (sinon : marche)
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
         return float(c * u[0] + sn * u[1]), float(-sn * u[0] + c * u[1])
@@ -286,27 +290,3 @@ class Navigator:
                 self.jam_n["F"] += 1
                 return -u * YIELD_V
         return out
-
-    def _command_old(self, f, pose, vel, m, want, ignore, t0):
-        c, s = math.cos(pose.theta), math.sin(pose.theta)
-        R = np.array(((c, s), (-s, c)))                          # monde -> drone
-        if want is None:
-            want = np.zeros(2)
-            if self.path is not None:
-                seen = self.planner.seen_ahead(self.path) if m["stop_before_unseen"] and len(self.path) > 1 else None
-                want = follow(self.path, self.pos, f.carrying, m["v_cap"], seen)
-        if self.avoid or self.gap:
-            others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
-                      if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
-            if others and self.gap:
-                want = self._traffic(f, want, others, vel)
-            if others and self.avoid:
-                want = give_way(self.pos, vel, want, others, self.room)
-        u = R @ ((want - DRAG * vel) / (ACC_CARRY if f.carrying else ACC))
-        n = float(np.linalg.norm(u))
-        if n > 1.0:
-            u /= n
-        if f.lidar is not None:
-            u = safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
-        self._lap("conduite", t0)
-        return float(u[0]), float(u[1])
