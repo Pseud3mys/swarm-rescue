@@ -41,6 +41,7 @@ LANE_WALL = 15.0        # px : au moins ça du centre au mur après décalage (d
 LANE_STEP = 6.0         # px entre points de la route refaite
 LANE_SMOOTH = 6         # passes d'arrondi (moyenne 1/4 1/2 1/4)
 LANE_RAY = 90.0         # px : portée des rayons en travers
+LANE_EXT = 48.0         # px : voie gardée avant / après un passage et à travers ses trous courts (entrées, angles)
 
 
 def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarray:
@@ -473,7 +474,9 @@ class RoutePlanner:
     def _keep_right(self, P):
         """Rouler à droite : dans un passage (largeur en travers <= 2 LANE_HW_MAX), la route passe sur la ligne du milieu,
         arrondie, puis est décalée à droite de la marche de LANE_OFF ; si le mur est alors à moins de LANE_WALL, on revient
-        vers le milieu d'autant. Couloir d'un drone de large : décalage nul, une seule route. Pièces : route inchangée."""
+        vers le milieu d'autant. Couloir d'un drone de large : décalage nul, une seule route. La voie est gardée LANE_EXT px
+        avant et après un passage (on se range avant d'entrer, on reste rangé en sortant : les deux files se croisent
+        plus loin, pas dans l'embouchure) et à travers les angles et portes. Ailleurs dans les pièces : route inchangée."""
         if not self.lanes or len(P) < 2:
             return P
         s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))))
@@ -499,13 +502,24 @@ class RoutePlanner:
                 x = np.convolve(np.pad(x, 2, mode="edge"), np.ones(5) / 5, "valid")
             return x
 
-        R, dr, dl, nar = frame(Q)
-        mid = smooth(np.where(nar, 0.5 * (dr - dl), 0.0))
+        idx = np.arange(len(Q))
+        ext = LANE_EXT / LANE_STEP
+
+        def extend(x, nar):                                              # A : valeur du passage le plus proche, gardée
+            if not nar.any():                                            # LANE_EXT px avant / après lui, et à travers
+                return np.zeros(len(x))                                  # les trous courts (angle, porte)
+            k = idx[nar]
+            gap = np.min(np.abs(idx[:, None] - k[None, :]), axis=1)
+            return np.where(gap <= ext, np.interp(idx, k, x[nar]), 0.0)
+
+        taper = np.clip((idx[-1] - idx) * LANE_STEP / LANE_EXT, 0.0, 1.0)  # bout : on arrive là où l'on va (pas au
+        R, dr, dl, nar = frame(Q)                                          # départ : le drone y roule déjà à droite)
+        mid = taper * smooth(extend(0.5 * (dr - dl), nar))
         M = Q + R * mid[:, None]                                         # sur la ligne du milieu
         for _ in range(LANE_SMOOTH):                                     # arrondi (bouts fixes)
             M[1:-1] = 0.5 * M[1:-1] + 0.25 * (M[:-2] + M[2:])
         R, dr, dl, nar = frame(M)
-        off = smooth(np.where(nar, np.clip(np.minimum(LANE_OFF, dr - LANE_WALL), 0.0, None), 0.0))
+        off = taper * smooth(extend(np.clip(np.minimum(LANE_OFF, dr - LANE_WALL), 0.0, None), nar))
         out = M + R * np.minimum(off, np.maximum(dr - LANE_WALL, 0.0))[:, None]   # jamais plus près du mur que LANE_WALL
         out[0], out[-1] = P[0], P[-1]
         return cv2.approxPolyDP(out.astype(np.float32), 2.0, False)[:, 0].astype(float)
