@@ -14,7 +14,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
 
 États d'un blessé : libre, tenu (par moi), pose (posé exprès), sauve, perdu
-(plus vu à sa place). Un blessé sauvé le reste : un vieux message ne le fait pas revenir.
+(plus vu à sa place). Un blessé sauvé le reste : un vieux message ne le fait pas revenir ; sa piste effacée, son annonce
+« sauve » reste (pas d'« oublie ») et je la garde moi-même (_saved) : son ancre absorbe toujours les vieilles annonces
+« libre » de sa place d'origine (sinon : blessés imaginaires après une dépose).
 
 Fusion (comme swarm/world.fuse_tracks, en plus simple) : toutes les pistes, les miennes d'abord puis par fraîcheur,
 regroupées à moins de GATE px ; dans un groupe, la plus récente donne l'état et la position, sauf « sauve » qui gagne.
@@ -60,6 +62,7 @@ class World:
         self.rescue_rx: dict = {}       # origine -> (x, y)
         self.wrecks_rx: dict = {}       # (origine, clé) -> (pas, x, y)
         self._pub_w: dict = {}          # id -> (pas publié, x, y, état)
+        self._saved: dict = {}          # id -> (pas, (x, y), cat, ancre) : mes blessés sauvés, gardés après leur piste
         self._an: dict = {}             # id de ma piste -> (état, ancre ou None)
         self._free_pos: dict = {}       # id de ma piste -> dernière place où elle était libre
         self._pub_r = None
@@ -95,6 +98,9 @@ class World:
             self.drones[it.origin] = (t, *move(x, y), kind, carrying)
         elif k == "blesse":
             t, x, y, cat, st, *an = it.data
+            old = self.wounded_rx.get((it.origin, it.key[1]))
+            if old is not None and old[4] == "sauve":     # un blessé sauvé le reste (ni « oublie », ni vieux message)
+                return
             self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st, move(*an[0]) if an and an[0] else None)
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
@@ -149,6 +155,8 @@ class World:
             live.add(q.id)
             st = self.track_state(q)
             an = self._anchor(q, st)
+            if st == "sauve":
+                self._saved[q.id] = (int(q.t), (float(q.pos[0]), float(q.pos[1])), q.cat, an)
             old = self._pub_w.get(q.id)
             if old is not None and old[3] == st and t - old[0] < WOUNDED_EVERY \
                     and math.hypot(q.pos[0] - old[1], q.pos[1] - old[2]) < MOVE:
@@ -157,7 +165,9 @@ class World:
             out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ()),
                         24 + (8 if an else 0)))
         for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme)
-            _, x, y, _ = self._pub_w.pop(i)
+            _, x, y, st0 = self._pub_w.pop(i)
+            if st0 == "sauve":                  # sauvé : l'annonce reste (avec son ancre, elle absorbe les vieilles
+                continue                        # annonces « libre » de sa place d'origine : pas de blessé imaginaire)
             out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie"), 24))
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
@@ -199,6 +209,9 @@ class World:
             if q.kind == WOUNDED:
                 st = self.track_state(q)
                 mine.append(((self.me, getattr(q, "id", -1)), int(q.t), q.pos, q.cat, st, q, self._anchor(q, st)))
+        ids = {getattr(q, "id", None) for q in tracks if q.kind == WOUNDED}
+        mine += [((self.me, i), t, np.array(p, float), c, "sauve", None, a)        # sauvés par moi, piste effacée
+                 for i, (t, p, c, a) in self._saved.items() if i not in ids]
         rx = [(k, v[0], np.array(v[1:3]), v[3], v[4], None, v[5]) for k, v in self.wounded_rx.items() if v[4] != "oublie"]
         allr = sorted(mine + rx, key=lambda e: (-e[1], e[0]))
         groups: list = []

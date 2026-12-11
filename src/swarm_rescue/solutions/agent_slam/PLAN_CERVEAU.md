@@ -302,6 +302,30 @@ compte (swarm : `gate_mem`). Un soupçon reçu fait un disque provisoire, levé 
 Pas encore : réservation spéciale avant d'entrer dans une zone sans radio (le bail de 300 pas en tient lieu), liens
 reçus non exploités, retour de fin non testé, coordonnées des réservations dans le repère de l'émetteur.
 
+**À revoir (2026-12-12) : l'attribution des missions n'est pas nette.** Les drones voient à peu près la même chose
+(cartes jointes, blessés partagés), et pourtant les cibles changent sans cesse et des drones font demi-tour. Ce n'est
+pas du bruit : le protocole lui-même le fabrique. Relu en entier, voici pourquoi.
+- Pas d'identité stable des tâches : une cible est un point (la case la moins chère d'un morceau de frontière), qui
+  glisse quand le drone avance ; « la même cible » = à moins de 50 px (120 px pour la mienne). Le dépôt swarm
+  (`swarm/tasks.py`) a des tâches à identifiant stable ; essaim ne l'a pas repris.
+- Coûts pas comparables : je compare MON coût vers un point avec le coût annoncé d'un autre vers un point voisin, et
+  son coût est extrapolé (−4 px par pas depuis l'annonce, même s'il est bloqué).
+- Conflits réglés par paires à la réception (`clear_goal`), puis le perdant repart en glouton : il peut déloger un
+  troisième, d'où des cascades. Tout le monde décide tous les 5 pas, au même pas.
+- Empilement de règles qui se croisent : marge, heure de prise, surcoût d'écart, hystérésis, bonus d'inconnu,
+  frontières fermées, offres de blessés à part (autre marge).
+
+Piste : une vraie enchère (consensus, type CBAA / CBBA, l'esprit voulu pour swarm), tout le temps et pour tout
+groupe :
+- tâches à identifiant stable (morceau de frontière par case de la grille du monde, blessé par son identifiant
+  fusionné) ;
+- chaque drone publie ses offres : son vrai coût (route recalculée, pas extrapolé) pour ses quelques meilleures
+  tâches, et la tâche qu'il croit gagner ;
+- même règle chez tous : une tâche va à la plus basse offre (égalité : plus petit identifiant), la tâche tenue a un
+  rabais fixe (pas de changement pour un gain minime) ; une info plus récente remplace une plus vieille ;
+- le perdant reprend la meilleure tâche qui lui reste ; on converge en quelques échanges (diamètre du réseau) ;
+- groupes séparés : chacun converge en interne ; à la reconnexion, la même règle règle les doublons.
+
 ### Étape 6. Blessés posés comme signes, agent et cerveau
 
 **Intention** : dire sans radio ce qu'on sait à ceux qui arriveront plus tard. « Derrière, c'est fini » d'abord ;

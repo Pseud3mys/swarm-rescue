@@ -25,6 +25,7 @@ from swarm_rescue.solutions.swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
 
 # état du cerveau (brain.state, sinon body.kind) -> (lettre, couleur, libellé)
 ROLE = {
+    "depart": ("0", (0, 170, 170), "départ : attend son tour, s'écarte des autres"),
     "explore": ("E", (30, 100, 235), "explore une frontière"),
     "attente": ("A", (130, 130, 40), "attend à la base (un autre explore)"),
     "fini": ("F", (120, 120, 120), "essaim fini : rentre"),

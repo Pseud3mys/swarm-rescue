@@ -83,4 +83,6 @@ class SlamDrone(DroneAbstract):
         self._last_cmd = (fwd, lat, rot)
         self.ms.append(self._ms_sense + 1e3 * (time.perf_counter() - t0))
         self._ms_sense = 0.0
-        return {"forward": fwd, "lateral": lat, "rotation": rot, "grasper": grasp}
+        def clip(v):                                        # le simulateur refuse |commande| > 1 (même d'un arrondi)
+            return float(min(max(v, -1.0), 1.0))
+        return {"forward": clip(fwd), "lateral": clip(lat), "rotation": clip(rot), "grasper": grasp}

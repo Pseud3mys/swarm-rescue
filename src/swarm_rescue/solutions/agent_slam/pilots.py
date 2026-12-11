@@ -488,7 +488,7 @@ class Rapide(Pilot):
             self.err = abs(e)
             v_next = va * ta + self.KP * e * nrm
             self.dbg = dict(sp=round(sp), n=len(L.P), Ls=round(float(L.s[-1])), va=round(va, 2), e=round(e, 1),
-                            Vmin=round(float(L.V.min()), 2), P1=np.round(L.P[1]).astype(int).tolist(),
+                            Vmin=round(float(L.V.min()), 2), P1=np.round(L.P[min(1, len(L.P) - 1)]).astype(int).tolist(),
                             P2=np.round(L.P[min(5, len(L.P) - 1)]).astype(int).tolist())
             if self.AIM:
                 rot = self._aim(L, sp, speed, s)

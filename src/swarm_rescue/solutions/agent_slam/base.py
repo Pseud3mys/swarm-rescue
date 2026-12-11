@@ -64,6 +64,7 @@ class Navigator:
         self._jam = None                  # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
         self._jam_cool = -10 ** 9         # pas avant lequel pas de nouveau recul (F)
         self.jam_f = os.environ.get("SLAM_JAM_F", "1") != "0"      # règle F (SLAM_JAM_F=0 : coupée)
+        self.calm = False                 # départ (cerveau) : pas de E / F
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
@@ -234,7 +235,8 @@ class Navigator:
         self.pilot_rot = rot if name == "porteur" or want is None else None   # cap du pilote (sinon : marche)
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
-        return float(c * u[0] + sn * u[1]), float(-sn * u[0] + c * u[1])
+        fwd, lat = c * u[0] + sn * u[1], -sn * u[0] + c * u[1]          # borné : l'arrondi du passage monde -> drone
+        return float(np.clip(fwd, -1.0, 1.0)), float(np.clip(lat, -1.0, 1.0))   # dépassait 1 (refusé par le simulateur)
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""
@@ -271,6 +273,8 @@ class Navigator:
         self._trail = (self._trail + [self.pos.copy()])[-JAM_WAIT:]
         stuck = self._stuck >= JAM_WAIT and np.linalg.norm(self._trail[-1] - self._trail[0]) < STUCK_D
         self._face = self._face + 1 if face and stuck else 0
+        if self.calm:                                                   # départ : B seulement
+            return out
         if face and self._face > FACE_WAIT:                             # E
             carried = self.slam.tracker.carried_now
             him = any(np.linalg.norm(c - who) < 40.0 for c in carried)
