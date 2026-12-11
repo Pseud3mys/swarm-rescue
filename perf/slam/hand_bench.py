@@ -54,6 +54,11 @@ def main():
             R["n"] += 1
             R["hp"].append(self.drone_health)
             held = self.grasped_wounded_persons()
+            if held and not (R["carry"] and R["carry"][-1]):          # saisie : où est le blessé sur le drone (vrai)
+                wv = np.array(held[0].true_position(), float) - np.array(self.true_position(), float)
+                R.setdefault("grab", []).append((round(math.degrees((math.atan2(wv[1], wv[0]) - self.true_angle()
+                                                                     + math.pi) % (2 * math.pi) - math.pi)),
+                                                 round(float(np.linalg.norm(wv)), 1)))
             R["carry"].append(bool(held))
             b = self._brain
             R["states"].append(b.hand.state)
@@ -117,6 +122,7 @@ def main():
     print(f"  pistes : obstacles fantômes (blessé suivi à plus de 30 px de tout vrai blessé) {R['ghost']} sur "
           f"{R['checks']} contrôles ; piste du blessé porté : écart médian {np.nanmedian(he):.1f} px, max {np.nanmax(he):.1f}")
     carry = np.array(R["carry"])
+    print(f"  saisies (angle du blessé / cap en degrés, distance px) : {R.get('grab')}")
     print(f"  pas en portant {int(carry.sum())} ; journal de la main (fin) : {b.hand.log[-6:] if b else None}")
     if b and a.log:
         print("  journal complet :", b.hand.log)

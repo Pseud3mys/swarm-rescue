@@ -373,7 +373,10 @@ class Hand(WallDrop):
                 want = d / max(n, 1e-6) * min(2.2, 0.08 * n + 0.8) * min(1.0, n / 20.0)
             fwd, lat = nav.command(f, want=want, ignore=self._on_rescue(f))
             return fwd, lat, self._turn_to(math.atan2(d[1], d[0]) - self.off), 1
+        nav.load_off = self.off
         fwd, lat = nav.command(f, ignore=self._on_rescue(f))
+        if front and getattr(nav, "pilot_rot", None) is not None:      # pilote porteur : il tient le cap lui-même
+            return fwd, lat, nav.pilot_rot, 1
         a = self._ahead(LEVER + 10.0)
         if a is None:
             return fwd, lat, 0.0, 1

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+import os
 import time
 
 import numpy as np
@@ -16,6 +17,7 @@ import numpy as np
 from .config import Params
 from . import curve
 from .control import SAFE, drive
+from .pilots import PILOTS, DriveIn
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
 from .avoid import give_way, keep_gap
 from .route import CELL, RoutePlanner
@@ -42,6 +44,14 @@ class Navigator:
         g = self.slam.grid
         self.planner = RoutePlanner(g.origin, g.shape, self.p.lo_occ)
         self.planner.margin = SAFE - 14.0 if controller == "mpc" else 2.0
+        # « pilotes » : la couche par défaut (évitement, poussée, sécurité) au-dessus d'un pilote de suivi choisi
+        # selon la situation (pilots.py) : porteur si un blessé est tenu, sprint si self.fast, rapide sinon.
+        self.pilots = {k: c() for k, c in PILOTS.items()}
+        self.pilot_force = os.environ.get("SLAM_PILOT") or None   # pilote imposé sans blessé (bancs, vidéos)
+        self.fast = False                 # « aller vite » : grands trajets en zone connue (sprint)
+        self.pilot = None                 # nom du pilote du dernier pas
+        self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
+        self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.mode = "libre"
         self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
         self.gap = True                   # bouchons : ne pas coller, ne pas pousser (avoid.keep_gap), contrôleur « ancien »
@@ -138,6 +148,8 @@ class Navigator:
             return self._command_curve(f, pose, vel, m, want, ignore, t0)
         if self.controller == "ancien":
             return self._command_old(f, pose, vel, m, want, ignore, t0)
+        if self.controller == "pilotes":
+            return self._command_pilots(f, pose, vel, m, want, ignore, t0)
         hits, radius = np.zeros((0, 2)), np.zeros(0)
         if f.lidar is not None:
             r = np.asarray(f.lidar, float)
@@ -178,6 +190,37 @@ class Navigator:
             u = curve.safety(u, R @ vel, f.lidar, f.angles, ignore, f.carrying)
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])
+
+    def _command_pilots(self, f, pose, vel, m, want, ignore, t0):
+        name = "porteur" if f.carrying else (self.pilot_force or ("sprint" if self.fast else "rapide"))
+        if name != self.pilot:
+            self.pilots[name].reset()
+            self.pilot = name
+        pilot = self.pilots[name]
+        seen = None
+        if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
+            seen = self.planner.seen_ahead(self.path)
+        s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
+                    ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
+                    v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
+                    load_off=self.load_off, t=f.t)
+        v, rot = pilot.want(s)                                   # suivi de trajectoire
+        if self.avoid:                                           # couche par défaut : les autres drones
+            others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
+                      if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+            if others:
+                v = give_way(self.pos, vel, v, others, self.room)
+        u0 = pilot.push(v, s)
+        u = pilot.secure(u0, s)                                  # poussée, puis sécurité
+        if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
+            print("PDBG", f.t, name, self.mode, "pos", np.round(self.pos).astype(int), "vel", np.round(vel, 2),
+                  "want", None if want is None else np.round(want, 2), "path", None if self.path is None else
+                  (len(self.path), np.round(self.path[-1]).astype(int)), "seen", seen, "v", np.round(v, 2),
+                  "u0", np.round(u0, 2), "u", np.round(u, 2))
+        self.pilot_rot = rot if name == "porteur" else None
+        c, sn = math.cos(pose.theta), math.sin(pose.theta)
+        self._lap("conduite", t0)
+        return float(c * u[0] + sn * u[1]), float(-sn * u[0] + c * u[1])
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""

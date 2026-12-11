@@ -41,7 +41,7 @@ class Body:
     def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side="devant",
                  turn="arrivee", me: int = 0):
         self.me = me
-        self.nav = Navigator(size_area, params)
+        self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "ancien")
         self.p, self.slam = self.nav.p, self.nav.slam
         self.hand = Hand(self.nav, side, turn)
         self.brain = brain
