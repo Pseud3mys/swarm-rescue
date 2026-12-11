@@ -16,10 +16,8 @@ position et la trajectoire vue (`path`), pour le signaler aux autres. Revu près
 Un drone fixe (garé, ou épave) perdu de vue est gardé aussi, et ses points restent retirés : un drone n'est pas un mur.
 Il est oublié quand sa place est vue vide.
 
-Blessé vu porté (PLAN_CERVEAU.md, étape 3) : le sémantique le marque (`grasped`). Le mien (je porte, à moins de
-MINE_R px de moi) est ignoré. Sinon il est porté par un autre drone : sa piste (la plus proche à moins de TAKEN_GATE,
-le porteur va vite) prend sa position et `taken` = le pas ; l'observation (pas, position) est gardée dans
-`Tracker.carried_seen` : un autre drone est dans les parages. Revu libre, `taken` retombe.
+Blessé vu porté (le sémantique le marque, `grasped`) : ignoré, il fait partie de son porteur. Sa piste libre d'avant
+(la plus proche à moins de TAKEN_GATE) est effacée : pas de trace qui reste derrière (world.py publie alors « oublie »).
 Chaque piste a un identifiant stable (`id`) : la mémoire partagée (world.py) la publie sous ce nom.
 """
 from __future__ import annotations
@@ -43,9 +41,8 @@ KEEP_N = 5              # mesures à partir desquelles un blessé est gardé en 
 PATH_STEP = 12.0        # px : un point de trajectoire tous les ça
 MOVED = 28.0            # px : s'est éloigné d'autant de sa première position moyenne : mobile
 STILL_T, STILL_R = 60, 14.0             # suivi aussi longtemps sans s'écarter de plus : fixe
-MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien
-TAKEN_GATE = 80.0       # px : un blessé porté (vite) est associé à la piste la plus proche à moins de ça
-CARRIED_KEEP = 50       # observations « porté par un autre » gardées
+TAKEN_GATE = 80.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
+MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien (rien à effacer)
 
 
 class Track:
@@ -62,7 +59,6 @@ class Track:
         self.lost = False               # plus vu à sa place : gardé en mémoire seulement
         self.path = [self.pos.copy()]   # positions vues
         self.id = None                  # identifiant stable (Tracker._new)
-        self.taken = None               # dernier pas où il a été vu porté par un autre drone
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -109,7 +105,6 @@ class Tracker:
     def __init__(self):
         self.tracks: list = []
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
-        self.carried_seen: list = []    # (pas, position) : blessés vus portés par un autre drone
         self._next_id = 0
 
     def _new(self, kind, z, t) -> "Track":
@@ -160,27 +155,24 @@ class Tracker:
                 small.append((idx, c + 8.0 * u / max(np.linalg.norm(u), 1e-6)))     # surface -> centre
 
         # ---- détections reconnues
-        used = set()
+        used, drop = set(), []
         for k, d, ang, grasped in (sem if sem is not None else ()):
             if k not in (WOUNDED, DRONE) or d <= 0:
                 continue
-            taken = k == WOUNDED and grasped > 0.5
-            if taken and carrying and d < MINE_R:
-                continue                                                    # celui que je porte
             u = np.array((math.cos(pose[2] + ang), math.sin(pose[2] + ang)))
             z = pos + d * u
             near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % (2 * math.pi) - math.pi) < 0.15)
             if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
                 v = P[near].mean(0) - pos
                 z = pos + v + 8.0 * v / max(np.linalg.norm(v), 1e-6)
-            if taken:                                                       # porté par un autre
-                self.carried_seen = (self.carried_seen + [(t, z.copy())])[-CARRIED_KEEP:]
-                near_q = [(np.linalg.norm(q.pos - z), i) for i, q in enumerate(self.tracks)
-                          if q.kind == WOUNDED and i not in used]
-                best = min(near_q, default=(1e9, -1))
-                q = self.tracks[best[1]] if best[0] < TAKEN_GATE else self._new(WOUNDED, z, t)
-                q.pos, q.vel, q.t, q.lost, q.empty, q.taken = z.copy(), np.zeros(2), t, False, 0, t
-                used.add(self.tracks.index(q))
+            if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
+                if k == WOUNDED and not (carrying and d < MINE_R):
+                    near_q = [(np.linalg.norm(q.pos - z), i) for i, q in enumerate(self.tracks) if q.kind == WOUNDED
+                              and i not in used and not getattr(q, "held", False)]
+                    best = min(near_q, default=(1e9, -1))
+                    if best[0] < TAKEN_GATE:
+                        drop.append(self.tracks[best[1]])
+                        used.add(best[1])
                 continue
             free = [(np.linalg.norm(q.at(t) - z), i) for i, q in enumerate(self.tracks)
                     if q.kind == k and i not in used and not q.lost]
@@ -192,7 +184,6 @@ class Tracker:
                 gate = min(GATE + V_WOUNDED * (t - self.tracks[best[1]].t), 100.0)
             if best[0] < gate:
                 self.tracks[best[1]].measure(z, t)
-                self.tracks[best[1]].taken = None                         # revu libre
                 used.add(best[1])
             else:
                 self._new(int(k), z, t)
@@ -219,6 +210,7 @@ class Tracker:
                     b = math.atan2(q.pos[1] - pos[1], q.pos[0] - pos[0])
                     i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
                     q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
+        self.tracks = [q for q in self.tracks if all(q is not o for o in drop)]
         keep = []
         for q in self.tracks:                   # fantômes et doublons
             if not q.lost and (q.empty > EMPTY[q.cat] or t - q.t > (600 if q.cat == FIXED else 150)):

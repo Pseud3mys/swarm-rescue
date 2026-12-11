@@ -84,7 +84,6 @@ class Body:
         comprises)."""
         return [q for q in self.slam.tracker.tracks
                 if q.kind == WOUNDED and not any(getattr(q, k, False) for k in ("held", "saved", "posed"))
-                and q.taken is None
                 and not any(np.linalg.norm(q.pos - p) < 35.0 for p in self.posed_at)]
 
     # ------------------------------------------------------------------ un pas

@@ -246,6 +246,8 @@ donne des nouvelles relayées), `Zones.alive` (preuve de vie relayée). Pas enco
 
 **Fait (2026-12-11)** : `Tracker.update(..., carrying)`, `Track.taken`, `Tracker.carried_seen` ; état « pris »
 publié par `world.py` ; `Body.wounded` ne propose plus un blessé porté par un autre. Chaque piste a un `id` stable.
+**Revu (2026-12-11, demande)** : un blessé vu porté est ignoré comme avant (il fait partie de son porteur), sans piste
+« pris » ; sa vieille piste libre la plus proche (< 80 px) est effacée, et world.py publie « oublie ».
 
 ### Étape 4. Frontières (`frontiers.py`), agent
 

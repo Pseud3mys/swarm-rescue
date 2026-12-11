@@ -13,7 +13,7 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("lien", kind, i, j)  (x1, y1, ux1, uy1, x2, y2, ux2, uy2)           entrée -> sortie de la même zone, une fois
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
 
-États d'un blessé : libre, tenu (par moi), pris (vu porté par un autre, étape 3), pose (posé exprès), sauve, perdu
+États d'un blessé : libre, tenu (par moi), pose (posé exprès), sauve, perdu
 (plus vu à sa place). Un blessé sauvé le reste : un vieux message ne le fait pas revenir.
 
 Fusion (comme swarm/world.fuse_tracks, en plus simple) : toutes les pistes, les miennes d'abord puis par fraîcheur,
@@ -121,8 +121,6 @@ class World:
             return "tenu"
         if getattr(q, "posed", False):
             return "pose"
-        if getattr(q, "taken", None) is not None:
-            return "pris"
         return "perdu" if q.lost else "libre"
 
     def _anchor(self, q, st):

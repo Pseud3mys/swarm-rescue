@@ -10,7 +10,7 @@ Suite d'essai.py (protocole de réservation, frontières fermées, attente à la
   autre vise près ; je garde ma cible (hystérésis) tant qu'elle n'est pas nettement battue ; un blessé passe avant
   l'exploration (le moins cher le prend, `_bid` : coût restant annoncé, qui baisse en avançant).
 - brain._replan_reason : cible atteinte qui reste frontière = fermée (comme planner.ban) ; fin de partie (_time_to_go_home).
-Blessé : seulement « libre » ou « perdu » (jamais « pris » : porté par un autre) ; l'approche se fait par la route, puis
+Blessé : seulement « libre » ou « perdu » ; l'approche se fait par la route, puis
 body.hand.take à moins de TAKE_R px, comme solo.py.
 """
 from __future__ import annotations
@@ -141,7 +141,7 @@ class EssaimBrain:
         for w in body.world.wounded(body.slam.tracker.tracks):
             if w.state not in ("libre", "perdu") or body.banned(w.pos, t):
                 continue
-            if w.mine is not None and (getattr(w.mine, "held", False) or w.mine.taken is not None):
+            if w.mine is not None and getattr(w.mine, "held", False):
                 continue
             cost = body.nav.cost_to(w.pos)
             if cost is None:
