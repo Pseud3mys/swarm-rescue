@@ -137,15 +137,19 @@ class LecteurCarte:
                 q.msg = nom
 
 
-def postes_carte(G, lo_occ, pos):
-    """Postes vus de `pos` dans la carte, gardés seulement s'ils se relisent pareil du point de vue fixe."""
+def postes_carte(G, lo_occ, pos, avoid=()):
+    """Postes vus de `pos` dans la carte, gardés seulement s'ils se relisent pareil du point de vue fixe.
+    avoid : points à fuir (surface du centre de secours : pas un mur, case inconnue dans la carte)."""
     pos = np.asarray(pos, float)
+    av = np.array(list(avoid), float).reshape(-1, 2)
     r, A = scan_carte(G, lo_occ, pos)
     out = []
     for cd in candidats(r, A):
         if cd["nom"][0] == "bout":                     # chant : deux faces à moins de 45 px, normale incertaine
             continue
         p = pos + cd["p"]
+        if len(av) and float(np.min(np.linalg.norm(av - p, axis=1))) < 60.0:
+            continue
         n = cd["n"] / max(float(np.hypot(*cd["n"])), 1e-6)
         got = lire_carte(G, lo_occ, p, p + n * VIEW[0])                # comme le lecteur : normale recalculée
         if got is not None and got[0] == cd["nom"]:

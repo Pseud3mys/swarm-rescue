@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .config import Params
-from .gridmap import Grid, mask_bodies
+from .gridmap import Grid, mask_bodies, mask_rescue
 from .isolated import IsolatedFilter
 from .posegraph import PoseGraph, compose, inverse, relative, wrap
 from .predict import PoseEKF, PX, PY, TH, VX, VY
@@ -103,7 +103,8 @@ class Slam(MapEvents, SlamComm):
         self._last_pose_pub = -10 ** 9
         # passages ouverts (portes) : âge des murs de la carte rendue, traversées par les rayons, événements
         self._age = self._crossed = self._reported = None
-        self.openings: list = []            # (pas, milieu monde, longueur px)
+        self.openings: list = []
+        self.rescue_pts: set = set()        # surface du centre de secours vue au lidar (monde, arrondie à 6 px)            # (pas, milieu monde, longueur px)
 
     # ------------------------------------------------------------------ un pas
     def _lap(self, name, t):
@@ -142,6 +143,13 @@ class Slam(MapEvents, SlamComm):
             mask = (mask_bodies(f.lidar, f.angles, f.sem, p)
                     | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall))
             hide = mask | self.isolated(g0, f.lidar, f.angles, mask)
+            resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : hors carte des murs (et donc
+            if resc.any():                                      # hors recalage, comme les sous-cartes), mis à part
+                mask = mask | resc
+                hide = hide | resc
+                a_ = f.angles[resc] + g0[2]
+                q = g0[:2] + np.asarray(f.lidar)[resc, None] * np.stack((np.cos(a_), np.sin(a_)), 1)
+                self.rescue_pts.update(map(tuple, (np.round(q / 6.0) * 6.0).tolist()))
         pts = scan_points(f.lidar, f.angles, hide, p) if f.lidar is not None else None
         self._pts = pts
         tl = self._lap("prévision", tl)

@@ -100,6 +100,22 @@ class Grid:
         self.version += 1
 
 
+def mask_rescue(ranges, angles, sem):
+    """Rayons lidar qui tombent sur le centre de secours (solide, mais pas un mur : hors carte des murs).
+    Un rayon sémantique couvre ~10° (35 rayons sur 360°) : on masque ±5,5° autour, à sa distance (±12 px)."""
+    r = np.asarray(ranges, float)
+    a = np.asarray(angles, float)
+    m = np.zeros(r.shape, bool)
+    if sem is None:
+        return m
+    for k, d, ang, _ in np.asarray(sem, float):
+        if k != 2.0 or d <= 0:
+            continue
+        da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)
+        m |= (da <= math.radians(5.5)) & (np.abs(r - d) < 12.0)
+    return m
+
+
 def mask_bodies(ranges, angles, sem, params: Params):
     """Rayons lidar qui tombent sur un blessé (non porté) ou un drone vu par le sémantique.
 

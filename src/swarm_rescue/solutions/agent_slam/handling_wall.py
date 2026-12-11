@@ -38,7 +38,7 @@ class WallDrop:
         self._look_t = f.t
         self._looks += 1
         G = nav.slam.render_map()
-        for q in wallmap.postes_carte(G, nav.p.lo_occ, nav.pos):
+        for q in wallmap.postes_carte(G, nav.p.lo_occ, nav.pos, nav.slam.rescue_pts):
             for s in self._seen:
                 if s["nom"] == q["nom"] and np.linalg.norm(s["p"] - q["p"]) < 25.0:
                     s["p"] = (s["p"] * s["k"] + q["p"]) / (s["k"] + 1)

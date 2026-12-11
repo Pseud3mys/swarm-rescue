@@ -21,7 +21,8 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--avoid", action="store_true")
-    ap.add_argument("--n", type=int, default=0, help="nombre de drones gardés (0 : tous)")
+    ap.add_argument("--video", help="vidéo du simulateur (.mp4)")
+    ap.add_argument("--n",type=int, default=0, help="nombre de drones gardés (0 : tous)")
     a = ap.parse_args()
     os.environ["SWARM_DEBUG"] = "0"
     os.environ["SWARM_RESCUE_ALLOW_TRUE_STATE"] = "1"
@@ -74,7 +75,8 @@ def main():
         for d in list(the_map.drones)[a.n:]:
             the_map.playground.remove(d, definitive=True)
     hp0 = None
-    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
+    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
+                filename_video_capture=os.path.abspath(a.video) if a.video else None)
     the_map.explored_map.reset()
     hp0 = sum(d.drone_health for d in the_map.drones)
     gui.run()

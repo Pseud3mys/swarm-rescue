@@ -19,6 +19,9 @@ from .tracks import DRONE
 from .zones import Zones
 
 SEM_EVERY = 40
+import os
+RESCUE_SOLID = os.environ.get("RESCUE_SOLID", "0") == "1"     # surface du centre de secours = obstacle de route
+# (essai : le drone ne sortait plus de la zone de départ, plus de frontières ; coupé, à revoir)
 
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
@@ -125,7 +128,8 @@ class Brain:
             self.sem.update(G.L, G.origin, f.t)
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
         self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs if conf]
-                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.suspects.values()])
+                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.suspects.values()]
+                                   + ([(x, y, 5.0) for x, y in self.slam.rescue_pts] if RESCUE_SOLID else []))
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         pts = [pos + d * np.array((math.cos(pose.theta + a), math.sin(pose.theta + a)))

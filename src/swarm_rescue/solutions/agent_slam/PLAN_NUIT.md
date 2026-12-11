@@ -159,3 +159,10 @@ Règle : aucun fichier de plus de 500 lignes (découper en mixins ou modules).
   pire (1160, collés 679 pas en (100, 50)) : ce blocage porteur-porteur ne vient pas de la règle, il dépend du
   déroulé ; une seule partie ne suffit pas. BLOQUÉ (> 30 min), noté : à reprendre avec plusieurs graines et la
   vidéo de la paire de porteurs (même sens ? demi-tours ? filtre de sécurité ?). Passé à l'étape 5.
+- Bug signalé : centre de secours dessiné comme des murs (objet solide vu au lidar). Rayons sur le centre
+  (sémantique type 2) retirés de la carte des murs et du recalage, mis à part dans `slam.rescue_pts` ; postes de mur
+  à plus de 60 px. MapBlesse01 4/4, dernier dépôt 1908 (1977 avant), 0 vie perdue. Essai « surface du centre =
+  obstacle de route » (`RESCUE_SOLID=1`) : le drone ne sort plus de la zone de départ (plus de frontières) : coupé,
+  à revoir.
+- Idée utilisateur, à faire remonter dans l'agent de base : le sémantique dit si un blessé est DÉJÀ PORTÉ. Un
+  blessé porté vu au milieu d'une salle = quelqu'un est là (un autre drone, même sans radio).
