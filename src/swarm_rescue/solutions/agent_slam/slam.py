@@ -148,11 +148,9 @@ class Slam(MapEvents, SlamComm):
             mask = (mask_bodies(f.lidar, f.angles, f.sem, p)
                     | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall, f.carrying))
             hide = mask | self.isolated(g0, f.lidar, f.angles, mask)
-            resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : hors carte des murs (et donc
-            if resc.any():                                      # hors recalage, comme les sous-cartes), mis à part
-                mask = mask | resc
-                hide = hide | resc
-                a_ = f.angles[resc] + g0[2]
+            resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : gravé comme un mur (comme l'agent
+            if resc.any():                                      # swarm : fermé, aucune frontière dedans) ; ses points
+                a_ = f.angles[resc] + g0[2]                     # vus : rescue_pts
                 q = g0[:2] + np.asarray(f.lidar)[resc, None] * np.stack((np.cos(a_), np.sin(a_)), 1)
                 self.rescue_pts.update(map(tuple, (np.round(q / 6.0) * 6.0).tolist()))
         pts = scan_points(f.lidar, f.angles, hide, p) if f.lidar is not None else None
@@ -402,7 +400,6 @@ class Slam(MapEvents, SlamComm):
         self._watch_openings(out.L, t_now)                                         # portes ouvertes
         dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
         dirty += self._hide_bodies(out.L)                                          # blessés et drones suivis
-        dirty += self._hide_rescue(out.L)                                          # centre de secours : sans mur
         own = [d for d in dirty if d is not None]
         rem = [d for d in rdirty if d is not None]
         if not self._dirty:

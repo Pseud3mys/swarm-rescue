@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
     ap.add_argument("--every", type=int, default=200)
+    ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel de la carte (s) ; 0 : celle de la carte")
     ap.add_argument("--video", help="vidéo du simulateur (.mp4, lisible à la fin seulement) ; nom seul : debug_export/slam/")
     ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
                     "Se remplit pendant la partie et se lit en route (MP4 fragmenté, une tranche tous les 30 images)")
@@ -144,6 +145,8 @@ def main():
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
     the_map._max_timestep_limit = a.steps
+    if a.walltime:
+        the_map._max_walltime_limit = a.walltime
     if a.n:
         for d in list(the_map.drones)[a.n:]:
             the_map.playground.remove(d, definitive=True)
@@ -177,6 +180,11 @@ def main():
     dead = sum(d.is_dead for d in the_map.drones)
     rescued = int(getattr(gui, "rescued_number", 0))
     total = len(the_map._wounded_persons) + rescued
+    jn = [getattr(getattr(d._brain, "nav", None), "jam_n", None) for d in the_map.drones if d._brain is not None]
+    jn = [j for j in jn if j]
+    if jn:
+        print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
+              f"{sum(j['F'] for j in jn)}", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
           f"{a.brain or 'défaut'} : {R['t']} pas en {time.time() - t0:.0f} s, sauvés {rescued}/{total}, vie perdue "
           f"{hp0 - hp}, morts {dead}")

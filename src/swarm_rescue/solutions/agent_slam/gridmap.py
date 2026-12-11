@@ -101,7 +101,8 @@ class Grid:
 
 
 def mask_rescue(ranges, angles, sem):
-    """Rayons lidar qui tombent sur le centre de secours (solide, mais pas un mur : hors carte des murs).
+    """Rayons lidar qui tombent sur le centre de secours : ils restent des murs dans la carte (comme l'agent swarm) ;
+    leurs points (Slam.rescue_pts) servent aux postes (handling_wall.py).
     Un rayon sémantique couvre ~10° (35 rayons sur 360°) : on masque ±5,5° autour, à sa distance (±12 px)."""
     r = np.asarray(ranges, float)
     a = np.asarray(angles, float)

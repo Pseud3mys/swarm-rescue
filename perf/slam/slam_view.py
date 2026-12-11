@@ -107,6 +107,8 @@ class SlamDebugView(SwarmDebugView):
     @staticmethod
     def _state(d) -> str:
         b = d._brain
+        if b.hand.state in ("tenu", "porte", "depose", "pose"):    # blessé en main : la mission du corps (porte / pose)
+            return b.kind
         return getattr(b.brain, "state", None) or b.kind
 
     def _role(self, d):
@@ -205,14 +207,16 @@ class SlamDebugView(SwarmDebugView):
             if img is None:
                 return None
             walls = (img[..., 0] if img.ndim == 3 else img) < 128
+            resc = np.zeros(walls.shape, bool)
             rc = getattr(self.the_map, "_rescue_center", None)           # le centre est plein dans l'image : pas un mur
             if rc is not None:
                 try:
                     bbs = [sh.cache_bb() for sh in rc._pm_shapes]
                     h_, w_ = walls.shape
                     walls = walls.copy()
-                    walls[max(int(h_ / 2 - max(b.top for b in bbs)) - 3, 0):int(h_ / 2 - min(b.bottom for b in bbs)) + 3,
-                          max(int(w_ / 2 + min(b.left for b in bbs)) - 3, 0):int(w_ / 2 + max(b.right for b in bbs)) + 3] = False
+                    resc[max(int(h_ / 2 - max(b.top for b in bbs)) - 3, 0):int(h_ / 2 - min(b.bottom for b in bbs)) + 3,
+                         max(int(w_ / 2 + min(b.left for b in bbs)) - 3, 0):int(w_ / 2 + max(b.right for b in bbs)) + 3] = True
+                    walls[resc] = False
                 except Exception:
                     pass
             W, H = G.L.shape
@@ -222,6 +226,8 @@ class SlamDebugView(SwarmDebugView):
             ok = (col >= 0) & (col < walls.shape[1]) & (row >= 0) & (row < walls.shape[0])
             self._truth = np.zeros((W, H), bool)
             self._truth[ok] = walls[row[ok], col[ok]]
+            self._resc_cells = np.zeros((W, H), bool)                    # cases du vrai centre (vue seulement)
+            self._resc_cells[ok] = resc[row[ok], col[ok]]
         return self._truth
 
     # ------------------------------------------------------------------ dessin
@@ -244,6 +250,11 @@ class SlamDebugView(SwarmDebugView):
                 big.img.setLookupTable(lut)
                 big.img.setLevels((0, 2 * VIEW_CLIP + 1))
                 self._lut_one = True
+            self._truth_walls(G0)
+            rc = getattr(self, "_resc_cells", None)            # centre de secours : mur dans la carte des drones (comme
+            if rc is not None and rc.shape == best.shape:      # l'agent swarm), pas affiché ici
+                best = np.where(rc, np.minimum(best, -VIEW_CLIP), best)
+                known = np.where(rc, 2, known)
             idx = _index(best, lo_occ)
             idx[(known == 1) & (best < 0)] = 2 * VIEW_CLIP + 1
             big.img.setImage(idx, autoLevels=False)

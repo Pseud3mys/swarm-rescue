@@ -65,6 +65,7 @@ class Hand(WallDrop):
         self.toward = None              # où le blessé sera porté (choix du côté de saisie)
         self._side_u = None
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
+        self.target_rel = None          # blessé visé (approche), dans MON repère (x devant, y à gauche), mesuré (Body)
 
     # ------------------------------------------------------------------ ordres du cerveau
     def take(self, track, toward=None) -> None:

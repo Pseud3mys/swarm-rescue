@@ -31,9 +31,11 @@ from .world import World
 from .zones import KILL_R, Zones
 
 SEM_EVERY = 40
-RESCUE_SOLID = os.environ.get("RESCUE_SOLID", "0") == "1"     # surface du centre de secours = obstacle de route
 # (essai : le drone ne sortait plus de la zone de départ, plus de frontières ; coupé, à revoir)
 
+CUT_N = 5               # pas de suite voie fermée avant d'abandonner l'approche tout droit
+APPROACH_T = 200        # pas d'approche tout droit au plus (Hand en a 900 : trop pour un blessé à 150 px de route)
+LINE_DRONE = 26.0       # px : un drone à moins de ça du segment moi -> blessé le coupe (deux demi-largeurs)
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
 
@@ -44,6 +46,7 @@ class Body:
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "ancien")
         self.p, self.slam = self.nav.p, self.nav.slam
         self.hand = Hand(self.nav, side, turn)
+        self._cut = 0                     # pas de suite où la voie vers mon blessé est fermée (approche)
         self.brain = brain
         self.t_limit = t_limit
         self.home = None
@@ -107,6 +110,20 @@ class Body:
             self.comm_ms.append(1e3 * (time.perf_counter() - t0))
         return self._pose
 
+    def _sense_wounded(self, f, pos) -> None:
+        """Approche : où est le blessé que je vise par rapport à moi (repère du drone : x devant, y à gauche), à chaque
+        pas, depuis sa piste (fusion sémantique + lidar, tracks.py). Canal à part des pistes : « mon blessé est là »,
+        pas « un blessé à prendre ici ». Une fois tenu, mes capteurs ne le voient plus (invisible_when_grasped) : rien.
+        -> self.hand.target_rel (np.array 2 ou None). Tuyau seulement : rien ne s'en sert encore pour conduire."""
+        h = self.hand
+        if f.carrying or h.track is None:
+            h.target_rel = None
+            return
+        th = self.nav.pose.theta
+        c, s_ = math.cos(th), math.sin(th)
+        d = np.asarray(h.track.at(f.t), float) - pos
+        h.target_rel = np.array((c * d[0] + s_ * d[1], -s_ * d[0] + c * d[1]))
+
     # ------------------------------------------------------------------ radio (net.py)
     def _radio_in(self, t, received) -> None:
         net = self.net
@@ -163,7 +180,9 @@ class Body:
         self._watch_zones(f, pos)
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
+        self._sense_wounded(f, pos)
         h = self.hand
+        h._t = f.t                                         # heure de Hand à jour : take() (ordre du cerveau) part d'ici
         if f.carrying and h.state not in BUSY:             # blessé en main sans saisie de Hand (départ, reprise)
             h.track, h.state = None, "tenu"
         if h.state == "tenu":
@@ -180,6 +199,18 @@ class Body:
         if h.state in ("porte", "depose") and self.rescue is not None and h.mode == "secours" \
                 and np.linalg.norm(h.target - self.rescue) > 30.0:
             h.target = self.rescue.copy()                  # centre vu en route : on le vise
+        if h.state == "approche":                          # approche tout droit : abandonnée si la voie se ferme
+            self._cut = self._cut + 1 if not self.line_clear(h.track.at(f.t), f.t) else 0
+            if self._cut >= CUT_N:                         # quelque chose entre lui et moi : on revient à la route
+                self.events.append((f.t, "approche coupée", np.round(pos).astype(int).tolist()))
+                h.track, h.state, self._cut = None, "idle", 0
+                self.nav.clear_goal()
+            elif f.t - h.t0 > APPROACH_T:                  # trop long : échec (blessé mis de côté un temps)
+                self.events.append((f.t, "échec", "approche trop longue"))
+                h.track.held = False
+                self.blacklist.append((h.track.pos.copy(), f.t + 300))
+                h.track, h.state, self._cut = None, "idle", 0
+                self.nav.clear_goal()
         if h.state in BUSY:
             out = h.step(f)
             if h.state == "fini" and h.track is not None and h.mode == "pose":
@@ -217,8 +248,7 @@ class Body:
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
         self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs if conf]
                                    + [(x, y, KILL_R) for x, y in self.world.wrecks()]
-                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.live_suspects.values()]
-                                   + ([(x, y, 5.0) for x, y in self.slam.rescue_pts] if RESCUE_SOLID else []))
+                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.live_suspects.values()])
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         if self.rescue is None and self.world.rescue_rx:              # vu par un autre (mémoire partagée)
@@ -247,6 +277,29 @@ class Body:
         if self.rescue is not None:
             sh.append(self.rescue)
         return self.nav.frontier_pieces(sh)
+
+    def line_clear(self, target, t) -> bool:
+        """Rien entre moi et `target` : ni mur connu (grille de route) ni drone suivi (lidar + sémantique) sur le
+        segment. Sert à ne lancer l'approche finale d'un blessé (Hand, tout droit) que la voie libre."""
+        pos, q = self.nav.pos, np.asarray(target, float)
+        d = q - pos
+        L = float(np.linalg.norm(d))
+        if L < 1e-6:
+            return True
+        u = d / L
+        pl = self.nav.planner
+        for s_ in np.arange(0.0, max(L - 15.0, 0.0), 3.0):              # le blessé lui-même n'est pas un mur
+            ix, iy = pl.cell(pos + u * s_)
+            if 0 <= ix < pl.occ.shape[0] and 0 <= iy < pl.occ.shape[1] and pl._mocc[ix, iy]:
+                return False
+        for tr in self.slam.tracker.tracks:
+            if tr.kind != DRONE or tr.lost or t - tr.t > 3:
+                continue
+            e = np.asarray(tr.at(t), float) - pos
+            a = float(e @ u)
+            if 0.0 < a < L and abs(float(e[0] * u[1] - e[1] * u[0])) < LINE_DRONE:
+                return False
+        return True
 
     def banned(self, q, t) -> bool:
         return any(u > t and np.linalg.norm(q - b) < 40.0 for b, u in self.blacklist)

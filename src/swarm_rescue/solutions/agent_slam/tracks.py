@@ -105,6 +105,7 @@ class Tracker:
     def __init__(self):
         self.tracks: list = []
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
+        self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py)
         self._next_id = 0
 
     def _new(self, kind, z, t) -> "Track":
@@ -156,6 +157,7 @@ class Tracker:
 
         # ---- détections reconnues
         used, drop = set(), []
+        self.carried_now = []
         for k, d, ang, grasped in (sem if sem is not None else ()):
             if k not in (WOUNDED, DRONE) or d <= 0:
                 continue
@@ -167,6 +169,7 @@ class Tracker:
                 z = pos + v + 8.0 * v / max(np.linalg.norm(v), 1e-6)
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
                 if k == WOUNDED and not (carrying and d < MINE_R):
+                    self.carried_now.append(z.copy())
                     near_q = [(np.linalg.norm(q.pos - z), i) for i, q in enumerate(self.tracks) if q.kind == WOUNDED
                               and i not in used and not getattr(q, "held", False)]
                     best = min(near_q, default=(1e9, -1))

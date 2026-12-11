@@ -19,7 +19,8 @@ from . import curve
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn
 from .motion import ACC, ACC_CARRY, DRAG, follow, safety
-from .avoid import give_way, keep_gap
+from .avoid import (FACE_MEM, FACE_MOVED, FACE_WAIT, JAM_BACK, JAM_COOL, JAM_HOLD, JAM_N, JAM_R, JAM_WAIT, STUCK_D,
+                    YIELD_T, YIELD_V, back_off, give_way, keep_gap, must_yield, room_behind)
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
 from .slam import Frame, Slam
@@ -54,7 +55,16 @@ class Navigator:
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.mode = "libre"
         self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
-        self.gap = True                   # bouchons : ne pas coller, ne pas pousser (avoid.keep_gap), contrôleur « ancien »
+        self.gap = True                   # bouchons : ne pas coller, céder, défaire un tas (avoid.py B E F), « ancien »
+        self._face = 0                    # pas bloqué de face (E)
+        self._yield = None                # (fin, direction) : je recule pour céder le passage (E)
+        self._stuck = 0                   # pas de suite où je veux avancer (E, F)
+        self._trail = []                  # mes positions, quand je veux avancer (JAM_WAIT derniers pas)
+        self._heads = []                  # (pas, position) des drones vus venir vers moi (E)
+        self.jam_n = {"E": 0, "F": 0}     # déclenchements (mesure)
+        self._jam = None                  # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
+        self._jam_cool = -10 ** 9         # pas avant lequel pas de nouveau recul (F)
+        self.jam_f = os.environ.get("SLAM_JAM_F", "1") != "0"      # règle F (SLAM_JAM_F=0 : coupée)
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
@@ -230,6 +240,53 @@ class Navigator:
             return float(c[ix, iy])
         return 1e3
 
+    def _traffic(self, f, want, others, vel):
+        """Bouchons (avoid.py) : B (keep_gap), E (face à face bloqué : l'un recule), F (tas : il se défait par les
+        bords). Bloqué = je veux avancer et j'ai fait moins de STUCK_D px en JAM_WAIT pas."""
+        sp = float(np.linalg.norm(want))
+        u = want / sp if sp > 0.3 else None
+        out, who, head = keep_gap(self.pos, want, others, self.room)
+        if head:
+            self._heads.append((f.t, who.copy()))
+        self._heads = [(t, q) for t, q in self._heads if f.t - t <= FACE_MEM]
+        face = who is not None and any(np.linalg.norm(q - who) < FACE_MOVED for _, q in self._heads)
+        if self._yield is not None:                                     # E en cours
+            if f.t < self._yield[0] and who is not None:
+                return self._yield[1] * YIELD_V
+            self._yield = None
+        if self._jam is not None:                                       # F en cours : recul, puis attente
+            if f.t < self._jam[0]:
+                return self._jam[2] * YIELD_V
+            if f.t < self._jam[1]:
+                return np.zeros(2)
+            self._jam = None
+        if u is None:
+            self._stuck, self._trail = 0, []
+            return out
+        self._stuck += 1
+        self._trail = (self._trail + [self.pos.copy()])[-JAM_WAIT:]
+        stuck = self._stuck >= JAM_WAIT and np.linalg.norm(self._trail[-1] - self._trail[0]) < STUCK_D
+        self._face = self._face + 1 if face and stuck else 0
+        if face and self._face > FACE_WAIT:                             # E
+            carried = self.slam.tracker.carried_now
+            him = any(np.linalg.norm(c - who) < 40.0 for c in carried)
+            if must_yield(self.pos, u, who, self.room, bool(f.carrying), him):
+                self._yield, self._face = (f.t + YIELD_T, back_off(u)), 0
+                self._stuck, self._trail = 0, []
+                self.jam_n["E"] += 1
+                return self._yield[1] * YIELD_V
+        if self.jam_f and not face and stuck and f.t >= self._jam_cool:  # F
+            near = sum(np.linalg.norm(np.asarray(q, float) - self.pos) < JAM_R           # proches ET arrêtés :
+                       and np.linalg.norm(np.asarray(v, float)) < 0.3 for q, v in others)  # s'ils bougent, pas un tas
+            if near >= JAM_N and room_behind(self.pos, u, others, self.room):
+                t_back = f.t + int(JAM_BACK / YIELD_V)
+                self._jam = (t_back, t_back + JAM_HOLD, -u)
+                self._jam_cool = t_back + JAM_HOLD + JAM_COOL
+                self._stuck, self._trail = 0, []
+                self.jam_n["F"] += 1
+                return -u * YIELD_V
+        return out
+
     def _command_old(self, f, pose, vel, m, want, ignore, t0):
         c, s = math.cos(pose.theta), math.sin(pose.theta)
         R = np.array(((c, s), (-s, c)))                          # monde -> drone
@@ -242,7 +299,7 @@ class Navigator:
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
             if others and self.gap:
-                want = keep_gap(self.pos, want, others, self.room)
+                want = self._traffic(f, want, others, vel)
             if others and self.avoid:
                 want = give_way(self.pos, vel, want, others, self.room)
         u = R @ ((want - DRAG * vel) / (ACC_CARRY if f.carrying else ACC))

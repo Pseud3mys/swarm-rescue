@@ -2,7 +2,7 @@
 (brains/solo.py). Le code est dans ces deux fichiers."""
 from __future__ import annotations
 
-from .body import BUSY, RESCUE_SOLID, SEM_EVERY, Body  # noqa: F401
+from .body import BUSY, SEM_EVERY, Body  # noqa: F401
 from .brains.solo import SoloBrain
 from .config import Params
 

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..base import PLAN_PERIOD
+
 LEASE = 300             # pas : une cible annoncée vaut ça
 WLEASE = 450            # pas : une enchère de blessé vaut ça
 NEAR = 50.0             # px : à moins de ça d'une cible annoncée = la même
@@ -35,7 +37,8 @@ REFRESH = 25            # pas entre deux annonces identiques
 QUIET = 60              # pas sans aucune cible annoncée avant de dire l'essaim fini
 REACHED = 35.0          # px : cible atteinte qui reste une frontière : fermée pour tous
 CLOSED_R = 45.0
-TAKE_R = 150.0          # px de route : en deçà, je saisis le blessé
+W_WAIT = 2              # pas : un blessé nouveau pour moi, j'annonce mon offre et j'attends les autres avant d'y aller
+TAKE_R = 150.0          # px de route : en deçà, et rien entre lui et moi (mur, drone), je saisis le blessé
 HOME_MARGIN = 1.5       # fin de partie : temps de retour estimé x ça + HOME_ADD pas
 HOME_ADD = 150
 
@@ -49,6 +52,7 @@ class EssaimBrain:
         self.closed: list = []
         self.target = None              # frontière visée
         self.wtarget = None             # blessé visé (position)
+        self._wpend = None              # (position, pas) : blessé annoncé, j'attends les offres des autres (W_WAIT)
         self._pub = {"c": (None, -10 ** 9), "w": (None, -10 ** 9)}
         self._last_active = 0
         self._cost = 0.0
@@ -152,18 +156,27 @@ class EssaimBrain:
             if best is None or cost < best[0]:
                 best = (cost, w)
         if best is None:
-            self.wtarget = None
+            self.wtarget, self._wpend = None, None
             self._announce(body, "w", t, None, 0.0)
             return False
         cost, w = best
-        self.wtarget, self._wcost = w.pos.copy(), cost
         self._announce(body, "w", t, w.pos, cost)
+        if not (holding and np.hypot(*(self.wtarget - w.pos)) < WNEAR):     # nouveau pour moi : attente des offres
+            p = self._wpend
+            if p is None or np.hypot(*(p[0] - w.pos)) >= WNEAR:
+                self._wpend = (w.pos.copy(), t)
+                body.nav._last_plan = t - PLAN_PERIOD + W_WAIT             # je redécide dans W_WAIT pas
+                return False                                                # (je continue ce que je faisais)
+            if t - p[1] < W_WAIT:
+                return False
+        self._wpend = None
+        self.wtarget, self._wcost = w.pos.copy(), cost
         self.target = None
-        if w.mine is not None and cost < TAKE_R:
+        if w.mine is not None and cost < TAKE_R and body.line_clear(w.pos, t):   # approche tout droit : voie libre
             body.hand.take(w.mine, toward=body.rescue if body.rescue is not None else body.home)
             body.kind = "wounded"
             body.events.append((t, "vise", np.round(w.pos).astype(int).tolist()))
-            self.state = "rescue"
+            self.state = "wounded"                           # approche et saisie (Hand) ; « porte » une fois tenu
             return True
         if body.set_mission("wounded", w.pos):
             self.state = "wounded"

@@ -6,8 +6,6 @@ import math
 import cv2
 import numpy as np
 
-RESCUE_PAD = 8.0                       # px : marge autour de l'enveloppe des points du centre
-
 
 class MapEvents:
     def _watch_openings(self, L, t: int) -> None:
@@ -134,31 +132,3 @@ class MapEvents:
         boxes = [b for b in getattr(self, "_body_boxes", []) + now]
         self._body_boxes = now
         return boxes
-
-    def _hide_rescue(self, L) -> list:
-        """Efface de la carte rendue les cases noires sur le centre de secours : enveloppe convexe des points de sa
-        surface vus au lidar (rescue_pts, sans les points isolés), élargie de quelques px. Le centre est plein : aucun mur
-        dessous. Les rayons non couverts par le sémantique et les sous-cartes reçues y laissaient des murs."""
-        pts = getattr(self, "rescue_pts", None)
-        if not pts:
-            return []
-        if getattr(self, "_resc_n", -1) != len(pts):
-            P = np.array(list(pts), np.float32)
-            d2 = ((P[:, None, :] - P[None, :, :]) ** 2).sum(-1)
-            P = P[(d2 < 15.0 ** 2).sum(1) >= 4]                     # points isolés (blessé près du centre...) : écartés
-            self._resc_n = len(pts)
-            self._resc_poly = cv2.convexHull(P) if len(P) >= 3 else None
-        if self._resc_poly is None:
-            return []
-        p, o, r = self.p, self.grid.origin, self.p.res
-        W, H = L.shape
-        q = np.round((self._resc_poly[:, 0, :] - o) / r).astype(np.int32)           # (ix, iy)
-        mask = np.zeros((H, W), np.uint8)                                       # cv2 : (ligne = iy, colonne = ix)
-        cv2.fillPoly(mask, [q], 1)
-        k = int(round(RESCUE_PAD / r))
-        mask = cv2.dilate(mask, np.ones((2 * k + 1, 2 * k + 1), np.uint8)).T.astype(bool)
-        L[mask & (L > 0)] = 0.0
-        ix, iy = np.nonzero(mask)
-        if not len(ix):
-            return []
-        return [(int(ix.min()), int(ix.max()) + 1, int(iy.min()), int(iy.max()) + 1)]
