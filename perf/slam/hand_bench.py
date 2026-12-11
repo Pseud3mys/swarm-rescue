@@ -50,7 +50,7 @@ def main():
                 self._brain.hand.pick = a.pick
             t0 = time.perf_counter()
             cmd = super().control()
-            R["ms"].append(1e3 * (time.perf_counter() - t0))
+            R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control
             R["n"] += 1
             R["hp"].append(self.drone_health)
             held = self.grasped_wounded_persons()

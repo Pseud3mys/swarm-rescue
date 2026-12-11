@@ -44,7 +44,7 @@ def main():
                 self._brain.nav.avoid = a.avoid
             t0 = time.perf_counter()
             cmd = super().control()
-            R["ms"].append(1e3 * (time.perf_counter() - t0))
+            R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control
             if self is the_map.drones[0]:
                 check()
             return cmd

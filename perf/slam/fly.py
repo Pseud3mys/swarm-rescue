@@ -44,7 +44,7 @@ def main():
         def control(self):
             t0 = time.perf_counter()
             cmd = super().control()
-            R["ms"].append(1e3 * (time.perf_counter() - t0))
+            R["ms"].append(self.ms[-1] if hasattr(self, "_ms_sense") else 1e3 * (time.perf_counter() - t0))   # agent_slam : SLAM + control
             true = np.array(self.true_position(), float)
             R["pos"].append(true)
             R["health"].append(float(self.drone_health))
