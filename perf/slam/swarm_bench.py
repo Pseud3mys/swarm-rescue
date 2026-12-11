@@ -1,0 +1,175 @@
+"""Banc de l'essaim agent_slam (PLAN_CERVEAU.md, étape 8) : une partie sans fenêtre, N drones, un cerveau.
+
+    python perf/slam/swarm_bench.py --map MapMedium02 --n 4 --steps 800
+    python perf/slam/swarm_bench.py --map MapGrande01 --n 10 --steps 2000 --zones NO_COM_ZONE KILL_ZONE --brain essaim
+
+Tous les --every pas, une ligne :
+  - exploration (score du simulateur) ;
+  - carte : ce que chaque drone connaît rapporté à ce que l'essaim connaît (union), moyenne et pire ; murs faux
+    (cases mur à plus de 6 px d'un vrai mur), médiane et pire ;
+  - radio : octets par paquet (moyenne, max), données reçues ; calcul : ms/pas par drone (agent, dont radio).
+Fin : sauvés, vie perdue, morts.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "perf"), os.path.dirname(os.path.abspath(__file__))]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--map", default="MapMedium02")
+    ap.add_argument("--n", type=int, default=0, help="drones gardés (0 : tous)")
+    ap.add_argument("--steps", type=int, default=800)
+    ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
+    ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
+    ap.add_argument("--every", type=int, default=200)
+    ap.add_argument("--video", help="vidéo du simulateur (.mp4, lisible à la fin seulement) ; nom seul : debug_export/slam/")
+    ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
+                    "Se remplit pendant la partie et se lit en route (MP4 fragmenté, une tranche tous les 30 images)")
+    ap.add_argument("--dv-every", type=int, default=2, help="une image de debug tous les N pas")
+    a = ap.parse_args()
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    os.environ["SWARM_DEBUG"] = "0"
+    os.environ["SWARM_RESCUE_ALLOW_TRUE_STATE"] = "1"
+    if a.brain:
+        os.environ["SLAM_BRAIN"] = a.brain
+    os.chdir(ROOT)
+
+    def out(path):                                       # nom seul : rangé avec les autres vidéos
+        if not path:
+            return None
+        if not os.path.dirname(path):
+            path = os.path.join(ROOT, "debug_export", "slam", path)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        return os.path.abspath(path)
+    import numpy as np
+    from bench import find_map
+    from replay import grid_metrics
+    from swarm_rescue.simulation.elements.sensor_disablers import ZoneType
+    from swarm_rescue.simulation.gui_map.gui_sr import GuiSR
+    from swarm_rescue.solutions.agent_slam.drone import SlamDrone
+    import pyglet
+    pyglet.options.dpi_scaling = "real"
+
+    R = dict(t=0, truth=None, rows=[])
+
+    class Probe(SlamDrone):
+        def control(self):
+            cmd = super().control()
+            if self is live()[0]:
+                R["t"] += 1
+                if R["t"] % a.every == 0:
+                    checkpoint()
+            return cmd
+
+    def live():
+        return [d for d in the_map.drones if not d.is_dead and d._brain is not None]
+
+    def checkpoint():
+        ds = live()
+        if R["truth"] is None:
+            img = the_map.explored_map._map_playground
+            if img is None:
+                return
+            img = img[..., 0] if img.ndim == 3 else img
+            R["truth"] = dict(walls=(img < 128), map=a.map, size=np.array(the_map._size_area))
+        G = [d._brain.slam.render_map() for d in ds]
+        K = [np.abs(g.L) > 0.5 for g in G]
+        U = np.logical_or.reduce(K)
+        share = [k.sum() / max(U.sum(), 1) for k in K]
+        p = ds[0]._brain.p
+        fausses = [grid_metrics(R["truth"], g, p)["fausses"] for g in G]
+        st = [d._brain.net.stats for d in ds]
+        byt = sum(s["octets"] for s in st) / max(sum(s["paquets"] for s in st), 1)
+        mx = max(s["max"] for s in st)
+        rec = sum(s["recus"] for s in st)
+        ms = np.mean([np.mean(d.ms[-a.every:]) for d in ds])
+        cms = np.mean([np.mean(d._brain.comm_ms[-a.every:]) if d._brain.comm_ms else 0.0 for d in ds])
+        # paires reliées par la radio (directement ou par relais, d'après qui entend qui) : part des sous-cartes de j
+        # que i a reçues, et à la version du moment ; une paire reliée devrait tout avoir, au délai près
+        idx = {d._brain.me: k for k, d in enumerate(ds)}
+        comp = list(range(len(ds)))
+        def find(x):
+            while comp[x] != x:
+                x = comp[x]
+            return x
+        for k, d in enumerate(ds):
+            for q in d._brain.net.neighbors(R["t"]):
+                if q in idx:
+                    comp[find(k)] = find(idx[q])
+        has, cur, n_sub = [], [], 0
+        for i, di in enumerate(ds):
+            for j, dj in enumerate(ds):
+                if i == j or find(i) != find(j):
+                    continue
+                subs = [sm for sm in dj._brain.slam.submaps.all if sm.finished]        # finies : toujours publiées
+                if not subs:
+                    continue
+                rem = di._brain.slam.remote
+                has.append(np.mean([(dj._brain.me, sm.id) in rem for sm in subs]))
+                n_sub += len(subs)
+        linked = f"reliés : sous-cartes reçues {100 * np.mean(has):3.0f} % (pire {100 * min(has):3.0f} %)" if has else "reliés : aucune paire"
+        expl = the_map.explored_map.score() if hasattr(the_map.explored_map, "score") else float("nan")
+        row = (f"pas {R['t']:5d} | explo {100 * expl:5.1f} % | carte connue / essaim : moy {100 * np.mean(share):3.0f} %"
+               f" pire {100 * min(share):3.0f} % | murs faux méd {100 * np.median(fausses):4.1f} % pire "
+               f"{100 * max(fausses):4.1f} % | {linked} | paquet {byt:5.0f} o max {mx} | reçus {rec} | {ms:5.1f} ms/pas/drone "
+               f"(radio {cms:4.2f})")
+        states = {}
+        for d in ds:
+            k = getattr(d._brain.brain, "state", d._brain.kind)
+            states[k] = states.get(k, 0) + 1
+        row += " | " + " ".join(f"{k} {v}" for k, v in sorted(states.items()))
+        print(row, flush=True)
+        R["rows"].append(row)
+
+    the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
+    the_map._max_timestep_limit = a.steps
+    if a.n:
+        for d in list(the_map.drones)[a.n:]:
+            the_map.playground.remove(d, definitive=True)
+    dv = None
+    if a.debug_video:                                    # après tous les drones de chaque pas (comme record_debug.py)
+        from slam_view import Recorder
+        em = the_map.explored_map
+        explo = {"t": -10 ** 9, "v": 0.0}
+
+        def info():                                      # score du simulateur : ~90 ms, refait tous les 50 pas
+            if R["t"] - explo["t"] >= 50:
+                explo["t"], explo["v"] = R["t"], em.score()
+            return f"explo {100 * explo['v']:.1f} %"
+        dv = Recorder(the_map, out(a.debug_video), a.dv_every, info=info)
+        upd0 = em.update_drones
+
+        def upd(drones):
+            upd0(drones)
+            dv.step(R["t"], list(the_map.drones))
+        em.update_drones = upd
+    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
+                filename_video_capture=out(a.video))
+    the_map.explored_map.reset()
+    hp0 = sum(d.drone_health for d in the_map.drones)
+    t0 = time.time()
+    gui.run()
+    if dv is not None:
+        print(dv.close(R["t"]))
+    hp = sum(d.drone_health for d in the_map.drones)
+    dead = sum(d.is_dead for d in the_map.drones)
+    rescued = int(getattr(gui, "rescued_number", 0))
+    total = len(the_map._wounded_persons) + rescued
+    print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
+          f"{a.brain or 'défaut'} : {R['t']} pas en {time.time() - t0:.0f} s, sauvés {rescued}/{total}, vie perdue "
+          f"{hp0 - hp}, morts {dead}")
+
+
+if __name__ == "__main__":
+    main()

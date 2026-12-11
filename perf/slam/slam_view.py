@@ -1,0 +1,372 @@
+"""Écran de debug de l'essaim agent_slam : la vue de l'agent swarm (solutions/debug_view.py) branchée sur agent_slam.
+
+Même fenêtre et même économie de dessin que pour swarm (SwarmDebugView.update : un seul morceau de dessin par pas, le
+grand panneau une fois sur trois, les petits à tour de rôle, chacun titré du pas de sa mise à jour). Seul ce qui lit
+l'état d'un drone change :
+  - grand panneau « Essaim » : la carte la mieux renseignée case par case (tous drones), en rose les vrais murs que
+    personne n'a encore posés ; routes large (magenta) et fine (gris) ; but (croix) ; pose estimée (anneau, couleur
+    = état du cerveau) reliée à la vraie (trait rouge) ; corps réel ; liens radio tels que les drones les entendent
+    (net.heard) ; blessés suivis (tous drones), vrais blessés (cercles noirs) ; centre de secours ; passages de la
+    carte sémantique (carrés blancs, coupe en pointillés) ; zones : entrées sans radio / GPS (jaune), soupçons
+    (orange), zones mortelles (cercles rouges : confirmée, orange : possible) ;
+  - un panneau par drone : SA carte (la sienne et les sous-cartes reçues), ses routes, son but, ses blessés.
+
+Utilisé par perf/slam/swarm_bench.py --debug-video. Vérité terrain pour l'affichage seulement.
+"""
+from __future__ import annotations
+
+import math
+from collections import Counter
+
+import numpy as np
+
+from swarm_rescue.solutions.debug_view import SwarmDebugView, _Panel
+from swarm_rescue.solutions.swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
+
+# état du cerveau (brain.state, sinon body.kind) -> (lettre, couleur, libellé)
+ROLE = {
+    "explore": ("E", (30, 100, 235), "explore une frontière"),
+    "attente": ("A", (130, 130, 40), "attend à la base (un autre explore)"),
+    "fini": ("F", (120, 120, 120), "essaim fini : rentre"),
+    "home": ("H", (120, 120, 120), "rentre"),
+    "wounded": ("B", (225, 30, 30), "va chercher un blessé"),
+    "rescue": ("P", (245, 140, 0), "porte au centre"),
+    "pose": ("D", (200, 120, 40), "pose un blessé (signe)"),
+    "idle": ("I", (160, 160, 160), "sans mission"),
+}
+DEAD = (60, 60, 60)
+COARSE = (200, 0, 200)
+W_FREE, W_MOBILE, W_HELD, W_POSED = (230, 30, 30), (230, 0, 230), (245, 140, 0), (0, 150, 0)
+RESCUE = (40, 90, 230)
+
+
+def _index(L, lo_occ) -> np.ndarray:
+    """Log-odds agent_slam -> index de la table de couleurs de swarm (0 libre .. VIEW_CLIP inconnu .. 2 VIEW_CLIP mur)."""
+    v = np.where(L > 0, L * (OCC_THR / max(lo_occ, 1e-3)), L * (-FREE_THR / 0.5))
+    return (np.clip(v, -VIEW_CLIP, VIEW_CLIP) + VIEW_CLIP).astype(np.uint8)
+
+
+def _circles(discs, n=24):
+    """Cercles (x, y, r) en un seul tracé (NaN entre deux)."""
+    a = np.linspace(0, 2 * math.pi, n + 1)
+    xs, ys = [], []
+    for x, y, r in discs:
+        xs += list(x + r * np.cos(a)) + [np.nan]
+        ys += list(y + r * np.sin(a)) + [np.nan]
+    return xs, ys
+
+
+class SlamDebugView(SwarmDebugView):
+    def __init__(self, period: int = 1, the_map=None, info=None):
+        super().__init__(period)
+        self.the_map = the_map
+        self.info = info                 # () -> texte ajouté au titre du grand panneau
+        self._G = {}                     # me -> (pas, carte rendue) : une seule fois par pas
+        self._coarse = {}                # me -> (route fine, points de la route large)
+        self._truth = None
+
+    # ------------------------------------------------------------------ construction
+    def _geometry(self, drones):
+        G = drones[0]._brain.slam.render_map()
+        W, H = G.L.shape
+        return (float(G.origin[0]), float(G.origin[1]), W * G.res, H * G.res), (W, H)
+
+    def _legend_html(self, drones) -> str:
+        def dot(rgb, sym="&#9679;"):
+            return f"<span style='color:rgb{tuple(rgb)}'>{sym}</span>"
+        roles = " ".join(f"{dot(c)} <b>{l}</b> {txt}" for l, c, txt in ROLE.values())
+        drone = (f"anneau = pose estimée, carré = vrai corps, trait rouge = erreur ; &#215; but ; "
+                 f"{dot(COARSE, '&#8212;')} route large, {dot((60, 60, 60), '&#8212;')} route fine ; "
+                 f"{dot((0, 170, 0), '&#8212;')} lien radio entendu")
+        hurt = (f"<b>&#9675;</b> vrai blessé ; cru (mémoire partagée) : {dot(W_FREE)} libre, "
+                f"{dot(W_MOBILE, '&#9660;')} mobile, {dot(W_HELD)} porté, {dot(W_POSED, '&#9632;')} posé (signe), "
+                f"{dot((170, 170, 170))} perdu de vue ; {dot(RESCUE, '&#9632;')} centre de secours")
+        carte = ("<span style='background:rgb(240,170,170)'>&nbsp;vrai mur que personne n'a posé&nbsp;</span> ; "
+                 "&#9633; passage (coupe en pointillés) ; "
+                 f"{dot((230, 190, 0))}&#8212; entrée sans radio / GPS ; {dot((255, 120, 0), '&#8212;')} soupçon ; "
+                 "cercle rouge : zone mortelle (orange : possible)")
+        return f"{roles}<br>{drone} &nbsp;|&nbsp; {hurt}<br>{carte}"
+
+    def _build(self, drones) -> None:
+        super()._build(drones)
+        import pyqtgraph as pg
+        from pyqtgraph.Qt import QtCore
+        for pnl in [self._big] + self._panels:
+            big = pnl is self._big
+            pnl.coarse = pg.PlotDataItem([], [], connect="finite", pen=pg.mkPen((*COARSE, 170), width=2 if big else 1))
+            pnl.plot.addItem(pnl.coarse)
+        self._big.kills = self._big.plot.plot([], [], connect="finite", pen=pg.mkPen((220, 0, 0), width=2.5))
+        self._big.maybe = self._big.plot.plot([], [], connect="finite",
+                                              pen=pg.mkPen((255, 140, 0), width=2, style=QtCore.Qt.PenStyle.DashLine))
+
+    def _header(self, drones) -> str:
+        b = drones[0]._brain.brain
+        return f"agent agent_slam, cerveau {getattr(b, 'name', None) or type(b).__name__}"
+
+    # ------------------------------------------------------------------ lecture de l'état d'un drone
+    @staticmethod
+    def _state(d) -> str:
+        b = d._brain
+        return getattr(b.brain, "state", None) or b.kind
+
+    def _role(self, d):
+        if d.removed or d.is_dead:
+            return "X", DEAD
+        l, c, _ = ROLE.get(self._state(d), ("?", (120, 120, 120), ""))
+        return l, c
+
+    def _map(self, d, t):
+        me = d._brain.me
+        got = self._G.get(me)
+        if got is None or got[0] != t:
+            got = (t, d._brain.slam.render_map())
+            self._G[me] = got
+        return got[1]
+
+    def _routes(self, d):
+        """(route fine, route large) ; la large refaite seulement quand la fine change."""
+        nav = d._brain.nav
+        if nav.goal is None or nav.path is None:
+            return None, None
+        me = d._brain.me
+        c = self._coarse.get(me)
+        if c is None or c[0] is not nav.path:
+            found = nav.planner.nearest_reachable(nav.goal, 90.0)
+            cells = None if found is None else np.array(nav.planner.coarse_cells(found[1]))
+            pts = None if cells is None or not len(cells) else nav.planner.center(cells[:, 0], cells[:, 1])
+            c = (nav.path, pts)
+            self._coarse[me] = c
+        return nav.path, c[1]
+
+    @staticmethod
+    def _xy(pts):
+        if pts is None or not len(pts):
+            return [], []
+        return list(pts[:, 0]) + [np.nan], list(pts[:, 1]) + [np.nan]
+
+    def _hurt_spots(self, groups) -> list:
+        """Blessés tels qu'un drone les croit (world.Wounded : mémoire partagée, étape 2). Pour le grand panneau, les
+        croyances de tous sont regroupées à moins de GATE px (tracks.py), la plus récente d'abord."""
+        from swarm_rescue.solutions.agent_slam.tracks import GATE, MOBILE
+        out, kept = [], []
+        for w in sorted(groups, key=lambda w: -w.t):
+            if w.state in ("sauve", "oublie") or any(np.linalg.norm(w.pos - c) < GATE for c in kept):
+                continue
+            kept.append(w.pos)
+            col, sym = {"pose": (W_POSED, "s"), "tenu": (W_HELD, "o"), "pris": (W_HELD, "o"),
+                        "perdu": ((170, 170, 170), "o")}.get(w.state, (W_MOBILE, "t") if w.cat == MOBILE else (W_FREE, "o"))
+            out.append({"pos": np.array(w.pos), "brush": self._brush(col), "symbol": sym})
+        return out
+
+    @staticmethod
+    def _belief(d) -> list:
+        b = d._brain
+        return b.world.wounded(b.slam.tracker.tracks)
+
+    def _truth_walls(self, G):
+        if self._truth is None and self.the_map is not None:
+            img = self.the_map.explored_map._map_playground
+            if img is None:
+                return None
+            walls = (img[..., 0] if img.ndim == 3 else img) < 128
+            W, H = G.L.shape
+            xy = G.cell_center(*np.mgrid[0:W, 0:H])
+            col = (xy[..., 0] + walls.shape[1] / 2).astype(int)
+            row = (walls.shape[0] / 2 - xy[..., 1]).astype(int)
+            ok = (col >= 0) & (col < walls.shape[1]) & (row >= 0) & (row < walls.shape[0])
+            self._truth = np.zeros((W, H), bool)
+            self._truth[ok] = walls[row[ok], col[ok]]
+        return self._truth
+
+    # ------------------------------------------------------------------ dessin
+    def _draw_big(self, drones, t: int) -> None:
+        self._draw_health(drones, t)
+        big = self._big
+        live = [d for d in drones if not (d.removed or d.is_dead) and d._brain.nav.pos is not None]
+        best, lo_occ = None, drones[0]._brain.p.lo_occ
+        G0 = None
+        for d in live:                                     # case par case, la valeur la plus sûre (|log-odds| max)
+            G = self._map(d, t)
+            G0 = G
+            best = G.L.copy() if best is None else np.where(np.abs(G.L) > np.abs(best), G.L, best)
+        if best is not None:
+            big.img.setImage(_index(best, lo_occ), autoLevels=False)
+            truth = self._truth_walls(G0)
+            rgba = np.zeros(big.kill_img.image.shape, np.uint8)
+            if truth is not None and truth.shape == best.shape:
+                rgba[truth & ~(best > lo_occ)] = (235, 120, 120, 110)
+            big.kill_img.setImage(rgba, autoLevels=False)
+        by_id = {d._brain.me: d for d in live}
+        rx, ry, cx, cy, est, pens, err, tgts, tracks, links = [], [], [], [], [], [], [], [], [], []
+        gates, sus, kills, maybe = set(), {}, {}, {}
+        rescue = None
+        for d, lab in zip(drones, big.labels):
+            b = d._brain
+            if d not in live:
+                lab.setText("")
+                continue
+            letter, col = self._role(d)
+            p = b.nav.pos
+            est.append(p)
+            pens.append(self._pen(col))
+            err += [p, d.true_position()]
+            txt = f"{b.me}{letter}"
+            if getattr(lab, "_txt", None) != txt:
+                lab.setText(txt, color=col)
+                lab._txt = txt
+            lab.setPos(float(p[0]) + 7, float(p[1]) + 7)
+            fine, coarse = self._routes(d)
+            x, y = self._xy(fine)
+            rx += x
+            ry += y
+            x, y = self._xy(coarse)
+            cx += x
+            cy += y
+            if b.nav.goal is not None:
+                tgts.append({"pos": b.nav.goal, "pen": self._pen(col), "brush": None})
+            tracks += self._belief(d)
+            for o in b.net.heard:                           # lien entendu : de l'émetteur vers moi
+                if o in by_id and o < b.me:
+                    links += [by_id[o].true_position(), d.true_position()]
+            z = b.zones
+            for kind in ("radio", "gps"):
+                gates |= {tuple(np.round(g, 1)) for g in z.gates[kind]}
+            sus.update(z.suspects)
+            for x_, y_, r_, conf in z.discs:
+                (kills if conf else maybe)[(round(x_ / 20), round(y_ / 20))] = (x_, y_, r_)
+            if b.rescue is not None:
+                rescue = b.rescue
+        big.routes.setData(rx, ry)
+        big.coarse.setData(cx, cy)
+        big.est.setData(pos=est, pen=pens) if est else big.est.setData([])
+        seg = np.array(err).reshape(-1, 2)
+        big.errors.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.errors.setData([], [])
+        seg = np.array(links).reshape(-1, 2)
+        big.links.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.links.setData([], [])
+        big.targets.setData(tgts)
+        spots = self._hurt_spots(tracks)
+        if rescue is not None:
+            spots.append({"pos": rescue, "brush": self._brush(RESCUE), "symbol": "s"})
+        big.objects.setData(spots)
+        big.true_wounded.setData(pos=self._true_wounded(drones))
+        gx, gy = [], []
+        for g in gates:
+            gx += [g[0], g[0] + 40 * g[2]]
+            gy += [g[1], g[1] + 40 * g[3]]
+        big.gates.setData(gx, gy)
+        big.gate_pts.setData([g[0] for g in gates], [g[1] for g in gates])
+        sx, sy = [], []
+        for s in sus.values():
+            sx += [s[0], s[0] + 50 * s[2]]
+            sy += [s[1], s[1] + 50 * s[3]]
+        big.suspects.setData(sx, sy)
+        big.kills.setData(*_circles(kills.values()))
+        big.maybe.setData(*_circles(maybe.values()))
+        sem = max((d._brain.sem for d in live), key=lambda s: len(s.passages), default=None)
+        pas = sem.passages if sem is not None else []
+        big.doors.setData(pos=[q.pos for q in pas]) if pas else big.doors.setData([])
+        seg = np.array([e for q in pas for e in q.ends]).reshape(-1, 2)
+        big.tree.setData(seg[:, 0], seg[:, 1]) if len(seg) else big.tree.setData([], [])
+        dead = [d.true_position() for d in drones if d.is_dead or d.removed]
+        big.dead.setData([q[0] for q in dead], [q[1] for q in dead])
+        alive = [d for d in drones if not (d.removed or d.is_dead)]
+        big.truth.setData(pos=np.array([d.true_position() for d in alive]).reshape(-1, 2))
+        bx, by = [], []
+        for d in alive:
+            c, th = np.asarray(d.true_position(), float), float(d.true_angle())
+            R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
+            q = c + (R @ (12.0 * np.array([[1, 1], [-1, 1], [-1, -1], [1, -1]]).T)).T
+            for i in range(4):
+                bx += [q[i, 0], q[(i + 1) % 4, 0]]
+                by += [q[i, 1], q[(i + 1) % 4, 1]]
+        big.bodies.setData(bx, by)
+        errs = [float(np.linalg.norm(d._brain.nav.pos - d.true_position())) for d in live]
+        roles = Counter(self._role(d)[0] for d in drones)
+        carriers = sum(1 for d in alive if d.grasped_wounded_persons())
+        extra = self.info() if self.info is not None else ""
+        big.plot.setTitle(f"<b>{self._header(drones)}</b> | pas {t} | vivants {len(alive)}/{len(drones)} | porteurs {carriers} | "
+                          f"err pose moy {np.mean(errs) if errs else 0:.1f}px max {max(errs, default=0):.1f}px | "
+                          + " ".join(f"{k}:{v}" for k, v in sorted(roles.items())) + (f" | {extra}" if extra else ""),
+                          size="10pt")
+
+    def _draw_drone(self, panel: _Panel, d, t: int = -1) -> None:
+        b = d._brain
+        letter, col = self._role(d)
+        if b.nav.pos is None:
+            return
+        G = self._map(d, t)
+        panel.img.setImage(_index(G.L, b.p.lo_occ), autoLevels=False)
+        panel.est.setData(pos=[b.nav.pos], pen=[self._pen(col)])
+        panel.truth.setData(pos=[d.true_position()] if not (d.removed or d.is_dead) else [])
+        fine, coarse = self._routes(d)
+        panel.routes.setData(*self._xy(fine))
+        panel.coarse.setData(*self._xy(coarse))
+        panel.targets.setData([{"pos": b.nav.goal, "pen": self._pen(col)}] if b.nav.goal is not None else [])
+        spots = self._hurt_spots(self._belief(d))
+        if b.rescue is not None:
+            spots.append({"pos": b.rescue, "brush": self._brush(RESCUE), "symbol": "s"})
+        panel.objects.setData(spots)
+        known = float(np.mean(np.abs(G.L) > 0.5))
+        e = float(np.linalg.norm(b.nav.pos - d.true_position())) if not d.removed else float("nan")
+        name = "MORT" if (d.removed or d.is_dead) else self._state(d)
+        hand = b.hand.state if b.hand.state not in ("libre", "fini", None) else ""
+        nb = len(b.net.heard)
+        ms = d.ms[-1] if getattr(d, "ms", None) else 0.0
+        panel.plot.setTitle(f"<span style='color:rgb{col}'>D{b.me} {letter}</span> {name}{' ' + hand if hand else ''} | "
+                            f"carte {100 * known:.0f}% | err {e:.0f}px | pv {d.drone_health} | radio {nb} | "
+                            f"{ms:.0f} ms | pas {t}", size="8pt")
+
+
+def grab(win):
+    """Image BGR de la fenêtre Qt (rendu hors écran), comme perf/record_debug.py."""
+    import cv2
+    from PySide6.QtGui import QImage
+    img = win.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
+    w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+    arr = np.frombuffer(img.constBits(), np.uint8, count=h * bpl).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3)
+    return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+
+
+class Recorder:
+    """Vidéo de l'écran de debug : la vue avance d'un morceau de dessin à chaque pas (SwarmDebugView.update), une image
+    est prise tous les `every` pas. MP4 fragmenté (perf/video.py) : lisible pendant l'écriture."""
+
+    def __init__(self, the_map, path, every=2, size=(1600, 1000), info=None):
+        import os
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+        self.the_map, self.stem, self.every, self.size = the_map, os.path.splitext(path)[0], every, size
+        self.view = SlamDebugView(1, the_map, info)
+        self.vw = None
+        self.frames = 0
+        self.ms = 0.0
+
+    def step(self, t, drones) -> None:
+        import time
+        from video import even, open_video
+        ds = [d for d in drones if getattr(d, "_brain", None) is not None and getattr(d._brain, "sense", None)]
+        if not ds or all(d._brain.nav.pos is None for d in ds):
+            return
+        t0 = time.perf_counter()
+        v = self.view
+        first = v._win is None
+        v.update(ds, t)
+        if first:
+            v._win.setFixedSize(*self.size)
+        if t % self.every == 0:
+            fr = even(grab(v._win))
+            if self.vw is None:
+                self.vw = open_video(self.stem, (fr.shape[1], fr.shape[0]))
+                print(f"vidéo de debug : {self.stem}.mp4 (se remplit pendant la partie, lisible en route)", flush=True)
+                self.shape = fr.shape
+            if fr.shape != self.shape:
+                import cv2
+                fr = cv2.resize(fr, (self.shape[1], self.shape[0]))
+            self.vw.write(np.ascontiguousarray(fr))
+            self.frames += 1
+        self.ms += 1e3 * (time.perf_counter() - t0)
+
+    def close(self, steps) -> str:
+        if self.vw is not None:
+            self.vw.release()
+        return f"vidéo de debug : {self.frames} images, {self.ms / max(steps, 1):.0f} ms/pas de dessin"

@@ -226,9 +226,8 @@ class SwarmDebugView:
         self._win.setStyleSheet("background: white;")
         grid = QGridLayout(self._win)
         grid.setSpacing(2)
-        m = drones[0]._brain.world.map
-        rect = QRectF(-m.half[0], -m.half[1], m.W * m.res, m.H * m.res)
-        shape, lut = (m.W, m.H), _lut()
+        (x0, y0, w0, h0), shape = self._geometry(drones)
+        rect, lut = QRectF(x0, y0, w0, h0), _lut()
         ncol = min(5, len(drones))
 
         def plot_widget(title):
@@ -280,7 +279,7 @@ class SwarmDebugView:
         self._hist_t, self._hist_lost = [], []                         # relevés (pas, perdu cumulé de l'essaim)
         self._hp_hist = []                                             # santé par drone à chaque relevé
         self._roles = np.full((self._HIST, len(drones), 3), 255, np.uint8)   # colonne = relevé, ligne = drone
-        lab = QLabel(_legend(drones[0]._brain.p))
+        lab = QLabel(self._legend_html(drones))
         lab.setWordWrap(True)
         grid.addWidget(lab, 1, 0, 1, ncol)
         self._panels = []
@@ -298,6 +297,18 @@ class SwarmDebugView:
             self._win.resize(1400, 950)
         self._win.show()
         self._job = 0
+
+    def _geometry(self, drones):
+        """((x, y, largeur, hauteur) de la carte en px monde, forme de la grille) : surchargé par d'autres agents."""
+        m = drones[0]._brain.world.map
+        return (-m.half[0], -m.half[1], m.W * m.res, m.H * m.res), (m.W, m.H)
+
+    def _legend_html(self, drones) -> str:
+        return _legend(drones[0]._brain.p)
+
+    def _header(self, drones) -> str:
+        """Agent et cerveau affichés en tête du grand panneau."""
+        return f"agent swarm, cerveau {getattr(drones[0]._brain.p, 'alloc_mode', '?')}"
 
     # ------------------------------------------------------------------ mise à jour
     def update(self, drones, t: int) -> None:
@@ -512,7 +523,7 @@ class SwarmDebugView:
         errs = [float(np.linalg.norm(d._brain.ekf.pose().pos - d.true_position())) for d in alive]
         roles = Counter(self._role(d)[0] for d in alive)
         carriers = sum(1 for d in alive if d.grasped_wounded_persons())
-        big.plot.setTitle(f"pas {t} | vivants {len(alive)}/{len(drones)} | porteurs {carriers} | "
+        big.plot.setTitle(f"<b>{self._header(drones)}</b> | pas {t} | vivants {len(alive)}/{len(drones)} | porteurs {carriers} | "
                           f"err pose moy {np.mean(errs) if errs else 0:.1f}px max {max(errs, default=0):.1f}px | "
                           + " ".join(f"{k}:{v}" for k, v in sorted(roles.items())), size="10pt")
 
