@@ -349,7 +349,8 @@ class SemanticMap(SemanticComm, Cuts):
         occ = occ3[:w * f, :h * f].reshape(w, f, h, f).max(axis=(1, 3))
         unknown = unk3[:w * f, :h * f].reshape(w, f, h, f).all(axis=(1, 3)) & (occ == 0)
         free = occ == 0
-        D = cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5) * r
+        # sans aucun mur dans la fenêtre, OpenCV rend une distance énorme : bornée (sinon inf x r, largeurs infinies)
+        D = np.minimum(cv2.distanceTransform(free.astype(np.uint8), cv2.DIST_L2, 5), float(w + h)) * r
         k = 2 * int(p.sem_side_px / r) + 1
         near = cv2.dilate((free & ~unknown).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
         sk = skeletonize((D >= p.sem_pass_min) & (near > 0))

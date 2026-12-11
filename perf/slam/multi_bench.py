@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.dirname(os.path.abspath(__file__))]
 
 from replay import frames, grid_metrics, load_multi  # noqa: E402
-from swarm_rescue.solutions.agent_slam.comm_map import Comm  # noqa: E402
+from swarm_rescue.solutions.agent_slam.net import Net as Comm  # noqa: E402
 from swarm_rescue.solutions.agent_slam.config import Params  # noqa: E402
 from swarm_rescue.solutions.agent_slam.gridmap import Grid  # noqa: E402
 from swarm_rescue.solutions.agent_slam.posegraph import compose, inverse, wrap  # noqa: E402

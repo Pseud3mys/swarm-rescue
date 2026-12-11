@@ -105,6 +105,14 @@ class Navigator:
         self._lap("route", t0)
         return out
 
+    def frontier_pieces(self, shadows=()):
+        """Frontières en morceaux, jugées sur l'inconnu derrière (frontiers.py)."""
+        from .frontiers import pieces
+        t0 = time.perf_counter()
+        out = pieces(self.planner, shadows)
+        self._lap("route", t0)
+        return out
+
     def rotation(self) -> float:
         """Commande de rotation : avant du drone vers le sens de la marche , 0 à l'arrêt."""
         if self.pose is None:

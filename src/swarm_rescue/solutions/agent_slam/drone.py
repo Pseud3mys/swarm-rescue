@@ -41,7 +41,7 @@ class SlamDrone(DroneAbstract):
         self._ms_sense = 0.0
 
     def _make_brain(self):
-        return Body(self.size_area, brains.make(self.BRAIN), t_limit=self._t_limit)
+        return Body(self.size_area, brains.make(self.BRAIN), t_limit=self._t_limit, me=int(self.identifier or 0))
 
     def _read_frame(self) -> Frame:
         sem = np.zeros((N_SEM, 4), np.float32)
@@ -66,9 +66,11 @@ class SlamDrone(DroneAbstract):
             return None                                   # premier pas : l'agent naît dans control
         t0 = time.perf_counter()
         self._frame = self._read_frame()
-        self._brain.sense(self._frame)
+        got = [m for _, m in self.communicator.received_messages] if not self.communicator_is_disabled() else []
+        self._brain.sense(self._frame, got)
+        pk = self._brain.radio_out(self._t) if self._frame.comm_ok and hasattr(self._brain, "radio_out") else None
         self._ms_sense = 1e3 * (time.perf_counter() - t0)
-        return None
+        return pk
 
     def control(self):
         t0 = time.perf_counter()

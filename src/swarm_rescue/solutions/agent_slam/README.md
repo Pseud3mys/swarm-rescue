@@ -128,8 +128,11 @@ Fichiers (un rôle par fichier) :
 | `route.py` | route en deux passes |
 | `motion.py`, `curve.py`, `control.py` | trois contrôleurs et le filtre de sécurité |
 | `base.py` | réunit SLAM, route et conduite |
-| `explore.py`, `brain.py` | mission d'essai (explorer, revoir), mission minimale |
-| `comm_map.py` | com de la carte |
+| `explore.py`, `brain.py` | mission d'essai (explorer, revoir) ; `brain.py` = base + cerveau solo (compatibilité) |
+| `body.py`, `brains/` | base de l'agent et cerveaux interchangeables (`PLAN_CERVEAU.md`) |
+| `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
+| `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
+| `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
 
 ---
 
@@ -445,7 +448,11 @@ drone relaie. Rien ne se perd hors de portée.
 Seul le propriétaire modifie une donnée. Pour la sémantique, décrite par plusieurs drones, la description faite sur le
 plus de cases connues gagne.
 
-### 10.7 L'étage carte (`comm_map.py`)
+### 10.7 L'étage carte (`net.py`, `slam_comm.py`)
+
+`comm_map.py` a été remplacé par `net.py` (PLAN_CERVEAU.md, étape 1) : compteur de révisions par flux, plus de limite
+de 16 drones, relais désigné, balise (position, vitesse, porte, GPS) dans chaque paquet.
+
 
 Codé et mesuré (`perf/slam/RESULTATS.md`, étapes 4c). Le recalage entre sous-cartes de deux drones est codé mais
 coupé : avec GPS il n'y avait presque rien à corriger. À reprendre pour une carte sans GPS.

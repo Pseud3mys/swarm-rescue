@@ -58,7 +58,7 @@ class Params:
     drone_hide_px: float = 18.0        # px : cases noires effacées autour d'un drone suivi (corps : 12 à 17 px)
     wounded_hide_px: float = 14.0      # px : idem autour d'un blessé suivi
     open_solid: float = 3.0            # log-odds : case de mur sûre...
-    open_age: int = 20                 # ... depuis autant de dessins de carte (5 pas chacun) : mur établi
+    open_age: int = 100                # ... depuis autant de pas : mur établi
     open_hits: int = 3                 # scans dont un rayon traverse nettement un mur établi : case ouverte
     open_min_px: float = 30.0          # px : longueur minimale d'un passage ouvert
     open_thick: float = 12.0           # px : un rayon reste au plus ça dans le mur traversé (sinon il le rase)
@@ -73,14 +73,15 @@ class Params:
     insert_turn_deg: float = 3.0       # ... ou tourné de ça...
     insert_max_period: int = 10        # ... ou au moins tous les N pas
 
-    # ================================================================== COM (comm_map.py, slam.py ; README § 10)
+    # ================================================================== COM (net.py, slam_comm.py ; README § 10)
     comm_q: float = 0.4                # log-odds par cran de la sous-carte compressée (= un passage libre)
     comm_pose_period: int = 20         # pas entre deux publications des corrections de sous-cartes
     comm_active_period: int = 5        # pas entre deux envois d'une sous-carte en cours (voisin à portée)
     comm_pose_px: float = 1.0          # correction publiée si elle a bougé de plus de ça...
     comm_pose_deg: float = 0.2         # ... ou tourné de plus de ça
     comm_w: float = 1.0                # poids d'une sous-carte reçue (1 = comme les miennes)
-    comm_budget: int = 4000            # octets par paquet
+    comm_budget: int = 10 ** 9         # octets par paquet : sans plafond, la radio du simulateur n'en a pas (docs/radio.md).
+    # À 4000, un drone qui revenait avec sa carte mettait des dizaines de pas à la passer ; tout part au premier contact
     # décalage par drone (4c.3) : recalage d'une sous-carte reçue sur une des miennes
     # COUPÉ (mesuré à 10 drones sur m02 : 2,9 -> 2,8 px d'erreur, jusqu'à 9 % de murs faux, 7-19 ms/pas) ; à
     # reprendre seulement pour des cartes sans GPS

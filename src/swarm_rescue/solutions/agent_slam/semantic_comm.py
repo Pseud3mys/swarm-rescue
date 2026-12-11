@@ -58,7 +58,7 @@ class SemanticComm:
         return out
 
     def comm_in(self, it, tf=None) -> None:
-        """Donnée reçue (comm_map.Item) : bloc, bord de zone ou points de zone d'un autre drone. `tf(origine, pos)`
+        """Donnée reçue (net.Item) : bloc, bord de zone ou points de zone d'un autre drone. `tf(origine, pos)`
         donne le décalage (x, y, cap) de ce drone près de pos (Slam.offset_at, étape 4c.3) ; absent : aucun."""
         kind = it.key[0]
 

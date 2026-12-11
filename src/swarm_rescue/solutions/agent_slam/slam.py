@@ -85,8 +85,12 @@ class Slam(MapEvents, SlamComm):
         # chaque sous-carte ce qui y a été ajouté (correction, version, copie de sa grille si elle bougeait encore)
         self._sum = np.zeros(self.grid.shape, np.float32)
         self._rend: dict = {}
-        self.render_dirty: list = []        # boîtes (ix0, ix1, iy0, iy1) changées depuis le dernier take_dirty()
-        self.render_dirty_remote: list = [] # idem, par des sous-cartes reçues
+        # boîtes (ix0, ix1, iy0, iy1) changées, par lecteur (route, sémantique...) : chacun a sa liste, vidée par son
+        # take_dirty(who). Avant, une seule liste : le premier lecteur la vidait pour l'autre.
+        self._dirty: dict = {}              # lecteur -> ([mes boîtes], [boîtes des sous-cartes reçues])
+        # carte dessinée gardée pour le pas : route, sémantique, lecteur de signes et pose au mur la lisent au même pas
+        self._render_key = self._render_out = None
+        self.remote_rev = 0                 # compteur des données de carte reçues (redessiner après une réception)
         # com (README § 10.3) : sous-cartes reçues des autres drones, gardées compressées, plaquées dans la même carte
         self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
         # 4c.3 : recalage croisé. (origine, sid) -> dict(ok, mine = sid de ma sous-carte, z = repère local de l'autre
@@ -104,6 +108,7 @@ class Slam(MapEvents, SlamComm):
         # passages ouverts (portes) : âge des murs de la carte rendue, traversées par les rayons, événements
         self._age = self._crossed = self._reported = None
         self.openings: list = []
+        self.wall_seen = None               # pas où chaque case a été vue comme impact du lidar (map_events)
         self.rescue_pts: set = set()        # surface du centre de secours vue au lidar (monde, arrondie à 6 px)            # (pas, milieu monde, longueur px)
 
     # ------------------------------------------------------------------ un pas
@@ -141,7 +146,7 @@ class Slam(MapEvents, SlamComm):
             pose0 = ekf.pose()
             g0 = compose(self.T_gl, np.array((pose0.x, pose0.y, pose0.theta)))
             mask = (mask_bodies(f.lidar, f.angles, f.sem, p)
-                    | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall))
+                    | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall, f.carrying))
             hide = mask | self.isolated(g0, f.lidar, f.angles, mask)
             resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : hors carte des murs (et donc
             if resc.any():                                      # hors recalage, comme les sous-cartes), mis à part
@@ -196,6 +201,7 @@ class Slam(MapEvents, SlamComm):
             if p.global_insert:
                 self.grid.insert(g[0], g[1], g[2], f.lidar, f.angles, mask)
             self._cross_walls(f.t, g, f.lidar, f.angles, hide)
+            self._see_walls(f.t, g, f.lidar, f.angles, hide)
             tl = self._lap("portes", tl)
         self.timing.append(1e3 * (time.perf_counter() - t0))
         return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
@@ -354,8 +360,12 @@ class Slam(MapEvents, SlamComm):
 
         Incrémental : une sous-carte n'est replaquée que si son contenu ou sa correction a changé, et seulement sur son
         emprise ; son ancienne contribution est retirée. Le coût suit ce qui bouge, pas la taille de la carte.
-        `render_dirty` donne les boîtes de cases changées (pour la carte sémantique)."""
+        take_dirty(who) donne les boîtes de cases changées à chaque lecteur."""
         p = self.p
+        t_now = self.traj[-1][0] if self.traj else 0
+        key = (t_now, len(self.traj), self.remote_rev)
+        if self._render_key == key:                          # déjà dessinée à ce pas : rien n'a changé depuis
+            return self._render_out
         G = self.graph
         dirty = []
         for s in self.submaps.all:
@@ -389,18 +399,28 @@ class Slam(MapEvents, SlamComm):
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
-        self._watch_openings(out.L)                                                # portes ouvertes
+        self._watch_openings(out.L, t_now)                                         # portes ouvertes
         dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
         dirty += self._hide_bodies(out.L)                                          # blessés et drones suivis
-        self.render_dirty += [d for d in dirty if d is not None]
-        self.render_dirty_remote += [d for d in rdirty if d is not None]
+        own = [d for d in dirty if d is not None]
+        rem = [d for d in rdirty if d is not None]
+        if not self._dirty:
+            self._dirty["route"] = ([], [])
+        for o, r in self._dirty.values():
+            o += own
+            r += rem
+        self._render_key, self._render_out = key, out
         return out
 
-    def take_dirty(self, split: bool = False):
-        """Boîtes changées depuis le dernier appel (la carte sémantique ne regarde que là). `split` : (par mes
-        sous-cartes, par des sous-cartes reçues) ; sinon toutes ensemble."""
-        own, rem = self.render_dirty, self.render_dirty_remote
-        self.render_dirty, self.render_dirty_remote = [], []
+    def take_dirty(self, split: bool = False, who: str = "route"):
+        """Boîtes changées depuis le dernier appel du lecteur `who` (la route, la sémantique...). `split` : (par mes
+        sous-cartes, par des sous-cartes reçues) ; sinon toutes ensemble. Le premier appel d'un lecteur rend None :
+        il n'a rien suivi jusque-là, il doit tout relire."""
+        if who not in self._dirty:
+            self._dirty[who] = ([], [])
+            return (None, None) if split else None
+        own, rem = self._dirty[who]
+        self._dirty[who] = ([], [])
         return (own, rem) if split else own + rem
 
     def _plaque(self, L, origin_s, C, box, w):

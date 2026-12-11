@@ -42,7 +42,7 @@ class SlamComm:
             C = self._correction(s)
             q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
             z = zlib.compress(q.tobytes(), 6)
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C))
+            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t)
             out.append(("carte", ("sub", s.id), data, len(z) + 40))
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
@@ -53,25 +53,30 @@ class SlamComm:
                 C, old = self._correction(s), self._pub[s.id]
                 if math.hypot(C[0] - old[0], C[1] - old[1]) > p.comm_pose_px or \
                         abs(wrap(C[2] - old[2])) > math.radians(p.comm_pose_deg):
-                    out.append(("petit", ("pose", s.id), tuple(float(v) for v in C), 16))
+                    out.append(("petit", ("pose", s.id), tuple(float(v) for v in C) + (t,), 20))
                     self._pub[s.id] = C
         return out
 
     def comm_in(self, it) -> None:
-        """Donnée reçue (comm_map.Item) : sous-carte ou correction d'un autre drone."""
+        """Donnée reçue (net.Item) : sous-carte ou correction d'un autre drone."""
         k = (it.origin, it.key[1])
+        self.remote_rev += 1
+        # La correction C d'une sous-carte arrive de deux flux (« carte » avec la sous-carte, « petit » seule) : on garde
+        # la plus récente d'après le pas où son propriétaire l'a publiée (C_t). Les révisions ne se comparent pas d'un
+        # flux à l'autre (un compteur par flux dans net.py) : les comparer faisait ignorer des corrections pour de bon.
         if it.key[0] == "sub":
-            origin, box, z, C = it.data
+            origin, box, z, C, tc = it.data
             r = self.remote.get(k)
-            C = r["C"] if r is not None and r.get("C_rev", -1) > it.rev else np.array(C)
-            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_rev=it.rev)
+            if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
+                C, tc = r["C"], r["C_t"]
+            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=tc)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
         elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_rev=-1))
-            if it.rev > r["C_rev"]:
-                r["C"], r["C_rev"] = np.array(it.data, float), it.rev
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1))
+            if it.data[3] >= r["C_t"]:
+                r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
 
     # ------------------------------------------------------------------ décalage par drone (étape 4c.3)
     def _index_offsets(self) -> None:

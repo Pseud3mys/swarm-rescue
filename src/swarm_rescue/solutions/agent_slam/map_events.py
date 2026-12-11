@@ -8,13 +8,34 @@ import numpy as np
 
 
 class MapEvents:
-    def _watch_openings(self, L) -> None:
-        """Âge des murs : nombre de dessins de suite où chaque case est au-dessus de `open_solid` (mur établi)."""
+    def _watch_openings(self, L, t: int) -> None:
+        """Âge des murs : pas depuis lequel chaque case est au-dessus de `open_solid` (mur sûr) sans interruption vue,
+        -1 sinon. Compté en pas, pas en dessins : la carte est dessinée plus ou moins souvent selon ce que fait le drone
+        (route, sémantique, lecture et pose au mur), et l'âge ne doit pas en dépendre."""
         black = L > self.p.open_solid
         if self._age is None or self._age.shape != L.shape:
-            self._age = np.zeros(L.shape, np.uint16)
-        np.add(self._age, 1, out=self._age, where=black & (self._age < 60000))
-        self._age[~black] = 0
+            self._age = np.full(L.shape, -1, np.int32)
+        self._age[black & (self._age < 0)] = t
+        self._age[~black] = -1
+
+    def _see_walls(self, t, g, lidar, angles, mask) -> None:
+        """Dernier pas où chaque case a été vue comme impact du lidar (`wall_seen`, -1 : jamais). Sert à savoir quels
+        murs n'ont pas été revus depuis longtemps (où aller chercher une porte ouverte plus tard)."""
+        p = self.p
+        if lidar is None:
+            return
+        if self.wall_seen is None:
+            self.wall_seen = np.full(self.grid.shape, -1, np.int32)
+        r = np.asarray(lidar, float)
+        ok = np.isfinite(r) & (r < p.hit_max)
+        if mask is not None:
+            ok &= ~mask
+        a = angles[ok] + g[2]
+        u = np.floor((g[0] + r[ok] * np.cos(a) - self.grid.origin[0]) / p.res).astype(int)
+        v = np.floor((g[1] + r[ok] * np.sin(a) - self.grid.origin[1]) / p.res).astype(int)
+        W, H = self.wall_seen.shape
+        k = (u >= 0) & (v >= 0) & (u < W) & (v < H)
+        self.wall_seen[u[k], v[k]] = t
 
     def _cross_walls(self, t, g, lidar, angles, mask) -> None:
         """Passage ouvert, vu au scan : un rayon qui va nettement plus loin qu'une case de mur établie (âge >= open_age)
@@ -37,7 +58,8 @@ class MapEvents:
         v = np.floor((g[1] + s[None, :] * np.sin(a)[:, None] - self.grid.origin[1]) / p.res).astype(int)
         use &= (u >= 0) & (v >= 0) & (u < W) & (v < H)
         uc, vc = np.clip(u, 0, W - 1), np.clip(v, 0, H - 1)
-        wall = use & (self._age[uc, vc] >= p.open_age)
+        since = self._age[uc, vc]
+        wall = use & (since >= 0) & (since <= t - p.open_age)
         if not wall.any():
             return
         # traversée franche : un passage court dans le mur (<= open_thick px le long du rayon), du libre sûr juste
@@ -92,9 +114,12 @@ class MapEvents:
         W, H = L.shape
         boxes, now = [], []
         t = self.traj[-1][0] if self.traj else 0
-        for q in self.tracker.bodies():
-            c = q.at(t)
-            rad = p.drone_hide_px if q.kind == 3 else p.wounded_hide_px
+        bodies = [(q.at(t), q.kind) for q in self.tracker.bodies()]
+        # blessés connus des autres (mémoire partagée, world.py) : une sous-carte reçue garde les points que son drone a
+        # inscrits sous un blessé avant de le reconnaître ; sans ça, des cases noires restaient sous les blessés
+        bodies += [(np.asarray(c, float), 1) for c in getattr(self, "extra_bodies", ())]
+        for c, kind in bodies:
+            rad = p.drone_hide_px if kind == 3 else p.wounded_hide_px
             lo = np.maximum(np.floor((c - rad - o) / r).astype(int), 0)
             hi = np.minimum(np.ceil((c + rad - o) / r).astype(int) + 1, (W, H))
             if (hi <= lo).any():

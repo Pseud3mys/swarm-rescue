@@ -36,18 +36,37 @@ Plan écrit le 2026-12-11, décisions prises le même jour (fin du document).
 
 ### Défauts de la com de carte relevés à la lecture
 
-| Où | Défaut |
-|---|---|
-| `comm_map.Comm.publish` | un seul compteur de révisions pour les deux flux, d'où des trous dans chaque flux |
-| `comm_map` | résumé limité à 16 drones (`MAX_ORIGINS`) |
-| `slam_comm.render_map` | une sous-carte reçue est décompressée à chaque correction de pose : pics de calcul |
-| `slam_comm.remote_placement` | une sous-carte reçue pèse autant que les miennes, même si son drone est mal recalé (f01) |
-| `slam_comm.offset_at` | cache refait seulement quand le nombre de sous-cartes reçues change |
-| `slam_comm` | code coupé des étapes 4c.3 et 4d encore mêlé au reste |
-| `semantic_comm.comm_in` | le bloc « le plus renseigné » gagne même s'il est plus vieux : f01, 40 % d'identifiants communs |
-| `semantic_comm` | points « dans la zone » gardés sans limite |
+| Où | Défaut | État |
+|---|---|---|
+| `comm_map.Comm.publish` | un seul compteur de révisions pour les deux flux, d'où des trous dans chaque flux | corrigé (`net.py`) |
+| `comm_map` | résumé limité à 16 drones (`MAX_ORIGINS`) | corrigé (`net.py`) |
+| `comm_map` | relais : tous renvoient la même donnée à un voisin en retard (38 000 doublons sur un banc en clique) | corrigé : relais désigné, 0 doublon |
+| `slam.take_dirty` | une seule liste de cases changées pour la route et la sémantique : la sémantique recalculait tout | corrigé : une liste par lecteur |
+| `slam.render_map` | carte entière refaite plusieurs fois par pas | corrigé : cache par pas |
+| `map_events._watch_openings` | âge des murs compté en rendus, pas en pas | corrigé : en pas ; `open_age` 100 pas |
+| `slam_comm.comm_in` | la révision d'une correction plus récente redescendait | corrigé |
+| `slam_comm.render_map` | une sous-carte reçue est décompressée à chaque correction de pose : pics de calcul | ouvert |
+| `slam_comm.remote_placement` | une sous-carte reçue pèse autant que les miennes, même si son drone est mal recalé (f01) | ouvert |
+| `slam_comm.offset_at` | cache refait seulement quand le nombre de sous-cartes reçues change | ouvert |
+| `slam_comm` | code coupé des étapes 4c.3 et 4d encore mêlé au reste | ouvert |
+| `semantic_comm.comm_in` | le bloc « le plus renseigné » gagne même s'il est plus vieux : f01, 40 % d'identifiants communs | ouvert (étape 2) |
+| `semantic_comm` | points « dans la zone » gardés sans limite | ouvert |
+| `slam_comm.comm_in` | corrections d'une sous-carte reçue comparées par révision d'un flux à l'autre (un compteur par flux depuis `net.py`) : des corrections ignorées pour de bon, sous-cartes mal placées | corrigé : pas de publication du propriétaire |
+| `zones._silences` | silence jugé sur la distance à ma position du moment : un soupçon à chaque drone sorti de portée que je suivais | corrigé : distance quand je l'ai entendu |
+| `zones._wrecks` | tout drone immobile 40 pas = épave possible (drones en attente) | corrigé : preuve de vie (balise, position relayée) |
+| `semantic._window` | fenêtre sans mur : distance infinie, largeurs infinies | corrigé : bornée |
 
-À confirmer par un banc avant de corriger. Tu as peut-être vu d'autres bugs en vidéo : dis-les-moi.
+| `config.comm_budget` | 4000 octets par paquet : un drone qui revenait avec sa carte mettait des dizaines de pas à la passer | corrigé : sans plafond |
+| `map_events._hide_bodies` | cases noires sous un blessé laissées par une sous-carte reçue (blessé inconnu de moi) | corrigé : blessés de la mémoire partagée cachés aussi |
+
+Repris de swarm le 2026-12-11 (demandé) : sens de circulation dans la passe 2 de la route (`route._lanes`,
+`_lane_dev`, comme `swarm/pathing._lanes`) : dans un passage où deux drones tiennent côte à côte, chacun roule à 22 px
+à droite du milieu ; `RoutePlanner.lanes = False` pour revenir à avant. Mission « rentrer » qui réussit toujours
+(`Body.go_home` : base, plus large, sinon le chemin par lequel je suis venu) : un drone sans mission va à la base.
+
+La radio du simulateur ne perd rien et n'a pas de limite de taille : les défauts restants sont d'usage ou
+d'assimilation, pas de réception. Ajout : `slam.wall_seen`, dernier pas où chaque case mur a été vue (pour savoir
+plus tard où chercher une porte).
 
 ### Défauts de l'ancien agent et du modèle, et ce qu'on en fait
 
@@ -154,13 +173,39 @@ vite, et sans pic de calcul.
 - Banc : `multi_bench.py` porté sur `net.py`, mêmes chiffres ou mieux. Puis une partie à 10 drones.
 
 À relire :
-- `agent_slam/comm_map.py` en entier
+- `agent_slam/net.py` en entier (`comm_map.py` supprimé, dans git avant l'étape 1)
 - `agent_slam/slam_comm.py` : `comm_out`, `comm_in`, `remote_placement`, `offset_at`, `_remote_L`
 - `agent_slam/slam.py` : `render_map`, `_plaque`
 - `agent_slam/semantic_comm.py` en entier
 - `perf/slam/multi_bench.py` : la boucle de rejeu
 - `swarm/comms.py` : `Gossip._lagging`, `build_packet`, `_fair_share`
 - `simulation/drone/communicator.py`, `simulation/simulation_stepper.py` : `_transmit_messages`
+
+### Étape 1b. Agent de test : exploration en essaim simple (`brains/essai.py`), cerveau
+
+**Intention** (demande du 2026-12-11) : voir la com et l'agent tourner en essaim avant de construire le vrai cerveau.
+
+- Chaque drone annonce sa cible sur le canal du cerveau. Une frontière annoncée par un autre n'est prise que si je suis
+  nettement moins cher ; à égalité, le plus petit identifiant.
+- Pas de blessés.
+- Un drone sans frontière attend sur place tant qu'un autre explore encore.
+- L'essaim a fini quand ma carte (faite de celles de tous) n'a plus de frontière et que personne n'annonce de cible :
+  chacun rentre à la base.
+- Une frontière atteinte (ou le bout de sa route) qui reste frontière est fermée ; les points fermés partent avec
+  l'annonce. Sans ça, un reste invisible gardait un drone en exploration et l'essaim ne finissait jamais (partie du
+  2026-12-11 : 97 % exploré au pas 750, toujours un drone en « explore » au pas 1500).
+- Vidéos sans zones sur MapMedium02 : simulateur (`swarm_bench.py --video`) et écran de debug
+  (`swarm_bench.py --debug-video`, `perf/slam/slam_view.py`).
+
+Écran de debug (`perf/slam/slam_view.py`) : la vue de l'agent swarm (`solutions/debug_view.py`, même fenêtre, même
+dessin par morceaux) branchée sur agent_slam. Agent et cerveau en tête. Carte la mieux renseignée de l'essaim, vrais
+murs pas encore posés, routes large et fine, buts, états, liens radio entendus, blessés suivis, passages, zones ; un
+panneau par drone. Coût : environ 80 ms par pas, surtout la capture de la fenêtre.
+
+À relire :
+- `agent_slam/brains/solo.py`, `agent_slam/body.py`
+- `agent_slam/route.py` : `frontiers`
+- `agent_slam/net.py` : `publish`, `take_new`
 
 ### Étape 2. Mémoire partagée (`world.py`), agent
 
@@ -178,6 +223,12 @@ vite, et sans pic de calcul.
 - `agent_slam/handling.py` : `_follow`, `_let_go` (états tenu, sauvé, posé)
 - `swarm/brain_zones.py` : `_watch_silences`, `_detect_kills`, `_alive_at`
 
+**Fait (2026-12-11)** : `world.py` (publie ma position tous les 10 pas, mes pistes de blessés à chaque changement,
+le centre de secours, les épaves confirmées ; fusion déterministe à moins de 40 px, « sauvé » l'emporte, la plus
+récente donne l'état). Branché dans `body.py` : centre de secours d'un autre repris, épaves des autres interdites dans
+la route, crochets `Zones.missing` (drones sans nouvelle depuis 60 pas), `Zones.news` (un soupçon tombe quand le drone
+donne des nouvelles relayées), `Zones.alive` (preuve de vie relayée). Pas encore lu par un cerveau (étape 5).
+
 ### Étape 3. Blessé déjà porté (`tracks.py`), agent
 
 **Intention** : savoir qu'un blessé est pris par un autre, et qu'un autre drone est là.
@@ -190,6 +241,9 @@ vite, et sans pic de calcul.
 - `agent_slam/tracks.py` : `Tracker.update`, la boucle des détections
 - `agent_slam/drone.py` : colonne `grasped` du sémantique
 - `agent_slam/slam.py` : appel de `tracker.update`
+
+**Fait (2026-12-11)** : `Tracker.update(..., carrying)`, `Track.taken`, `Tracker.carried_seen` ; état « pris »
+publié par `world.py` ; `Body.wounded` ne propose plus un blessé porté par un autre. Chaque piste a un `id` stable.
 
 ### Étape 4. Frontières (`frontiers.py`), agent
 
@@ -207,6 +261,10 @@ largeur. Sa valeur est ce qu'on verra en y allant.
 - `swarm/pathing.py` : `PlanGrid.frontiers`
 - `perf/modele/exploration.py` : `frontieres`, `poches`
 - `agent_slam/explore.py` : banc d'exploration d'un drone seul
+
+**Fait (2026-12-11)** : `frontiers.py` (`Body.frontiers()`), utilisé par le cerveau de test. Pas encore : branche
+finie (étape 6). Mesure, 5 drones sur MapMedium02 sans zones, 150 pas : 30 % exploré avant (2 à 3 frontières sur
+la carte, trois drones sur cinq en attente), 76 % après.
 
 ### Étape 5. Répartition et zones (`brains/essaim.py`), cerveau
 
@@ -231,6 +289,14 @@ l'autre, et tout marche quand la radio manque.
 - `perf/modele/partie.py` : `groups`, `mettre_en_commun`
 - `agent_slam/zones.py`, `agent_slam/semantic.py` : régions et passages marqués sans radio
 - `agent_slam/brain.py` : `_stuck`, `_banned`
+
+**Fait (2026-12-11)** : `brains/essaim.py` (« essaim », `--brain essaim`), avec réservations à bail (300 pas, blessé 450),
+règle commune, coût = trajet − inconnu derrière + écart, hystérésis, blessé « libre » / « perdu » avant l'exploration,
+retour de fin d'après `t_limit`. Test : 5 drones sur MapMedium02, 93 % exploré au pas 300, 2 blessés sauvés sur 8.
+Zones (`zones.py`, `world.py`) : les passages, les liens et les soupçons sont partagés. Une entrée connue d'un autre
+compte (swarm : `gate_mem`). Un soupçon reçu fait un disque provisoire, levé par les mêmes règles que les miens.
+Pas encore : réservation spéciale avant d'entrer dans une zone sans radio (le bail de 300 pas en tient lieu), liens
+reçus non exploités, retour de fin non testé, coordonnées des réservations dans le repère de l'émetteur.
 
 ### Étape 6. Blessés posés comme signes, agent et cerveau
 
