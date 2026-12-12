@@ -79,6 +79,7 @@ class Body:
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.posed_at: list = []      # où on a posé des blessés exprès
         self.sem = SemanticMap(self.p, me=me)                # carte sémantique (passages, régions), tous les SEM_EVERY pas
+        self.sem.origin = self.slam.grid.origin.copy()
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
         self.sem_ms: list = []
         self._pose = None
@@ -200,7 +201,7 @@ class Body:
             b = net.beacons.get(s)
             if b is not None:                              # balise : SON repère -> le mien (Slam.to_mine, comme tout)
                 self.zones.heard(s, t, self.slam.to_mine(s, (b.x, b.y)),
-                                 self.slam.dir_to_mine(s, (b.vx, b.vy), (b.x, b.y)))
+                                 self.slam.dir_to_mine(s, (b.vx, b.vy), (b.x, b.y)), carrying=b.carrying)
         for it in net.take_new():
             k = it.key[0]
             if k in ("sub", "pose"):
@@ -274,11 +275,12 @@ class Body:
                 h.drop_at(*drop)
                 self.kind = "pose"
             else:
-                h.deliver(self.rescue if self.rescue is not None else self.home)
+                h.deliver(self.rescue if self.rescue is not None else self.home, is_rescue=self.rescue is not None)
                 if self.rescue is not None:
                     h.target, h.stand = self._drop_point()
                 self.kind = "rescue"
-        if h.state == "porte" and self.rescue is not None and h.mode == "secours" and f.t % 10 == 0:
+        if h.state == "porte" and self.rescue is not None and h.mode == "secours" and (not h._has_rescue or f.t % 10 == 0):
+            h._has_rescue = True
             h.target, h.stand = self._drop_point()         # la face du centre vue, la moins chère (pas son dos)
         if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
             w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
@@ -347,20 +349,20 @@ class Body:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
         z = self.zones
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
-               [q for q in self.slam.tracker.tracks if q.kind == DRONE])
-        sus = ({("s", o) for o in z.live_suspects} | {("w", round(w[2][0] / 20), round(w[2][1] / 20)) for w in z.wrecks if w[3]}
+               [q for q in self.slam.tracker.tracks if q.kind == DRONE], carrying=f.carrying)
+        sus = ({("s", o) for o in z.live_suspects}
+               | {("d", round(x / 20), round(y / 20), conf) for x, y, _, conf in z.discs}
                | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()})
-        if sus - self._sus_seen:                           # nouvelle bulle (coupure) ou épave : route refaite tout de
-            self.nav._last_plan = -10 ** 9                 # suite, la bulle est un mur (on freine devant, on attend
-        self._sus_seen = sus                               # de savoir s'il ressort)
+        if sus - self._sus_seen:                           # nouvelle bulle (coupure) ou épave (provisoire ou rouge) :
+            self.nav._last_plan = -10 ** 9                 # route refaite tout de suite, la bulle est un mur
+        self._sus_seen = sus
         if f.t % SEM_EVERY == (4 * self.me) % SEM_EVERY:      # étalé entre drones : pas de pic commun
             t0 = time.perf_counter()
             G = self.slam.render_map()
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
-        self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs]      # confirmées et prudence (épave possible)
-                                   + [(x, y, KILL_R) for x, y in self.world.wrecks()]
-                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], KILL_R) for s in z.live_suspects.values()])
+        self.nav.planner.set_zones([(x, y, r) for x, y, r, _ in z.discs]         # confirmées, prudence et soupçons
+                                   + [(x, y, KILL_R) for x, y in self.world.wrecks()])
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         if self.rescue is None and self.world.rescue_rx:              # vu par un autre (mémoire partagée)
@@ -373,6 +375,9 @@ class Body:
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:
+        if self.nav._lane is not None or self.kind in ("temoin", "home", "idle", "depart"):
+            self._progress = (t, pos.copy())               # attente volontaire (couloir S, témoin, maison)
+            return
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
             self._progress = (t, pos.copy())
@@ -480,11 +485,16 @@ class Body:
 
     def go_home(self) -> bool:
         """Mission « rentrer », toujours sur le chemin de la base : la base ; sinon plus large ; sinon le point de ma
-        trajectoire le plus proche du départ qu'une route atteint (le chemin par lequel je suis venu)."""
+        trajectoire le plus proche du départ qu'une route atteint (le chemin par lequel je suis venu). Route refaite
+        à chaque décision (évite les murs neufs et zones interdites, affine la passe 2 en avançant)."""
         if self.home is None:
             return False
-        if self.kind == "home" and self.goal is not None:
-            return True
+        if self.nav.pos is not None:
+            lim = 80.0 if (self.kind == "home" and self.nav.goal is None) else 25.0
+            if np.linalg.norm(self.nav.pos - self.home) < lim:
+                self.kind = "home"
+                self.nav.clear_goal()
+                return True
         if self.set_mission("home", self.home, 120.0) or self.set_mission("home", self.home, 250.0):
             return True
         tr = self.slam.traj

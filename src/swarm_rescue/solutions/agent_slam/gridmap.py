@@ -128,8 +128,8 @@ def mask_bodies(ranges, angles, sem, params: Params):
     m = np.zeros(r.shape, bool)
     if sem is None:
         return m
-    for k, d, ang, grasped in np.asarray(sem, float):
-        if k not in (1.0, 3.0) or d <= 0 or grasped > 0.5:
+    for k, d, ang, _ in np.asarray(sem, float):
+        if k not in (1.0, 3.0) or d <= 0:
             continue
         half = math.atan2(params.body_mask_px, max(d, 1.0))
         da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)

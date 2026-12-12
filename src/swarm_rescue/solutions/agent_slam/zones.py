@@ -31,8 +31,8 @@ import numpy as np
 KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
 SEEN_MIN = 10           # pas : épave possible vue au moins ça : gardée, disque de prudence, confirmable par une bulle
 PRUD_MIN = 3            # pas : drone vu immobile, que personne n'annonce : disque de prudence (sans attendre un muet)
-NOCOM_NEAR = 300.0      # px : près d'une entrée sans radio connue (zone derrière) : ses drones sont « muets » sans être morts :
-                        # ni orange, ni prudence, épave seulement après NOCOM_CONFIRM pas
+NOCOM_DEPTH = 240.0     # px : profondeur derrière une entrée sans radio connue (dans son axe)
+NOCOM_LAT = 80.0        # px : demi-largeur de côté (ne pas avaler un couloir ou une zone mortelle voisine)
 NOCOM_CONFIRM = 150     # pas : sans radio (je n'entends personne) : épave confirmée au seul capteur, filtre bien plus lent
 KILL_CONFIRM = 40       # pas d'immobilité avant de dire « épave possible »
 STILL_R = 20.0          # px : immobile
@@ -76,15 +76,15 @@ class Zones:
         self._comm = True
 
     # ------------------------------------------------------------------ crochets radio
-    def heard(self, origin, t, pos, vel) -> None:
+    def heard(self, origin, t, pos, vel, carrying: bool = False) -> None:
         pos = np.asarray(pos, float)
         me = self._hist[-1] if self._hist else pos
-        self.neigh[origin] = (t, pos, np.asarray(vel, float), float(np.linalg.norm(pos - me)))
+        self.neigh[origin] = (t, pos, np.asarray(vel, float), float(np.linalg.norm(pos - me)), bool(carrying))
         if self.suspects.pop(origin, None) is not None:
             self.log.append((t, "soupçon levé", origin))
 
     # ------------------------------------------------------------------ un pas
-    def step(self, t, pos, comm_ok: bool, gps_ok: bool, drone_tracks=()) -> None:
+    def step(self, t, pos, comm_ok: bool, gps_ok: bool, drone_tracks=(), carrying: bool = False) -> None:
         pos = np.asarray(pos, float)
         self._hist.append(pos.copy())
         for kind, ok in (("radio", comm_ok), ("gps", gps_ok)):
@@ -99,9 +99,10 @@ class Zones:
         self._comm = bool(comm_ok)                 # sans radio, je n'entends rien : ni silence ni « muet » ne prouvent
         if comm_ok:
             self._silences(t, pos)
+        self._refresh_suspects(t)
         self._wrecks(t, drone_tracks)
         self._discs(t)
-        self._watch(t, pos)
+        self._watch(t, pos, carrying=carrying)
 
     def _cross(self, t, kind, entering) -> None:
         u = self._hist[-1] - self._hist[0]
@@ -128,7 +129,7 @@ class Zones:
 
     def alive_at(self, xy, t) -> bool:
         """Un drone entendu récemment est là : sa balise, ou sa position relayée (mémoire partagée)."""
-        if any(t - tl < LEASE and float(np.linalg.norm(p - xy)) < ALIVE_R for tl, p, _, _ in self.neigh.values()):
+        if any(t - n[0] < LEASE and float(np.linalg.norm(n[1] - xy)) < ALIVE_R for n in self.neigh.values()):
             return True
         return self.alive is not None and self.alive(float(xy[0]), float(xy[1]), ALIVE_R, t - 25)
 
@@ -136,10 +137,15 @@ class Zones:
         """Près d'un passage d'entrée sans radio connu (un drone s'y tait, s'y gare)."""
         return any(math.hypot(g[0] + 30 * g[2] - xy[0], g[1] + 30 * g[3] - xy[1]) < ENTRY_R for g in self.known("radio"))
 
-    def near_gate(self, xy, r=None) -> bool:
-        """Près d'une entrée sans radio connue (la zone est derrière : tout y est muet)."""
-        r = NOCOM_NEAR if r is None else r
-        return any(math.hypot(g[0] - xy[0], g[1] - xy[1]) < r for g in self.known("radio"))
+    def near_gate(self, xy) -> bool:
+        """Dans ou à l'entrée d'une zone sans radio connue (dans l'axe du passage, pas dans un couloir voisin)."""
+        for g in self.known("radio"):
+            dx, dy = xy[0] - g[0], xy[1] - g[1]
+            along = dx * g[2] + dy * g[3]
+            lat = abs(-dx * g[3] + dy * g[2])
+            if -35.0 <= along <= NOCOM_DEPTH and lat <= NOCOM_LAT:
+                return True
+        return False
 
     def known(self, kind) -> list:
         """Mes passages + ceux reçus, fusionnés (même règle que _cross : < MERGE px et même sens)."""
@@ -152,7 +158,7 @@ class Zones:
 
     # ------------------------------------------------------------------ coupures vues de dehors (radio)
     def _silences(self, t, pos) -> None:
-        for o, (tl, p, v, d) in self.neigh.items():
+        for o, (tl, p, v, d, *_) in self.neigh.items():
             if t - tl < LEASE or o in self.suspects or t - tl > LEASE + 5:
                 continue                               # parle encore, déjà suspect, ou silence ancien (déjà vu)
             sp = float(np.linalg.norm(v))
@@ -226,12 +232,17 @@ class Zones:
         """Disques de la coupure à l'épave : le bord du premier passe au point de coupure, un tous les 30 px."""
         p, u = np.array(s[:2], float), np.array(s[2:4], float)
         L = float((np.asarray(w) - p) @ u)
-        return [p + a * u for a in np.arange(KILL_R, L - 15.0, 30.0)]
+        if L <= KILL_R - 10.0:
+            return []
+        xs = list(np.arange(KILL_R, max(L - 15.0, KILL_R + 1.0), 30.0))
+        return [p + a * u for a in xs]
 
-    def _watch(self, t, pos) -> None:
-        """Témoin : le plus proche (parmi ceux que j'entends) d'une coupure que j'ai vue, ou d'une épave possible
-        que je vois, reste à la regarder jusqu'à ce qu'elle soit confirmée (ou levée, ou WATCH_T pas). Les autres
-        passent leur chemin (la bulle / l'épave sont déjà des murs pour eux)."""
+    def _watch(self, t, pos, carrying: bool = False) -> None:
+        """Témoin : le plus proche (non porteur, parmi ceux que j'entends) d'une coupure que j'ai vue, ou d'une épave
+        possible que je vois, reste à la regarder jusqu'à ce qu'elle soit confirmée (ou levée, ou WATCH_T pas)."""
+        if carrying:
+            self.watch = None
+            return
         W = self.watch
         if W is not None:
             done = t - W["t0"] > WATCH_T
@@ -260,15 +271,15 @@ class Zones:
 
     def _nearest(self, xy, t, pos, skip) -> bool:
         d = math.hypot(pos[0] - xy[0], pos[1] - xy[1])
-        return not any(o != skip and t - tl < LEASE and math.hypot(p[0] - xy[0], p[1] - xy[1]) < d
-                       for o, (tl, p, _, _) in self.neigh.items())
+        return not any(o != skip and t - n[0] < LEASE and not (len(n) > 4 and n[4])
+                       and math.hypot(n[1][0] - xy[0], n[1][1] - xy[1]) < d
+                       for o, n in self.neigh.items())
 
-    def _discs(self, t) -> None:
-        d = [(float(w[2][0]), float(w[2][1]), KILL_R, w[3]) for w in self.wrecks       # épave possible : prudence,
-             if w[3] or (self._comm and w[1] - w[0] >= PRUD_MIN and not self.near_gate(w[2]))]   # drone vu immobile que personne n'annonce : prudence vite
+    def _refresh_suspects(self, t) -> None:
         for o, s in list(self.suspects.items()):
-            if t - s[4] > PROV_LIFE or (self.news is not None and self.news(o) > s[4]):
-                self.suspects.pop(o)                   # trop vieux, ou il a donné des nouvelles (relayées)
+            if (t - s[4] > PROV_LIFE or (self.news is not None and self.news(o) > s[4])
+                    or self.alive_ahead(s, t) or self.near_gate(s[:2])):
+                self.suspects.pop(o)                   # trop vieux, nouvelles relayées, preuve de vie ou entrée connue
                 self.log.append((t, "soupçon levé", o))
         live = dict(self.suspects)
         if self.remote is not None:                    # soupçons des autres : le plus récent par origine
@@ -283,9 +294,13 @@ class Zones:
             tl = self.neigh.get(o)
             if (t - s[4] > PROV_LIFE or (self.news is not None and self.news(o) > s[4])
                     or (tl is not None and tl[0] > s[4]) or self.alive_ahead(s, t) or self.near_gate(s[:2])):
-                del live[o]                            # reçu, mais résolu (même règles que les miens)
+                del live[o]                            # reçu, mais résolu (mêmes règles que les miens)
         self.live_suspects = live
-        d += [(s[0] + AHEAD * s[2], s[1] + AHEAD * s[3], KILL_R, False) for s in live.values()]
+
+    def _discs(self, t) -> None:
+        d = [(float(w[2][0]), float(w[2][1]), KILL_R, w[3]) for w in self.wrecks       # épave possible : prudence,
+             if w[3] or (self._comm and w[1] - w[0] >= PRUD_MIN and not self.near_gate(w[2]))]   # drone immobile muet : prudence vite
+        d += [(s[0] + AHEAD * s[2], s[1] + AHEAD * s[3], KILL_R, False) for s in self.live_suspects.values()]
         self.discs = d
 
     def alive_ahead(self, s, t) -> bool:

@@ -32,7 +32,7 @@ from .essaim import (CLOSED_R, NEAR, QUIET, REACHED, TAKE_R, VAL, VAL_MAX, WNEAR
 LEASE = 60              # pas : une offre non renouvelée vaut ça (republiée à chaque décision, tous les 5 pas)
 HOLD = 100.0            # coût : rabais de la tâche que je tiens
 SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (elle recule devant moi dans un couloir)
-W_PRIO = 1000.0         # coût : un blessé passe avant toute frontière
+W_PRIO = 5000.0         # coût (px) : un blessé passe avant toute frontière
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
 REFRESH = 10            # pas entre deux annonces identiques
 LOCK = -1e9             # offre « je le prends » (saisie lancée) : bat toute offre
@@ -49,6 +49,7 @@ class EnchereBrain(EssaimBrain):
         self._pend = None               # (tâche, pas) : nouvelle tâche annoncée, pas encore suivie
         self._pubd = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
+        self._n_open = 0                # ouvertures de porte déjà traitées
 
     # ------------------------------------------------------------------ canal du cerveau
     def on_item(self, body, it) -> None:
@@ -128,6 +129,10 @@ class EnchereBrain(EssaimBrain):
         t = f.t
         nav = body.nav
         nav.calm = self._slot is None or t < self._slot + 30
+        if len(body.slam.openings) > self._n_open:
+            for _, mid, _ in body.slam.openings[self._n_open:]:
+                self.closed = [q for q in self.closed if np.linalg.norm(q - mid) > 120.0]
+            self._n_open = len(body.slam.openings)
         if not f.carrying and self._start(body, t, pos):
             self.state = "depart"
             return False
@@ -143,8 +148,10 @@ class EnchereBrain(EssaimBrain):
             return False
         if body.kind == "explore" and body.goal is not None and (
                 np.linalg.norm(pos - body.goal) < REACHED
-                or (nav.path is not None and len(nav.path) and np.linalg.norm(pos - nav.path[-1]) < 20.0)):
-            self.closed.append(body.goal.copy())             # là, et toujours frontière : fermée
+                or (nav.path is not None and len(nav.path) and np.linalg.norm(pos - nav.path[-1]) < 20.0
+                    and np.linalg.norm(nav.path[-1] - body.goal) < 40.0)):
+            if not any(np.linalg.norm(q - body.goal) < 20.0 for q in self.closed):
+                self.closed.append(body.goal.copy())         # là, et toujours frontière : fermée
             nav.clear_goal()
             self.task = None
         best = None
@@ -191,6 +198,7 @@ class EnchereBrain(EssaimBrain):
         cost = body.nav.cost_to(task[2])
         if w.mine is not None and cost is not None and cost < TAKE_R and body.take_ok(task[2], t):
             body.hand.take(w.mine, toward=body.rescue if body.rescue is not None else body.home)
+            self._my_score = LOCK
             self._publish(body, t, task, LOCK)                # « je le prends » : n'expire pas comme une offre
             body.kind = "wounded"
             body.events.append((t, "vise", np.round(task[2]).astype(int).tolist()))

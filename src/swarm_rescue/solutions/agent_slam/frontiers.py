@@ -30,11 +30,11 @@ from .motion import BODY
 from .route import CELL
 
 PIECE = 60.0            # px : longueur d'un morceau de frontière
-DEEP = 16.0             # px : inconnu à plus de ça des murs connus = où tient un corps
+DEEP = 14.0             # px : inconnu à plus de ça des murs connus = où tient un corps (couloir fin 45 px)
 BEHIND = 90.0           # px : demi-côté du carré où l'on compte l'inconnu profond derrière un morceau
 MIN_BEHIND = 12         # cases 6 px d'inconnu profond pour qu'un morceau compte (~430 px²)
 SHADOW_R = 30.0         # px : ombre d'un blessé connu / du centre de secours, comptée comme vue
-MIN_CELLS = 2           # cases frontière d'un morceau au moins (une case isolée : bruit)
+MIN_CELLS = 1           # une entrée très étroite (1 case 6 px) compte si l'inconnu profond derrière >= MIN_BEHIND
 
 
 @dataclass
@@ -71,20 +71,21 @@ def pieces(planner, shadows=()) -> list:
         ay, by_ = max(iy - k - Y0, 0), min(iy + k + 1 - Y0, K.shape[1])
         if ax < bx_ and ay < by_:
             K[ax:bx_, ay:by_] = True
+    cl = clear[X0:X1, Y0:Y1]
     O = occ[X0:X1, Y0:Y1]
-    n = int(np.ceil(2 * BODY / CELL)) + 1                          # trou plus étroit qu'un drone : bouché (on ne
-    O = cv2.morphologyEx(O.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((n, n), np.uint8)) > 0   # l'explore pas)
-    unk = ~K & ~O
-    free = K & ~O & (clear[X0:X1, Y0:Y1] >= BODY)
+    passable = ~O & (cl >= BODY)                                   # distance 3 px : bouche les fentes < 28 px sans fermer les couloirs de 45 px
+    unk = ~K & passable
+    free = K & passable
     edge = free & (cv2.dilate(unk.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     ix, iy = np.nonzero(edge)
     if len(ix) == 0:
         return []
-    deep = unk & (clear[X0:X1, Y0:Y1] >= DEEP)
+    deep = ~K & ~O & (cl >= DEEP)
     S = cv2.integral(deep.astype(np.uint8))                        # somme sur un carré en 4 lectures
     gx, gy = ix + X0, iy + Y0
     d = planner._costs(gx, gy)
-    ok = np.isfinite(d)
+    max_c = getattr(planner, "_max_cost", np.inf)
+    ok = np.isfinite(d) & (d < max_c)
     if not ok.any():
         return []
     ix, iy, gx, gy, d = ix[ok], iy[ok], gx[ok], gy[ok], d[ok]
@@ -107,7 +108,7 @@ def pieces(planner, shadows=()) -> list:
         n = int(S[bx_, by_] - S[ax, by_] - S[bx_, ay] + S[ax, ay])
         if n < MIN_BEHIND:
             continue
-        out.append(Frontier(float(d[i]), planner.center(gx[i], gy[i]), int(e - s), n,
+        out.append(Frontier(float(d[i] * CELL), planner.center(gx[i], gy[i]), int(e - s), n,
                             (int(gx[i] // step), int(gy[i] // step))))
     out.sort(key=lambda f: f.cost)
     return out

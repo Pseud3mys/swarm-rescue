@@ -120,7 +120,7 @@ class Navigator:
 
     def cost_to(self, target, radius: float = 60.0):
         found = self.planner.nearest_reachable(target, radius)
-        return None if found is None else found[0]
+        return None if found is None else float(found[0] * CELL)
 
     def frontiers(self):
         t0 = time.perf_counter()
@@ -223,6 +223,19 @@ class Navigator:
         if self.avoid or self.gap:                               # couche par défaut : les autres drones
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+            if others and self.path is None and want is None and not f.carrying and float(np.linalg.norm(v)) < 0.3:
+                push = np.zeros(2)                               # au repos (ex. à la base) : s'écarter si un autre passe
+                for q, vo in others:
+                    d = self.pos - np.asarray(q, float)
+                    dist = float(np.linalg.norm(d))
+                    if 1e-3 < dist < 68.0:
+                        u_away = d / dist
+                        closing = max(0.0, float(np.asarray(vo, float) @ u_away))
+                        if dist < 50.0 or closing > 0.3:
+                            push += u_away * (1.0 - dist / 68.0) * (1.0 + closing)
+                pn = float(np.linalg.norm(push))
+                if pn > 1e-3:
+                    v = push / pn * min(3.0, 2.5 * pn)
             if others and self.gap:
                 v = self._traffic(f, v, others, vel)
             if others and self.avoid:
@@ -263,13 +276,14 @@ class Navigator:
         elif math.isfinite(his) and (not math.isfinite(mine) or mine - his > EVIDENT):
             go = False
         else:
-            go = math.isfinite(mine) and 0.0 <= math.atan2(u[1], u[0]) < math.pi
+            go = math.isfinite(mine) and float((q[0] - self.pos[0]) + 0.37 * (q[1] - self.pos[1])) > 0.0
         if not go or exit_ is None:
             return
         out = exit_ - S_OUT * u
         n = np.array((-u[1], u[0]))
         side = max((n, -n), key=lambda s_: self.room(out + S_SIDE * s_))
-        self._lane = dict(target=out + S_SIDE * side, at=exit_ + 10.0 * u, u=u.copy(), t0=f.t, seen=f.t)
+        self._lane = dict(out=out, exit_=exit_, target=out + S_SIDE * side, at=exit_ + 10.0 * u,
+                          u=u.copy(), t0=f.t, seen=f.t)
         self.jam_n["S"] += 1
 
     def _traffic(self, f, want, others, vel):
@@ -282,16 +296,20 @@ class Navigator:
             self._heads.append((f.t, who.copy()))
         self._heads = [(t, q) for t, q in self._heads if f.t - t <= FACE_MEM]
         face = who is not None and any(np.linalg.norm(q - who) < FACE_MOVED for _, q in self._heads)
-        if self._lane is not None:                                      # S en cours : recul, écart, attente
+        if self._lane is not None:                                      # S en cours : recul droit, puis écart, attente
             L = self._lane
-            if lane_conflict(self.planner._mocc, self.planner.cell, L["at"], L["u"], others) is not None:
-                L["seen"] = f.t                                         # (vu depuis l'entrée : encore quelqu'un)
+            in_corr = float((self.pos - L["exit_"]) @ L["u"]) > -12.0 and np.linalg.norm(self.pos - L["out"]) > 15.0
+            probe = self.pos if in_corr else L["at"]                    # encore dedans : voir devant moi, pas à 400 px
+            if lane_conflict(self.planner._mocc, self.planner.cell, probe, L["u"], others) is not None:
+                L["seen"] = f.t
             if f.t - L["seen"] > S_CLEAR or f.t - L["t0"] > S_MAX_T:
                 self._lane = None
             else:
-                d = L["target"] - self.pos
+                goal = L["out"] if in_corr else L["target"]
+                d = goal - self.pos
                 n = float(np.linalg.norm(d))
-                return d / n * min(S_V, 0.2 * n) if n > 6.0 else np.zeros(2)
+                v_s = 2.5 if f.carrying else S_V
+                return d / n * min(v_s, 0.25 * n) if n > 6.0 else np.zeros(2)
         if self._yield is not None:                                     # E en cours
             if f.t < self._yield[0] and who is not None:
                 return self._yield[1] * YIELD_V

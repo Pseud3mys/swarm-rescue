@@ -99,9 +99,13 @@ def keep_gap(pos, want, drones, room=None):
         if ahead <= 0.0 or ahead > LOOK or lat >= FILE_W:
             continue
         va = float(np.asarray(v, float) @ u)
-        if va < 0.3:                                    # arrêté ou de face : pas de frein ici, bloqueur possible
+        if va < 0.3:                                    # arrêté ou de face : ralentir à l'approche (sans figer)
             if ahead < dw:
                 who, head, dw = np.asarray(q, float), va < -0.3, ahead
+            if va < -0.3:
+                lim = min(lim, max(math.sqrt(max(0.0, 0.30 * (ahead - BODIES - 10.0))), 1.5))
+            elif ahead < 70.0:
+                lim = min(lim, max(math.sqrt(max(0.0, 0.55 * (ahead - BODIES - 6.0))), 1.5))
             continue
         lim = min(lim, max(va + K_GAP * (ahead - BODIES - GAP), 0.0))
     return (want if lim >= sp else u * lim), who, head
@@ -129,7 +133,7 @@ def must_yield(pos, u, other, room, me_carry: bool, him_carry: bool) -> bool:
         rm, rh = room(pos), room(other)
         if abs(rm - rh) > ROOM_TIE:
             return rm > rh
-    return 0.0 <= math.atan2(u[1], u[0]) < math.pi
+    return float((other[0] - pos[0]) + 0.37 * (other[1] - pos[1])) > 0.0
 
 
 def back_off(u):
@@ -165,11 +169,11 @@ S_AHEAD = 320.0         # px : drone en face cherché jusque-là
 S_LAT = 22.0            # px : écart latéral au plus (même couloir)
 S_STEP = 9.0            # px entre deux mesures de largeur le long du couloir
 S_MAX = 1500.0          # px : longueur de couloir parcourue au plus pour trouver sa sortie
-S_OUT = 30.0            # px au-delà de la sortie, puis S_SIDE de côté
-S_SIDE = 40.0
-S_V = 2.0               # px/pas de recul
+S_OUT = 50.0            # px au-delà de la sortie, puis S_SIDE de côté (dégage franchement la bouche, même porteur)
+S_SIDE = 55.0
+S_V = 4.5               # px/pas de recul (à vide ; réduit si porteur)
 S_CLEAR = 15            # pas sans personne en face dans le couloir : on repart
-S_MAX_T = 400           # pas d'attente au plus
+S_MAX_T = 500           # pas d'attente au plus
 
 
 def width(occ, cell, p, n, reach=45.0) -> float:
@@ -215,12 +219,17 @@ def lane_conflict(occ, cell, pos, u, drones):
     if best is None:
         return None
     a, q = best
+    narrow = False
     s = 0.0
-    while s <= a:                                       # un passage étroit entre nous ?
-        if width(occ, cell, pos + s * u, n) < LANE1:
-            return q
+    while s <= a:                                       # un passage étroit (sans mur entre nous) ?
+        pt = pos + s * u
+        ix, iy = cell(pt)
+        if occ[ix, iy]:
+            return None
+        if width(occ, cell, pt, n) < LANE1:
+            narrow = True
         s += S_STEP
-    return None
+    return q if narrow else None
 
 
 def room_behind(pos, u, drones, room) -> bool:

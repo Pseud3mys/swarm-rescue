@@ -66,6 +66,7 @@ class Hand(WallDrop):
         self._side_u = None
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
         self.stand = None               # place d'arrivée d'une dépose (body._drop_point), None : la cible
+        self._has_rescue = False        # True si target est bien le centre de secours (pas la maison)
         self.target_rel = None          # blessé visé (approche), dans MON repère (x devant, y à gauche), mesuré (Body)
 
     # ------------------------------------------------------------------ ordres du cerveau
@@ -78,9 +79,10 @@ class Hand(WallDrop):
         self.no_post = False
         self._set("approche")
 
-    def deliver(self, point) -> None:
+    def deliver(self, point, is_rescue: bool = True) -> None:
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
         self.stand = None
+        self._has_rescue = bool(is_rescue)
         self._set("porte")
 
     def drop_at(self, point, mur: bool = False) -> None:
@@ -177,9 +179,10 @@ class Hand(WallDrop):
             return self._grasp(f)
         if s in ("porte", "depose"):
             if not f.carrying:                             # lâché : sauvé (au centre) ou tombé en route
-                at_end = s == "depose" or float(np.linalg.norm(self.load() - self.target)) < 150.0
+                save_r = 65.0 if self.stand is not None else 90.0
+                at_end = self.mode == "secours" and self._has_rescue and float(np.linalg.norm(self.load() - self.target)) < save_r
                 self._set("fini" if at_end else "echec")
-                self._let_go(saved=at_end and self.mode == "secours")
+                self._let_go(saved=at_end)
                 fwd, lat = nav.command(f, want=np.zeros(2))
                 return fwd, lat, 0.0, 0
             return self._carry(f)
@@ -257,7 +260,7 @@ class Hand(WallDrop):
             a = a0 + k * da
             u = np.array((math.cos(a), math.sin(a)))
             hit = nav.planner.nearest_reachable(w + u * STAND, 12.0)
-            if hit is not None and hit[0] < base[0] + DETOUR:
+            if hit is not None and (hit[0] - base[0]) * 6.0 < DETOUR:
                 self._side_u, self._side_t = u, self._t
                 self.log.append((self._t, f"cote {math.degrees(a - a0):+.0f}"))
                 return
@@ -282,7 +285,7 @@ class Hand(WallDrop):
         return fwd, lat, self._face(w), int(n < GRASP_AT + 10.0)
 
     def _on_target(self, f):
-        """Rayons sur le blessé visé : le filtre de sécurité ne doit pas le fuir."""
+        """Rayons sur le blessé visé : le filtre de sécurité ne doit pas le fuir (mais garde les murs derrière)."""
         tr = self.nav.slam.tracker
         if self.track is None or f.lidar is None:
             return None
@@ -291,7 +294,7 @@ class Hand(WallDrop):
         a = f.angles + th
         r = np.asarray(f.lidar, float)
         P = self.nav.pos + np.where(np.isfinite(r), r, 1e4)[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
-        m = np.linalg.norm(P - w, axis=1) < 22.0
+        m = (np.linalg.norm(P - w, axis=1) < 18.0) & ~self.nav.slam._is_wall(P)
         if tr.on_wounded is not None:
             m |= tr.on_wounded
         for c in tr.carried_now:                           # un blessé porté par un autre reste un obstacle
@@ -353,9 +356,7 @@ class Hand(WallDrop):
             return self._leave(f)
         if nav.due(f.t) and not near:
             nav.replan(f.t, True)
-            if self.stand is not None and self.mode == "secours":     # place d'arrivée qui voit la face (body)
-                nav.set_goal(self.stand, 15.0)
-            else:
+            if not (self.stand is not None and self.mode == "secours" and nav.set_goal(self.stand, 15.0)):
                 nav.set_goal(tgt, 90.0)
         left, turn = self._route_left()
         front = self.side == "devant" or self.flipped or near
@@ -408,11 +409,13 @@ class Hand(WallDrop):
     def _on_rescue(self, f):
         if f.sem is None or f.lidar is None:
             return None
+        r = np.asarray(f.lidar, float)
         m = np.zeros(len(f.angles), bool)
+        max_d = 120.0 if self.state == "depose" else 70.0
         for k, d, ang, _ in f.sem:
-            if k == 2.0 and 0 < d < 120.0:
+            if k == 2.0 and 0 < d < max_d:
                 da = np.abs((f.angles - ang + math.pi) % (2 * math.pi) - math.pi)
-                m |= (da < math.radians(8.0)) & (np.asarray(f.lidar) > d - 25.0)
+                m |= (da < math.radians(7.0)) & (r > d - 25.0) & (r < d + 45.0)
         return m
 
     # ------------------------------------------------------------------ poser

@@ -104,7 +104,7 @@ class World:
             t, x, y, cat, st, *an = it.data
             old = self.wounded_rx.get((it.origin, it.key[1]))
             if old is not None and old[4] == "sauve":     # un blessé sauvé le reste (ni « oublie », ni vieux message)
-                return
+                return True
             self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st, move(*an[0]) if an and an[0] else None)
         elif k == "vide":
             t, x, y, r = it.data

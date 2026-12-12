@@ -179,6 +179,8 @@ def search(levels, origin, res, pts, prior, p: Params, win_xy=None, win_th=None)
     ths = prior[2] + np.arange(-win_th, win_th + 1e-9, p.csm_dth)
     k = int(round(win_xy / res))
     offs = np.arange(-k, k + 1)
+    # léger rappel vers le prior : dans un couloir droit (plateau de score), argmax ne saute pas à offs[0] (-18 px)
+    pen_xy = 2e-3 * ((offs[:, None] / max(k, 1)) ** 2 + (offs[None, :] / max(k, 1)) ** 2)
     best = (-1.0, None)
     sub = pts[:: max(1, len(pts) // 90)]                   # ~90 points suffisent pour classer
     for th in ths:
@@ -191,7 +193,8 @@ def search(levels, origin, res, pts, prior, p: Params, win_xy=None, win_th=None)
         V = v[None, None, :] + offs[None, :, None]
         U = np.clip(U, 0, M.shape[0] - 1)
         V = np.clip(V, 0, M.shape[1] - 1)
-        S = M[U, V].mean(-1)                               # (dx, dy)
+        pen_th = 2e-3 * ((th - prior[2]) / max(win_th, 1e-3)) ** 2
+        S = M[U, V].mean(-1) - pen_xy - pen_th             # (dx, dy)
         i, j = np.unravel_index(int(np.argmax(S)), S.shape)
         if S[i, j] > best[0]:
             best = (float(S[i, j]), (prior[0] + offs[i] * res, prior[1] + offs[j] * res, th))

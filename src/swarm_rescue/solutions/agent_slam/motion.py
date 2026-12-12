@@ -58,16 +58,24 @@ SLIDE = 0.3           # le freinage enlève plus de 70 % de la vitesse voulue : 
 
 
 def _along_walls(P, guard):
-    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle à la marche :
-    (côté, distance au mur d'après la droite ajustée, indices des rayons de ce mur)."""
+    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle (non
+    convergente) à la marche : (normale dans (u, side), distance au mur, indices des rayons de ce mur)."""
     out = []
     for k in (1.0, -1.0):
-        idx = np.flatnonzero((P[:, 1] * k >= SWEEP) & (np.linalg.norm(P, axis=1) < 80.0))
+        idx = np.flatnonzero((P[:, 1] * k >= BODY) & (np.linalg.norm(P, axis=1) < 80.0))
         if len(idx) < 5 or np.ptp(P[idx, 0]) < 20.0:
             continue
         slope, off = np.polyfit(P[idx, 0], P[idx, 1], 1)
-        if abs(slope) < 0.36 and float(np.sqrt(np.mean((P[idx, 1] - slope * P[idx, 0] - off) ** 2))) < 4.0:
-            out.append((k, abs(off) / math.sqrt(1.0 + slope * slope), idx))
+        if abs(slope) >= 0.18 or slope * k < -0.05:   # mur qui converge vers la trajectoire : garder ses rayons
+            continue
+        inv = 1.0 / math.sqrt(1.0 + slope * slope)
+        dist = float(abs(off) * inv)                   # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
+        if dist < BODY + 2.0:                          # mur trop près du corps : garder les rayons bruts
+            continue
+        err = np.abs(P[idx, 1] - slope * P[idx, 0] - off)
+        if float(np.sqrt(np.mean(err ** 2))) < 2.5:
+            nu, ns = -slope * k * inv, k * inv         # vraie normale au mur, vers le mur
+            out.append((nu, ns, dist, idx[err < 4.5]))
     return out
 
 
@@ -99,9 +107,9 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
         side = np.array((-u[1], u[0]))
         keep = np.ones(len(d), bool)
         extra_n, extra_room = [], []
-        for k, dist, idx in _along_walls(np.stack((d * (N @ u), d * (N @ side)), 1), guard):
+        for nu, ns, dist, idx in _along_walls(np.stack((d * (N @ u), d * (N @ side)), 1), guard):
             keep[idx] = False
-            extra_n.append(side * k)
+            extra_n.append(nu * u + ns * side)
             extra_room.append(dist - guard)
         if extra_n:
             N = np.vstack((N[keep], extra_n))

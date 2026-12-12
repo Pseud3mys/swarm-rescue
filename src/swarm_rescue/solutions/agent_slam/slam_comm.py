@@ -137,8 +137,8 @@ class SlamComm:
     def offset_at(self, origin, pos):
         """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
         reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
-        if getattr(self, "_oc_n", -1) != len(self.remote):    # centres des sous-cartes reçues, par origine
-            self._oc_n, self._oc = len(self.remote), {}
+        if getattr(self, "_oc_n", -1) != self.remote_rev:    # centres des sous-cartes reçues, par origine
+            self._oc_n, self._oc = self.remote_rev, {}
             for k, r in self.remote.items():
                 if r["C"] is None or r["box"] is None:
                     continue
