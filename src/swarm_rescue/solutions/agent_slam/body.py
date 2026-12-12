@@ -24,6 +24,7 @@ from .config import Params
 from .handling import Hand
 from .net import Beacon, Net
 from .semantic import SemanticMap
+from .route import CELL
 from .slam import Frame
 from .tracks import DRONE, WOUNDED
 from .wallmap import LecteurCarte
@@ -36,8 +37,10 @@ SEM_EVERY = 40
 CUT_N = 5               # pas de suite voie fermée avant d'abandonner l'approche tout droit
 PROG_T, PROG_D = 15, 8.0    # approche / saisie abandonnée si je ne me suis pas rapproché de PROG_D px en PROG_T pas
 GRASP_NEAR = 55.0       # px : en saisie, déjà au contact (handling.GRASP_AT + 10) : pas d'abandon sans progrès
+STAND_R = 45.0          # px : place d'arrivée d'une dépose à moins de ça du point de face visé, et le voyant
+DROP_NEAR = 120.0       # px : points de surface du centre gardés autour de son centre (_drop_point)
 TAKEN_R = 40.0          # px : un blessé vu porté par un autre à moins de ça du mien : il est pris, j'abandonne
-EMPTY_FIX, EMPTY_MOB = 50.0, 120.0     # px : rayon d'une place vide annoncée (blessé fixe, mobile)
+EMPTY_FIX = 50.0        # px : rayon d'une place vide annoncée (fantôme fixe, ou blessé pris là)
 NO_TAKE = 30            # pas sans nouvelle approche tout droit après un abandon (pas de va-et-vient)
 APPROACH_T = 200        # pas d'approche tout droit au plus (Hand en a 900 : trop pour un blessé à 150 px de route)
 LINE_DRONE = 26.0       # px : un drone à moins de ça du segment moi -> blessé le coupe (deux demi-largeurs)
@@ -46,6 +49,7 @@ EMPTY_N = 8             # ... vide (le rayon lidar passe au-delà) autant de pas
 MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
 MOBILE_N = 15           # ... aucun blessé vu à moins de 200 px (sémantique tout autour) autant de pas : fantôme
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
+GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
 
@@ -58,6 +62,8 @@ class Body:
         self.hand = Hand(self.nav, side, turn)
         self._cut = 0                     # pas de suite où la voie vers mon blessé est fermée (approche)
         self._prog = None                 # (meilleure distance au blessé, pas, heure de l'approche) : progrès
+        self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
+        self._taken_rx = False            # une prise par un autre, reçue, touche mon approche (_heard_taken)
         self._no_take = -1                # pas avant lequel aucune approche tout droit ne repart (take_ok)
         self.brain = brain
         self.t_limit = t_limit
@@ -139,10 +145,10 @@ class Body:
 
     def _ghosts(self, f, pos) -> None:
         """Blessé annoncé (libre / perdu) que je ne suis pas en train de voir, dont la place est vide : mis de côté
-        GHOST_T pas (blacklist). Fixe ou pas classé : sa place vue vide de loin (rayon lidar au-delà, EMPTY_N pas).
-        Mobile : sur sa place, aucun blessé vu autour (MOBILE_N pas). Ma piste perdue y est effacée (« oublie »
-        publié : les autres l'apprennent). Une annonce d'un autre ne peut être retirée que chez moi.
-        À revoir : blessé mobile (le chercher le long de sa trajectoire ?)."""
+        GHOST_T pas (blacklist). Fixe : sa place vue vide de loin (rayon lidar au-delà, EMPTY_N pas) ; sa place vide
+        est dite à tous et ma piste perdue effacée. Mobile ou pas classé (prudence : il a pu partir, il existe
+        encore) : sur sa place, aucun blessé vu autour (MOBILE_N pas) ; mis de côté chez moi seulement, rien
+        d'effacé, rien d'annoncé. À revoir : blessé mobile (le chercher le long de sa trajectoire ?)."""
         if f.lidar is None:
             self._empty = []
             return
@@ -159,7 +165,8 @@ class Body:
             if w.mine is not None and not w.mine.lost:
                 continue
             d = float(np.linalg.norm(w.pos - pos))
-            if w.cat == "mobile":
+            fixed = w.cat == "fixe"
+            if not fixed:
                 empty = d < MOBILE_AT and not any(np.linalg.norm(p - pos) < 200.0 for p in seen)
                 need = MOBILE_N
             else:
@@ -175,11 +182,12 @@ class Body:
             if n < need:
                 cnt.append((w.pos.copy(), n))
                 continue
-            self.blacklist.append((w.pos.copy(), t + GHOST_T))
+            self.blacklist.append((w.pos.copy(), t + (GHOST_T if fixed else GHOST_MOB_T)))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
-            self.world.empty_at(t, w.pos, EMPTY_MOB if w.cat == "mobile" else EMPTY_FIX)     # dit à tous
-            if w.mine is not None and w.mine in tr.tracks:
-                tr.tracks.remove(w.mine)
+            if fixed:
+                self.world.empty_at(t, w.pos, EMPTY_FIX)       # dit à tous
+                if w.mine is not None and w.mine in tr.tracks:
+                    tr.tracks.remove(w.mine)
             if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - w.pos) < 40.0:
                 self.nav.clear_goal()                      # c'était ma cible : le cerveau redécide
         self._empty = cnt
@@ -190,19 +198,27 @@ class Body:
         net.ingest(received, t)
         for s in net.heard:                                # voisins entendus : crochet des zones (silences)
             b = net.beacons.get(s)
-            if b is not None:
-                self.zones.heard(s, t, (b.x, b.y), (b.vx, b.vy))
+            if b is not None:                              # balise : SON repère -> le mien (Slam.to_mine, comme tout)
+                self.zones.heard(s, t, self.slam.to_mine(s, (b.x, b.y)),
+                                 self.slam.dir_to_mine(s, (b.vx, b.vy), (b.x, b.y)))
         for it in net.take_new():
             k = it.key[0]
             if k in ("sub", "pose"):
                 self.slam.comm_in(it)
             elif k in ("bloc", "zone", "in"):
-                self.sem.comm_in(it, self.slam.offset_at)
-            elif not self.world.comm_in(it, self.slam.offset_at):
+                self.sem.comm_in(it, self.slam)
+            elif not self.world.comm_in(it, self.slam):
                 self.on_item(it)
+            elif k == "vide":
+                self._heard_taken(t, (it.origin, it.key[1]))
         tr = self.slam.tracker.tracks
-        self.slam.extra_bodies = [w.pos for w in self.world.wounded(tr)            # cachés dans ma carte rendue
+        ws = self.world.wounded(tr)
+        self.slam.extra_bodies = [w.pos for w in ws                                # cachés dans ma carte rendue
                                   if w.mine is None and w.state in ("libre", "perdu", "pose")]
+        if self.kind == "wounded" and self.goal is not None and self.hand.state not in BUSY:   # ma cible prise par un
+            near = [w for w in ws if np.linalg.norm(w.pos - self.goal) < TAKEN_R]             # autre (tenu / sauvé là,
+            if near and not any(w.state in ("libre", "perdu") for w in near):                 # plus rien de libre) :
+                self.nav._last_plan = -10 ** 9                                                # je redécide tout de suite
         pos = self.nav.pos
         wrecks = [w[2] for w in self.zones.wrecks if w[3]]
         for st, key, data, size in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
@@ -250,24 +266,26 @@ class Body:
             if h.track is not None:
                 h.track.held = True
             self.events.append((f.t, "saisi", np.round(pos).astype(int).tolist()))
-            q = h.track                                    # pris : sa place est vide, dit à tous (les vieilles
-            if q is not None:                              # annonces libres / perdues de lui n'y comptent plus)
-                at = self.world._free_pos.get(getattr(q, "id", None), q.pos)
-                self.world.empty_at(f.t, at, EMPTY_MOB if q.cat == "mobile" else EMPTY_FIX)
+            q = h.track                                    # pris : dit à tous, même sans piste (prise hors de la
+            at = h.load() if q is None else self.world._free_pos.get(getattr(q, "id", None), q.pos)    # main)
+            self.world.empty_at(f.t, at, EMPTY_FIX)        # les annonces libres d'avant la prise, là : lui (pris)
             drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
             if drop is not None:                           # poser ailleurs (relais, message au mur)
                 h.drop_at(*drop)
                 self.kind = "pose"
             else:
                 h.deliver(self.rescue if self.rescue is not None else self.home)
+                if self.rescue is not None:
+                    h.target, h.stand = self._drop_point()
                 self.kind = "rescue"
-        if h.state in ("porte", "depose") and self.rescue is not None and h.mode == "secours" \
-                and np.linalg.norm(h.target - self.rescue) > 30.0:
-            h.target = self.rescue.copy()                  # centre vu en route : on le vise
+        if h.state == "porte" and self.rescue is not None and h.mode == "secours" and f.t % 10 == 0:
+            h.target, h.stand = self._drop_point()         # la face du centre vue, la moins chère (pas son dos)
         if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
             w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
             tr = self.slam.tracker
-            taken = h.track not in tr.tracks or any(np.linalg.norm(c - w) < TAKEN_R for c in tr.carried_now)
+            taken = (h.track not in tr.tracks or self._taken_rx
+                     or any(np.linalg.norm(c - w) < TAKEN_R for c in tr.carried_now))
+            self._taken_rx = False
             self._cut = self._cut + 1 if h.state == "approche" and not self.line_clear(w, f.t) else 0
             d = float(np.linalg.norm(w - pos))
             if self._prog is None or self._prog[2] != h.t0 or d < self._prog[0] - PROG_D:
@@ -305,7 +323,20 @@ class Body:
                 return out
             self.nav.clear_goal()
         self._stuck(f.t, pos)
-        if self.nav.due(f.t):
+        W = self.zones.watch
+        if W is not None and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
+            if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
+                if not self.set_mission("temoin", W["pt"], 15.0):           # point hors route : sur place
+                    self.set_mission("temoin", pos, 15.0) or setattr(self, "kind", "temoin")
+                if self.brain is not None and hasattr(self.brain, "_publish"):
+                    self.brain._publish(self, f.t, None, 0.0)            # ma tâche est libre pour les autres
+                    self.brain.task = None
+            if self.nav.due(f.t):
+                self.nav.replan(f.t, f.carrying)
+        elif self.nav.due(f.t) or self.kind == "temoin":
+            if self.kind == "temoin":
+                self.kind = "idle"
+                self.nav.clear_goal()
             self.nav.replan(f.t, f.carrying)
             if self.brain is not None and self.brain.decide(self, f, pos):
                 return h.step(f)
@@ -317,14 +348,19 @@ class Body:
         z = self.zones
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
                [q for q in self.slam.tracker.tracks if q.kind == DRONE])
+        sus = ({("s", o) for o in z.live_suspects} | {("w", round(w[2][0] / 20), round(w[2][1] / 20)) for w in z.wrecks if w[3]}
+               | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()})
+        if sus - self._sus_seen:                           # nouvelle bulle (coupure) ou épave : route refaite tout de
+            self.nav._last_plan = -10 ** 9                 # suite, la bulle est un mur (on freine devant, on attend
+        self._sus_seen = sus                               # de savoir s'il ressort)
         if f.t % SEM_EVERY == (4 * self.me) % SEM_EVERY:      # étalé entre drones : pas de pic commun
             t0 = time.perf_counter()
             G = self.slam.render_map()
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
-        self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs if conf]
+        self.nav.planner.set_zones([(x, y, r) for x, y, r, conf in z.discs]      # confirmées et prudence (épave possible)
                                    + [(x, y, KILL_R) for x, y in self.world.wrecks()]
-                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], 75.0) for s in z.live_suspects.values()])
+                                   + [(s[0] + 50.0 * s[2], s[1] + 50.0 * s[3], KILL_R) for s in z.live_suspects.values()])
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         if self.rescue is None and self.world.rescue_rx:              # vu par un autre (mémoire partagée)
@@ -353,6 +389,64 @@ class Body:
         if self.rescue is not None:
             sh.append(self.rescue)
         return self.nav.frontier_pieces(sh)
+
+    def _drop_point(self):
+        """Où rendre un blessé : (point de face, place d'arrivée). Point de face : un point de la surface du centre vue
+        au lidar (Slam.rescue_pts). Place d'arrivée : une case libre à moins de STAND_R px de lui, d'où on le VOIT (aucun
+        mur entre les deux), la moins chère par la route. Le moins cher des deux l'emporte. Une case juste derrière un mur
+        du centre est aussi à moins de 30 px de sa face : sans la vue, la route s'arrêtait là et le porteur poussait
+        contre le mur. Rien de vu : (centre, None)."""
+        pts = self.slam.rescue_pts
+        if not pts:
+            return self.rescue.copy(), None
+        P = np.asarray(list(pts), float)
+        P = P[np.linalg.norm(P - self.rescue, axis=1) < DROP_NEAR]
+        pl = self.nav.planner
+        best = None
+        k = int(STAND_R / CELL) + 1
+        for q in np.unique(np.round(P / 24.0) * 24.0, axis=0):
+            ix, iy = pl.cell(q)
+            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]), max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
+            C = pl.center(X, Y)
+            ok = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R)
+            if not ok.any():
+                continue
+            X, Y, C = X[ok], Y[ok], C[ok]
+            D = pl._costs(X, Y)
+            for j in np.argsort(D)[:12]:
+                if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
+                    break
+                if self._sees(C[j], q):
+                    best = (float(D[j]), q, C[j])
+                    break
+        return (self.rescue.copy(), None) if best is None else (best[1], best[2])
+
+    def _sees(self, a, q) -> bool:
+        """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête avant)."""
+        pl = self.nav.planner
+        d = q - a
+        L = float(np.linalg.norm(d))
+        u = d / max(L, 1e-6)
+        for s_ in np.arange(0.0, max(L - 12.0, 0.0), 3.0):
+            ix, iy = pl.cell(a + u * s_)
+            if 0 <= ix < pl._mocc.shape[0] and 0 <= iy < pl._mocc.shape[1] and pl._mocc[ix, iy]:
+                return False
+        return True
+
+    def _heard_taken(self, t, key) -> None:
+        """Un autre annonce une place vide (blessé pris là, ou fantôme) : si ma cible de blessé est dedans, je redécide
+        tout de suite (sans attendre ma prochaine décision ni la fin de son offre) ; si j'approche un blessé de là que je
+        n'ai pas vu depuis, l'approche est coupée (c'est le sien)."""
+        v = self.world.vides.get(key)
+        if v is None:
+            return
+        c, r = np.array(v[1:3]), v[3]
+        if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - c) < r:
+            self.nav._last_plan = -10 ** 9
+        h = self.hand
+        if h.state in ("approche", "saisie") and h.track is not None and h.track.t < v[0] \
+                and np.linalg.norm(h.track.pos - c) < r:
+            self._taken_rx = True
 
     def take_ok(self, target, t) -> bool:
         """Approche tout droit permise : pas juste après un abandon, et voie libre."""

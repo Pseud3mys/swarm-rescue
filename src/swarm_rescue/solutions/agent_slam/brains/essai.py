@@ -46,16 +46,19 @@ class EssaiBrain:
     def on_item(self, body, it) -> None:
         if it.key != ("cerveau", "cible"):
             return
-        self.claims[it.origin] = it.data
+        tc, x, y, oc, cl = it.data
+        fr = body.slam                                       # positions reçues : son repère -> le mien (Slam.to_mine)
+        if x is not None:
+            x, y = (float(v) for v in fr.to_mine(it.origin, (x, y)))
+        self.claims[it.origin] = (tc, x, y, oc, tuple(tuple(fr.to_mine(it.origin, q)) for q in cl))
         # Tous décident au même pas : deux drones prennent souvent la même cible avant d'avoir reçu l'annonce de
         # l'autre. Le perdant (règle commune de _free_for_me) repart tout de suite, pas à sa décision suivante.
-        tc, x, y, oc, _ = it.data
         if x is None or self.target is None or body.kind != "explore" or np.hypot(self.target[0] - x,
                                                                                     self.target[1] - y) >= NEAR:
             return
         t = body._sensed if body._sensed is not None else tc
         mine, _ = self._free_for_me(body, t, self._cost - V_EST * (t - self._pub[1]), self.target,
-                                    [(it.origin, it.data)])
+                                    [(it.origin, self.claims[it.origin])])
         if not mine:
             body.nav.clear_goal()                            # décision au pas même (body.act : route due)
 

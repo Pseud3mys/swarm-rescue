@@ -302,6 +302,13 @@ compte (swarm : `gate_mem`). Un soupçon reçu fait un disque provisoire, levé 
 Pas encore : réservation spéciale avant d'entrer dans une zone sans radio (le bail de 300 pas en tient lieu), liens
 reçus non exploités, retour de fin non testé, coordonnées des réservations dans le repère de l'émetteur.
 
+**À revoir (2026-12-12) : explorations tardives à la base (MapMedium02 avec zones).** Exploration finie, de temps en
+temps un explorateur repart explorer « quelque chose » dans la zone de dépose : la partie ne finit pas (l'arrêt
+anticipé demande 200 pas sans mission). Piste non vérifiée : trous dans le contour gravé du centre de secours (rayons
+masqués par les drones garés devant) qui ouvrent sur son intérieur inconnu (grand inconnu profond : MIN_BEHIND
+atteint) ; l'ombre du centre (SHADOW_R 30 px) ne couvre pas un centre de 86 x 124. Sonde prête (scratchpad
+tardif.py : cible, distance au vrai centre, au drone le plus proche, valeur derrière), pas lancée.
+
 **À revoir (2026-12-12) : blessé mobile annoncé et introuvable.** body._ghosts met de côté un blessé annoncé dont la
 place est vide : fixe, vue vide de loin ; mobile, pour l'instant seulement sur place sans rien voir autour (sémantique
 360°, 200 px). À faire : le chercher le long de sa trajectoire, ou un petit tour autour.

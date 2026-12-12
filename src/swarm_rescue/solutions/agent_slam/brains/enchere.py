@@ -15,13 +15,18 @@ Ici :
     meilleure tâche que personne ne me bat ; battu sur la mienne, je redécide au pas suivant ;
   - je n'agis sur une NOUVELLE tâche qu'après l'avoir annoncée et tenue ACT_WAIT pas sans être battu (les offres des
     autres arrivent avant que je bouge : plus de ruée ni de demi-tour) ;
-  - groupes séparés : chacun converge chez lui ; à la reconnexion, la même règle règle les doublons.
+  - groupes séparés : chacun converge chez lui ; à la reconnexion, la même règle règle les doublons ;
+  - « je le prends » : quand ma saisie part, mon offre sur ce blessé devient LOCK (bat tout) et n'expire pas en LEASE
+    pas : seule ma prochaine offre la remplace (après la dépose, ou si la saisie échoue). Un réseau coupé pendant ma
+    saisie garde ainsi « pris » au lieu de reprendre le blessé 60 pas plus tard. Sans nouvelle de moi (mort ?) : elle
+    tombe après LOCK_T pas.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from ..base import PLAN_PERIOD
+from ..frontiers import piece_key
 from .essaim import (CLOSED_R, NEAR, QUIET, REACHED, TAKE_R, VAL, VAL_MAX, WNEAR, EssaimBrain)
 
 LEASE = 60              # pas : une offre non renouvelée vaut ça (republiée à chaque décision, tous les 5 pas)
@@ -30,6 +35,8 @@ SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (
 W_PRIO = 1000.0         # coût : un blessé passe avant toute frontière
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
 REFRESH = 10            # pas entre deux annonces identiques
+LOCK = -1e9             # offre « je le prends » (saisie lancée) : bat toute offre
+LOCK_T = 300            # pas : durée d'une offre « je le prends » sans autre nouvelle de son auteur
 
 
 class EnchereBrain(EssaimBrain):
@@ -47,11 +54,17 @@ class EnchereBrain(EssaimBrain):
     def on_item(self, body, it) -> None:
         if it.key != ("cerveau", "offre"):
             return
-        self.bids[it.origin] = it.data
+        t, kind, key, x, y, score, cl = it.data
+        fr = body.slam                                       # positions reçues : son repère -> le mien (Slam.to_mine)
+        cl = tuple(tuple(fr.to_mine(it.origin, q)) for q in cl)
+        if kind is not None:
+            x, y = fr.to_mine(it.origin, (x, y))
+            key = (piece_key(body.nav.planner, (x, y)) if kind == "f"     # clé : recalculée sur MA grille
+                   else (int(round(x / WNEAR)), int(round(y / WNEAR))))
+        self.bids[it.origin] = (t, kind, key, x, y, score, cl)
         mine = self._pend[0] if self._pend is not None else self.task
-        if mine is None or it.data[1] is None:
+        if mine is None or kind is None:
             return
-        t, kind, key, x, y, score = it.data[:6]
         if self._same(mine, (kind, key, np.array((x, y)))) and (score, it.origin) < (self._my_score, body.me):
             body.nav._last_plan = -10 ** 9                   # battu sur ma tâche : je redécide au prochain pas
 
@@ -104,7 +117,7 @@ class EnchereBrain(EssaimBrain):
     def _beaten(self, body, t, task, score) -> bool:
         """Une offre fraîche d'un autre sur la même tâche est meilleure que la mienne (égalité : identifiant)."""
         for o, b in self.bids.items():
-            if b[1] is None or t - b[0] >= LEASE:
+            if b[1] is None or t - b[0] >= (LOCK_T if b[5] <= LOCK / 2 else LEASE):
                 continue
             if self._same(task, (b[1], b[2], np.array((b[3], b[4])))) and (b[5], o) < (score, body.me):
                 return True
@@ -178,6 +191,7 @@ class EnchereBrain(EssaimBrain):
         cost = body.nav.cost_to(task[2])
         if w.mine is not None and cost is not None and cost < TAKE_R and body.take_ok(task[2], t):
             body.hand.take(w.mine, toward=body.rescue if body.rescue is not None else body.home)
+            self._publish(body, t, task, LOCK)                # « je le prends » : n'expire pas comme une offre
             body.kind = "wounded"
             body.events.append((t, "vise", np.round(task[2]).astype(int).tolist()))
             self.state = "wounded"

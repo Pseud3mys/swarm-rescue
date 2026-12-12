@@ -119,6 +119,21 @@ class SlamComm:
         off = np.array((oa[0] + u * (ob[0] - oa[0]), oa[1] + u * (ob[1] - oa[1]), oa[2] + u * wrap(ob[2] - oa[2])))
         return compose(off, r["C"]), p.comm_w
 
+    def to_mine(self, origin, xy) -> np.ndarray:
+        """LA conversion de toute position reçue d'un autre drone (balise, mémoire partagée, sémantique, cerveau) : son
+        repère global -> le mien, par le décalage de sa sous-carte la plus proche (offset_at). Sans sous-carte reçue
+        de lui : inchangée."""
+        x, y = float(xy[0]), float(xy[1])
+        T = self.offset_at(origin, (x, y))
+        c, s = math.cos(T[2]), math.sin(T[2])
+        return np.array((T[0] + c * x - s * y, T[1] + s * x + c * y))
+
+    def dir_to_mine(self, origin, v, at) -> np.ndarray:
+        """Direction ou vitesse reçue (repère de `origin`, mesurée près de `at`) -> mon repère : tournée seulement."""
+        a = self.offset_at(origin, (float(at[0]), float(at[1])))[2]
+        c, s = math.cos(a), math.sin(a)
+        return np.array((c * v[0] - s * v[1], s * v[0] + c * v[1]))
+
     def offset_at(self, origin, pos):
         """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
         reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""

@@ -43,6 +43,8 @@ MOVED = 28.0            # px : s'est éloigné d'autant de sa première position
 STILL_T, STILL_R = 60, 14.0             # suivi aussi longtemps sans s'écarter de plus : fixe
 TAKEN_GATE = 80.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
 MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien (rien à effacer)
+FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça derrière le plus proche (sa face)
+LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
 
 
 class Track:
@@ -59,6 +61,7 @@ class Track:
         self.lost = False               # plus vu à sa place : gardé en mémoire seulement
         self.path = [self.pos.copy()]   # positions vues
         self.id = None                  # identifiant stable (Tracker._new)
+        self.t_sem = t                  # dernier pas reconnu par le sémantique (pas un simple groupe lidar)
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -158,12 +161,15 @@ class Tracker:
         # ---- détections reconnues
         used, drop = set(), []
         self.carried_now = []
-        for k, d, ang, grasped in (sem if sem is not None else ()):
+        dets = sorted(sem if sem is not None else (), key=lambda e: e[3] > 0.5)   # portés en dernier : les pistes
+        for k, d, ang, grasped in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
             if k not in (WOUNDED, DRONE) or d <= 0:
                 continue
             u = np.array((math.cos(pose[2] + ang), math.sin(pose[2] + ang)))
             z = pos + d * u
             near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % (2 * math.pi) - math.pi) < 0.15)
+            if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
+                near &= r0 < r0[near].min() + FRONT         # à côté et tapent un amas derrière lui ne comptent pas
             if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
                 v = P[near].mean(0) - pos
                 z = pos + v + 8.0 * v / max(np.linalg.norm(v), 1e-6)
@@ -191,11 +197,14 @@ class Tracker:
             else:
                 self._new(int(k), z, t)
                 used.add(len(self.tracks) - 1)
+            self.tracks[best[1] if best[0] < gate else -1].t_sem = t     # vu par le sémantique (reconnu) ce pas
 
         # ---- pistes non reconnues ce pas : un petit groupe à leur place les recale (portage au-delà de 200 px)
         for i, q in enumerate(self.tracks):
             if i in used or q.lost:
                 continue
+            if t - q.t_sem > LIDAR_ONLY_T[q.kind] and not getattr(q, "held", False):   # suivi au lidar seul : un temps
+                continue                            # après le sémantique, sinon un amas immobile le nourrit sans fin
             p = q.at(t)
             best = min(((np.linalg.norm(c - p), c) for _, c in small), key=lambda e: e[0], default=(1e9, None))
             if best[0] < ON_BODY:
@@ -220,6 +229,8 @@ class Tracker:
                 if q.n < KEEP_N or (q.kind == DRONE and q.cat != FIXED):   # drone qui bouge, détection fugace
                     continue
                 q.pos, q.lost = q.at(q.t).copy(), True
+                if q.kind == WOUNDED and q.cat == UNKNOWN:      # gardé : jamais « ? » ; pas vu assez longtemps
+                    q.cat = MOBILE                              # immobile pour le dire fixe : mobile (prudence)
                 q.vel[:] = 0.0
             if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
                 continue

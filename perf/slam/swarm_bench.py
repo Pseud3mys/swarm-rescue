@@ -37,6 +37,8 @@ def main():
     ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
                     "Se remplit pendant la partie et se lit en route (MP4 fragmenté, une tranche tous les 30 images)")
     ap.add_argument("--dv-every", type=int, default=2, help="une image de debug tous les N pas")
+    ap.add_argument("--bb", default="", help="boîte noire (perf/slam/bb.py), écrite à chaque partie : nom (défaut : "
+                    "celui de la vidéo de debug, sinon CARTE_graineN) ; « non » : pas de boîte noire")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -70,6 +72,7 @@ def main():
     class Probe(SlamDrone):
         def control(self):
             cmd = super().control()
+            self._cmd_bb = list(cmd.values()) if isinstance(cmd, dict) else cmd
             if self is live()[0]:
                 R["t"] += 1
                 if R["t"] % a.every == 0:
@@ -150,7 +153,19 @@ def main():
     if a.n:
         for d in list(the_map.drones)[a.n:]:
             the_map.playground.remove(d, definitive=True)
-    dv = None
+    dv, bb = None, None
+    if a.bb != "non":                                    # boîte noire : après tous les drones de chaque pas
+        from bb import BlackBox
+        stem = a.bb or (os.path.splitext(os.path.basename(a.debug_video))[0] if a.debug_video else f"{a.map}_graine{a.seed}")
+        bb = BlackBox(out(stem + ".bb.jsonl"), the_map, carte=a.map, graine=a.seed, zones=a.zones,
+                      cerveau=a.brain or "défaut", pas_max=a.steps)
+    upd_bb = the_map.explored_map.update_drones
+
+    def upd_all(drones):
+        upd_bb(drones)
+        if bb is not None and R["t"] > 0:
+            bb.step(R["t"], list(the_map.drones))
+    the_map.explored_map.update_drones = upd_all
     if a.debug_video:                                    # après tous les drones de chaque pas (comme record_debug.py)
         from slam_view import Recorder
         em = the_map.explored_map
@@ -184,10 +199,13 @@ def main():
     jn = [j for j in jn if j]
     if jn:
         print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
-              f"{sum(j['F'] for j in jn)}", flush=True)
+              f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
           f"{a.brain or 'défaut'} : {R['t']} pas en {time.time() - t0:.0f} s, sauvés {rescued}/{total}, vie perdue "
           f"{hp0 - hp}, morts {dead}")
+    if bb is not None:
+        print(bb.close(pas=R["t"], sauves=rescued, total=total, vie_perdue=hp0 - hp, morts=dead,
+                       bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
 
 
 if __name__ == "__main__":

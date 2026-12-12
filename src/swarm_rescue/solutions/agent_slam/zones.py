@@ -28,16 +28,23 @@ from collections import deque
 
 import numpy as np
 
-KILL_R = 75.0           # px : disque autour d'une épave / devant un soupçon
+KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
+SEEN_MIN = 10           # pas : épave possible vue au moins ça : gardée, disque de prudence, confirmable par une bulle
 KILL_CONFIRM = 40       # pas d'immobilité avant de dire « épave possible »
 STILL_R = 20.0          # px : immobile
 MERGE = 30.0            # px : deux passages plus proches, tournés pareil = le même
 AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier point
-LEASE = 10              # pas : un voisin entendu il y a moins que ça parle encore
+LEASE = 4               # pas : un voisin entendu il y a moins que ça parle encore (balise chaque pas à portée ;
+                        # à moins de NEAR_HEARD il ne sort pas de portée si vite : 4 pas de silence = coupure)
 PROV_LIFE = 600         # pas : un disque provisoire sans nouvelle tombe
 ENTRY_R = 80.0          # px : un drone immobile près d'une entrée sans radio connue est garé, pas une épave
 ALIVE_R = 35.0          # px : balise récente à moins de ça d'un drone immobile vu : c'est lui, vivant
 NEAR_HEARD = 200.0      # px : distance au voisin quand je l'ai entendu, en deçà un silence est une coupure
+SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
+SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
+MUTE_OWN = 30           # pas : un voisin que J'AI entendu se taire, sans nouvelle relayée depuis : muet (sans attendre STALE)
+WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
+WATCH_T = 150           # pas : le témoin abandonne après ça
 
 
 class Zones:
@@ -59,6 +66,9 @@ class Zones:
         self.live_suspects: dict = {}                  # origine -> (x, y, ux, uy, t) : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
+        self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
+        self.watch = None                              # témoin : {pt, t0, s (origine) | w (épave)} ; body y reste
+        self._pos = None
 
     # ------------------------------------------------------------------ crochets radio
     def heard(self, origin, t, pos, vel) -> None:
@@ -80,10 +90,12 @@ class Zones:
             self._prev[kind] = ok
             if self.sem is not None:
                 self.sem.zone_inside(kind, pos, not ok)
+        self._pos = pos
         if comm_ok:
             self._silences(t, pos)
         self._wrecks(t, drone_tracks)
         self._discs(t)
+        self._watch(t, pos)
 
     def _cross(self, t, kind, entering) -> None:
         u = self._hist[-1] - self._hist[0]
@@ -139,32 +151,103 @@ class Zones:
 
     # ------------------------------------------------------------------ épaves
     def _wrecks(self, t, drone_tracks) -> None:
+        """Épave : une piste de drone que personne n'annonce (pas un drone qui parle là) et qui reste à sa place.
+        L'observation se cumule d'un passage à l'autre (premier et dernier pas vus, sans bouger entre les deux : un
+        passant qui la revoit plus tard prouve aussi qu'elle n'a pas bougé). Oubliée 10 pas après si vue moins de
+        SEEN_MIN pas, PROV_LIFE pas sinon ; confirmée, jamais. Confirmée (il manque quelqu'un : un drone muet) après
+        KILL_CONFIRM pas, ou dès SEEN_MIN pas si elle est dans une bulle orange (soupçon : un voisin l'a entendu se
+        taire là) ; alors la bulle est confirmée aussi (zone rouge : l'épave et l'endroit où il s'est tu)."""
         for q in drone_tracks:
-            if q.lost or t - q.t > 2:
-                continue
+            if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
+                continue                                       # lidar seul n'en est pas la preuve)
             w = next((w for w in self.wrecks if np.linalg.norm(w[2] - q.pos) < 30.0), None)
             if w is None:
                 self.wrecks.append([t, t, q.pos.copy(), False])
                 continue
+            if w[3]:
+                continue                               # confirmée : rien ne la lève
             if np.linalg.norm(w[2] - q.pos) > STILL_R or self.alive_at(q.pos, t):
                 w[0], w[2] = t, q.pos.copy()           # bouge, ou il parle : pas une épave, on repart de là
             w[1] = t
         keep = []
         mute = self.missing(t) if self.missing is not None else None
+        self._mute = bool(mute)
+        sus = list(self.live_suspects.items())
         for w in self.wrecks:
             seen = w[1] - w[0]
-            if t - w[1] > (PROV_LIFE if seen >= KILL_CONFIRM else 10):
+            if not w[3] and t - w[1] > (PROV_LIFE if seen >= SEEN_MIN else 10):
                 continue
-            if seen >= KILL_CONFIRM and self.near_entry(w[2]):
+            if not w[3] and seen >= SEEN_MIN and self.near_entry(w[2]):
                 continue                               # garé à l'entrée d'une zone sans radio : vivant
-            if seen >= KILL_CONFIRM and not w[3] and mute:
-                w[3] = True                            # il manque quelqu'un : épave confirmée
-                self.log.append((t, "épave confirmée", tuple(np.round(w[2]).astype(int))))
+            if not w[3]:
+                inb = [(o, s) for o, s in sus if self._on_line(s, w[2])]
+                if ((mute and (seen >= KILL_CONFIRM or (seen >= SEEN_MIN and inb)))
+                        or (seen >= SEEN_MIN and any(self._mute_own(o, t) for o, _ in inb))):
+                    w[3] = True                        # il manque quelqu'un : épave confirmée
+                    self.log.append((t, "épave confirmée", tuple(np.round(w[2]).astype(int))))
+                    for _, s in inb[:1]:               # zone rouge de la coupure jusqu'à l'épave (elle commence là
+                        for c in self._capsule(s, w[2]):   # où il s'est tu, pas autour de l'épave)
+                            keep.append([w[0], w[1], c, True])
             keep.append(w)
         self.wrecks = keep
 
+    def _on_line(self, s, xy) -> bool:
+        """L'épave est sur la lancée du drone qui s'est tu (coupure s : point, sens) : il glisse après sa mort."""
+        dx, dy = xy[0] - s[0], xy[1] - s[1]
+        a = dx * s[2] + dy * s[3]
+        return -20.0 <= a <= SLIDE and abs(-dx * s[3] + dy * s[2]) < SLIDE_LAT
+
+    def _mute_own(self, o, t) -> bool:
+        """Un voisin que j'ai entendu se taire (mon soupçon), sans nouvelle depuis MUTE_OWN pas."""
+        s = self.suspects.get(o)
+        return (s is not None and t - s[4] >= MUTE_OWN
+                and (self.news is None or self.news(o) <= s[4]))
+
+    @staticmethod
+    def _capsule(s, w) -> list:
+        """Disques de la coupure à l'épave : le bord du premier passe au point de coupure, un tous les 30 px."""
+        p, u = np.array(s[:2], float), np.array(s[2:4], float)
+        L = float((np.asarray(w) - p) @ u)
+        return [p + a * u for a in np.arange(KILL_R, L - 15.0, 30.0)]
+
+    def _watch(self, t, pos) -> None:
+        """Témoin : le plus proche (parmi ceux que j'entends) d'une coupure que j'ai vue, ou d'une épave possible
+        que je vois, reste à la regarder jusqu'à ce qu'elle soit confirmée (ou levée, ou WATCH_T pas). Les autres
+        passent leur chemin (la bulle / l'épave sont déjà des murs pour eux)."""
+        W = self.watch
+        if W is not None:
+            done = t - W["t0"] > WATCH_T
+            if "s" in W:
+                s = self.suspects.get(W["s"])
+                done |= s is None or any(w[3] and self._on_line(s, w[2]) for w in self.wrecks)
+            else:
+                done |= not any(np.linalg.norm(w[2] - W["w"]) < 30.0 and not w[3] for w in self.wrecks)
+            if done:
+                self.log.append((t, "témoin fin", W.get("s")))
+                self.watch = None
+            return
+        for o, s in self.suspects.items():
+            if s[4] == t and self._nearest((s[0], s[1]), t, pos, o):
+                p = np.array((s[0] - WATCH_BACK * s[2], s[1] - WATCH_BACK * s[3]))
+                self.watch = dict(pt=p, t0=t, s=o)
+                self.log.append((t, "témoin", o))
+                return
+        if self._mute:
+            for w in self.wrecks:
+                if (not w[3] and w[1] == t and SEEN_MIN <= w[1] - w[0] < KILL_CONFIRM
+                        and self._nearest(w[2], t, pos, None)):
+                    self.watch = dict(pt=pos.copy(), t0=t, w=w[2].copy())
+                    self.log.append((t, "témoin", None))
+                    return
+
+    def _nearest(self, xy, t, pos, skip) -> bool:
+        d = math.hypot(pos[0] - xy[0], pos[1] - xy[1])
+        return not any(o != skip and t - tl < LEASE and math.hypot(p[0] - xy[0], p[1] - xy[1]) < d
+                       for o, (tl, p, _, _) in self.neigh.items())
+
     def _discs(self, t) -> None:
-        d = [(float(w[2][0]), float(w[2][1]), KILL_R, w[3]) for w in self.wrecks if w[1] - w[0] >= KILL_CONFIRM]
+        d = [(float(w[2][0]), float(w[2][1]), KILL_R, w[3]) for w in self.wrecks       # épave possible : prudence,
+             if w[3] or (self._mute and w[1] - w[0] >= SEEN_MIN)]    # s'il manque quelqu'un
         for o, s in list(self.suspects.items()):
             if t - s[4] > PROV_LIFE or (self.news is not None and self.news(o) > s[4]):
                 self.suspects.pop(o)                   # trop vieux, ou il a donné des nouvelles (relayées)

@@ -151,6 +151,78 @@ JAM_HOLD = 20           # pas d'attente après le recul
 JAM_COOL = 60           # pas sans nouveau recul
 
 
+# S. couloir à UN drone (largeur < LANE1 : sur les cartes, 40 à 50 px ; ceux de 70 px et plus restent à deux, rien ne
+#    change) : un drone en face dans le couloir, qui ne s'éloigne pas. On ne s'y croise pas : l'un recule jusqu'à la
+#    sortie derrière lui, s'écarte du côté qui a le plus de place, et attend que le couloir soit libre. Qui ? Le
+#    non-porteur si un seul porte (un blessé porté par l'autre se voit) ; sinon celui dont la sortie derrière est
+#    nettement la plus proche (EVIDENT px) ; sinon la règle de E (cap). Sans radio : chacun voit l'autre et a la même
+#    carte, la décision est la même des deux côtés.
+LANE1 = 60.0            # px : en deçà, un couloir ne laisse passer qu'un drone
+EVIDENT = 80.0          # px d'écart entre les deux reculs pour que le choix soit évident
+CARRY_OUT = 50.0        # px : un porteur à moins de ça de sa sortie arrière recule quand même (sort vite fait, plutôt
+                        # que de faire reculer toute une file), si l'autre en est loin (écart > EVIDENT)
+S_AHEAD = 320.0         # px : drone en face cherché jusque-là
+S_LAT = 22.0            # px : écart latéral au plus (même couloir)
+S_STEP = 9.0            # px entre deux mesures de largeur le long du couloir
+S_MAX = 1500.0          # px : longueur de couloir parcourue au plus pour trouver sa sortie
+S_OUT = 30.0            # px au-delà de la sortie, puis S_SIDE de côté
+S_SIDE = 40.0
+S_V = 2.0               # px/pas de recul
+S_CLEAR = 15            # pas sans personne en face dans le couloir : on repart
+S_MAX_T = 400           # pas d'attente au plus
+
+
+def width(occ, cell, p, n, reach=45.0) -> float:
+    """Largeur libre en p selon la normale n (murs de la grille de route), bornée à 2 x reach."""
+    w = 0.0
+    for sgn in (1.0, -1.0):
+        d = 0.0
+        while d < reach:
+            ix, iy = cell(p + sgn * d * n)
+            if occ[ix, iy]:
+                break
+            d += 3.0
+        w += d
+    return w
+
+
+def lane_end(occ, cell, p, d):
+    """Sortie du couloir étroit depuis p dans la direction d : (distance, point) ; (inf, None) si cul-de-sac."""
+    n = np.array((-d[1], d[0]))
+    s = 0.0
+    while s < S_MAX:
+        q = p + s * d
+        ix, iy = cell(q)
+        if occ[ix, iy]:
+            return math.inf, None
+        if width(occ, cell, q, n) >= LANE1:
+            return s, q
+        s += S_STEP
+    return math.inf, None
+
+
+def lane_conflict(occ, cell, pos, u, drones):
+    """Un drone en face dans un couloir à un drone entre lui et moi, qui ne s'éloigne pas : sa position, sinon None."""
+    n = np.array((-u[1], u[0]))
+    best = None
+    for q, v in drones:
+        e = np.asarray(q, float) - pos
+        a = float(e @ u)
+        if not (0.0 < a < S_AHEAD) or abs(float(e @ n)) > S_LAT or float(np.asarray(v, float) @ u) > 0.3:
+            continue
+        if best is None or a < best[0]:
+            best = (a, np.asarray(q, float))
+    if best is None:
+        return None
+    a, q = best
+    s = 0.0
+    while s <= a:                                       # un passage étroit entre nous ?
+        if width(occ, cell, pos + s * u, n) < LANE1:
+            return q
+        s += S_STEP
+    return None
+
+
 def room_behind(pos, u, drones, room) -> bool:
     """Place derrière moi pour reculer de JAM_BACK px : pas de mur (room) ni de drone dans ce couloir."""
     for k in (0.5, 1.0):

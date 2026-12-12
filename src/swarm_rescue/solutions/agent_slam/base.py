@@ -18,7 +18,8 @@ from .config import Params
 from . import curve
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
-from .avoid import (FACE_MEM, FACE_MOVED, FACE_WAIT, JAM_BACK, JAM_COOL, JAM_HOLD, JAM_N, JAM_R, JAM_WAIT, STUCK_D,
+from .avoid import (CARRY_OUT, EVIDENT, S_CLEAR, S_MAX_T, S_OUT, S_SIDE, S_V, lane_conflict, lane_end,
+                    FACE_MEM, FACE_MOVED, FACE_WAIT, JAM_BACK, JAM_COOL, JAM_HOLD, JAM_N, JAM_R, JAM_WAIT, STUCK_D,
                     YIELD_T, YIELD_V, back_off, give_way, keep_gap, must_yield, room_behind)
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
@@ -60,7 +61,8 @@ class Navigator:
         self._stuck = 0                   # pas de suite où je veux avancer (E, F)
         self._trail = []                  # mes positions, quand je veux avancer (JAM_WAIT derniers pas)
         self._heads = []                  # (pas, position) des drones vus venir vers moi (E)
-        self.jam_n = {"E": 0, "F": 0}     # déclenchements (mesure)
+        self.jam_n = {"E": 0, "F": 0, "S": 0}     # déclenchements (mesure)
+        self._lane = None                 # S en cours : dict(target, at, u, t0, seen) (couloir à un drone)
         self._jam = None                  # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
         self._jam_cool = -10 ** 9         # pas avant lequel pas de nouveau recul (F)
         self.jam_f = os.environ.get("SLAM_JAM_F", "1") != "0"      # règle F (SLAM_JAM_F=0 : coupée)
@@ -246,6 +248,30 @@ class Navigator:
             return float(c[ix, iy])
         return 1e3
 
+    def _lane_decide(self, f, u, q) -> None:
+        """S : qui recule ? (avoid.py). Moi : cible = au-delà de la sortie derrière moi, puis de côté."""
+        occ, cell = self.planner._mocc, self.planner.cell
+        him = any(np.linalg.norm(c - q) < 40.0 for c in self.slam.tracker.carried_now)
+        mine, exit_ = lane_end(occ, cell, self.pos, -u)
+        his, _ = lane_end(occ, cell, q, u)
+        if bool(f.carrying) != him:                     # un seul porte : l'autre recule, sauf porteur tout près de
+            c, o = (mine, his) if f.carrying else (his, mine)   # sa sortie et l'autre loin de la sienne
+            quick = math.isfinite(c) and c < CARRY_OUT and (not math.isfinite(o) or o - c > EVIDENT)
+            go = bool(f.carrying) == quick
+        elif math.isfinite(mine) and (not math.isfinite(his) or his - mine > EVIDENT):
+            go = True
+        elif math.isfinite(his) and (not math.isfinite(mine) or mine - his > EVIDENT):
+            go = False
+        else:
+            go = math.isfinite(mine) and 0.0 <= math.atan2(u[1], u[0]) < math.pi
+        if not go or exit_ is None:
+            return
+        out = exit_ - S_OUT * u
+        n = np.array((-u[1], u[0]))
+        side = max((n, -n), key=lambda s_: self.room(out + S_SIDE * s_))
+        self._lane = dict(target=out + S_SIDE * side, at=exit_ + 10.0 * u, u=u.copy(), t0=f.t, seen=f.t)
+        self.jam_n["S"] += 1
+
     def _traffic(self, f, want, others, vel):
         """Bouchons (avoid.py) : B (keep_gap), E (face à face bloqué : l'un recule), F (tas : il se défait par les
         bords). Bloqué = je veux avancer et j'ai fait moins de STUCK_D px en JAM_WAIT pas."""
@@ -256,6 +282,16 @@ class Navigator:
             self._heads.append((f.t, who.copy()))
         self._heads = [(t, q) for t, q in self._heads if f.t - t <= FACE_MEM]
         face = who is not None and any(np.linalg.norm(q - who) < FACE_MOVED for _, q in self._heads)
+        if self._lane is not None:                                      # S en cours : recul, écart, attente
+            L = self._lane
+            if lane_conflict(self.planner._mocc, self.planner.cell, L["at"], L["u"], others) is not None:
+                L["seen"] = f.t                                         # (vu depuis l'entrée : encore quelqu'un)
+            if f.t - L["seen"] > S_CLEAR or f.t - L["t0"] > S_MAX_T:
+                self._lane = None
+            else:
+                d = L["target"] - self.pos
+                n = float(np.linalg.norm(d))
+                return d / n * min(S_V, 0.2 * n) if n > 6.0 else np.zeros(2)
         if self._yield is not None:                                     # E en cours
             if f.t < self._yield[0] and who is not None:
                 return self._yield[1] * YIELD_V
@@ -275,6 +311,10 @@ class Navigator:
         self._face = self._face + 1 if face and stuck else 0
         if self.calm:                                                   # départ : B seulement
             return out
+        if self._lane is None and not self.calm:                        # S : couloir à un drone, l'autre en face
+            q = lane_conflict(self.planner._mocc, self.planner.cell, self.pos, u, others)
+            if q is not None:
+                self._lane_decide(f, u, q)
         if face and self._face > FACE_WAIT:                             # E
             carried = self.slam.tracker.carried_now
             him = any(np.linalg.norm(c - who) < 40.0 for c in carried)

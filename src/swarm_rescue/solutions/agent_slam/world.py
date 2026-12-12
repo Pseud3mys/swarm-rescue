@@ -1,7 +1,7 @@
 """Mémoire partagée d'un drone (PLAN_CERVEAU.md, étape 2) : ce que l'essaim sait des blessés, des drones, du centre de
 secours et des épaves, construit sur net.py (flux « etat », relayé par tous, dernière version par clé).
 
-Ce que chaque drone publie (clé -> données), en SON repère global (corrigé à la réception par Slam.offset_at) :
+Ce que chaque drone publie (clé -> données), en SON repère global (corrigé à la réception par Slam.to_mine) :
   ("drone",)            (pas, x, y, mission, porte)                   tous les DRONE_EVERY pas
   ("blesse", id)        (pas vu, x, y, catégorie, état[, (ax, ay)])    quand il change (état, > MOVE px) ou tous les
                                                                        WOUNDED_EVERY pas ; état « oublie » quand ma
@@ -80,23 +80,22 @@ class World:
         self._pub_v: list = []          # mes places vides à publier
 
     # ------------------------------------------------------------------ réception
-    def comm_in(self, it, tf=None) -> bool:
-        """Donnée du flux « etat » de l'agent ; False si elle n'est pas pour moi."""
+    def comm_in(self, it, fr=None) -> bool:
+        """Donnée du flux « etat » de l'agent ; False si elle n'est pas pour moi. fr : la conversion commune des
+        positions reçues (Slam.to_mine / dir_to_mine) ; None : aucune."""
         k = it.key[0]
 
         def move(x, y):
-            if tf is None:
+            if fr is None:
                 return float(x), float(y)
-            T = tf(it.origin, (x, y))
-            c, s = math.cos(T[2]), math.sin(T[2])
-            return T[0] + c * x - s * y, T[1] + s * x + c * y
+            p = fr.to_mine(it.origin, (x, y))
+            return float(p[0]), float(p[1])
 
         def gate(x, y, ux, uy):                        # passage : position déplacée, direction tournée
-            if tf is None:
+            if fr is None:
                 return float(x), float(y), float(ux), float(uy)
-            a = tf(it.origin, (x, y))[2]
-            c, s = math.cos(a), math.sin(a)
-            return (*move(x, y), c * ux - s * uy, s * ux + c * uy)
+            u = fr.dir_to_mine(it.origin, (ux, uy), (x, y))
+            return (*move(x, y), float(u[0]), float(u[1]))
 
         if k == "drone":
             t, x, y, kind, carrying = it.data

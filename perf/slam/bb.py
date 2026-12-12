@@ -1,0 +1,350 @@
+"""Boîte noire d'une partie agent_slam : ce qui sort de chaque partie de swarm_bench.py, à côté de la vidéo de debug.
+
+Écrite pendant la partie (JSONL, vidée tous les 10 pas : lisible en route), relue après coup, sans simulation :
+
+    python perf/slam/bb.py resume   PARTIE            morts, sauvés, missions, événements (compte)
+    python perf/slam/bb.py journal  PARTIE [-d 3] [--t0 --t1] [--quoi saisi]   événements internes, dans l'ordre
+    python perf/slam/bb.py morts    PARTIE            zone mortelle : morts, coupures, témoins, épaves confirmées
+    python perf/slam/bb.py fantomes PARTIE            blessés imaginaires : cible « blessé » sans vrai blessé libre
+    python perf/slam/bb.py video    PARTIE [--t0 --t1 --every 2]   vidéo refaite (vérité + ce que fait chaque drone)
+
+PARTIE : chemin du .bb.jsonl, ou nom seul (debug_export/slam/NOM.bb.jsonl).
+
+Contenu, une ligne par pas (après tous les drones) :
+  t ; dr : [id, x, y, cap, mort, pv, porte] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
+  ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
+        ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
+        tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
+Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SLOW = 10                     # pas entre deux relevés lourds (blessés connus, disques)
+
+
+def _r(v, k=1):
+    """Nombres JSON courts (numpy -> python, arrondis)."""
+    if v is None:
+        return None
+    if isinstance(v, (list, tuple, np.ndarray)):
+        return [_r(x, k) for x in v]
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, (int, np.integer)):
+        return int(v)
+    if isinstance(v, (float, np.floating)):
+        return None if not math.isfinite(v) else round(float(v), k)
+    return str(v)
+
+
+# ---------------------------------------------------------------------------------------------------- écriture
+class BlackBox:
+    def __init__(self, path, the_map, **head):
+        self.path, self.m = path, the_map
+        self.f = open(path, "w", encoding="utf-8")
+        self.cur = {}                                      # id -> (nb événements, nb lignes zones) déjà écrits
+        self.cost, self.n, self.prev, self.last = 0.0, 0, None, 0.0   # coût de la boîte noire, pas écrits, horloge
+        try:
+            git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                                 text=True).stdout.strip()
+        except Exception:
+            git = ""
+        self._line(dict(type="tete", git=git, size=_r(the_map._size_area), zones_vraies=self._zones(), **head))
+
+    def _zones(self):
+        from swarm_rescue.simulation.elements.sensor_disablers import DisablerZone
+        out = []
+        for e in getattr(self.m.playground, "elements", []):
+            if isinstance(e, DisablerZone):
+                try:
+                    bb = e._pm_shapes[0].bb if hasattr(e, "_pm_shapes") else e.pm_shapes[0].bb
+                    out.append([type(e).__name__, _r((bb.left, bb.bottom, bb.right, bb.top), 0)])
+                except Exception:
+                    out.append([type(e).__name__, _r(e.position, 0)])
+        return out
+
+    def _line(self, d):
+        self.f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
+
+    def step(self, t, drones) -> None:
+        t0 = time.perf_counter()
+        wall = None if self.prev is None else 1e3 * (t0 - self.prev) - self.last   # durée du pas, boîte noire à part
+        m = self.m
+        dr, ag = [], {}
+        for d in drones:
+            try:
+                p, a = d.true_position(), d.true_angle()
+            except Exception:
+                p, a = (float("nan"), float("nan")), float("nan")
+            dr.append([int(d.identifier or 0), _r(p[0]), _r(p[1]), _r(a, 2), bool(d.is_dead), int(d.drone_health),
+                       bool(d.grasped_wounded_persons())])
+            b = getattr(d, "_brain", None)
+            if b is None or d.is_dead or getattr(b, "nav", None) is None:
+                continue
+            me = int(d.identifier or 0)
+            ne, nz = self.cur.get(me, (0, 0))
+            ps = getattr(b.nav, "pose", None)
+            br = getattr(b, "brain", None)
+            z = b.zones
+            row = dict(
+                est=_r([ps.x, ps.y, ps.theta]) if ps is not None else None, k=str(b.kind),
+                g=_r(b.goal), h=str(b.hand.state), b=str(getattr(br, "state", "")),
+                task=_r(getattr(br, "task", None)), cmd=_r(getattr(d, "_cmd_bb", None), 2),
+                radio=bool(z._prev["radio"]), gps=bool(z._prev["gps"]),
+                ms=_r(d.ms[-1]) if getattr(d, "ms", None) else None)
+            if len(b.events) > ne:
+                row["ev"] = _r(b.events[ne:])
+            if len(z.log) > nz:
+                row["zl"] = _r(z.log[nz:])
+            self.cur[me] = (len(b.events), len(z.log))
+            if z.watch is not None:
+                row["watch"] = _r(z.watch["pt"])
+            if t % SLOW == 0:
+                row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ())))]
+                             for g in b.world.wounded(b.slam.tracker.tracks)]
+                row["zd"] = _r(z.discs)
+                row["zr"] = _r(b.world.wrecks())                   # épaves confirmées reçues des autres
+            ag[me] = row
+        wo = [[_r(w.true_position()[0]), _r(w.true_position()[1]), bool(w.grasped_by)]
+              for w in m._wounded_persons]
+        if t % SLOW == 0:
+            self.f.flush()
+        self._line(dict(t=int(t), dr=dr, wo=wo, ag=ag, pas_ms=_r(wall), bb_ms=_r(self.last, 2)))
+        self.prev = time.perf_counter()
+        self.last = 1e3 * (self.prev - t0)
+        self.cost += self.last
+        self.n += 1
+
+    def close(self, **fin) -> str:
+        fin["bb_ms_moyen"] = round(self.cost / max(self.n, 1), 2)
+        self._line(dict(type="fin", **{k: v if isinstance(v, dict) else _r(v) for k, v in fin.items()}))
+        self.f.close()
+        return f"boîte noire : {self.path}"
+
+
+# ---------------------------------------------------------------------------------------------------- lecture
+def path_of(name):
+    if os.path.exists(name):
+        return name
+    p = os.path.join(ROOT, "debug_export", "slam", name if name.endswith(".jsonl") else name + ".bb.jsonl")
+    if not os.path.exists(p):
+        sys.exit(f"introuvable : {p}")
+    return p
+
+
+def read(name):
+    """-> (en-tête, [pas...], fin ou None). Une partie en cours se lit aussi (dernière ligne coupée ignorée)."""
+    head, steps, fin = None, [], None
+    with open(path_of(name), encoding="utf-8") as f:
+        for ln in f:
+            try:
+                d = json.loads(ln)
+            except json.JSONDecodeError:
+                break
+            if d.get("type") == "tete":
+                head = d
+            elif d.get("type") == "fin":
+                fin = d
+            else:
+                d["ag"] = {int(k): v for k, v in d["ag"].items()}
+                steps.append(d)
+    return head, steps, fin
+
+
+def deaths(steps):
+    out = {}
+    for s in steps:
+        for i, x, y, a, dead, hp, c in s["dr"]:
+            if dead and i not in out:
+                out[i] = (s["t"], round(x), round(y))
+    return out
+
+
+def events(steps, drone=None, t0=0, t1=10 ** 9, what=None):
+    for s in steps:
+        if not t0 <= s["t"] <= t1:
+            continue
+        for me, r in sorted(s["ag"].items()):
+            if drone is not None and me != drone:
+                continue
+            for src in ("ev", "zl"):
+                for e in r.get(src, ()):
+                    if what is None or what in str(e[1]):
+                        yield me, src, e
+
+
+def cmd_resume(a):
+    head, steps, fin = read(a.partie)
+    print(f"{head.get('carte')} graine {head.get('graine')} zones {head.get('zones')} cerveau {head.get('cerveau')} "
+          f"commit {head.get('git')} : {len(steps)} pas" + ("" if fin else " (en cours ou coupée)"))
+    if fin:
+        print("fin :", {k: v for k, v in fin.items() if k != "type"})
+    pm = [s["pas_ms"] for s in steps if s.get("pas_ms") is not None]
+    bm = [s["bb_ms"] for s in steps if s.get("bb_ms") is not None]
+    am = [r["ms"] for s in steps for r in s["ag"].values() if r.get("ms") is not None]
+    if pm:
+        print(f"vitesse : pas {np.mean(pm):.0f} ms (méd {np.median(pm):.0f}, p95 {np.percentile(pm, 95):.0f}) hors boîte "
+              f"noire ; boîte noire {np.mean(bm):.2f} ms/pas ({100 * np.mean(bm) / max(np.mean(pm), 1e-9):.1f} %) ; "
+              f"agent {np.mean(am):.1f} ms/drone/pas (p95 {np.percentile(am, 95):.0f})")
+    print("morts :", deaths(steps))
+    k = collections.Counter(r["k"] for s in steps for r in s["ag"].values())
+    print("missions (drone x pas) :", dict(k.most_common()))
+    ev = collections.Counter(f"{src}:{e[1]}" for _, src, e in events(steps))
+    print("événements :", dict(ev.most_common()))
+
+
+def cmd_journal(a):
+    _, steps, _ = read(a.partie)
+    for me, src, e in events(steps, a.drone, a.t0, a.t1, a.quoi):
+        print(f"pas {e[0]:5}  D{me}  {'zone ' if src == 'zl' else ''}{e[1]}  {e[2] if len(e) > 2 else ''}")
+
+
+def cmd_morts(a):
+    head, steps, _ = read(a.partie)
+    print("vraies zones :", head.get("zones_vraies"))
+    print("morts (pas, x, y) :", deaths(steps))
+    ev = collections.Counter()
+    first = {}
+    for me, src, e in events(steps):
+        if src == "zl" and e[1] in ("soupçon", "soupçon levé", "épave confirmée", "témoin", "témoin fin"):
+            ev[e[1]] += 1
+            first.setdefault(e[1], (e[0], me, e[2]))
+    print("journal zones (tous drones) :", dict(ev))
+    print("premier (pas, drone, détail) :", first)
+    last = next((s for s in reversed(steps) if any("zd" in r for r in s["ag"].values())), None)
+    if last:
+        disc = collections.Counter()
+        for r in last["ag"].values():
+            for x, y, rr, c in r.get("zd", ()):
+                disc[(round(x / 40) * 40, round(y / 40) * 40, "rouge" if c else "prudence")] += 1
+        print(f"disques au pas {last['t']} (drones qui l'ont) :", dict(disc.most_common(12)))
+        rx = sum(1 for r in last["ag"].values() if r.get("zr"))
+        print(f"drones qui ont reçu une épave confirmée : {rx} / {len(last['ag'])}")
+    w = collections.Counter(me for s in steps for me, r in s["ag"].items() if "watch" in r)
+    print("pas passés en témoin, par drone :", dict(w))
+
+
+def cmd_fantomes(a):
+    _, steps, _ = read(a.partie)
+    seen, first = collections.Counter(), {}
+    wg_last = {}
+    for s in steps:
+        free = [(x, y) for x, y, gr in s["wo"] if not gr]
+        for me, r in s["ag"].items():
+            if "wg" in r:
+                wg_last[me] = r["wg"]
+            if r["k"] != "wounded" or r["g"] is None or s["t"] % 10 or r["h"] not in ("idle", ""):
+                continue                                           # (en saisie / porté : le sien, pas un fantôme)
+            gx, gy = r["g"]
+            dmin = min((math.hypot(gx - x, gy - y) for x, y in free), default=1e9)
+            if dmin > 60:
+                key = (me, round(gx / 30), round(gy / 30))
+                seen[key] += 1
+                if key not in first:
+                    near = [g for g in wg_last.get(me, ()) if math.hypot(g[0] - gx, g[1] - gy) < 50]
+                    first[key] = f"pas {s['t']} D{me} vise ({gx:.0f}, {gy:.0f}) : vrai libre à {dmin:.0f} px ; connus {near}"
+    print(f"visées imaginaires (drone, lieu) : {len(seen)}, pas x10 : {sum(seen.values())}")
+    for v in list(first.values())[:30]:
+        print(" ", v)
+
+
+COLORS = {"explore": (200, 120, 0), "wounded": (0, 160, 0), "home": (120, 120, 120), "idle": (160, 160, 160),
+          "temoin": (0, 0, 220), "secours": (180, 0, 180)}
+
+
+def cmd_video(a):
+    import cv2
+    sys.path.insert(0, os.path.dirname(HERE))
+    from video import even, open_video
+    head, steps, _ = read(a.partie)
+    bg0 = cv2.imread(os.path.join(ROOT, "map_data", "screenshots", f"{head['carte']}.png"))
+    H, W = bg0.shape[:2]
+    bg0 = cv2.addWeighted(bg0, 0.55, np.full_like(bg0, 255), 0.45, 0)
+    px = lambda x, y: (int(round(x + W / 2)), int(round(H / 2 - y)))
+    FONT = cv2.FONT_HERSHEY_SIMPLEX
+    asc = lambda s: s.encode("ascii", "replace").decode()
+    out = a.out or path_of(a.partie).replace(".bb.jsonl", "_bb.mp4")
+    vw, recent, zd = None, collections.deque(maxlen=12), {}
+    for s in steps:
+        for me, src, e in events([s]):
+            recent.append(f"{e[0]} D{me} {'z ' if src == 'zl' else ''}{e[1]} {e[2] if len(e) > 2 else ''}"[:70])
+        for me, r in s["ag"].items():
+            if "zd" in r:
+                zd[me] = r["zd"]
+        if not a.t0 <= s["t"] <= a.t1 or s["t"] % a.every:
+            continue
+        img = bg0.copy()
+        for x, y, rr, c in {tuple(v) for d in zd.values() for v in d}:
+            cv2.circle(img, px(x, y), int(rr), (0, 0, 230) if c else (0, 150, 255), 1)
+        for x, y, gr in s["wo"]:
+            cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
+        for i, x, y, th, dead, hp, c in s["dr"]:
+            if x is None:
+                continue
+            p = px(x, y)
+            if dead:
+                cv2.drawMarker(img, p, (90, 90, 90), cv2.MARKER_TILTED_CROSS, 14, 2)
+                continue
+            r = s["ag"].get(i, {})
+            col = COLORS.get(r.get("k"), (60, 60, 60))
+            if r.get("g"):
+                g = px(*r["g"])
+                cv2.line(img, p, g, col, 1, cv2.LINE_AA)
+                cv2.drawMarker(img, g, col, cv2.MARKER_TILTED_CROSS, 9, 2)
+            if r.get("watch"):
+                cv2.circle(img, p, 18, (0, 0, 220), 2)
+            cv2.circle(img, p, 9, col, 2)
+            if c:
+                cv2.circle(img, p, 4, (0, 200, 255), -1)
+            lab = f"{i} {r.get('k', '')[:3]} {r.get('h', '')[:4]} {r.get('b', '')[:6]}"
+            cv2.putText(img, asc(lab), (p[0] + 11, p[1] - 9), FONT, 0.4, col, 1, cv2.LINE_AA)
+        pan = np.full((H, 460, 3), 255, np.uint8)
+        cv2.putText(pan, f"t={s['t']}  morts {sum(d[4] for d in s['dr'])}", (8, 24), FONT, 0.6, (0, 0, 200), 2)
+        for k, ln in enumerate(recent):
+            cv2.putText(pan, asc(ln), (8, 50 + 18 * k), FONT, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
+        fr = np.ascontiguousarray(even(np.hstack([img, pan])))
+        if vw is None:
+            vw = open_video(os.path.splitext(out)[0], (fr.shape[1], fr.shape[0]), 30)
+        vw.write(fr)
+    if vw is not None:
+        vw.release()
+    print("vidéo :", out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for n in ("resume", "journal", "morts", "fantomes", "video"):
+        p = sub.add_parser(n)
+        p.add_argument("partie")
+        p.add_argument("--t0", type=int, default=0)
+        p.add_argument("--t1", type=int, default=10 ** 9)
+        if n == "journal":
+            p.add_argument("-d", "--drone", type=int)
+            p.add_argument("--quoi")
+        if n == "video":
+            p.add_argument("--every", type=int, default=2)
+            p.add_argument("--out", default="")
+    a = ap.parse_args()
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    globals()["cmd_" + a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

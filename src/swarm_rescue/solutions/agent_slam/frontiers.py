@@ -46,6 +46,13 @@ class Frontier:
     key: tuple              # (bx, by) : morceau (case // PIECE), stable d'un appel à l'autre
 
 
+def piece_key(planner, p) -> tuple:
+    """Clé du morceau de frontière qui contient le point p (mon repère) : la même que Frontier.key sur ma grille."""
+    ix, iy = planner.cell(p)
+    step = int(PIECE / CELL)
+    return int(ix // step), int(iy // step)
+
+
 def pieces(planner, shadows=()) -> list:
     known, occ, clear = planner.known, planner.occ, planner.clear
     kx, ky = np.flatnonzero(known.any(1)), np.flatnonzero(known.any(0))

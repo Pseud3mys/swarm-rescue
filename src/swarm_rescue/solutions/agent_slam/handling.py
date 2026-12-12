@@ -65,6 +65,7 @@ class Hand(WallDrop):
         self.toward = None              # où le blessé sera porté (choix du côté de saisie)
         self._side_u = None
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
+        self.stand = None               # place d'arrivée d'une dépose (body._drop_point), None : la cible
         self.target_rel = None          # blessé visé (approche), dans MON repère (x devant, y à gauche), mesuré (Body)
 
     # ------------------------------------------------------------------ ordres du cerveau
@@ -79,6 +80,7 @@ class Hand(WallDrop):
 
     def deliver(self, point) -> None:
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
+        self.stand = None
         self._set("porte")
 
     def drop_at(self, point, mur: bool = False) -> None:
@@ -344,13 +346,17 @@ class Hand(WallDrop):
                 self._set("tenu")
                 fwd, lat = nav.command(f, want=np.zeros(2))
                 return fwd, lat, 0.0, 1
-        near = to_tgt < DELIVER_NEAR
+        near = to_tgt < DELIVER_NEAR and (self.mode != "secours" or self.state == "depose"
+                                          or self._rescue_ahead(f, tgt))      # à vue : pas à travers un mur
         if self.mode == "pose" and to_tgt < 8.0:
             self._set("pose")
             return self._leave(f)
         if nav.due(f.t) and not near:
             nav.replan(f.t, True)
-            nav.set_goal(tgt, 90.0)
+            if self.stand is not None and self.mode == "secours":     # place d'arrivée qui voit la face (body)
+                nav.set_goal(self.stand, 15.0)
+            else:
+                nav.set_goal(tgt, 90.0)
         left, turn = self._route_left()
         front = self.side == "devant" or self.flipped or near
         if not front:                                      # derrière : quand faire le demi-tour ?
@@ -388,6 +394,16 @@ class Hand(WallDrop):
         if not front:
             head += math.pi
         return fwd, lat, self._turn_to(head, 1.5), 1
+
+    def _rescue_ahead(self, f, tgt) -> bool:
+        """Le centre de secours vu (sémantique, qui ne traverse pas les murs) dans la direction de la cible, à peu près à
+        sa distance : rien entre lui et moi."""
+        if f.sem is None:
+            return False
+        d = tgt - self.nav.pos
+        n = float(np.linalg.norm(d))
+        b = math.atan2(d[1], d[0]) - self.nav.pose.theta
+        return any(k == 2.0 and 0 < r < n + 40.0 and abs(_wrap(ang - b)) < math.radians(25.0) for k, r, ang, _ in f.sem)
 
     def _on_rescue(self, f):
         if f.sem is None or f.lidar is None:

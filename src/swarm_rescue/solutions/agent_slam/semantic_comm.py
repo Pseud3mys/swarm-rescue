@@ -57,17 +57,13 @@ class SemanticComm:
                 self._pub_n[("in", kind)] = len(ins)
         return out
 
-    def comm_in(self, it, tf=None) -> None:
-        """Donnée reçue (net.Item) : bloc, bord de zone ou points de zone d'un autre drone. `tf(origine, pos)`
-        donne le décalage (x, y, cap) de ce drone près de pos (Slam.offset_at, étape 4c.3) ; absent : aucun."""
+    def comm_in(self, it, fr=None) -> None:
+        """Donnée reçue (net.Item) : bloc, bord de zone ou points de zone d'un autre drone. fr : la conversion commune
+        des positions reçues (Slam.to_mine) ; absente : aucune."""
         kind = it.key[0]
 
         def move(pos):
-            if tf is None:
-                return np.asarray(pos, float)
-            T = tf(it.origin, pos)
-            c, s = math.cos(T[2]), math.sin(T[2])
-            return np.array((T[0] + c * pos[0] - s * pos[1], T[1] + s * pos[0] + c * pos[1]))
+            return np.asarray(pos, float) if fr is None else fr.to_mine(it.origin, pos)
 
         if kind == "bloc":
             key = tuple(it.key[1:])

@@ -75,26 +75,32 @@ class EssaimBrain:
 
     # ------------------------------------------------------------------ canal du cerveau
     def on_item(self, body, it) -> None:
+        fr = body.slam                                       # positions reçues : son repère -> le mien (Slam.to_mine)
         if it.key == ("cerveau", "blesse"):
-            self.wclaims[it.origin] = it.data
             t0, x, y, oc = it.data
+            if x is not None:
+                x, y = (float(v) for v in fr.to_mine(it.origin, (x, y)))
+            self.wclaims[it.origin] = (t0, x, y, oc)
             if x is not None and self.wtarget is not None and body.kind == "wounded" \
                     and np.hypot(self.wtarget[0] - x, self.wtarget[1] - y) < WNEAR:
                 t = body._sensed if body._sensed is not None else t0
                 if not self._w_mine(body, self._wcost - V_EST * (t - self._pub["w"][1]), self.wtarget, True,
-                                    [(it.origin, it.data)], t):
+                                    [(it.origin, self.wclaims[it.origin])], t):
                     body.nav.clear_goal()
             return
         if it.key != ("cerveau", "cible"):
             return
-        self.claims[it.origin] = it.data
-        tc, x, y, oc = it.data[:4]
+        tc, x, y, oc, cl, *rest = it.data
+        if x is not None:
+            x, y = (float(v) for v in fr.to_mine(it.origin, (x, y)))
+        cl = tuple(tuple(fr.to_mine(it.origin, q)) for q in cl)
+        self.claims[it.origin] = (tc, x, y, oc, cl, *rest)
         if x is None or self.target is None or body.kind != "explore" or np.hypot(self.target[0] - x,
                                                                                     self.target[1] - y) >= NEAR:
             return
         t = body._sensed if body._sensed is not None else tc
         mine, _ = self._free_for_me(body, t, self._cost - V_EST * (t - self._pub["c"][1]), self.target,
-                                    [(it.origin, it.data)], self._since)
+                                    [(it.origin, self.claims[it.origin])], self._since)
         if not mine:
             body.nav.clear_goal()                            # le perdant repart tout de suite
 
