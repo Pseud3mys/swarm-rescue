@@ -208,12 +208,10 @@ class Slam(MapEvents, SlamComm):
         """Points (global) déjà mur dans la carte assemblée, à une case près."""
         u = np.floor((pts - self.grid.origin) / self.p.res).astype(int)
         W, H = self._sum.shape
-        out = np.zeros(len(pts), bool)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                x, y = np.clip(u[:, 0] + dx, 0, W - 1), np.clip(u[:, 1] + dy, 0, H - 1)
-                out |= self._sum[x, y] > self.p.lo_occ
-        return out
+        d = np.array((-1, 0, 1))[:, None]                       # 3 x n : les 3 cases voisines par axe, une seule lecture
+        xs = np.clip(u[:, 0][None, :] + d, 0, W - 1)
+        ys = np.clip(u[:, 1][None, :] + d, 0, H - 1)
+        return (self._sum[xs[:, None, :], ys[None, :, :]] > self.p.lo_occ).any(axis=(0, 1))
 
     # ------------------------------------------------------------------ recalage local
     def _frontend(self, pts, shock) -> bool:

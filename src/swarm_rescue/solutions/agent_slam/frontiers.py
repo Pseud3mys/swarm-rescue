@@ -71,8 +71,11 @@ def pieces(planner, shadows=()) -> list:
         ay, by_ = max(iy - k - Y0, 0), min(iy + k + 1 - Y0, K.shape[1])
         if ax < bx_ and ay < by_:
             K[ax:bx_, ay:by_] = True
-    unk = ~K
-    free = K & ~occ[X0:X1, Y0:Y1] & (clear[X0:X1, Y0:Y1] >= BODY)
+    O = occ[X0:X1, Y0:Y1]
+    n = int(np.ceil(2 * BODY / CELL)) + 1                          # trou plus étroit qu'un drone : bouché (on ne
+    O = cv2.morphologyEx(O.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((n, n), np.uint8)) > 0   # l'explore pas)
+    unk = ~K & ~O
+    free = K & ~O & (clear[X0:X1, Y0:Y1] >= BODY)
     edge = free & (cv2.dilate(unk.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     ix, iy = np.nonzero(edge)
     if len(ix) == 0:

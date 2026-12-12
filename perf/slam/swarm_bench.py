@@ -194,7 +194,7 @@ def main():
     hp = sum(d.drone_health for d in the_map.drones)
     dead = sum(d.is_dead for d in the_map.drones)
     rescued = int(getattr(gui, "rescued_number", 0))
-    total = len(the_map._wounded_persons) + rescued
+    total = int(getattr(the_map, "number_wounded_persons", 0)) or len(the_map._wounded_persons)   # la liste garde les sauvés
     jn = [getattr(getattr(d._brain, "nav", None), "jam_n", None) for d in the_map.drones if d._brain is not None]
     jn = [j for j in jn if j]
     if jn:

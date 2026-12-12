@@ -47,6 +47,11 @@ FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça d
 LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
 
 
+def _n(v) -> float:
+    """Norme d'un vecteur de 2 valeurs (même résultat que np.linalg.norm, sans son coût d'appel)."""
+    return math.sqrt(float(v[0]) * float(v[0]) + float(v[1]) * float(v[1]))
+
+
 class Track:
     def __init__(self, kind, pos, t):
         self.kind = kind
@@ -79,18 +84,18 @@ class Track:
         e = np.asarray(z, float) - pred
         self.pos = pred + (0.1 if self.cat == FIXED else 0.4) * trust * e
         self.vel += (0.08 * trust / dt) * e
-        n = float(np.linalg.norm(self.vel))
+        n = float(_n(self.vel))
         if n > VMAX[self.kind]:
             self.vel *= VMAX[self.kind] / n
         self.t, self.empty = t, 0
         self.n += 1
         if self.lost:                       # retrouvé : on repart de la mesure, sans élan
             self.pos, self.vel, self.lost = np.asarray(z, float).copy(), np.zeros(2), False
-        if np.linalg.norm(self.pos - self.path[-1]) > PATH_STEP:
+        if _n(self.pos - self.path[-1]) > PATH_STEP:
             self.path.append(self.pos.copy())
         if self.n <= 8:
             self.home += (np.asarray(z, float) - self.home) / self.n
-        away = float(np.linalg.norm(self.pos - self.home))
+        away = float(_n(self.pos - self.home))
         if self.cat != MOBILE and away > MOVED:
             self.cat = MOBILE
         elif self.cat == UNKNOWN:
@@ -101,7 +106,7 @@ class Track:
         if self.cat == FIXED:
             self.vel[:] = 0.0
         elif self.cat == MOBILE and self.kind == WOUNDED and n > 0.15:
-            self.vel *= V_WOUNDED / max(float(np.linalg.norm(self.vel)), 1e-6)
+            self.vel *= V_WOUNDED / max(float(_n(self.vel)), 1e-6)
 
 
 class Tracker:
@@ -153,10 +158,10 @@ class Tracker:
         P = pos + r0[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
         small = []                              # (indices, centre) des petits groupes isolés
         for idx, iso in self._segments(r0, hit):
-            if iso and np.linalg.norm(P[idx[-1]] - P[idx[0]]) <= SMALL:
+            if iso and _n(P[idx[-1]] - P[idx[0]]) <= SMALL:
                 c = P[idx].mean(0)
                 u = c - pos
-                small.append((idx, c + 8.0 * u / max(np.linalg.norm(u), 1e-6)))     # surface -> centre
+                small.append((idx, c + 8.0 * u / max(_n(u), 1e-6)))     # surface -> centre
 
         # ---- détections reconnues
         used, drop = set(), []
@@ -172,18 +177,18 @@ class Tracker:
                 near &= r0 < r0[near].min() + FRONT         # à côté et tapent un amas derrière lui ne comptent pas
             if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
                 v = P[near].mean(0) - pos
-                z = pos + v + 8.0 * v / max(np.linalg.norm(v), 1e-6)
+                z = pos + v + 8.0 * v / max(_n(v), 1e-6)
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
                 if k == WOUNDED and not (carrying and d < MINE_R):
                     self.carried_now.append(z.copy())
-                    near_q = [(np.linalg.norm(q.pos - z), i) for i, q in enumerate(self.tracks) if q.kind == WOUNDED
+                    near_q = [(_n(q.pos - z), i) for i, q in enumerate(self.tracks) if q.kind == WOUNDED
                               and i not in used and not getattr(q, "held", False)]
                     best = min(near_q, default=(1e9, -1))
                     if best[0] < TAKEN_GATE:
                         drop.append(self.tracks[best[1]])
                         used.add(best[1])
                 continue
-            free = [(np.linalg.norm(q.at(t) - z), i) for i, q in enumerate(self.tracks)
+            free = [(_n(q.at(t) - z), i) for i, q in enumerate(self.tracks)
                     if q.kind == k and i not in used and not q.lost]
             if min(free, default=(1e9, -1))[0] >= GATE:           # personne ici : un blessé déjà connu puis perdu ?
                 free += [(q.near(z), i) for i, q in enumerate(self.tracks) if q.kind == k and i not in used and q.lost]
@@ -206,18 +211,18 @@ class Tracker:
             if t - q.t_sem > LIDAR_ONLY_T[q.kind] and not getattr(q, "held", False):   # suivi au lidar seul : un temps
                 continue                            # après le sémantique, sinon un amas immobile le nourrit sans fin
             p = q.at(t)
-            best = min(((np.linalg.norm(c - p), c) for _, c in small), key=lambda e: e[0], default=(1e9, None))
+            best = min(((_n(c - p), c) for _, c in small), key=lambda e: e[0], default=(1e9, None))
             if best[0] < ON_BODY:
                 q.measure(best[1], t, trust=0.6)
                 continue
-            d = float(np.linalg.norm(p - pos))
+            d = float(_n(p - pos))
             if d < 180.0:                       # sa place est-elle vue vide ? (le lidar va nettement plus loin)
                 b = math.atan2(p[1] - pos[1], p[0] - pos[0])
                 i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
                 q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
         for q in self.tracks:                   # drone fixe perdu de vue : sa place vide -> parti
             if q.lost and q.kind == DRONE:
-                d = float(np.linalg.norm(q.pos - pos))
+                d = float(_n(q.pos - pos))
                 if d < 180.0:
                     b = math.atan2(q.pos[1] - pos[1], q.pos[0] - pos[0])
                     i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
@@ -234,7 +239,7 @@ class Tracker:
                 q.vel[:] = 0.0
             if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
                 continue
-            if any(o.kind == q.kind and np.linalg.norm(o.at(t) - q.at(t)) < 20.0 for o in keep):
+            if any(o.kind == q.kind and _n(o.at(t) - q.at(t)) < 20.0 for o in keep):
                 continue
             keep.append(q)
         self.tracks = keep

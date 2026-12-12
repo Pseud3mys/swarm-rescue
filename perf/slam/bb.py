@@ -119,7 +119,7 @@ class BlackBox:
                 row["zr"] = _r(b.world.wrecks())                   # épaves confirmées reçues des autres
             ag[me] = row
         wo = [[_r(w.true_position()[0]), _r(w.true_position()[1]), bool(w.grasped_by)]
-              for w in m._wounded_persons]
+              for w in m._wounded_persons if not getattr(w, "removed", False)]   # sauvés : retirés
         if t % SLOW == 0:
             self.f.flush()
         self._line(dict(t=int(t), dr=dr, wo=wo, ag=ag, pas_ms=_r(wall), bb_ms=_r(self.last, 2)))
