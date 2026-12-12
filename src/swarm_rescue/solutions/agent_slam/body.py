@@ -34,7 +34,10 @@ SEM_EVERY = 40
 # (essai : le drone ne sortait plus de la zone de départ, plus de frontières ; coupé, à revoir)
 
 CUT_N = 5               # pas de suite voie fermée avant d'abandonner l'approche tout droit
-PROG_T, PROG_D = 30, 10.0   # approche abandonnée si je ne me suis pas rapproché de PROG_D px en PROG_T pas
+PROG_T, PROG_D = 15, 8.0    # approche / saisie abandonnée si je ne me suis pas rapproché de PROG_D px en PROG_T pas
+GRASP_NEAR = 55.0       # px : en saisie, déjà au contact (handling.GRASP_AT + 10) : pas d'abandon sans progrès
+TAKEN_R = 40.0          # px : un blessé vu porté par un autre à moins de ça du mien : il est pris, j'abandonne
+EMPTY_FIX, EMPTY_MOB = 50.0, 120.0     # px : rayon d'une place vide annoncée (blessé fixe, mobile)
 NO_TAKE = 30            # pas sans nouvelle approche tout droit après un abandon (pas de va-et-vient)
 APPROACH_T = 200        # pas d'approche tout droit au plus (Hand en a 900 : trop pour un blessé à 150 px de route)
 LINE_DRONE = 26.0       # px : un drone à moins de ça du segment moi -> blessé le coupe (deux demi-largeurs)
@@ -174,6 +177,7 @@ class Body:
                 continue
             self.blacklist.append((w.pos.copy(), t + GHOST_T))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
+            self.world.empty_at(t, w.pos, EMPTY_MOB if w.cat == "mobile" else EMPTY_FIX)     # dit à tous
             if w.mine is not None and w.mine in tr.tracks:
                 tr.tracks.remove(w.mine)
             if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - w.pos) < 40.0:
@@ -246,6 +250,10 @@ class Body:
             if h.track is not None:
                 h.track.held = True
             self.events.append((f.t, "saisi", np.round(pos).astype(int).tolist()))
+            q = h.track                                    # pris : sa place est vide, dit à tous (les vieilles
+            if q is not None:                              # annonces libres / perdues de lui n'y comptent plus)
+                at = self.world._free_pos.get(getattr(q, "id", None), q.pos)
+                self.world.empty_at(f.t, at, EMPTY_MOB if q.cat == "mobile" else EMPTY_FIX)
             drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
             if drop is not None:                           # poser ailleurs (relais, message au mur)
                 h.drop_at(*drop)
@@ -256,15 +264,19 @@ class Body:
         if h.state in ("porte", "depose") and self.rescue is not None and h.mode == "secours" \
                 and np.linalg.norm(h.target - self.rescue) > 30.0:
             h.target = self.rescue.copy()                  # centre vu en route : on le vise
-        if h.state == "approche":                          # approche tout droit : abandonnée si la voie se ferme
-            w = h.track.at(f.t)
-            self._cut = self._cut + 1 if not self.line_clear(w, f.t) else 0
+        if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
+            w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
+            tr = self.slam.tracker
+            taken = h.track not in tr.tracks or any(np.linalg.norm(c - w) < TAKEN_R for c in tr.carried_now)
+            self._cut = self._cut + 1 if h.state == "approche" and not self.line_clear(w, f.t) else 0
             d = float(np.linalg.norm(w - pos))
             if self._prog is None or self._prog[2] != h.t0 or d < self._prog[0] - PROG_D:
                 self._prog = (d, f.t, h.t0)                # nouvelle approche, ou progrès
-            stalled = f.t - self._prog[1] > PROG_T
-            if self._cut >= CUT_N or stalled:              # voie fermée, ou je n'avance plus (drone en travers) :
-                self.events.append((f.t, "approche coupée", "sans progrès" if stalled else "voie fermée"))
+            stalled = f.t - self._prog[1] > PROG_T and not (h.state == "saisie" and d < GRASP_NEAR)   # au contact :
+                                                                                             # la pince se ferme
+            if taken or self._cut >= CUT_N or stalled:     # pris, voie fermée, ou je n'avance plus (drone en travers) :
+                why = "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
+                self.events.append((f.t, "approche coupée", why))
                 h.track, h.state, self._cut, self._prog = None, "idle", 0, None
                 self._no_take = f.t + NO_TAKE              # on revient à la route, pas de reprise tout de suite
                 self.nav.clear_goal()

@@ -12,6 +12,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
   ("lien", kind, i, j)  (x1, y1, ux1, uy1, x2, y2, ux2, uy2)           entrée -> sortie de la même zone, une fois
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
+  ("vide", (x, y))      (pas, x, y, r)                                 place vue vide (fantôme) ou blessé pris là, une fois :
+                                                                       toute annonce libre / perdue plus ancienne à moins de
+                                                                       r px est retirée, chez tous
 
 États d'un blessé : libre, tenu (par moi), pose (posé exprès), sauve, perdu
 (plus vu à sa place). Un blessé sauvé le reste : un vieux message ne le fait pas revenir ; sa piste effacée, son annonce
@@ -73,6 +76,8 @@ class World:
         self._pub_g: set = set()
         self._pub_s = None
         self._last_drone = -10 ** 9
+        self.vides: dict = {}           # (origine, clé) -> (pas, x, y, r), en mon repère
+        self._pub_v: list = []          # mes places vides à publier
 
     # ------------------------------------------------------------------ réception
     def comm_in(self, it, tf=None) -> bool:
@@ -102,6 +107,9 @@ class World:
             if old is not None and old[4] == "sauve":     # un blessé sauvé le reste (ni « oublie », ni vieux message)
                 return
             self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st, move(*an[0]) if an and an[0] else None)
+        elif k == "vide":
+            t, x, y, r = it.data
+            self.vides[(it.origin, it.key[1])] = (t, *move(x, y), r)
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
         elif k == "epave":
@@ -172,6 +180,9 @@ class World:
                 continue
             _, x, y, st0 = self._pub_w.pop(i)
             out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie"), 24))
+        for key, d in self._pub_v:
+            out.append(("etat", ("vide", key), d, 20))
+        self._pub_v = []
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
             out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1])), 12))
@@ -183,6 +194,14 @@ class World:
         if zones is not None:
             out += self._zones_out(zones)
         return out
+
+    def empty_at(self, t, pos, r) -> None:
+        """Place vue vide (fantôme) ou blessé pris là : les annonces libres / perdues plus anciennes à moins de r px
+        ne comptent plus, chez moi et chez tous ceux qui l'apprennent."""
+        x, y = float(pos[0]), float(pos[1])
+        key = (int(round(x / 20)), int(round(y / 20)))
+        self.vides[(self.me, key)] = (int(t), x, y, float(r))
+        self._pub_v.append((key, (int(t), x, y, float(r))))
 
     def saved(self, q) -> None:
         """Ma piste q vient d'être déposée au centre (body, avant que Hand ne l'efface) : gardée comme sauvée."""
@@ -224,7 +243,10 @@ class World:
         mine += [((self.me, i), t, np.array(p, float), c, "sauve", None, a)        # sauvés par moi, piste effacée
                  for i, (t, p, c, a) in self._saved.items() if i not in ids]
         rx = [(k, v[0], np.array(v[1:3]), v[3], v[4], None, v[5]) for k, v in self.wounded_rx.items() if v[4] != "oublie"]
-        allr = sorted(mine + rx, key=lambda e: (-e[1], e[0]))
+        V = list(self.vides.values())
+        allr = sorted([e for e in mine + rx if e[4] not in FREEISH                 # place vue vide depuis : retirée
+                       or not any(v[0] > e[1] and math.hypot(e[2][0] - v[1], e[2][1] - v[2]) < v[3] for v in V)],
+                      key=lambda e: (-e[1], e[0]))
         groups: list = []
         anchors: list = []                                # (ancre, pas, groupe) des blessés en mouvement
         for src, t, pos, cat, st, q, an in allr:

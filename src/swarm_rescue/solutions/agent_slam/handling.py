@@ -292,6 +292,8 @@ class Hand(WallDrop):
         m = np.linalg.norm(P - w, axis=1) < 22.0
         if tr.on_wounded is not None:
             m |= tr.on_wounded
+        for c in tr.carried_now:                           # un blessé porté par un autre reste un obstacle
+            m &= np.linalg.norm(P - c, axis=1) >= 25.0     # (le filtre glisse dessus, à droite)
         return m
 
     def _face(self, w) -> float:
