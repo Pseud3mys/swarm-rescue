@@ -41,8 +41,10 @@ QUIET = 60              # pas sans aucune cible annoncée avant de dire l'essaim
 REACHED = 35.0          # px : cible atteinte qui reste une frontière : fermée pour tous
 CLOSED_R = 45.0
 START_SYNC = 4          # pas : départ ; d'ici là chacun entend les autres (radio) et fait sa carte
-START_GAP = 3           # pas entre deux départs (le temps que l'annonce du précédent arrive à tous)
-SPREAD_D = 50.0         # px : tache d'huile, je m'écarte des drones voisins d'au plus ça en attendant mon tour
+START_GAP = 0           # pas entre deux départs (un par un : 3 ; coupé pour l'instant, tous partent ensemble)
+START_SPREAD = 15       # pas de tache d'huile avant le premier départ
+SPREAD_D = 80.0         # px : tache d'huile, je m'écarte des drones voisins d'au plus ça en attendant mon tour
+SPREAD_EVERY = 5        # pas : l'écart est recalculé aussi souvent (il continue tant que je ne suis pas parti)
 START_CALM = 30         # pas après mon départ sans règles de tas (E, F) : on sort de la base, ce n'est pas un bouchon
 SPREAD_ROOM = 30.0      # px de place au mur au moins là où je m'écarte
 W_WAIT = 2              # pas : un blessé nouveau pour moi, j'annonce mon offre et j'attends les autres avant d'y aller
@@ -69,7 +71,7 @@ class EssaimBrain:
         self._homing = False
         self.state = "depart"
         self._slot = None               # pas de mon départ (rang de mon identifiant x START_GAP)
-        self._spread = False            # tache d'huile faite
+        self._spread = -10 ** 9         # pas de mon dernier écart (tache d'huile)
 
     # ------------------------------------------------------------------ canal du cerveau
     def on_item(self, body, it) -> None:
@@ -189,7 +191,7 @@ class EssaimBrain:
         self._wpend = None
         self.wtarget, self._wcost = w.pos.copy(), cost
         self.target = None
-        if w.mine is not None and cost < TAKE_R and body.line_clear(w.pos, t):   # approche tout droit : voie libre
+        if w.mine is not None and cost < TAKE_R and body.take_ok(w.pos, t):   # approche tout droit : voie libre
             body.hand.take(w.mine, toward=body.rescue if body.rescue is not None else body.home)
             body.kind = "wounded"
             body.events.append((t, "vise", np.round(w.pos).astype(int).tolist()))
@@ -213,11 +215,11 @@ class EssaimBrain:
             if t < START_SYNC:
                 return True
             ids = sorted({body.me} | set(body.world.drones) | set(body.net.neighbors(t)))
-            self._slot = START_SYNC + ids.index(body.me) * START_GAP
+            self._slot = START_SYNC + START_SPREAD + ids.index(body.me) * START_GAP
         if t >= self._slot:
             return False
-        if not self._spread:
-            self._spread = True
+        if t - self._spread >= SPREAD_EVERY:
+            self._spread = t
             others = [np.asarray(q.at(t), float) for q in body.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and np.linalg.norm(q.at(t) - pos) < 3 * SPREAD_D]
             if others:
@@ -225,12 +227,14 @@ class EssaimBrain:
                     return min(float(np.linalg.norm(p - o)) for o in others)
                 best, bg = None, gap(pos) + 10.0
                 for a in np.linspace(0.0, 2 * np.pi, 12, endpoint=False):
-                    p = pos + SPREAD_D * np.array((np.cos(a), np.sin(a)))
-                    if body.nav.room(p) >= SPREAD_ROOM and gap(p) > bg:
-                        best, bg = p, gap(p)
+                    for rr in (0.5 * SPREAD_D, SPREAD_D):
+                        p = pos + rr * np.array((np.cos(a), np.sin(a)))
+                        if body.nav.room(p) >= SPREAD_ROOM and gap(p) > bg:
+                            best, bg = p, gap(p)
                 if best is not None:
                     body.set_mission("depart", best, radius=15.0)
-        body.nav._last_plan = min(body.nav._last_plan, self._slot - PLAN_PERIOD)   # je redécide à mon tour
+        nxt = min(self._slot, self._spread + SPREAD_EVERY)
+        body.nav._last_plan = min(body.nav._last_plan, nxt - PLAN_PERIOD)   # je redécide : écart suivant, ou mon tour
         return True
 
     # ------------------------------------------------------------------ décision

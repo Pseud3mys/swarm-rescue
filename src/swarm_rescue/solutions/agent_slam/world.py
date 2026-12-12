@@ -155,8 +155,6 @@ class World:
             live.add(q.id)
             st = self.track_state(q)
             an = self._anchor(q, st)
-            if st == "sauve":
-                self._saved[q.id] = (int(q.t), (float(q.pos[0]), float(q.pos[1])), q.cat, an)
             old = self._pub_w.get(q.id)
             if old is not None and old[3] == st and t - old[0] < WOUNDED_EVERY \
                     and math.hypot(q.pos[0] - old[1], q.pos[1] - old[2]) < MOVE:
@@ -164,10 +162,15 @@ class World:
             self._pub_w[q.id] = (t, float(q.pos[0]), float(q.pos[1]), st)
             out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ()),
                         24 + (8 if an else 0)))
-        for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme)
+        for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme, sauvé)
+            if i in self._saved:                # sauvé (Hand efface la piste à la dépose) : « sauve » publié une fois,
+                if self._pub_w[i][3] != "sauve":    # avec son ancre ; l'annonce reste et absorbe les vieilles annonces
+                    ts, p, c, an = self._saved[i]   # « libre » / « perdu » de sa place d'origine
+                    self._pub_w[i] = (t, p[0], p[1], "sauve")
+                    out.append(("etat", ("blesse", i), (ts, p[0], p[1], c, "sauve") + ((an,) if an else ()),
+                                24 + (8 if an else 0)))
+                continue
             _, x, y, st0 = self._pub_w.pop(i)
-            if st0 == "sauve":                  # sauvé : l'annonce reste (avec son ancre, elle absorbe les vieilles
-                continue                        # annonces « libre » de sa place d'origine : pas de blessé imaginaire)
             out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie"), 24))
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
@@ -180,6 +183,14 @@ class World:
         if zones is not None:
             out += self._zones_out(zones)
         return out
+
+    def saved(self, q) -> None:
+        """Ma piste q vient d'être déposée au centre (body, avant que Hand ne l'efface) : gardée comme sauvée."""
+        if q is None or getattr(q, "id", None) is None:
+            return
+        old = self._an.get(q.id)
+        an = old[1] if old and old[1] is not None else self._free_pos.get(q.id)
+        self._saved[q.id] = (int(q.t), (float(q.pos[0]), float(q.pos[1])), q.cat, an)
 
     def _zones_out(self, z) -> list:
         """Passages, liens (une fois chacun) et soupçons (liste remplacée quand elle change) de zones.py."""

@@ -302,6 +302,10 @@ compte (swarm : `gate_mem`). Un soupçon reçu fait un disque provisoire, levé 
 Pas encore : réservation spéciale avant d'entrer dans une zone sans radio (le bail de 300 pas en tient lieu), liens
 reçus non exploités, retour de fin non testé, coordonnées des réservations dans le repère de l'émetteur.
 
+**À revoir (2026-12-12) : blessé mobile annoncé et introuvable.** body._ghosts met de côté un blessé annoncé dont la
+place est vide : fixe, vue vide de loin ; mobile, pour l'instant seulement sur place sans rien voir autour (sémantique
+360°, 200 px). À faire : le chercher le long de sa trajectoire, ou un petit tour autour.
+
 **À revoir (2026-12-12) : l'attribution des missions n'est pas nette.** Les drones voient à peu près la même chose
 (cartes jointes, blessés partagés), et pourtant les cibles changent sans cesse et des drones font demi-tour. Ce n'est
 pas du bruit : le protocole lui-même le fabrique. Relu en entier, voici pourquoi.

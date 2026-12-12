@@ -4,11 +4,12 @@ Un cerveau lit les faits de l'agent (body.py) et lui donne une mission ; il ne t
 """
 from __future__ import annotations
 
+from .enchere import EnchereBrain
 from .essai import EssaiBrain
 from .essaim import EssaimBrain
 from .solo import SoloBrain
 
-BRAINS = {b.name: b for b in (SoloBrain, EssaiBrain, EssaimBrain)}
+BRAINS = {b.name: b for b in (SoloBrain, EssaiBrain, EssaimBrain, EnchereBrain)}
 DEFAULT = "solo"
 
 
