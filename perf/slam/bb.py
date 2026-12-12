@@ -186,6 +186,31 @@ def events(steps, drone=None, t0=0, t1=10 ** 9, what=None):
                         yield me, src, e
 
 
+def chocs(steps):
+    """Perturbations de santé (pv perdus hors mort) : [(pas, drone, x, y, dpv, mission, main, cause)]."""
+    prev, out = {}, []
+    for s in steps:
+        pos = {i: (x, y) for i, x, y, _, dead, _, _ in s["dr"] if not dead and x is not None}
+        for i, x, y, _, dead, hp, c in s["dr"]:
+            if not dead and i in prev and hp < prev[i]:
+                r = s["ag"].get(i, {})
+                d_dr = min((math.hypot(x - ox, y - oy) for oi, (ox, oy) in pos.items() if oi != i), default=1e9)
+                cause = "drone" if d_dr < 42.0 else "mur"
+                out.append((s["t"], i, round(x), round(y), prev[i] - hp, r.get("k", ""), r.get("h", ""), cause))
+            if not dead:
+                prev[i] = hp
+    return out
+
+
+def cmd_chocs(a):
+    _, steps, _ = read(a.partie)
+    hits = [h for h in chocs(steps) if a.t0 <= h[0] <= a.t1]
+    by = collections.Counter(h[7] for h in hits)
+    print(f"chocs : {len(hits)} (pv perdus {sum(h[4] for h in hits)}) | causes {dict(by)}")
+    for t, i, x, y, dpv, k, h, cause in hits:
+        print(f"  pas {t:5}  D{i}  ({x:5}, {y:5})  -{dpv} pv  {cause:5}  mission={k}  main={h}")
+
+
 def cmd_resume(a):
     head, steps, fin = read(a.partie)
     print(f"{head.get('carte')} graine {head.get('graine')} zones {head.get('zones')} cerveau {head.get('cerveau')} "
@@ -200,6 +225,8 @@ def cmd_resume(a):
               f"noire ; boîte noire {np.mean(bm):.2f} ms/pas ({100 * np.mean(bm) / max(np.mean(pm), 1e-9):.1f} %) ; "
               f"agent {np.mean(am):.1f} ms/drone/pas (p95 {np.percentile(am, 95):.0f})")
     print("morts :", deaths(steps))
+    hits = chocs(steps)
+    print(f"chocs : {len(hits)} ({dict(collections.Counter(h[7] for h in hits))})")
     k = collections.Counter(r["k"] for s in steps for r in s["ag"].values())
     print("missions (drone x pas) :", dict(k.most_common()))
     ev = collections.Counter(f"{src}:{e[1]}" for _, src, e in events(steps))
@@ -246,7 +273,7 @@ def cmd_fantomes(a):
         for me, r in s["ag"].items():
             if "wg" in r:
                 wg_last[me] = r["wg"]
-            if r["k"] != "wounded" or r["g"] is None or s["t"] % 10 or r["h"] not in ("idle", ""):
+            if r["k"] != "wounded" or r["g"] is None or s["t"] % 10 or r["h"] not in ("idle", "", "fini", "echec"):
                 continue                                           # (en saisie / porté : le sien, pas un fantôme)
             gx, gy = r["g"]
             dmin = min((math.hypot(gx - x, gy - y) for x, y in free), default=1e9)
@@ -262,7 +289,7 @@ def cmd_fantomes(a):
 
 
 COLORS = {"explore": (200, 120, 0), "wounded": (0, 160, 0), "home": (120, 120, 120), "idle": (160, 160, 160),
-          "temoin": (0, 0, 220), "secours": (180, 0, 180)}
+          "temoin": (0, 0, 220), "rescue": (180, 0, 180), "pose": (40, 120, 200), "depart": (170, 170, 0)}
 
 
 def cmd_video(a):
@@ -271,24 +298,50 @@ def cmd_video(a):
     from video import even, open_video
     head, steps, _ = read(a.partie)
     bg0 = cv2.imread(os.path.join(ROOT, "map_data", "screenshots", f"{head['carte']}.png"))
+    if bg0 is None:
+        sz = head.get("size") or [1200, 600]
+        bg0 = np.full((int(sz[1]), int(sz[0]), 3), 245, np.uint8)
+    else:
+        bg0 = cv2.addWeighted(bg0, 0.55, np.full_like(bg0, 255), 0.45, 0)
     H, W = bg0.shape[:2]
-    bg0 = cv2.addWeighted(bg0, 0.55, np.full_like(bg0, 255), 0.45, 0)
     px = lambda x, y: (int(round(x + W / 2)), int(round(H / 2 - y)))
+    for zkind, bb in head.get("zones_vraies") or ():
+        if isinstance(bb, list) and len(bb) == 4:
+            zcol = (0, 0, 200) if "Kill" in zkind else (0, 180, 220) if "Com" in zkind else (200, 120, 0)
+            cv2.rectangle(bg0, px(bb[0], bb[3]), px(bb[2], bb[1]), zcol, 2)
     FONT = cv2.FONT_HERSHEY_SIMPLEX
-    asc = lambda s: s.encode("ascii", "replace").decode()
+    import unicodedata
+    asc = lambda s: unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
     out = a.out or path_of(a.partie).replace(".bb.jsonl", "_bb.mp4")
-    vw, recent, zd = None, collections.deque(maxlen=12), {}
+    vw, recent, zd, zr, hp_prev = None, collections.deque(maxlen=12), {}, {}, {}
+    hit_flash = {}
     for s in steps:
         for me, src, e in events([s]):
             recent.append(f"{e[0]} D{me} {'z ' if src == 'zl' else ''}{e[1]} {e[2] if len(e) > 2 else ''}"[:70])
+        alive_ids = set()
+        for i, x, y, _, dead, hp, _ in s["dr"]:
+            if not dead:
+                alive_ids.add(i)
+                if i in hp_prev and hp < hp_prev[i]:
+                    hit_flash[i] = s["t"] + 15
+                    recent.append(f"{s['t']} D{i} CHOC -{hp_prev[i] - hp} pv ({round(x)},{round(y)})")
+                hp_prev[i] = hp
+        for me in list(zd):
+            if me not in alive_ids:
+                zd.pop(me, None)
+                zr.pop(me, None)
         for me, r in s["ag"].items():
             if "zd" in r:
                 zd[me] = r["zd"]
+            if "zr" in r:
+                zr[me] = r["zr"]
         if not a.t0 <= s["t"] <= a.t1 or s["t"] % a.every:
             continue
         img = bg0.copy()
         for x, y, rr, c in {tuple(v) for d in zd.values() for v in d}:
             cv2.circle(img, px(x, y), int(rr), (0, 0, 230) if c else (0, 150, 255), 1)
+        for x, y in {tuple(v) for d in zr.values() for v in d}:
+            cv2.circle(img, px(x, y), 90, (0, 0, 230), 2)
         for x, y, gr in s["wo"]:
             cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
         for i, x, y, th, dead, hp, c in s["dr"]:
@@ -306,13 +359,15 @@ def cmd_video(a):
                 cv2.drawMarker(img, g, col, cv2.MARKER_TILTED_CROSS, 9, 2)
             if r.get("watch"):
                 cv2.circle(img, p, 18, (0, 0, 220), 2)
+            if hit_flash.get(i, -1) >= s["t"]:
+                cv2.circle(img, p, 16, (0, 0, 255), 2)
             cv2.circle(img, p, 9, col, 2)
             if c:
                 cv2.circle(img, p, 4, (0, 200, 255), -1)
             lab = f"{i} {r.get('k', '')[:3]} {r.get('h', '')[:4]} {r.get('b', '')[:6]}"
             cv2.putText(img, asc(lab), (p[0] + 11, p[1] - 9), FONT, 0.4, col, 1, cv2.LINE_AA)
         pan = np.full((H, 460, 3), 255, np.uint8)
-        cv2.putText(pan, f"t={s['t']}  morts {sum(d[4] for d in s['dr'])}", (8, 24), FONT, 0.6, (0, 0, 200), 2)
+        cv2.putText(pan, f"t={s['t']}  morts {sum(d[4] for d in s['dr'])}  wo {len(s['wo'])}", (8, 24), FONT, 0.6, (0, 0, 200), 2)
         for k, ln in enumerate(recent):
             cv2.putText(pan, asc(ln), (8, 50 + 18 * k), FONT, 0.38, (40, 40, 40), 1, cv2.LINE_AA)
         fr = np.ascontiguousarray(even(np.hstack([img, pan])))
@@ -327,7 +382,7 @@ def cmd_video(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("resume", "journal", "morts", "fantomes", "video"):
+    for n in ("resume", "journal", "morts", "chocs", "fantomes", "video"):
         p = sub.add_parser(n)
         p.add_argument("partie")
         p.add_argument("--t0", type=int, default=0)

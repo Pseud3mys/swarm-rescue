@@ -33,6 +33,7 @@ ROLE = {
     "wounded": ("B", (225, 30, 30), "va chercher un blessé"),
     "rescue": ("P", (245, 140, 0), "porte au centre"),
     "pose": ("D", (200, 120, 40), "pose un blessé (signe)"),
+    "temoin": ("T", (200, 0, 160), "témoin d'une zone mortelle"),
     "idle": ("I", (160, 160, 160), "sans mission"),
 }
 DEAD = (60, 60, 60)
@@ -302,6 +303,8 @@ class SlamDebugView(SwarmDebugView):
             sus.update(z.suspects)
             for x_, y_, r_, conf in z.discs:
                 (kills if conf else maybe)[(round(x_ / 20), round(y_ / 20))] = (x_, y_, r_)
+            for x_, y_ in b.world.wrecks():
+                kills[(round(x_ / 20), round(y_ / 20))] = (x_, y_, 90.0)
             if b.rescue is not None:
                 rescue = b.rescue
         big.routes.setData(rx, ry)
@@ -377,7 +380,7 @@ class SlamDebugView(SwarmDebugView):
         known = float(np.mean(np.abs(G.L) > 0.5))
         e = float(np.linalg.norm(b.nav.pos - d.true_position())) if not d.removed else float("nan")
         name = "MORT" if (d.removed or d.is_dead) else self._state(d)
-        hand = b.hand.state if b.hand.state not in ("libre", "fini", None) else ""
+        hand = b.hand.state if b.hand.state not in ("idle", "libre", "fini", None) else ""
         nb = len(b.net.heard)
         ms = d.ms[-1] if getattr(d, "ms", None) else 0.0
         panel.plot.setTitle(f"<span style='color:rgb{col}'>D{b.me} {letter}</span> {name}{' ' + hand if hand else ''} | "
@@ -401,8 +404,10 @@ class Recorder:
 
     def __init__(self, the_map, path, every=2, size=(1600, 1000), info=None):
         import os
+        import sys
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
-        os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+        if sys.platform == "win32":
+            os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
         self.the_map, self.stem, self.every, self.size = the_map, os.path.splitext(path)[0], every, size
         self.view = SlamDebugView(1, the_map, info)
         self.vw = None
