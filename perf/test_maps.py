@@ -111,6 +111,7 @@ class _SmallMap(_MapAbstract):
     START, COLS = (0.0, 0.0), 4
     N = 10                                       # nombre de drones
     WOUNDED = []
+    PATHS = []                                   # PATHS[i] : points de passage du blessé i (mobile)
 
     def walls(self, pg):
         pass
@@ -132,8 +133,12 @@ class _SmallMap(_MapAbstract):
         self._playground.add(self._rescue_center, self._rescue_center_pos)
         self.walls(self._playground)
         self._wounded_persons, self._drones = [], []
-        for xy in self._wounded_persons_pos:
+        for i, xy in enumerate(self._wounded_persons_pos):
             wp = WoundedPerson(rescue_center=self._rescue_center)
+            if i < len(self.PATHS) and self.PATHS[i]:      # blessé mobile : allers-retours (comme les cartes du dépôt)
+                wp.add_pose_to_path(Pose(np.array(xy, float)))
+                for pt in self.PATHS[i]:
+                    wp.add_pose_to_path(Pose(np.array(pt, float)))
             self._wounded_persons.append(wp)
             self._playground.add(wp, (xy, 0))
         misc = MiscData(size_area=self._size_area, number_drones=self._number_drones,
@@ -177,8 +182,31 @@ class MapDepose01(_SmallMap):
                 else:
                     t1 = min(t1, q / p)
             if t1 - t0 > 1e-6 and (t1 - t0) * math.hypot(dx, dy) > 6:
-                w = NormalWall(pos_start=(a[0] + t0 * dx, a[1] + t0 * dy), pos_end=(a[0] + t1 * dx, a[1] + t1 * dy))
-                pg.add(w, w.wall_coordinates)
+                p0 = (a[0] + t0 * dx, a[1] + t0 * dy)
+                p1 = (a[0] + t1 * dx, a[1] + t1 * dy)
+                for q0, q1 in self._open(p0, p1):
+                    w = NormalWall(pos_start=q0, pos_end=q1)
+                    pg.add(w, w.wall_coordinates)
+
+    GAP = None                                     # (x0, x1, y0, y1) : un mur vertical dans cette bande est percé
+
+    def _open(self, p0, p1):
+        if self.GAP is None or abs(p0[0] - p1[0]) > 1 or not self.GAP[0] <= p0[0] <= self.GAP[1]:
+            return [(p0, p1)]
+        lo, hi = sorted((p0[1], p1[1]))
+        y0, y1 = self.GAP[2], self.GAP[3]
+        out = [((p0[0], lo), (p0[0], min(hi, y0)))] if lo < y0 else []
+        if hi > y1:
+            out.append(((p0[0], max(lo, y1)), (p0[0], hi)))
+        return [s for s in out if abs(s[1][1] - s[0][1]) > 6]
+
+
+class MapDepose02(MapDepose01):
+    """MapDepose01, la zone fermée derrière le centre (au sud et à l'est de ses murs) ouverte par une brèche dans le
+    mur x = 150 (y -110..-30), deux blessés dedans dont un juste sous le centre : le porteur le rend-il à travers le
+    mur arrière du centre ?"""
+    GAP = (145, 160, -110, -30)
+    WOUNDED = [(-60, -120), (60, -100)]
 
 
 class MapBlocs01(_SmallMap):
@@ -219,6 +247,79 @@ class MapBlesse01(_SmallMap):
                          ((200, 250), 60, 175), ((200, -75), 60, 175)):             # passage y -75..75, x 200..260
             box = NormalBox(up_left_point=ul, width=w, height=h)
             pg.add(box, box.wall_coordinates)
+
+
+class MapKill01(_SmallMap):
+    """Banc ZONE MORTELLE (1200 x 500) : base à l'ouest, deux couloirs de 140 px vers une pièce est (4 blessés), séparés
+    par un bloc plein ; une zone mortelle barre le couloir du HAUT au milieu (x -40..80). Attendu : un ou deux morts au
+    plus, la zone confirmée (rouge) et diffusée, puis tout le monde par le couloir du bas."""
+    SIZE = (1200, 500)
+    RETURN = ((170, 180), (-480, 0))
+    RESCUE = ((60, 110), (-565, 160))
+    START = (-470.0, 0.0)
+    WOUNDED = [(420, 160), (420, -160), (520, 60), (520, -60)]
+
+    def walls(self, pg):
+        from swarm_rescue.simulation.elements.sensor_disablers import KillZone
+        for ul, w, h in (((-300, 250), 600, 50), ((-300, 60), 600, 120), ((-300, -200), 600, 50)):
+            box = NormalBox(up_left_point=ul, width=w, height=h)      # couloirs y 60..200 et y -200..-60, x -300..300
+            pg.add(box, box.wall_coordinates)
+        self._kill = KillZone(size=(120, 140))
+        pg.add(self._kill, ((20, 130), 0))
+
+
+class MapCouloir01(_SmallMap):
+    """Banc COULOIR FIN (1200 x 400) : le couloir du haut à gauche de MapFinal_2025_26_01 (45 px de large, 700 px de
+    long, y 100..145, x -300..400), seul passage de la pièce ouest (base) à la pièce est (2 blessés). Attendu : un
+    explorateur y entre, va au bout, la pièce est est vue."""
+    SIZE = (1200, 400)
+    RETURN = ((170, 180), (-480, 0))
+    RESCUE = ((60, 110), (-565, 100))
+    START = (-470.0, -20.0)
+    WOUNDED = [(500, 60), (520, -120)]
+
+    def walls(self, pg):
+        for ul, w, h in (((-300, 200), 700, 55), ((-300, 100), 700, 300)):
+            box = NormalBox(up_left_point=ul, width=w, height=h)
+            pg.add(box, box.wall_coordinates)
+
+
+class MapCouloir02(MapCouloir01):
+    """MapCouloir01 avec, comme sur MapFinal_2025_26_01, un blessé MOBILE qui fait des allers-retours dans le couloir fin
+    (x -200..300) : il le bouche en partie. Attendu : il est sauvé, jamais oublié ; la pièce est est vue."""
+    WOUNDED = [(-200, 122), (500, 60), (520, -120)]
+    PATHS = [[(300, 122)]]
+
+
+class MapKill02(MapKill01):
+    """MapKill01 avec une zone SANS RADIO qui barre le couloir du BAS au milieu (x -40..80) : un drone qui y entre se
+    tait aussi, mais ressort. Attendu : 1 mort au plus dans la zone mortelle (le suivant freine devant la bulle orange),
+    la bulle du couloir du bas levée quand le drone ressort, tout le monde passe par le bas."""
+
+    def walls(self, pg):
+        super().walls(pg)
+        self._nocom_b = NoComZone(size=(120, 140))
+        pg.add(self._nocom_b, ((20, -130), 0))
+
+
+class MapKill03(_SmallMap):
+    """Banc MORT SANS TÉMOIN (1400 x 600) : pièce ouest (base, 2 blessés), un long couloir de 100 px vers l'est
+    (x -100..700, cul-de-sac), une zone mortelle au milieu du couloir (x 250..350). Le premier qui y entre est seul
+    (personne ne l'entend se taire). Attendu : le suivant voit l'épave immobile, s'arrête, la confirme (rouge), ne
+    meurt pas : 1 mort au plus."""
+    SIZE = (1400, 600)
+    RETURN = ((170, 180), (-580, 0))
+    RESCUE = ((60, 110), (-665, 160))
+    START = (-570.0, 0.0)
+    WOUNDED = [(-300, 220), (-300, -220)]
+
+    def walls(self, pg):
+        from swarm_rescue.simulation.elements.sensor_disablers import KillZone
+        for ul, w, h in (((-100, 300), 800, 250), ((-100, -50), 800, 250)):
+            box = NormalBox(up_left_point=ul, width=w, height=h)      # couloir y -50..50, x -100..700
+            pg.add(box, box.wall_coordinates)
+        self._kill = KillZone(size=(100, 100))
+        pg.add(self._kill, ((300, 0), 0))
 
 
 class MapGrillage01(_SmallMap):
