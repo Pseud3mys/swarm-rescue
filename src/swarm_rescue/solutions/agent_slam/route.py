@@ -77,6 +77,11 @@ def _block_graph():
 _NEIGH = _block_graph()
 
 
+_DILATE_M = np.ones((2 * M - 1, 2 * M - 1), np.uint8)
+_B2_IDX = np.arange(B * B)
+_DT_PAD = 40            # cases 6 px (240 px) : marge pour distanceTransform locale autour des blocs stale
+
+
 class RoutePlanner:
     lanes = True            # rouler à droite (_keep_right) ; False : route telle quelle
 
@@ -125,21 +130,31 @@ class RoutePlanner:
         return ix, iy
 
     def center(self, ix, iy):
+        if np.ndim(ix) == 0 and np.ndim(iy) == 0:
+            return np.array((self._ox + (float(ix) + 0.5) * CELL, self._oy + (float(iy) + 0.5) * CELL))
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * CELL
 
     # ------------------------------------------------------------------ carte
     def set_bodies(self, points) -> None:
         """Corps à contourner (blessés). Pas de refonte immédiate des blocs : une piste tremble à chaque calcul, et
         path() la force déjà quand un obstacle neuf arrive sur la route."""
-        new = np.zeros(self.occ.shape, bool)
-        r = int(BODY_R / CELL) + 1
-        for p in points:
-            ix, iy = self.cell(p)
-            X, Y = np.mgrid[max(ix - r, 0):ix + r + 1, max(iy - r, 0):iy + r + 1]
-            c = self.center(X, Y)
-            new[X, Y] |= ((c - np.asarray(p, float)) ** 2).sum(-1) <= BODY_R ** 2
         self._bodies = [np.asarray(p, float) for p in points]
-        self._body = new | self._zone
+        if not self._bodies:
+            np.copyto(self._body, self._zone)
+            return
+        new = self._zone.copy()
+        W, H = new.shape
+        r = int(BODY_R / CELL) + 1
+        r2 = BODY_R * BODY_R
+        ox, oy = self._ox, self._oy
+        for p in self._bodies:
+            ix, iy = self.cell(p)
+            x0, x1 = max(ix - r, 0), min(ix + r + 1, W)
+            y0, y1 = max(iy - r, 0), min(iy + r + 1, H)
+            dx = ox + (np.arange(x0, x1, dtype=np.float64) + 0.5) * CELL - float(p[0])
+            dy = oy + (np.arange(y0, y1, dtype=np.float64) + 0.5) * CELL - float(p[1])
+            new[x0:x1, y0:y1] |= (dx * dx)[:, None] + (dy * dy)[None, :] <= r2
+        self._body = new
 
     def set_zones(self, discs) -> None:
         """Zones interdites [(x, y, rayon)] (zones mortelles : zones.py). Prises comme des murs au prochain update."""
@@ -150,12 +165,16 @@ class RoutePlanner:
         self._zone_discs = list(key)
         self._zone_dirty = True
         new = np.zeros(self.occ.shape, bool)
+        W, H = new.shape
+        ox, oy = self._ox, self._oy
         for x, y, r in key:
             ix, iy = self.cell((x, y))
             k = int(r / CELL) + 1
-            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, new.shape[0]), max(iy - k, 0):min(iy + k + 1, new.shape[1])]
-            c = self.center(X, Y)
-            new[X, Y] |= ((c - np.array((x, y), float)) ** 2).sum(-1) <= r * r
+            x0, x1 = max(ix - k, 0), min(ix + k + 1, W)
+            y0, y1 = max(iy - k, 0), min(iy + k + 1, H)
+            dx = ox + (np.arange(x0, x1, dtype=np.float64) + 0.5) * CELL - float(x)
+            dy = oy + (np.arange(y0, y1, dtype=np.float64) + 0.5) * CELL - float(y)
+            new[x0:x1, y0:y1] |= (dx * dx)[:, None] + (dy * dy)[None, :] <= r * r
         self._body = (self._body & ~self._zone) | new
         self._zone = new
 
@@ -163,12 +182,32 @@ class RoutePlanner:
         """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""
         self.L = L
         if dirty is None:
-            dirty = [(0, L.shape[0], 0, L.shape[1])]
-        boxes = np.array([(max(a // 2, 0), min((b + 1) // 2, self.n6[0]), max(c // 2, 0), min((d + 1) // 2, self.n6[1]))
-                          for a, b, c, d in dirty], int).reshape(-1, 4)
-        boxes = boxes[(boxes[:, 1] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 2])]
-        if len(boxes):                  # les boîtes se recouvrent beaucoup : une seule passe sur leur enveloppe
-            x0, x1, y0, y1 = boxes[:, 0].min(), boxes[:, 1].max(), boxes[:, 2].min(), boxes[:, 3].max()
+            x0, x1, y0, y1 = 0, self.n6[0], 0, self.n6[1]
+            has_box = x1 > x0 and y1 > y0
+        else:
+            x0, y0 = self.n6[0], self.n6[1]
+            x1, y1 = 0, 0
+            n6x, n6y = self.n6
+            for a, b, c, d_ in dirty:
+                xa = a // 2 if a > 0 else 0
+                xb = (b + 1) // 2
+                if xb > n6x:
+                    xb = n6x
+                ya = c // 2 if c > 0 else 0
+                yb = (d_ + 1) // 2
+                if yb > n6y:
+                    yb = n6y
+                if xb > xa and yb > ya:
+                    if xa < x0:
+                        x0 = xa
+                    if xb > x1:
+                        x1 = xb
+                    if ya < y0:
+                        y0 = ya
+                    if yb > y1:
+                        y1 = yb
+            has_box = x1 > x0 and y1 > y0
+        if has_box:                     # les boîtes se recouvrent beaucoup : une seule passe sur leur enveloppe
             Q = L[2 * x0:2 * x1, 2 * y0:2 * y1]
             a, b, c, e = Q[0::2, 0::2], Q[1::2, 0::2], Q[0::2, 1::2], Q[1::2, 1::2]
             hi = np.maximum(np.maximum(a, b), np.maximum(c, e))
@@ -180,8 +219,9 @@ class RoutePlanner:
 
         np.logical_or(self._mocc, self._body, out=self.occ)
 
+        nb0, nb1 = self.nb
         def per_block(a):               # cases vraies par bloc (moyenne exacte par cv2, bien plus rapide que numpy)
-            m = cv2.resize(a.view(np.uint8).astype(np.float32), (self.nb[1], self.nb[0]), interpolation=cv2.INTER_AREA)
+            m = cv2.resize(a.view(np.uint8).astype(np.float32), (nb1, nb0), interpolation=cv2.INTER_AREA)
             return np.rint(m * (B * B)).astype(int)
 
         d_occ = self.occ != self._occ0
@@ -197,22 +237,36 @@ class RoutePlanner:
             return
         # la distance au mur d'un voisin dépend des cases changées à moins de M cases
         d_occ &= np.repeat(np.repeat(moved, B, 0), B, 1)
-        near = cv2.dilate(d_occ.view(np.uint8), np.ones((2 * M - 1, 2 * M - 1), np.uint8)) > 0
+        near = cv2.dilate(d_occ.view(np.uint8), _DILATE_M) > 0
         stale = moved | (per_block(near) > 0)
-        # distance aux murs mesurée sur la carte 3 px (évite de rétrécir un couloir fin de 45 px par le regroupement 6 px)
-        m3 = L[:2 * self.n6[0], :2 * self.n6[1]] > self.lo_occ
-        d3 = np.minimum(cv2.distanceTransform((~m3).view(np.uint8), cv2.DIST_L2, 5), 1e3) * (CELL / 2.0)
-        d = np.zeros(self.occ.shape, np.float32)
-        d[:self.n6[0], :self.n6[1]] = d3.reshape(self.n6[0], 2, self.n6[1], 2).max(axis=(1, 3))
-        if self._body.any():
-            db = np.minimum(cv2.distanceTransform((~self._body).view(np.uint8), cv2.DIST_L2, 5), 1e3) * CELL
-            np.minimum(d, db, out=d)
-        d[self.occ] = 0.0
-        for bx, by in zip(*np.nonzero(stale)):
-            s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-            self.clear[s] = d[s]
-            self._occ0[s], self._known0[s], self._zone0[s] = self.occ[s], self.known[s], self._zone[s]
-            self._pending.add((int(bx), int(by)))
+        sbx, sby = np.nonzero(stale)
+        # distance aux murs mesurée sur la carte 3 px, découpée autour des blocs stale (+ marge _DT_PAD = 240 px)
+        n6x, n6y = self.n6
+        gx0 = max(int(sbx.min()) * B - _DT_PAD, 0)
+        gx1 = min((int(sbx.max()) + 1) * B + _DT_PAD, n6x)
+        gy0 = max(int(sby.min()) * B - _DT_PAD, 0)
+        gy1 = min((int(sby.max()) + 1) * B + _DT_PAD, n6y)
+        m3 = L[2 * gx0:2 * gx1, 2 * gy0:2 * gy1] > self.lo_occ
+        d3 = np.minimum(cv2.distanceTransform((~m3).view(np.uint8), cv2.DIST_L2, 5), 1e3) * (CELL * 0.5)
+        dsub = np.maximum(np.maximum(d3[0::2, 0::2], d3[1::2, 0::2]),
+                          np.maximum(d3[0::2, 1::2], d3[1::2, 1::2]))
+        if self._body[gx0:gx1, gy0:gy1].any():
+            db = np.minimum(cv2.distanceTransform((~self._body[gx0:gx1, gy0:gy1]).view(np.uint8),
+                                                  cv2.DIST_L2, 5), 1e3) * CELL
+            np.minimum(dsub, db, out=dsub)
+        dsub[self.occ[gx0:gx1, gy0:gy1]] = 0.0
+        for bx, by in zip(sbx.tolist(), sby.tolist()):
+            sx0, sx1 = bx * B, (bx + 1) * B
+            sy0, sy1 = by * B, (by + 1) * B
+            cx1, cy1 = min(sx1, n6x), min(sy1, n6y)
+            if cx1 < sx1 or cy1 < sy1:
+                self.clear[sx0:sx1, sy0:sy1] = 0.0
+            if cx1 > sx0 and cy1 > sy0:
+                self.clear[sx0:cx1, sy0:cy1] = dsub[sx0 - gx0:cx1 - gx0, sy0 - gy0:cy1 - gy0]
+            self._occ0[sx0:sx1, sy0:sy1] = self.occ[sx0:sx1, sy0:sy1]
+            self._known0[sx0:sx1, sy0:sy1] = self.known[sx0:sx1, sy0:sy1]
+            self._zone0[sx0:sx1, sy0:sy1] = self._zone[sx0:sx1, sy0:sy1]
+            self._pending.add((bx, by))
         if self._zone_dirty:
             self._zone_dirty = False
             self._flush()
@@ -226,23 +280,42 @@ class RoutePlanner:
         """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""
         other = (bx + 1, by) if axis == 0 else (bx, by + 1)
         if axis == 0:
-            x, ys = (bx + 1) * B - 1, slice(by * B, (by + 1) * B)
-            open_ = ~self.occ[x, ys] & ~self.occ[x + 1, ys]
-            room = np.minimum(self.clear[x, ys], self.clear[x + 1, ys])
+            x, y0 = (bx + 1) * B - 1, by * B
+            ys = slice(y0, y0 + B)
+            o1, o2 = self.occ[x, ys], self.occ[x + 1, ys]
+            c1, c2 = self.clear[x, ys], self.clear[x + 1, ys]
         else:
-            xs, y = slice(bx * B, (bx + 1) * B), (by + 1) * B - 1
-            open_ = ~self.occ[xs, y] & ~self.occ[xs, y + 1]
-            room = np.minimum(self.clear[xs, y], self.clear[xs, y + 1])
-        pos = []
-        edges = np.flatnonzero(np.diff(np.concatenate(([0], open_.view(np.int8), [0]))))
-        for a, b in zip(edges[::2], edges[1::2]):
+            x0, y = bx * B, (by + 1) * B - 1
+            xs = slice(x0, x0 + B)
+            o1, o2 = self.occ[xs, y], self.occ[xs, y + 1]
+            c1, c2 = self.clear[xs, y], self.clear[xs, y + 1]
+        o1_l, o2_l = o1.tolist(), o2.tolist()
+        c1_l, c2_l = c1.tolist(), c2.tolist()
+        pos_l = []
+        idx = 0
+        while idx < B:
+            if o1_l[idx] or o2_l[idx]:
+                idx += 1
+                continue
+            a = idx
+            while idx < B and not o1_l[idx] and not o2_l[idx]:
+                idx += 1
+            b = idx
             for k in range(a, b, RUN):
-                seg = np.arange(k, min(k + RUN, b))
-                mid = 0.5 * (seg[0] + seg[-1])
-                pos.append(seg[np.argmax(room[seg] - 0.01 * np.abs(seg - mid))])
-        if len(pos) > K:
-            pos = sorted(sorted(pos, key=lambda i: -room[i])[:K])
-        pos = np.array(pos, int)
+                end = k + RUN if k + RUN < b else b
+                mid = 0.5 * (k + end - 1)
+                best_i = k
+                r0 = c1_l[k] if c1_l[k] < c2_l[k] else c2_l[k]
+                best_v = r0 - 0.01 * abs(k - mid)
+                for q in range(k + 1, end):
+                    rq = c1_l[q] if c1_l[q] < c2_l[q] else c2_l[q]
+                    vq = rq - 0.01 * abs(q - mid)
+                    if vq > best_v:
+                        best_v, best_i = vq, q
+                pos_l.append(best_i)
+        if len(pos_l) > K:
+            pos_l = sorted(sorted(pos_l, key=lambda i: -(c1_l[i] if c1_l[i] < c2_l[i] else c2_l[i]))[:K])
+        pos = np.array(pos_l, np.intp)
         here = (B - 1) * B + pos if axis == 0 else pos * B + B - 1
         there = pos if axis == 0 else pos * B
         # côtés d'un bloc : 0 = x+, 1 = y+, 2 = x-, 3 = y-
@@ -252,8 +325,9 @@ class RoutePlanner:
         ch_b = (axis + 2) not in bb or not np.array_equal(bb[axis + 2], there)
         ba[axis] = here
         bb[axis + 2] = there
-        i = self._node(bx, by, axis) + np.arange(len(pos))
-        j = self._node(*other, axis + 2) + np.arange(len(pos))
+        np_ = len(pos_l)
+        i = self._node(bx, by, axis) + np.arange(np_)
+        j = self._node(*other, axis + 2) + np.arange(np_)
         w = 0.5 * (m["cost"][bx, by][here] + m["cost"][other][there])
         m["inter"][axis, bx, by] = (np.concatenate((i, j)), np.concatenate((j, i)), np.concatenate((w, w)))
         return ch_a, ch_b
@@ -264,11 +338,17 @@ class RoutePlanner:
     def _block(self, m, k):
         """Distances (et prédécesseurs) des points de passage du bloc à toutes ses cases."""
         sides = m["blocks"].get(k, {})
-        cells, ids = [np.zeros(0, int)], [np.zeros(0, int)]
-        for side, c in sides.items():
-            cells.append(c)
-            ids.append(self._node(*k, side) + np.arange(len(c)))
-        cells, ids = np.concatenate(cells), np.concatenate(ids)
+        if sides:
+            cells_l, ids_l = [], []
+            bx, by = k
+            for side, c in sides.items():
+                if len(c):
+                    cells_l.append(c)
+                    ids_l.append(self._node(bx, by, side) + np.arange(len(c)))
+            cells = np.concatenate(cells_l) if cells_l else np.zeros(0, np.intp)
+            ids = np.concatenate(ids_l) if ids_l else np.zeros(0, np.intp)
+        else:
+            cells = ids = np.zeros(0, np.intp)
         G, src, dst, half = _NEIGH
         cost = m["cost"][k]
         G.data = half * (cost[src] + cost[dst])
@@ -328,12 +408,12 @@ class RoutePlanner:
         ky = np.flatnonzero(self.known.any(0))
         if len(kx) == 0:
             kx, ky = np.array((sx,)), np.array((sy,))
-        x0, x1 = max(min(kx[0], sx) // B - 1, 0), min(max(kx[-1], sx) // B + 2, self.nb[0])
-        y0, y1 = max(min(ky[0], sy) // B - 1, 0), min(max(ky[-1], sy) // B + 2, self.nb[1])
+        x0, x1 = max(min(int(kx[0]), sx) // B - 1, 0), min(max(int(kx[-1]), sx) // B + 2, self.nb[0])
+        y0, y1 = max(min(int(ky[0]), sy) // B - 1, 0), min(max(int(ky[-1]), sy) // B + 2, self.nb[1])
         for fx, fy in self._far:
             x0, x1, y0, y1 = min(x0, fx), max(x1, fx + 1), min(y0, fy), max(y1, fy + 1)
         m = self._mode[self.carrying]
-        self._refresh(m, {(bx, by) for bx in range(int(x0), int(x1)) for by in range(int(y0), int(y1))})
+        self._refresh(m, {(bx, by) for bx in range(x0, x1) for by in range(y0, y1)})
         self._m = m
         # le drone : un nœud de plus (une ligne ajoutée au graphe), relié aux points de passage de son bloc
         self._sb = (sx // B, sy // B)
@@ -365,11 +445,12 @@ class RoutePlanner:
         f = self._fields.get(k)
         if f is None:
             blk = self._m["intra"].get(k)
-            d, via = np.full(B * B, np.inf), np.full(B * B, -1)
             if blk is not None and len(blk["cells"]):
                 tot = self.g[blk["ids"], None] + blk["dist"]
                 via = np.argmin(tot, 0)
-                d = tot[via, np.arange(B * B)]
+                d = tot[via, _B2_IDX]
+            else:
+                d, via = np.full(B * B, np.inf), np.full(B * B, -1)
             if k == self._sb:
                 direct = self._sd <= d
                 d = np.where(direct, self._sd, d)
@@ -379,12 +460,22 @@ class RoutePlanner:
 
     def _costs(self, ix, iy):
         out = np.full(len(ix), np.inf)
+        nb1 = self.nb[1]
         bx, by = ix // B, iy // B
-        code = bx * self.nb[1] + by
-        for c in np.unique(code):
-            sel = code == c
-            d, _ = self._field((int(c) // self.nb[1], int(c) % self.nb[1]))
-            out[sel] = d[(ix[sel] % B) * B + iy[sel] % B]
+        code = bx * nb1 + by
+        if len(code) == 0:
+            return out
+        order = np.argsort(code)
+        sc = code[order]
+        cuts = np.flatnonzero(sc[1:] != sc[:-1]) + 1
+        starts = np.concatenate(([0], cuts))
+        ends = np.concatenate((cuts, [len(sc)]))
+        local = (ix % B) * B + (iy % B)
+        for s, e in zip(starts.tolist(), ends.tolist()):
+            c = int(sc[s])
+            d, _ = self._field((c // nb1, c % nb1))
+            sel = order[s:e]
+            out[sel] = d[local[sel]]
         return out
 
     # ------------------------------------------------------------------ cibles

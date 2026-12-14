@@ -141,6 +141,7 @@ class Tracker:
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
         self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py)
         self._next_id = 0
+        self._last_scan = None
 
     def _new(self, kind, z, t) -> "Track":
         q = Track(kind, z, t)
@@ -159,18 +160,28 @@ class Tracker:
     def _segments(r, hit):
         """Groupes de rayons voisins sur un même objet : [(indices, isolé)]."""
         n = len(r)
-        same = hit & hit[np.arange(n) - 1] & (np.abs(r - r[np.arange(n) - 1]) < JUMP)       # i continue i-1
+        r_prev = np.empty(n, r.dtype)
+        r_prev[0] = r[-1]
+        r_prev[1:] = r[:-1]
+        h_prev = np.empty(n, bool)
+        h_prev[0] = hit[-1]
+        h_prev[1:] = hit[:-1]
+        same = hit & h_prev & (np.abs(r - r_prev) < JUMP)       # i continue i-1
         starts = np.flatnonzero(hit & ~same)
+        same_l = same.tolist()
+        hit_l = hit.tolist()
+        r_l = r.tolist()
         out = []
-        for s in starts:
+        for s in starts.tolist():
             idx = [s]
             j = (s + 1) % n
-            while same[j] and j != s:
+            while same_l[j] and j != s:
                 idx.append(j)
                 j = (j + 1) % n
-            before, after = (s - 1) % n, j
-            iso = all(not hit[k] or r[k] > r[e] + BEHIND for k, e in ((before, idx[0]), (after, idx[-1])))
-            out.append((np.array(idx), iso))
+            before = (s - 1) % n
+            iso = ((not hit_l[before] or r_l[before] > r_l[idx[0]] + BEHIND)
+                   and (not hit_l[j] or r_l[j] > r_l[idx[-1]] + BEHIND))
+            out.append((np.array(idx, np.intp), iso))
         return out
 
     def update(self, t, pose, lidar, angles, sem, wall, carrying: bool = False) -> np.ndarray:
@@ -180,55 +191,85 @@ class Tracker:
         hit = np.isfinite(r) & (r < 292.0)
         r0 = np.where(hit, r, 1e4)
         a = angles + pose[2]
-        pos = np.array(pose[:2], float)
-        P = pos + r0[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
+        px0, py0 = float(pose[0]), float(pose[1])
+        pos = np.array((px0, py0), float)
+        Px = px0 + r0 * np.cos(a)
+        Py = py0 + r0 * np.sin(a)
+        P = np.column_stack((Px, Py))
+        segs = self._segments(r0, hit)
+        self._last_scan = (r0, hit, P, segs)
         small = []                              # (indices, centre) des petits groupes isolés
-        for idx, iso in self._segments(r0, hit):
-            if iso and _n(P[idx[-1]] - P[idx[0]]) <= SMALL:
-                c = P[idx].mean(0)
-                u = c - pos
-                small.append((idx, c + 8.0 * u / max(_n(u), 1e-6)))     # surface -> centre
+        for idx, iso in segs:
+            if not iso:
+                continue
+            i0, i1 = int(idx[0]), int(idx[-1])
+            if math.hypot(float(Px[i1] - Px[i0]), float(Py[i1] - Py[i0])) <= SMALL:
+                cx = float(Px[idx].mean())
+                cy = float(Py[idx].mean())
+                ux, uy = cx - px0, cy - py0
+                un = math.hypot(ux, uy)
+                inv = 8.0 / (un if un > 1e-6 else 1e-6)
+                small.append((idx, np.array((cx + ux * inv, cy + uy * inv))))     # surface -> centre
 
         # ---- détections reconnues
         used, drop = set(), []
         self.carried_now = []
-        dets = sorted(sem if sem is not None else (), key=lambda e: e[3] > 0.5)   # portés en dernier : les pistes
-        for k, d, ang, grasped in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
-            if k not in (WOUNDED, DRONE) or d <= 0:
+        dets = sorted(sem, key=lambda e: e[3] > 0.5) if (sem is not None and len(sem)) else ()
+        two_pi = 2.0 * math.pi
+        for row in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
+            k, d, ang, grasped = row[0], row[1], row[2], row[3]
+            if (k != WOUNDED and k != DRONE) or d <= 0:
                 continue
-            u = np.array((math.cos(pose[2] + ang), math.sin(pose[2] + ang)))
-            z = pos + d * u
-            near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % (2 * math.pi) - math.pi) < 0.15)
+            d, ang = float(d), float(ang)
+            th_a = float(pose[2]) + ang
+            z = np.array((px0 + d * math.cos(th_a), py0 + d * math.sin(th_a)))
+            near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
             if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
-                near &= r0 < r0[near].min() + FRONT         # à côté et tapent un amas derrière lui ne comptent pas
+                near &= r0 < float(r0[near].min()) + FRONT  # à côté et tapent un amas derrière lui ne comptent pas
             if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
-                v = P[near].mean(0) - pos
-                z = pos + v + 8.0 * v / max(_n(v), 1e-6)
+                vx = float(Px[near].mean()) - px0
+                vy = float(Py[near].mean()) - py0
+                vn = math.hypot(vx, vy)
+                inv = 8.0 / (vn if vn > 1e-6 else 1e-6)
+                z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
+            zx, zy = float(z[0]), float(z[1])
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
                 if k == WOUNDED and not (carrying and d < MINE_R):
                     self.carried_now.append(z.copy())
-                    near_q = [(_n(q.pos - z), i) for i, q in enumerate(self.tracks) if q.kind == WOUNDED
-                              and i not in used and not getattr(q, "held", False)]
-                    best = min(near_q, default=(1e9, -1))
-                    if best[0] < TAKEN_GATE:
-                        drop.append(self.tracks[best[1]])
-                        used.add(best[1])
+                    best_d, best_i = 1e9, -1
+                    for i, q in enumerate(self.tracks):
+                        if q.kind == WOUNDED and i not in used and not getattr(q, "held", False):
+                            dq = math.hypot(float(q.pos[0]) - zx, float(q.pos[1]) - zy)
+                            if dq < best_d:
+                                best_d, best_i = dq, i
+                    if best_d < TAKEN_GATE:
+                        drop.append(self.tracks[best_i])
+                        used.add(best_i)
                 continue
-            free = [(_n(q.at(t) - z), i) for i, q in enumerate(self.tracks)
-                    if q.kind == k and i not in used and not q.lost]
-            if min(free, default=(1e9, -1))[0] >= GATE:           # personne ici : un blessé déjà connu puis perdu ?
-                free += [(q.near(z), i) for i, q in enumerate(self.tracks) if q.kind == k and i not in used and q.lost]
-            best = min(free, default=(1e9, -1))
+            best_d, best_i = 1e9, -1
+            for i, q in enumerate(self.tracks):
+                if q.kind == k and i not in used and not q.lost:
+                    qp = q.at(t)
+                    dq = math.hypot(float(qp[0]) - zx, float(qp[1]) - zy)
+                    if dq < best_d:
+                        best_d, best_i = dq, i
+            if best_d >= GATE:           # personne ici : un blessé déjà connu puis perdu ?
+                for i, q in enumerate(self.tracks):
+                    if q.kind == k and i not in used and q.lost:
+                        dq = q.near(z)
+                        if dq < best_d:
+                            best_d, best_i = dq, i
             gate = GATE
-            if best[1] >= 0 and self.tracks[best[1]].cat == MOBILE:   # il a pu faire demi-tour pendant qu'on le perdait
-                gate = min(GATE + V_WOUNDED * (t - self.tracks[best[1]].t), 100.0)
-            if best[0] < gate:
-                self.tracks[best[1]].measure(z, t)
-                used.add(best[1])
+            if best_i >= 0 and self.tracks[best_i].cat == MOBILE:   # il a pu faire demi-tour pendant qu'on le perdait
+                gate = min(GATE + V_WOUNDED * (t - self.tracks[best_i].t), 100.0)
+            if best_d < gate:
+                self.tracks[best_i].measure(z, t)
+                used.add(best_i)
+                self.tracks[best_i].t_sem = t
             else:
-                self._new(int(k), z, t)
+                q_new = self._new(int(k), z, t)
                 used.add(len(self.tracks) - 1)
-            self.tracks[best[1] if best[0] < gate else -1].t_sem = t     # vu par le sémantique (reconnu) ce pas
+                q_new.t_sem = t     # vu par le sémantique (reconnu) ce pas
 
         # ---- pistes non reconnues ce pas : un petit groupe à leur place les recale (portage au-delà de 200 px)
         for i, q in enumerate(self.tracks):
@@ -237,24 +278,33 @@ class Tracker:
             if t - q.t_sem > LIDAR_ONLY_T[q.kind] and not getattr(q, "held", False):   # suivi au lidar seul : un temps
                 continue                            # après le sémantique, sinon un amas immobile le nourrit sans fin
             p = q.at(t)
-            best = min(((_n(c - p), c) for _, c in small), key=lambda e: e[0], default=(1e9, None))
-            if best[0] < ON_BODY:
-                q.measure(best[1], t, trust=0.6)
+            qx, qy = float(p[0]), float(p[1])
+            best_d, best_c = 1e9, None
+            for _, c in small:
+                dc = math.hypot(float(c[0]) - qx, float(c[1]) - qy)
+                if dc < best_d:
+                    best_d, best_c = dc, c
+            if best_d < ON_BODY:
+                q.measure(best_c, t, trust=0.6)
                 continue
-            d = float(_n(p - pos))
+            d = math.hypot(qx - px0, qy - py0)
             if d < 180.0:                       # sa place est-elle vue vide ? (le lidar va nettement plus loin)
-                b = math.atan2(p[1] - pos[1], p[0] - pos[0])
-                i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
+                b = math.atan2(qy - py0, qx - px0)
+                i_ray = int(np.argmin(np.abs((a - b + math.pi) % two_pi - math.pi)))
                 q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
         for q in self.tracks:                   # drone fixe perdu de vue : sa place vide -> parti
             if q.lost and q.kind == DRONE:
-                d = float(_n(q.pos - pos))
+                qx, qy = float(q.pos[0]), float(q.pos[1])
+                d = math.hypot(qx - px0, qy - py0)
                 if d < 180.0:
-                    b = math.atan2(q.pos[1] - pos[1], q.pos[0] - pos[0])
-                    i_ray = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
+                    b = math.atan2(qy - py0, qx - px0)
+                    i_ray = int(np.argmin(np.abs((a - b + math.pi) % two_pi - math.pi)))
                     q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
-        self.tracks = [q for q in self.tracks if all(q is not o for o in drop)]
+        if drop:
+            drop_ids = {id(o) for o in drop}
+            self.tracks = [q for q in self.tracks if id(q) not in drop_ids]
         keep = []
+        keep_pts = []
         for q in self.tracks:                   # fantômes et doublons
             if not q.lost and (q.empty > EMPTY[q.cat] or t - q.t > (600 if q.cat == FIXED else 150)):
                 if q.n < KEEP_N or (q.kind == DRONE and q.cat != FIXED):   # drone qui bouge, détection fugace
@@ -265,16 +315,29 @@ class Tracker:
                 q.vel[:] = 0.0
             if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
                 continue
-            if any(o.kind == q.kind and _n(o.at(t) - q.at(t)) < 20.0 for o in keep):
+            qp = q.at(t)
+            qx, qy = float(qp[0]), float(qp[1])
+            dup = False
+            for o, ox, oy in keep_pts:
+                if o.kind == q.kind and (ox - qx) ** 2 + (oy - qy) ** 2 < 400.0:
+                    dup = True
+                    break
+            if dup:
                 continue
             keep.append(q)
+            keep_pts.append((q, qx, qy))
         self.tracks = keep
 
         # ---- rayons à retirer
         mask = np.zeros(len(r), bool)
         self.on_wounded = np.zeros(len(r), bool)
-        for q in self.bodies():
-            on = hit & (np.linalg.norm(P - q.at(t), axis=1) < ON_BODY)
+        ob2 = ON_BODY * ON_BODY
+        for q, qx, qy in keep_pts:
+            if q.lost and not (q.kind == DRONE and q.cat == FIXED):
+                continue
+            if (qx - px0) ** 2 + (qy - py0) ** 2 > 315.0 * 315.0:
+                continue
+            on = hit & ((Px - qx) ** 2 + (Py - qy) ** 2 < ob2)
             mask |= on
             if q.kind == WOUNDED:
                 self.on_wounded |= on

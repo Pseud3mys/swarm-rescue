@@ -172,28 +172,46 @@ class Net:
         return out
 
     # ------------------------------------------------------------------ émission
-    def _lagging(self, s: str, fresh: dict, t: int) -> list:
+    def _lagging(self, s: str, fresh: dict, t: int, hp_fresh=None) -> list:
         """[(priorité, origine, base)] : origines en retard chez un voisin dont je suis le relais désigné."""
         me = self.me
-        H = {o: self._held(s, o) for o in set(self._revs[s]) | set(self.known[s])}
+        revs_s = self._revs[s]
+        known_s = self.known[s]
+        origins = set(revs_s)
+        origins.update(known_s)
+        H = {}
+        for o in origins:
+            rv = revs_s.get(o)
+            kv = known_s.get(o, 0)
+            H[o] = rv[-1] if (rv and rv[-1] > kv) else kv
+        prog_d = self._progress
+        has_prog = bool(prog_d)
         need: dict = {}
-        for P, (_, summ, hp) in fresh.items():
+        for P, (tP, summ, hp) in fresh.items():
             kP = summ[s]
+            q_list = hp_fresh[P] if hp_fresh is not None else [q for q in hp if q in fresh and q != P]
+            linked_P = t - tP <= 1
             for o, h in H.items():
                 k = kP.get(o, 0)
-                key = (s, P, o)
                 if k >= h:
-                    self._progress.pop(key, None)
+                    if has_prog:
+                        prog_d.pop((s, P, o), None)
                     continue
-                prog = self._progress.get(key)
+                key = (s, P, o)
+                prog = prog_d.get(key)
                 if prog is None or k > prog[0]:
-                    prog = self._progress[key] = (k, t)
+                    prog = prog_d[key] = (k, t)
+                    has_prog = True
                 # relais désigné : parmi moi et ses voisins (qu'il entend et que j'entends), celui qui en sait le plus
-                if t - prog[1] <= STALL:
+                if t - prog[1] <= STALL and q_list:
                     mine = (h, me == o, -me)            # à égalité : le propriétaire, puis le plus petit identifiant
-                    if any((fresh[q][1][s].get(o, 0), q == o, -q) > mine for q in hp if q in fresh and q != P):
+                    if any((fresh[q][1][s].get(o, 0), q == o, -q) > mine for q in q_list):
                         continue
-                need.setdefault(o, []).append((k, t - fresh[P][0] <= 1))   # entendu au dernier pas ou celui d'avant
+                lst = need.get(o)
+                if lst is None:
+                    need[o] = [(k, linked_P)]
+                else:
+                    lst.append((k, linked_P))
         out = []
         for o, lst in need.items():
             base = min(k for k, _ in lst)
@@ -212,10 +230,11 @@ class Net:
         items, ranges = [], []
         left = self.budget - HEADER
         if fresh:
+            hp_fresh = {P: [q for q in v[2] if q in fresh and q != P] for P, v in fresh.items()}
             for s in STREAMS:
                 if left <= 0:
                     break
-                for _, o, base in self._lagging(s, fresh, t):
+                for _, o, base in self._lagging(s, fresh, t, hp_fresh):
                     if left <= 0:
                         break
                     sent = []

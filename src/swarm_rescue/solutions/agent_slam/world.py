@@ -98,8 +98,8 @@ class World:
             return (*move(x, y), float(u[0]), float(u[1]))
 
         if k == "drone":
-            t, x, y, kind, carrying = it.data
-            self.drones[it.origin] = (t, *move(x, y), kind, carrying)
+            t, x, y, kind, carrying, *rest = it.data
+            self.drones[it.origin] = (t, *move(x, y), kind, carrying, bool(rest[0]) if rest else True)
         elif k == "blesse":
             t, x, y, cat, st, *an = it.data
             old = self.wounded_rx.get((it.origin, it.key[1]))
@@ -149,12 +149,12 @@ class World:
         self._an[q.id] = (st, a)
         return a
 
-    def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None) -> list:
+    def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True) -> list:
         """[(flux, clé, données, octets)] à publier ce pas."""
         out = []
         if t - self._last_drone >= DRONE_EVERY and pos is not None:
             self._last_drone = t
-            out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying)), 24))
+            out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying), bool(gps_ok)), 25))
         live = set()
         for q in tracks:
             if q.kind != WOUNDED or getattr(q, "id", None) is None:
@@ -289,6 +289,8 @@ class World:
         """Drones dont personne n'a de nouvelle depuis STALE pas (ni directe ni relayée)."""
         return [o for o, d in self.drones.items() if t - d[0] > STALE]
 
-    def alive_at(self, x, y, r, since) -> bool:
+    def alive_at(self, x, y, r, since, r_nogps=None) -> bool:
         """Preuve de vie : un drone annoncé à moins de r px de (x, y) depuis le pas `since`."""
-        return any(d[0] >= since and math.hypot(d[1] - x, d[2] - y) < r for d in self.drones.values())
+        rn = r if r_nogps is None else max(r, r_nogps)
+        return any(d[0] >= since and math.hypot(d[1] - x, d[2] - y) < (r if (len(d) <= 5 or d[5]) else rn)
+                   for d in self.drones.values())

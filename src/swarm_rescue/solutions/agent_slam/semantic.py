@@ -131,8 +131,14 @@ class SemanticMap(SemanticComm, Cuts):
                 continue
             Lb = L[x0 * f:x1 * f, y0 * f:y1 * f]
             w, h = x1 - x0, y1 - y0
-            o = (Lb > p.lo_occ)[:w * f, :h * f].reshape(w, f, h, f).max(axis=(1, 3))
-            u = (np.abs(Lb) < 0.05)[:w * f, :h * f].reshape(w, f, h, f).all(axis=(1, 3))
+            if f == 2:
+                mo = Lb[:w * 2, :h * 2] > p.lo_occ
+                o = mo[0::2, 0::2] | mo[1::2, 0::2] | mo[0::2, 1::2] | mo[1::2, 1::2]
+                mu = np.abs(Lb[:w * 2, :h * 2]) < 0.05
+                u = mu[0::2, 0::2] & mu[1::2, 0::2] & mu[0::2, 1::2] & mu[1::2, 1::2]
+            else:
+                o = (Lb > p.lo_occ)[:w * f, :h * f].reshape(w, f, h, f).max(axis=(1, 3))
+                u = (np.abs(Lb) < 0.05)[:w * f, :h * f].reshape(w, f, h, f).all(axis=(1, 3))
             st = o.astype(np.int8) + 2 * (u & ~o).astype(np.int8)
             old = self._state[x0:x1, y0:y1]
             nk = (old == 2) & (st != 2)

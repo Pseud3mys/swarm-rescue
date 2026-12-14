@@ -147,7 +147,7 @@ class Slam(MapEvents, SlamComm):
             g0 = compose(self.T_gl, np.array((pose0.x, pose0.y, pose0.theta)))
             mask = (mask_bodies(f.lidar, f.angles, f.sem, p)
                     | self.tracker.update(f.t, g0, f.lidar, f.angles, f.sem, self._is_wall, f.carrying))
-            hide = mask | self.isolated(g0, f.lidar, f.angles, mask)
+            hide = mask | self.isolated(g0, f.lidar, f.angles, mask, scan=self.tracker._last_scan)
             resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : gravé comme un mur (comme l'agent
             if resc.any():                                      # swarm : fermé, aucune frontière dedans) ; ses points
                 a_ = f.angles[resc] + g0[2]                     # vus : rescue_pts
@@ -206,12 +206,23 @@ class Slam(MapEvents, SlamComm):
 
     def _is_wall(self, pts) -> np.ndarray:
         """Points (global) déjà mur dans la carte assemblée, à une case près."""
-        u = np.floor((pts - self.grid.origin) / self.p.res).astype(int)
-        W, H = self._sum.shape
-        d = np.array((-1, 0, 1))[:, None]                       # 3 x n : les 3 cases voisines par axe, une seule lecture
-        xs = np.clip(u[:, 0][None, :] + d, 0, W - 1)
-        ys = np.clip(u[:, 1][None, :] + d, 0, H - 1)
-        return (self._sum[xs[:, None, :], ys[None, :, :]] > self.p.lo_occ).any(axis=(0, 1))
+        S = self._sum
+        W, H = S.shape
+        ox, oy = float(self.grid.origin[0]), float(self.grid.origin[1])
+        inv_r = 1.0 / self.p.res
+        thr = self.p.lo_occ
+        n = len(pts)
+        out = np.empty(n, bool)
+        W1, H1 = W - 1, H - 1
+        for i in range(n):
+            ux = int(math.floor((float(pts[i, 0]) - ox) * inv_r))
+            uy = int(math.floor((float(pts[i, 1]) - oy) * inv_r))
+            x0 = 0 if ux <= 0 else (W1 if ux > W1 else ux - 1)
+            x1 = 1 if ux < 0 else (W if ux >= W1 else ux + 2)
+            y0 = 0 if uy <= 0 else (H1 if uy > H1 else uy - 1)
+            y1 = 1 if uy < 0 else (H if uy >= H1 else uy + 2)
+            out[i] = bool(S[x0:x1, y0:y1].max() > thr)
+        return out
 
     # ------------------------------------------------------------------ recalage local
     def _frontend(self, pts, shock) -> bool:
@@ -318,6 +329,7 @@ class Slam(MapEvents, SlamComm):
         last = G.nodes[-1]
         self.T_gl = compose(last.x, inverse(last.local))
         self._last_opt_t = t
+        self._off_cache = {}
         self.stats["opt"] += 1
 
     # ------------------------------------------------------------------ sorties
@@ -348,8 +360,13 @@ class Slam(MapEvents, SlamComm):
         """Correction assez proche de celle déjà plaquée pour ne pas replaquer la sous-carte : une fraction de case
         ne change rien d'utile et replaquer partout après chaque optimisation fait des pics de calcul (carte, route)."""
         p = self.p
-        return (math.hypot(a[0] - b[0], a[1] - b[1]) < p.render_move_px
-                and abs(wrap(a[2] - b[2])) < math.radians(p.render_turn_deg))
+        dx = a[0] - b[0]
+        dy = a[1] - b[1]
+        rm = p.render_move_px
+        if dx * dx + dy * dy >= rm * rm:
+            return False
+        dth = (a[2] - b[2] + math.pi) % (2.0 * math.pi) - math.pi
+        return abs(dth) < math.radians(p.render_turn_deg)
 
     def render_map(self) -> Grid:
         """Carte globale 3 px : assemblage des sous-cartes, chacune déplacée par la correction de son nœud d'ancrage.
@@ -395,13 +412,17 @@ class Slam(MapEvents, SlamComm):
                 rdirty.append(self._plaque(crop, r["origin"], C, r["box"], w, cropped=True))
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w,
                                           crop=crop)
-        out = Grid(self.grid.origin, self.grid.shape, p)
+        out = Grid(self.grid.origin, self.grid.shape, p, alloc_hits=False, empty_L=True)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
-        self._watch_openings(out.L, t_now)                                         # portes ouvertes
-        dirty += self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)     # petits groupes en doute
-        dirty += self._hide_bodies(out.L)                                          # blessés et drones suivis
         own = [d for d in dirty if d is not None]
         rem = [d for d in rdirty if d is not None]
+        self._watch_openings(out.L, t_now, own + rem)                              # portes ouvertes
+        iso_d = self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)      # petits groupes en doute
+        bod_d = self._hide_bodies(out.L)                                           # blessés et drones suivis
+        if iso_d:
+            own.extend(d for d in iso_d if d is not None)
+        if bod_d:
+            own.extend(d for d in bod_d if d is not None)
         if not self._dirty:
             self._dirty["route"] = ([], [])
         for o, r in self._dirty.values():
@@ -429,6 +450,31 @@ class Slam(MapEvents, SlamComm):
         osx, osy = float(origin_s[0]), float(origin_s[1])
         cx, cy, cth = float(C[0]), float(C[1]), float(C[2])
         bx0, bx1, by0, by1 = box
+        W, H = self._sum.shape
+        # chemin rapide exact : rotation nulle et translation entière en cases (sous-cartes locales et GPS)
+        if abs(cth) < 1e-6:
+            ox_f = (osx + cx - ogx) * inv_r + bx0
+            oy_f = (osy + cy - ogy) * inv_r + by0
+            ox_i = int(round(ox_f))
+            oy_i = int(round(oy_f))
+            if abs(ox_f - ox_i) < 1e-4 and abs(oy_f - oy_i) < 1e-4:
+                sw, sh = bx1 - bx0, by1 - by0
+                gx0 = max(ox_i, 0)
+                gy0 = max(oy_i, 0)
+                gx1 = min(ox_i + sw, W)
+                gy1 = min(oy_i + sh, H)
+                if gx1 <= gx0 or gy1 <= gy0:
+                    return None
+                sx0, sy0 = gx0 - ox_i, gy0 - oy_i
+                sx1, sy1 = gx1 - ox_i, gy1 - oy_i
+                src_s = L[sx0:sx1, sy0:sy1] if cropped else L[bx0 + sx0:bx0 + sx1, by0 + sy0:by0 + sy1]
+                if w == 1.0:
+                    self._sum[gx0:gx1, gy0:gy1] += src_s
+                elif w == -1.0:
+                    self._sum[gx0:gx1, gy0:gy1] -= src_s
+                else:
+                    self._sum[gx0:gx1, gy0:gy1] += w * src_s
+                return (gx0, gx1, gy0, gy1)
         c, sn = math.cos(cth), math.sin(cth)
         # case de la sous-carte (u, v) -> case globale : u_g = A (u + 0.5) + (A origin_s + C - o_g) / r - 0.5
         tx0 = (c * osx - sn * osy + cx - ogx) * inv_r - 0.5
@@ -442,7 +488,6 @@ class Slam(MapEvents, SlamComm):
         gy_b = sn * ux1 + c * uy0 + ty0
         gy_c = sn * ux0 + c * uy1 + ty0
         gy_d = sn * ux1 + c * uy1 + ty0
-        W, H = self._sum.shape
         gx0 = max(int(math.floor(min(gx_a, gx_b, gx_c, gx_d))) - 1, 0)
         gy0 = max(int(math.floor(min(gy_a, gy_b, gy_c, gy_d))) - 1, 0)
         gx1 = min(int(math.ceil(max(gx_a, gx_b, gx_c, gx_d))) + 2, W)

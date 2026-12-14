@@ -107,7 +107,7 @@ class Body:
         self._near_me = None                                          # dernière pos locale marquée dans _near
         self._near_peer: dict = {}                                    # origine -> dernière pos mise en file
         self._near_q: list = []                                       # positions reçues en attente que pl.known les couvre
-        self._near_sub: set = set()                                   # sous-cartes distantes déjà marquées
+        self._near_sub: dict = {}                                     # sous-cartes distantes : nb de points marqués
         self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
         self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
@@ -227,8 +227,12 @@ class Body:
         for s in net.heard:                                # voisins entendus : crochet des zones (silences)
             b = net.beacons.get(s)
             if b is not None:                              # balise : SON repère -> le mien (Slam.to_mine, comme tout)
-                self.zones.heard(s, t, self.slam.to_mine(s, (b.x, b.y)),
-                                 self.slam.dir_to_mine(s, (b.vx, b.vy), (b.x, b.y)), carrying=b.carrying)
+                T = self.slam.offset_at(s, (b.x, b.y))
+                c, sn = math.cos(T[2]), math.sin(T[2])
+                bx, by = float(b.x), float(b.y)
+                self.zones.heard(s, t, (T[0] + c * bx - sn * by, T[1] + sn * bx + c * by),
+                                 (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
+                                 carrying=b.carrying, gps_ok=b.gps)
         for it in net.take_new():
             k = it.key[0]
             if k in ("sub", "pose"):
@@ -249,9 +253,10 @@ class Body:
                 self.nav._last_plan = -10 ** 9                                                # je redécide tout de suite
         pos = self.nav.pos
         wrecks = [w[2] for w in self.zones.wrecks if w[3]]
+        gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
         for st, key, data, size in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,
-                                                          self.rescue, wrecks, self.zones)):
+                                                          self.rescue, wrecks, self.zones, gps_ok=gps_ok)):
             net.publish(st, key, data, size)
 
     def on_item(self, it) -> None:
@@ -463,7 +468,7 @@ class Body:
 
     def _update_near(self, f: Frame, pose, pos) -> None:
         """Couverture à portée sémantique (~185 px, alignée sur le capteur sémantique et ExploredMap=200 px)."""
-        if self._near_me is None or math.hypot(pos[0] - self._near_me[0], pos[1] - self._near_me[1]) > 25.0 or f.t % 20 == 0:
+        if self._near_me is None or math.hypot(pos[0] - self._near_me[0], pos[1] - self._near_me[1]) > 20.0 or f.t in (0, 10, 25):
             if self._mark_near_vis(pos, _NEAR_DX.shape[1]):
                 self._near_me = (float(pos[0]), float(pos[1]))
         if f.t % 5 == 0:
@@ -475,26 +480,34 @@ class Body:
                     if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
                         self._near_q.append(p)
             for k, rem in self.slam.remote.items():
-                if k not in self._near_sub and rem.get("origin") is not None and rem.get("C") is not None:
-                    C, _ = self.slam.remote_placement(k)
-                    if C is not None:
-                        o = rem["origin"] + self.p.submap_half        # ancre réelle de la sous-carte (où le pair est passé)
-                        c, s = math.cos(C[2]), math.sin(C[2])
-                        p = (float(C[0] + c * o[0] - s * o[1]), float(C[1] + s * o[0] + c * o[1]))
-                        if self._mark_near_vis(p, _NEAR_PEER_STEPS):
-                            self._near_sub.add(k)
+                if rem.get("origin") is None or rem.get("C") is None:
+                    continue
+                pts = rem.get("trail") or (tuple(rem["origin"] + self.p.submap_half),)
+                done = self._near_sub.get(k, 0)
+                if done >= len(pts):
+                    continue
+                C, _ = self.slam.remote_placement(k)
+                if C is not None:
+                    c, s = math.cos(C[2]), math.sin(C[2])
+                    cx0, cy0 = float(C[0]), float(C[1])
+                    while done < len(pts):
+                        ox, oy = pts[done]
+                        p = (cx0 + c * ox - s * oy, cy0 + s * ox + c * oy)
+                        if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
+                            break
+                        done += 1
+                    if done:
+                        self._near_sub[k] = done
             if self._near_q:                                          # dépile les positions dès que leur sous-carte arrive
                 self._near_q = [p for p in self._near_q if not self._mark_near_vis(p, _NEAR_PEER_STEPS)][-200:]
 
     def frontiers(self):
-        """Frontières à explorer (frontiers.py) : couverture sémantique (_near), amas isolés douteux (isolated.py),
-        ombres des blessés connus (mémoire partagée) et du centre comptées comme vues."""
-        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks) if w.state != "oublie"]
+        """Frontières à explorer (frontiers.py) : couverture sémantique (_near), ombres des blessés présents au sol
+        (libre / perdu / posé) et du centre de secours comptées comme vues."""
+        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks) if w.state in ("libre", "perdu", "pose")]
         if self.rescue is not None:
             sh.append(self.rescue)
-        iso = self.slam.isolated
-        doubts = [iso.c[i] for i in range(len(iso.state)) if iso.state[i] == 0] if len(iso.state) else ()
-        return self.nav.frontier_pieces(sh, near=self._near.view(bool), doubts=doubts)
+        return self.nav.frontier_pieces(sh, near=self._near.view(bool))
 
     def _drop_point(self):
         """Où rendre un blessé : (point de face, place d'arrivée) dynamique.

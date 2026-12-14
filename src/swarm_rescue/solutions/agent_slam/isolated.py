@@ -51,35 +51,46 @@ class IsolatedFilter:
         self.shown = None                       # cases noires du dernier dessin : un rond ne les efface pas
         self.cells: list = []                   # cases de la carte de chaque disque (None : à recalculer)
 
-    def __call__(self, pose, lidar, angles, body) -> np.ndarray:
+    def __call__(self, pose, lidar, angles, body, scan=None) -> np.ndarray:
         """pose : (x, y, cap) global prévu ; body : rayons sur un corps reconnu. -> rayons à ne pas recaler."""
         self.t += 1
-        r = np.asarray(lidar, float)
-        hit = np.isfinite(r) & (r < 292.0)
-        r = np.where(hit, r, 1e4)
-        a = angles + pose[2]
         pos = np.array(pose[:2], float)
-        P = pos + r[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
-        for idx, iso in segments(r, hit):
-            width = math.dist(P[idx[0]], P[idx[-1]])
-            if not iso or width > SMALL:
+        px0, py0 = float(pos[0]), float(pos[1])
+        if scan is not None:
+            r, hit, P, segs = scan
+        else:
+            r = np.asarray(lidar, float)
+            hit = np.isfinite(r) & (r < 292.0)
+            r = np.where(hit, r, 1e4)
+            a = angles + pose[2]
+            P = np.column_stack((px0 + r * np.cos(a), py0 + r * np.sin(a)))
+            segs = segments(r, hit)
+        Px, Py = P[:, 0], P[:, 1]
+        for idx, iso in segs:
+            if not iso:
                 continue
-            c, rad = P[idx].mean(0), width / 2 + 5.0
+            i0, i1 = int(idx[0]), int(idx[-1])
+            width = math.hypot(float(Px[i1] - Px[i0]), float(Py[i1] - Py[i0]))
+            if width > SMALL:
+                continue
+            cx, cy = float(Px[idx].mean()), float(Py[idx].mean())
+            c = np.array((cx, cy))
+            rad = width * 0.5 + 5.0
             if len(self.c):                     # disques qui se chevauchent : le même objet vu sous un autre angle
-                gap = np.linalg.norm(self.c - c, axis=1) - self.rad
-                i = int(np.argmin(gap))
-                if np.linalg.norm(self.c[i] - c) < max(self.rad[i], rad):     # centres l'un dans l'autre
+                dc = np.hypot(self.c[:, 0] - cx, self.c[:, 1] - cy)
+                i = int(np.argmin(dc - self.rad))
+                if float(dc[i]) < max(float(self.rad[i]), rad):     # centres l'un dans l'autre
                     if self.state[i] != WALL:
-                        self.changed.append((self.c[i].copy(), self.rad[i]))
+                        self.changed.append((self.c[i].copy(), float(self.rad[i])))
                         self.c[i] = 0.4 * self.c[i] + 0.6 * c                  # la dernière vue compte le plus
-                        self.rad[i] = min(max(self.rad[i], rad), RAD_MAX)
+                        self.rad[i] = min(max(float(self.rad[i]), rad), RAD_MAX)
                         self.cells[i] = None
-                        self.changed.append((self.c[i].copy(), self.rad[i]))
+                        self.changed.append((self.c[i].copy(), float(self.rad[i])))
                     continue
             self.changed.append((c, rad))
             self.c = np.vstack((self.c, c))
             self.rad = np.append(self.rad, rad)
-            born = BODY if body[idx].mean() > 0.5 else WALL if math.dist(c, pos) < CHECK else DOUBT
+            born = BODY if float(body[idx].mean()) > 0.5 else WALL if math.hypot(cx - px0, cy - py0) < CHECK else DOUBT
             self.state = np.append(self.state, born)
             self.near = np.append(self.near, 0)
             self.seen = np.append(self.seen, self.t)
@@ -87,43 +98,72 @@ class IsolatedFilter:
         mask = np.zeros(len(r), bool)
         if not len(self.c):
             return mask
-        on = hit[None, :] & (np.linalg.norm(P[None] - self.c[:, None], axis=2) < self.rad[:, None] + 3.0)
-        d = np.linalg.norm(self.c - pos, axis=1)
-        self.seen[on.any(1)] = self.t
-        for i in np.flatnonzero(self.state != WALL):
-            if not on[i].any():
-                continue
-            if body[on[i]].mean() > 0.5:
-                self.state[i] = BODY
-                self.near[i] = 0
-            elif d[i] < CHECK:
-                self.near[i] += 1
-                if self.near[i] >= SEEN:
-                    self.state[i] = WALL
-                    self.changed.append((self.c[i].copy(), self.rad[i]))
-        return on[self.state != WALL].any(0)
+        d = np.hypot(self.c[:, 0] - px0, self.c[:, 1] - py0)
+        near_c = np.flatnonzero(d < 305.0 + self.rad)
+        if not len(near_c):
+            return mask
+        hit_i = np.flatnonzero(hit)
+        if not len(hit_i):
+            return mask
+        Pxh, Pyh = Px[hit_i], Py[hit_i]
+        cn = self.c[near_c]
+        r_lim2 = (self.rad[near_c] + 3.0) ** 2
+        dx = Pxh[None, :] - cn[:, 0:1]
+        dy = Pyh[None, :] - cn[:, 1:2]
+        on_h = (dx * dx + dy * dy) < r_lim2[:, None]
+        any_h = on_h.any(1)
+        if any_h.any():
+            self.seen[near_c[any_h]] = self.t
+            body_h = body[hit_i]
+            for j in np.flatnonzero(any_h):
+                i = int(near_c[j])
+                if self.state[i] == WALL:
+                    continue
+                row = on_h[j]
+                if float(body_h[row].mean()) > 0.5:
+                    self.state[i] = BODY
+                    self.near[i] = 0
+                elif float(d[i]) < CHECK:
+                    self.near[i] += 1
+                    if self.near[i] >= SEEN:
+                        self.state[i] = WALL
+                        self.changed.append((self.c[i].copy(), float(self.rad[i])))
+            keep_m = self.state[near_c] != WALL
+            if keep_m.any():
+                mask[hit_i] = on_h[keep_m].any(0)
+        return mask
 
     def apply(self, L, origin, res, lo_occ) -> list:
         """Cache de la carte les groupes en doute ou reconnus comme corps ; oublie ceux qui n'ont plus aucune case mur
         (corps parti, vu à travers). -> boîtes de cases à redessiner."""
+        W, H = L.shape
+        ox, oy = float(origin[0]), float(origin[1])
+        inv_r = 1.0 / res
+
         def box(c, rad):
-            lo = np.maximum(((c - rad - origin) / res).astype(int), 0)
-            hi = np.minimum(((c + rad - origin) / res).astype(int) + 2, L.shape)
-            return lo, hi
+            lo0 = max(int((float(c[0]) - rad - ox) * inv_r), 0)
+            lo1 = max(int((float(c[1]) - rad - oy) * inv_r), 0)
+            hi0 = min(int((float(c[0]) + rad - ox) * inv_r) + 2, W)
+            hi1 = min(int((float(c[1]) + rad - oy) * inv_r) + 2, H)
+            return lo0, lo1, hi0, hi1
 
         def disc(c, rad):                      # indices à plat des cases du disque
-            lo, hi = box(c, rad)
-            if (hi <= lo).any():
-                return np.zeros(0, int)
-            gx, gy = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]), indexing="ij")
-            inside = ((origin[0] + (gx + 0.5) * res - c[0]) ** 2 + (origin[1] + (gy + 0.5) * res - c[1]) ** 2) <= rad ** 2
-            return gx[inside] * L.shape[1] + gy[inside]
+            lo0, lo1, hi0, hi1 = box(c, rad)
+            if hi0 <= lo0 or hi1 <= lo1:
+                return np.zeros(0, np.intp)
+            gx = np.arange(lo0, hi0, dtype=np.intp)
+            gy = np.arange(lo1, hi1, dtype=np.intp)
+            dx = ox + (gx + 0.5) * res - float(c[0])
+            dy = oy + (gy + 0.5) * res - float(c[1])
+            inside = (dx * dx)[:, None] + (dy * dy)[None, :] <= rad * rad
+            ix, iy = np.nonzero(inside)
+            return (gx[ix] * H + gy[iy])
 
         out = []
         for c, rad in self.changed:
-            lo, hi = box(c, rad)
-            if (hi > lo).all():
-                out.append((int(lo[0]), int(hi[0]), int(lo[1]), int(hi[1])))
+            lo0, lo1, hi0, hi1 = box(c, rad)
+            if hi0 > lo0 and hi1 > lo1:
+                out.append((lo0, hi0, lo1, hi1))
         self.changed = []
         n = len(self.c)
         if not n:
@@ -131,17 +171,28 @@ class IsolatedFilter:
             return out
         for i in range(n):
             if self.cells[i] is None:
-                self.cells[i] = disc(self.c[i], self.rad[i])
+                self.cells[i] = disc(self.c[i], float(self.rad[i]))
         idx = np.concatenate(self.cells)
         owner = np.repeat(np.arange(n), [len(c) for c in self.cells])
         flat = L.reshape(-1)
         occ = flat[idx] > 0
         full = np.bincount(owner[occ], minlength=n) > 0
         hide = occ & (self.state[owner] != WALL)
-        if self.shown is not None:                     # à une case près : les poses corrigées décalent les murs
-            keep_black = cv2.dilate(self.shown.view(np.uint8), np.ones((3, 3), np.uint8)).reshape(-1) > 0
-            hide &= ~keep_black[idx]
-        flat[idx[hide]] = 0.0
+        if self.shown is not None and hide.any():     # à une case près : les poses corrigées décalent les murs
+            h_idx = idx[hide]
+            hx, hy = h_idx // H, h_idx % H
+            sh = self.shown
+            W1, H1 = W - 1, H - 1
+            xm = np.maximum(hx - 1, 0)
+            xp = np.minimum(hx + 1, W1)
+            ym = np.maximum(hy - 1, 0)
+            yp = np.minimum(hy + 1, H1)
+            kb = (sh[hx, hy] | sh[xm, hy] | sh[xp, hy]
+                  | sh[hx, ym] | sh[hx, yp]
+                  | sh[xm, ym] | sh[xm, yp] | sh[xp, ym] | sh[xp, yp])
+            flat[h_idx[~kb]] = 0.0
+        else:
+            flat[idx[hide]] = 0.0
         self.shown = L > lo_occ
         keep = full | (self.t - self.seen <= 10)
         if not keep.all():

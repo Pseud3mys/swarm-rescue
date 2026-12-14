@@ -20,13 +20,16 @@ from .config import Params
 SHIFT = 2                      # cv2.fillPoly : coordonnées en 1/4 de case
 
 
+_DILATE3 = np.ones((3, 3), np.uint8)
+
+
 class Grid:
-    def __init__(self, origin, shape, params: Params):
+    def __init__(self, origin, shape, params: Params, alloc_hits: bool = True, empty_L: bool = False):
         self.p = params
         self.res = params.res
         self.origin = np.asarray(origin, float)
-        self.L = np.zeros(shape, np.float32)
-        self.hits = np.zeros(shape, np.float32)  # impacts par case (non saturé) : champ de recalage (scanmatch.Field)
+        self.L = np.empty(shape, np.float32) if empty_L else np.zeros(shape, np.float32)
+        self.hits = np.zeros(shape, np.float32) if alloc_hits else None  # impacts par case (non saturé) : scanmatch
         self.version = 0                         # incrémenté à chaque insertion (caches des champs de recalage)
 
     # ------------------------------------------------------------------ coordonnées
@@ -57,45 +60,61 @@ class Grid:
                           np.where(body, r - p.body_mask_px, np.minimum(r, p.lidar_max_range) - p.far_buffer))
         free_d = np.where(ok, np.maximum(free_d, 0.0), 0.0)
         c, s = np.cos(a), np.sin(a)
-        ends = self.to_cell_f(np.stack((x + free_d * c, y + free_d * s), 1))
-        # case-patch englobant tout le libre
-        lo = np.floor(np.minimum(ends.min(0), self.to_cell_f((x, y)))).astype(int) - 1
-        hi = np.ceil(np.maximum(ends.max(0), self.to_cell_f((x, y)))).astype(int) + 2
-        lo = np.maximum(lo, 0)
-        hi = np.minimum(hi, np.array(self.L.shape))
-        if np.any(hi <= lo):
+        inv_r = 1.0 / self.res
+        ox, oy = float(self.origin[0]), float(self.origin[1])
+        px0, py0 = (x - ox) * inv_r, (y - oy) * inv_r
+        ex = (x + free_d * c - ox) * inv_r
+        ey = (y + free_d * s - oy) * inv_r
+        Wd, Hd = self.L.shape
+        lo0 = max(int(math.floor(min(float(ex.min()), px0))) - 1, 0)
+        lo1 = max(int(math.floor(min(float(ey.min()), py0))) - 1, 0)
+        hi0 = min(int(math.ceil(max(float(ex.max()), px0))) + 2, Wd)
+        hi1 = min(int(math.ceil(max(float(ey.max()), py0))) + 2, Hd)
+        if hi0 <= lo0 or hi1 <= lo1:
             return
-        patch = np.zeros((hi[0] - lo[0], hi[1] - lo[1]), np.uint8)
+        pw, ph = hi0 - lo0, hi1 - lo1
+        patch = np.zeros((pw, ph), np.uint8)
         # de près, éventail plein (rayons à moins d'une case l'un de l'autre) ; plus loin, seulement le long de chaque
         # rayon : entre deux rayons (7 px à 200 px, 10 à 300) un tiret fin n'est vu par aucun et ne doit pas s'effacer
         fan = np.minimum(free_d, p.free_fan_px)
-        poly = self.to_cell_f(np.stack((x + fan * c, y + fan * s), 1))
-        q = np.round((poly - lo - 0.5) * (1 << SHIFT)).astype(np.int32)   # centre de la case i = i + 0,5
-        cv2.fillPoly(patch, [q[:, ::-1].reshape(-1, 1, 2)], 1, lineType=cv2.LINE_8, shift=SHIFT)  # (col=iy, row=ix)
+        scale = float(1 << SHIFT)
+        fx = (x + fan * c - ox) * inv_r
+        fy = (y + fan * s - oy) * inv_r
+        q = np.empty((len(r), 1, 2), np.int32)
+        q[:, 0, 0] = np.rint((fy - (lo1 + 0.5)) * scale)
+        q[:, 0, 1] = np.rint((fx - (lo0 + 0.5)) * scale)
+        cv2.fillPoly(patch, [q], 1, lineType=cv2.LINE_8, shift=SHIFT)  # (col=iy, row=ix)
         far = free_d > fan
         if far.any():
-            segs = np.stack((poly[far], ends[far]), 1)                  # (n, 2 bouts, (ix, iy))
-            segs = np.round((segs - lo - 0.5) * (1 << SHIFT)).astype(np.int32)[:, :, ::-1]
-            cv2.polylines(patch, list(segs.reshape(-1, 2, 1, 2)), False, 1, lineType=cv2.LINE_8, shift=SHIFT)
-        sub = self.L[lo[0]:hi[0], lo[1]:hi[1]]
-        if hit.any():
-            hc = np.floor(self.to_cell_f(np.stack((x + r[hit] * c[hit], y + r[hit] * s[hit]), 1))).astype(np.intp)
+            nfar = int(far.sum())
+            segs = np.empty((nfar, 2, 1, 2), np.int32)
+            segs[:, 0, 0, 0] = q[far, 0, 0]
+            segs[:, 0, 0, 1] = q[far, 0, 1]
+            segs[:, 1, 0, 0] = np.rint((ey[far] - (lo1 + 0.5)) * scale)
+            segs[:, 1, 0, 1] = np.rint((ex[far] - (lo0 + 0.5)) * scale)
+            cv2.polylines(patch, list(segs), False, 1, lineType=cv2.LINE_8, shift=SHIFT)
+        sub = self.L[lo0:hi0, lo1:hi1]
+        has_hit = bool(hit.any())
+        if has_hit:
+            rh = r[hit]
+            hx = np.floor((x + rh * c[hit] - ox) * inv_r).astype(np.intp)
+            hy = np.floor((y + rh * s[hit] - oy) * inv_r).astype(np.intp)
             # les rayons voisins rasent le mur : un scan n'efface pas à côté de ses propres impacts
-            q_ = hc - lo
-            q_ = q_[(q_ >= 0).all(1) & (q_[:, 0] < patch.shape[0]) & (q_[:, 1] < patch.shape[1])]
-            near = np.zeros(patch.shape, np.uint8)
-            near[q_[:, 0], q_[:, 1]] = 1
-            patch[cv2.dilate(near, np.ones((3, 3), np.uint8)) > 0] = 0
+            qx = hx - lo0
+            qy = hy - lo1
+            in_p = (qx >= 0) & (qy >= 0) & (qx < pw) & (qy < ph)
+            near = np.zeros((pw, ph), np.uint8)
+            near[qx[in_p], qy[in_p]] = 1
+            patch[cv2.dilate(near, _DILATE3) > 0] = 0
         sub[patch > 0] += p.lo_free * w
-        if hit.any():
-            Wd, Hd = self.L.shape
-            inside = (hc[:, 0] >= 0) & (hc[:, 1] >= 0) & (hc[:, 0] < Wd) & (hc[:, 1] < Hd)
-            k = hc[inside, 0] * Hd + hc[inside, 1]
+        if has_hit:
+            inside = (hx >= 0) & (hy >= 0) & (hx < Wd) & (hy < Hd)
+            k = hx[inside] * Hd + hy[inside]
             Lf, Hf = self.L.reshape(-1), self.hits.reshape(-1)
             Lf[k] += p.lo_hit * w           # index répétés : ajoutés une seule fois (un impact par case et par scan)
             Hf[k] += w
         np.clip(sub, p.lo_min, p.lo_max, out=sub)
-        if hit.any():
+        if has_hit:
             Lf[k] = np.minimum(np.maximum(Lf[k], p.lo_min), p.lo_max)
         self.version += 1
 
@@ -105,15 +124,18 @@ def mask_rescue(ranges, angles, sem):
     leurs points (Slam.rescue_pts) servent aux postes (handling_wall.py).
     Un rayon sémantique couvre ~10° (35 rayons sur 360°) : on masque ±5,5° autour, à sa distance (±12 px)."""
     r = np.asarray(ranges, float)
-    a = np.asarray(angles, float)
     m = np.zeros(r.shape, bool)
-    if sem is None:
+    if sem is None or len(sem) == 0:
         return m
-    for k, d, ang, _ in np.asarray(sem, float):
-        if k != 2.0 or d <= 0:
+    a = np.asarray(angles, float)
+    tol = math.radians(5.5)
+    two_pi = 2.0 * math.pi
+    for row in sem:
+        if row[0] != 2.0 or row[1] <= 0:
             continue
-        da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)
-        m |= (da <= math.radians(5.5)) & (np.abs(r - d) < 12.0)
+        d, ang = float(row[1]), float(row[2])
+        da = np.abs((a - ang + math.pi) % two_pi - math.pi)
+        m |= (da <= tol) & (np.abs(r - d) < 12.0)
     return m
 
 
@@ -124,14 +146,20 @@ def mask_bodies(ranges, angles, sem, params: Params):
     Un rayon est masqué s'il est dans l'angle couvert par le corps et s'arrête à sa distance : ni bien plus loin, ni sur un
     obstacle devant lui (barreaux, coin de mur)."""
     r = np.asarray(ranges, float)
-    a = np.asarray(angles, float)
     m = np.zeros(r.shape, bool)
-    if sem is None:
+    if sem is None or len(sem) == 0:
         return m
-    for k, d, ang, _ in np.asarray(sem, float):
-        if k not in (1.0, 3.0) or d <= 0:
+    a = np.asarray(angles, float)
+    bm = params.body_mask_px
+    bm2 = 2.0 * bm
+    pad = math.radians(2.0)
+    two_pi = 2.0 * math.pi
+    for row in sem:
+        k, d = row[0], row[1]
+        if (k != 1.0 and k != 3.0) or d <= 0:
             continue
-        half = math.atan2(params.body_mask_px, max(d, 1.0))
-        da = np.abs((a - ang + math.pi) % (2 * math.pi) - math.pi)
-        m |= (da <= half + math.radians(2.0)) & (r < d + 2 * params.body_mask_px) & (r > d - 25.0)
+        d, ang = float(d), float(row[2])
+        half = math.atan2(bm, d if d > 1.0 else 1.0) + pad
+        da = np.abs((a - ang + math.pi) % two_pi - math.pi)
+        m |= (da <= half) & (r < d + bm2) & (r > d - 25.0)
     return m

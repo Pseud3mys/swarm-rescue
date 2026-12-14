@@ -84,17 +84,20 @@ def _build(hits, s, p: Params):
 
 def _sample(F, origin, res, q):
     """Interpolation bilinéaire du champ F (W, H, 3) = (M, gx, gy) aux points monde q (n, 2). Gradients par px."""
-    u = (q[:, 0] - origin[0]) / res - 0.5
-    v = (q[:, 1] - origin[1]) / res - 0.5
+    inv_r = 1.0 / res
+    u = (q[:, 0] - float(origin[0])) * inv_r - 0.5
+    v = (q[:, 1] - float(origin[1])) * inv_r - 0.5
     W, H = F.shape[0], F.shape[1]
-    i0 = np.minimum(np.maximum(u.astype(np.intp), 0), W - 2)      # u > -1 : troncature = plancher
+    i0 = np.minimum(np.maximum(u.astype(np.intp), 0), W - 2)
     j0 = np.minimum(np.maximum(v.astype(np.intp), 0), H - 2)
-    a = np.minimum(np.maximum(u - i0, 0.0), 1.0)[:, None]
-    b = np.minimum(np.maximum(v - j0, 0.0), 1.0)[:, None]
+    a = np.minimum(np.maximum(u - i0, 0.0), 1.0).astype(np.float32)[:, None]
+    b = np.minimum(np.maximum(v - j0, 0.0), 1.0).astype(np.float32)[:, None]
     Ff = F.reshape(-1, 3)
     k = i0 * H + j0
-    out = ((1 - a) * ((1 - b) * Ff[k] + b * Ff[k + 1]) + a * ((1 - b) * Ff[k + H] + b * Ff[k + H + 1]))
-    return out[:, 0], out[:, 1] / res, out[:, 2] / res
+    a1 = np.float32(1.0) - a
+    b1 = np.float32(1.0) - b
+    out = a1 * (b1 * Ff[k] + b * Ff[k + 1]) + a * (b1 * Ff[k + H] + b * Ff[k + H + 1])
+    return out[:, 0], out[:, 1] * inv_r, out[:, 2] * inv_r
 
 
 def scan_points(ranges, angles, mask, p: Params) -> Optional[np.ndarray]:

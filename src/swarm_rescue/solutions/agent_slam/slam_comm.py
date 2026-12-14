@@ -41,9 +41,18 @@ class SlamComm:
                 continue
             C = self._correction(s)
             q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
-            z = zlib.compress(q.tobytes(), 6)
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t)
-            out.append(("carte", ("sub", s.id), data, len(z) + 40))
+            z = zlib.compress(q.tobytes(), 1)
+            trail = []
+            for _, nx, ny, _ in s.nodes:
+                if not trail or math.hypot(nx - trail[-1][0], ny - trail[-1][1]) >= 55.0:
+                    trail.append((round(float(nx), 1), round(float(ny), 1)))
+            if s.nodes:
+                lx, ly = round(float(s.nodes[-1][1]), 1), round(float(s.nodes[-1][2]), 1)
+                if not trail or math.hypot(lx - trail[-1][0], ly - trail[-1][1]) >= 15.0:
+                    trail.append((lx, ly))
+            trail_t = tuple(trail)
+            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, trail_t)
+            out.append(("carte", ("sub", s.id), data, len(z) + 40 + 8 * len(trail_t)))
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
             self._last_pose_pub = t
@@ -65,16 +74,18 @@ class SlamComm:
         # la plus récente d'après le pas où son propriétaire l'a publiée (C_t). Les révisions ne se comparent pas d'un
         # flux à l'autre (un compteur par flux dans net.py) : les comparer faisait ignorer des corrections pour de bon.
         if it.key[0] == "sub":
-            origin, box, z, C, tc = it.data
+            origin, box, z, C, tc, *rest = it.data
+            trail = rest[0] if rest else ()
             r = self.remote.get(k)
             if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
                 C, tc = r["C"], r["C_t"]
-            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=tc)
+            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=tc,
+                                  trail=trail)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
         elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1))
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, trail=()))
             if it.data[3] >= r["C_t"]:
                 r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
 
@@ -93,6 +104,7 @@ class SlamComm:
         for o, lst in by.items():
             lst.sort(key=lambda e: e[0])
             self._xoff[o] = ([e[0] for e in lst], [e[1] for e in lst])
+        self._off_cache = {}
 
     def remote_placement(self, k):
         """(C, poids) d'une sous-carte reçue ; C = son repère local -> mon repère global.
@@ -139,6 +151,7 @@ class SlamComm:
         reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
         if getattr(self, "_oc_n", -1) != self.remote_rev:    # centres des sous-cartes reçues, par origine
             self._oc_n = self.remote_rev
+            self._off_cache = {}
             tmp = {}
             res = self.p.res
             for k, r in self.remote.items():
@@ -152,23 +165,30 @@ class SlamComm:
                 gx, gy = float(C[0]) + c * lx - s * ly, float(C[1]) + s * lx + c * ly
                 o = k[0]
                 if o not in tmp:
-                    tmp[o] = ([], [], [])
-                tmp[o][0].append(k)
-                tmp[o][1].append(gx)
-                tmp[o][2].append(gy)
-            self._oc = {o: (ks, np.array(xs, float), np.array(ys, float)) for o, (ks, xs, ys) in tmp.items()}
-        e = self._oc.get(origin)
-        if e is None:
+                    tmp[o] = []
+                tmp[o].append((k, gx, gy))
+            self._oc = tmp
+        lst = self._oc.get(origin)
+        if not lst:
             return np.zeros(3)
-        ks, xs, ys = e
-        if len(ks) == 1:
-            best = ks[0]
+        if len(lst) == 1:
+            best = lst[0][0]
         else:
-            dx = xs - float(pos[0])
-            dy = ys - float(pos[1])
-            best = ks[int(np.argmin(dx * dx + dy * dy))]
-        C, _ = self.remote_placement(best)
-        return compose(C, inverse(self.remote[best]["C"]))
+            px, py = float(pos[0]), float(pos[1])
+            best = lst[0][0]
+            bd = (lst[0][1] - px) ** 2 + (lst[0][2] - py) ** 2
+            for k, gx, gy in lst[1:]:
+                d = (gx - px) ** 2 + (gy - py) ** 2
+                if d < bd:
+                    bd, best = d, k
+        cache = getattr(self, "_off_cache", None)
+        if cache is None:
+            cache = self._off_cache = {}
+        off = cache.get(best)
+        if off is None:
+            C, _ = self.remote_placement(best)
+            off = cache[best] = compose(C, inverse(self.remote[best]["C"]))
+        return off
 
     def cross_register(self, n_max: int = 1) -> int:
         """Recale au plus `n_max` sous-cartes reçues en attente sur celle des miennes qui les recouvre le plus.

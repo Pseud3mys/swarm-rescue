@@ -50,6 +50,7 @@ LEASE = 4               # pas : un voisin entendu il y a moins que ça parle enc
 PROV_LIFE = 600         # pas : un disque provisoire sans nouvelle tombe
 ENTRY_R = 80.0          # px : un drone immobile près d'une entrée sans radio connue est garé, pas une épave
 ALIVE_R = 35.0          # px : balise récente à moins de ça d'un drone immobile vu : c'est lui, vivant
+ALIVE_NOGPS_R = 95.0    # px : preuve de vie élargie quand moi ou le voisin sommes sans GPS (dérive SLAM)
 NEAR_HEARD = 200.0      # px : distance au voisin quand je l'ai entendu, en deçà un silence est une coupure
 SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
 SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
@@ -69,7 +70,7 @@ class Zones:
         self._hist = deque(maxlen=10)
         self.wrecks: list = []                         # [premier pas, dernier pas, position, confirmée, obs, had_comm]
         self.suspects: dict = {}                       # origine -> (x, y, ux, uy, t)
-        self.neigh: dict = {}                          # origine -> (t, pos, vel, distance à moi à ce moment)
+        self.neigh: dict = {}                          # origine -> (t, pos, vel, distance à moi, carrying, gps_ok)
         self.missing = None                            # crochet radio : t -> [origines muettes] ; None sans radio
         self.news = None                               # crochet : origine -> pas de sa dernière nouvelle (relayée)
         self.alive = None                              # crochet : (x, y, r, depuis) -> un drone annoncé là (relayé)
@@ -82,13 +83,15 @@ class Zones:
         self.nocom_bounce = None                       # 1er drone dans une NoComZone inconnue : ressort aussitôt prévenir
         self._pos = None
         self._comm = True
+        self._gps = True
         self._comm_up_t = -1000                        # pas du dernier retour radio (délai de grâce COMM_GRACE)
 
     # ------------------------------------------------------------------ crochets radio
-    def heard(self, origin, t, pos, vel, carrying: bool = False) -> None:
+    def heard(self, origin, t, pos, vel, carrying: bool = False, gps_ok: bool = True) -> None:
         pos = np.asarray(pos, float)
         me = self._hist[-1] if self._hist else pos
-        self.neigh[origin] = (t, pos, np.asarray(vel, float), float(np.linalg.norm(pos - me)), bool(carrying))
+        self.neigh[origin] = (t, pos, np.asarray(vel, float), float(math.hypot(pos[0] - me[0], pos[1] - me[1])),
+                              bool(carrying), bool(gps_ok))
         if self.suspects.pop(origin, None) is not None:
             self.log.append((t, "soupçon levé", origin))
 
@@ -108,6 +111,7 @@ class Zones:
                 self.sem.zone_inside(kind, pos, not ok)
         self._pos = pos
         self._comm = bool(comm_ok)                 # sans radio, je n'entends rien : ni silence ni « muet » ne prouvent
+        self._gps = bool(gps_ok)
         if self.nocom_bounce is not None:
             nb = self.nocom_bounce
             if carrying or t - nb["t0"] > 60:
@@ -153,10 +157,21 @@ class Zones:
             self._in[kind] = None
 
     def alive_at(self, xy, t) -> bool:
-        """Un drone entendu récemment est là : sa balise, ou sa position relayée (mémoire partagée)."""
-        if any(t - n[0] < LEASE and float(np.linalg.norm(n[1] - xy)) < ALIVE_R for n in self.neigh.values()):
-            return True
-        return self.alive is not None and self.alive(float(xy[0]), float(xy[1]), ALIVE_R, t - 25)
+        """Un drone entendu récemment est là : sa balise, ou sa position relayée (mémoire partagée).
+        Tolérance élargie à ALIVE_NOGPS_R si moi ou le voisin sommes sans GPS (dérive SLAM)."""
+        x, y = float(xy[0]), float(xy[1])
+        for n in self.neigh.values():
+            if t - n[0] < LEASE:
+                r = ALIVE_R if (self._gps and (len(n) <= 5 or n[5])) else ALIVE_NOGPS_R
+                if math.hypot(n[1][0] - x, n[1][1] - y) < r:
+                    return True
+        if self.alive is None:
+            return False
+        r = ALIVE_R if self._gps else ALIVE_NOGPS_R
+        try:
+            return self.alive(x, y, r, t - 25, ALIVE_NOGPS_R)
+        except TypeError:
+            return self.alive(x, y, r, t - 25)
 
     def near_entry(self, xy) -> bool:
         """Près d'un passage d'entrée sans radio connu (un drone s'y tait, s'y gare)."""
@@ -196,16 +211,23 @@ class Zones:
         """Radio active et assez fraîche après une sortie de zone sans radio pour que world.drones soit à jour."""
         return self._comm and (t - self._comm_up_t >= COMM_GRACE)
 
-    def _unexplained_mute(self, mute) -> list:
-        """Drones muets non expliqués par une entrée sans radio connue ni par une épave déjà confirmée."""
+    def _unexplained_mute(self, mute, at=None, t_seen=None) -> list:
+        """Drones muets non expliqués par une entrée sans radio connue ni par une épave déjà confirmée,
+        et (si `at`/`t_seen` sont fournis) qui ont physiquement pu atteindre l'épave avant `t_seen`."""
         if not mute:
             return []
         unexp = []
         drones = self.remote.drones if self.remote is not None else {}
         for o in mute:
             d = drones.get(o)
-            if d is not None and (self.near_gate((d[1], d[2])) or self.near_entry((d[1], d[2]))):
-                continue                               # entré par une porte sans radio connue : vivant là-bas
+            if d is not None:
+                if self.near_gate((d[1], d[2])) or self.near_entry((d[1], d[2])):
+                    continue                           # entré par une porte sans radio connue : vivant là-bas
+                if at is not None and t_seen is not None:
+                    if d[0] > t_seen + 5:
+                        continue                       # encore entendu vivant après l'apparition de cette épave
+                    if math.hypot(d[1] - at[0], d[2] - at[1]) > max(0, t_seen - d[0]) * 7.5 + 140.0:
+                        continue                       # trop loin lors de sa dernière balise pour être arrivé là
             unexp.append(o)
         if not unexp:
             return []
@@ -223,21 +245,21 @@ class Zones:
         L'observation se cumule d'un passage à l'autre (premier/dernier pas + nombre de pas réellement observés).
         Confirmée en zone radio :
           - dans une bulle de soupçon : si CE drone suspect lui-même est muet (_mute_own ou dans missing) ;
-          - sans soupçon : seulement s'il reste un muet inexpliqué (hors NoComZone / épaves déjà confirmées).
+          - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place.
         En zone sans radio (ou sans radio fraîche) : prudence après NOCOM_PRUD/NOCOM_OBS_PRUD, rouge après
         NOCOM_CONFIRM/NOCOM_OBS_CONFIRM pas effectivement observés."""
         comm_fresh = self._comm_fresh(t)
         for q in drone_tracks:
             if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
                 continue                                       # lidar seul n'en est pas la preuve)
-            w = next((w for w in self.wrecks if np.linalg.norm(w[2] - q.pos) < 30.0), None)
+            w = next((w for w in self.wrecks if math.hypot(w[2][0] - q.pos[0], w[2][1] - q.pos[1]) < 30.0), None)
             if w is None:
-                self.wrecks.append([t, t, q.pos.copy(), False, 1, comm_fresh])
+                self.wrecks.append([t, t, q.pos.copy(), False, 1, comm_fresh, False])
                 continue
             if w[3]:
                 continue                               # confirmée : rien ne la lève
-            if np.linalg.norm(w[2] - q.pos) > STILL_R or (self._comm and self.alive_at(q.pos, t)):
-                w[0], w[2], w[4], w[5] = t, q.pos.copy(), 1, comm_fresh
+            if math.hypot(w[2][0] - q.pos[0], w[2][1] - q.pos[1]) > STILL_R or (self._comm and self.alive_at(q.pos, t)):
+                w[0], w[2], w[4], w[5], w[6] = t, q.pos.copy(), 1, comm_fresh, False
             else:
                 if w[1] != t:
                     w[4] += 1
@@ -251,19 +273,24 @@ class Zones:
         self._mute = bool(unexp)
         sus = list(self.live_suspects.items())
         for w in self.wrecks:
+            if len(w) < 7:
+                w.append(False)
             seen, obs, had_comm = w[1] - w[0], w[4], w[5]
             if not w[3]:
                 if self._comm and self.alive_at(w[2], t):
                     continue                           # un drone vivant émet de là : pas une épave
-                if had_comm:
+                if seen >= SEEN_MIN and self.near_entry(w[2]):
+                    continue                           # garé à l'entrée d'une zone sans radio : vivant
+                inb = [(o, s) for o, s in sus if self._on_line(s, w[2])]
+                reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w[2], t_seen=w[0]))
+                alert = bool(inb) or reach
+                w[6] = alert
+                if had_comm and alert:
                     life = PROV_LIFE if (seen >= SEEN_MIN and obs >= OBS_SEEN) else 10
                 else:
                     life = NOCOM_PRUD_LIFE if (seen >= NOCOM_PRUD and obs >= NOCOM_OBS_PRUD) else 10
                 if t - w[1] > life:
                     continue
-                if seen >= SEEN_MIN and self.near_entry(w[2]):
-                    continue                           # garé à l'entrée d'une zone sans radio : vivant
-                inb = [(o, s) for o, s in sus if self._on_line(s, w[2])]
                 if self.near_gate(w[2]) or not had_comm or not comm_fresh:
                     # derrière une entrée sans radio ou vu sans radio fraîche : seulement une longue immobilité réelle
                     ok = (t - w[1] == 0) and seen >= NOCOM_CONFIRM and obs >= NOCOM_OBS_CONFIRM
@@ -271,14 +298,14 @@ class Zones:
                     ok = (
                         ((t - w[1] <= 3) and seen >= SEEN_MIN and obs >= OBS_SEEN
                          and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
-                        or ((t - w[1] == 0) and bool(unexp) and seen >= KILL_CONFIRM and obs >= OBS_KILL)
+                        or ((t - w[1] == 0) and reach and seen >= KILL_CONFIRM and obs >= OBS_KILL)
                     )
                 if ok:
                     w[3] = True                        # il manque quelqu'un : épave confirmée
                     self.log.append((t, "épave confirmée", tuple(np.round(w[2]).astype(int))))
                     for _, s in inb[:1]:               # zone rouge de la coupure jusqu'à l'épave (elle commence là
                         for c in self._capsule(s, w[2]):   # où il s'est tu, pas autour de l'épave)
-                            keep.append([w[0], w[1], c, True, obs, had_comm])
+                            keep.append([w[0], w[1], c, True, obs, had_comm, True])
             keep.append(w)
         self.wrecks = keep
 
@@ -376,7 +403,8 @@ class Zones:
         comm_fresh = self._comm_fresh(t)
         d = [(float(w[2][0]), float(w[2][1]), KILL_R, w[3]) for w in self.wrecks
              if w[3]
-             or (comm_fresh and w[5] and not self.near_gate(w[2]) and w[1] - w[0] >= PRUD_MIN and w[4] >= PRUD_MIN)
+             or (comm_fresh and w[5] and (len(w) > 6 and w[6]) and not self.near_gate(w[2])
+                 and w[1] - w[0] >= PRUD_MIN and w[4] >= PRUD_MIN)
              or (w[1] - w[0] >= NOCOM_PRUD and w[4] >= NOCOM_OBS_PRUD)]
         d += [(s[0] + AHEAD * s[2], s[1] + AHEAD * s[3], KILL_R, False) for s in self.live_suspects.values()]
         self.discs = d

@@ -155,11 +155,14 @@ class EssaimBrain:
 
     # ------------------------------------------------------------------ fin de partie
     def _late(self, body, t) -> bool:
-        if body.t_limit is None:
+        if body.t_limit is None or body.home is None:
             return False
-        c = body.nav.cost_to(body.home) if body.home is not None else None
-        c = 600.0 if c is None else c
-        return t + HOME_MARGIN * c / V_EST + HOME_ADD > body.t_limit
+        pos = body.nav.pos
+        d_eucl = float(np.hypot(pos[0] - body.home[0], pos[1] - body.home[1])) if pos is not None else 600.0
+        c = body.nav.cost_to(body.home)
+        cap = max(2.5 * d_eucl, d_eucl + 500.0)
+        d_est = min(c, cap) if c is not None else max(2.0 * d_eucl, 600.0)
+        return t + HOME_MARGIN * d_est / V_EST + HOME_ADD > body.t_limit
 
     # ------------------------------------------------------------------ blessés
     def _wounded(self, body, t, f) -> bool:
@@ -251,8 +254,8 @@ class EssaimBrain:
         if not f.carrying and self._start(body, t, pos):
             self.state = "depart"
             return False
-        if not f.carrying and (self._homing or self._late(body, t)):
-            self._homing = True                              # fin de partie : rentrer, et plus rien d'autre
+        if not f.carrying and self._late(body, t):
+            self.target = self.wtarget = None
             self._announce(body, "c", t, None, 0.0)
             self._announce(body, "w", t, None, 0.0)
             self.state = "fini"

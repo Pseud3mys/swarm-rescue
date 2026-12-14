@@ -27,12 +27,14 @@ import numpy as np
 
 from ..base import PLAN_PERIOD
 from ..frontiers import piece_key
-from .essaim import (CLOSED_R, NEAR, QUIET, REACHED, TAKE_R, VAL, VAL_MAX, WNEAR, EssaimBrain)
+from .essaim import (CLOSED_R, HOME_ADD, HOME_MARGIN, NEAR, QUIET, REACHED, TAKE_R, V_EST, VAL, VAL_MAX, WNEAR,
+                     EssaimBrain)
 
-LEASE = 60              # pas : une offre non renouvelée vaut ça (republiée à chaque décision, tous les 5 pas)
+LEASE = 60              # pas : une offre de frontière non renouvelée vaut ça (republiée tous les ~5-10 pas)
+WLEASE = 250            # pas : une offre de blessé vaut plus longtemps (drone en route hors de portée radio)
 HOLD = 100.0            # coût : rabais de la tâche que je tiens
 SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (elle recule devant moi dans un couloir)
-W_PRIO = 5000.0         # coût (px) : un blessé passe avant toute frontière
+W_PRIO = 900.0          # coût (px) : un blessé proche passe avant l'explo, sans arracher un explorateur à 1300 px
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
 REFRESH = 10            # pas entre deux annonces identiques
 LOCK = -1e9             # offre « je le prends » (saisie lancée) : bat toute offre
@@ -74,7 +76,7 @@ class EnchereBrain(EssaimBrain):
             body.nav._last_plan = -10 ** 9                   # battu sur ma tâche : je redécide au prochain pas
 
     def _publish(self, body, t, task, score) -> None:
-        val = None if task is None else (task[0], task[1], round(score))
+        val = (None if task is None else (task[0], task[1], round(score)), len(self.closed))
         if val == self._pubd[0] and t - self._pubd[1] < REFRESH:
             return
         cl = tuple((float(x), float(y)) for x, y in self.closed)
@@ -98,22 +100,38 @@ class EnchereBrain(EssaimBrain):
             return self._same(task, self.task)
         return task[1] == self.task[1] or float(np.hypot(*(task[2] - self.task[2]))) < SAME_R
 
+    @staticmethod
+    def _fits_time(body, t, pos, pt, cost) -> bool:
+        """Assez de pas restants pour aller jusqu'à `pt` et revenir en zone de retour (sans explosion par TIGHT)."""
+        if body.t_limit is None or body.home is None:
+            return True
+        d_go = float(np.hypot(pt[0] - pos[0], pt[1] - pos[1]))
+        d_go = min(float(cost), max(2.2 * d_go, d_go + 300.0))
+        d_back = 1.4 * float(np.hypot(pt[0] - body.home[0], pt[1] - body.home[1]))
+        return t + HOME_MARGIN * (d_go + d_back) / V_EST + HOME_ADD <= body.t_limit
+
     def _tasks(self, body, t) -> list:
         """[(tâche, offre, extra)] : blessés libres / perdus, puis morceaux de frontière ouverts."""
         out = []
+        pos = body.nav.pos
         for w in body.world.wounded(body.slam.tracker.tracks):
             if w.state not in ("libre", "perdu") or body.banned(w.pos, t):
                 continue
             if w.mine is not None and getattr(w.mine, "held", False):
                 continue
             cost = body.nav.cost_to(w.pos, radius=40.0, sight=True)
-            if cost is not None:
+            if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost)):
                 key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
                 out.append((("w", key, np.array(w.pos, float)), cost - W_PRIO, w))
         closed = self.closed + [np.array(q) for b in self.bids.values() for q in b[6]]
+        if body.slam.openings:
+            mids = [mid for _, mid, _ in body.slam.openings]
+            closed = [q for q in closed if all(np.linalg.norm(q - mid) > 120.0 for mid in mids)]
         for fr in body.frontiers():
             pt = fr.point
             if body.banned(pt, t) or any(np.hypot(pt[0] - q[0], pt[1] - q[1]) < CLOSED_R for q in closed):
+                continue
+            if pos is not None and not self._fits_time(body, t, pos, pt, fr.cost):
                 continue
             bonus = min(VAL * fr.behind, VAL_MAX)
             if 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
@@ -124,7 +142,10 @@ class EnchereBrain(EssaimBrain):
     def _beaten(self, body, t, task, score) -> bool:
         """Une offre fraîche d'un autre sur la même tâche est meilleure que la mienne (égalité : identifiant)."""
         for o, b in self.bids.items():
-            if b[1] is None or t - b[0] >= (LOCK_T if b[5] <= LOCK / 2 else LEASE):
+            if b[1] is None:
+                continue
+            ttl = LOCK_T if b[5] <= LOCK / 2 else (WLEASE if b[1] == "w" else LEASE)
+            if t - b[0] >= ttl:
                 continue
             if self._same(task, (b[1], b[2], np.array((b[3], b[4])))) and (b[5], o) < (score, body.me):
                 return True
@@ -142,8 +163,8 @@ class EnchereBrain(EssaimBrain):
         if not f.carrying and self._start(body, t, pos):
             self.state = "depart"
             return False
-        if not f.carrying and (self._homing or self._late(body, t)):
-            self._homing = True
+        if not f.carrying and self._late(body, t):
+            self.task, self._pend = None, None
             self._publish(body, t, None, 0.0)
             self.state = "fini"
             if not body.go_home():

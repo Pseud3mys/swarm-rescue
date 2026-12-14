@@ -57,41 +57,60 @@ SWEEP = 16.0          # px : demi-largeur balayée ; au-delà, un mur longé ne 
 SLIDE = 0.3           # le freinage enlève plus de 70 % de la vitesse voulue : glisser le long de l'obstacle
 
 
+def _fit_line(x, y):
+    mx = float(x.mean())
+    my = float(y.mean())
+    dx = x - mx
+    den = float(dx @ dx)
+    slope = float(dx @ (y - my)) / den if den > 1e-12 else 0.0
+    return slope, my - slope * mx
+
+
 def _along_walls(P, guard):
     """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle ou rasante
     (non frontale) à la marche : (normale dans (u, side), distance au mur, indices des rayons de ce mur).
     Isole la bande latérale la plus proche en cas de coin en L (entrée de couloir fin) tout en gardant les rayons du
     mur perpendiculaire comme contraintes brutes."""
     out = []
-    r = np.linalg.norm(P, axis=1)
+    px, py = P[:, 0], P[:, 1]
+    r = np.hypot(px, py)
+    front_ok = (px > -35.0) & (r < 95.0)
     for k in (1.0, -1.0):
-        idx = np.flatnonzero((P[:, 1] * k >= BODY - 2.0) & (P[:, 0] > -35.0) & (r < 95.0))
-        if len(idx) < 5 or np.ptp(P[idx, 0]) < 16.0:
+        idx = np.flatnonzero((py * k >= BODY - 2.0) & front_ok)
+        if len(idx) < 5:
             continue
-        fit = idx
-        slope, off = np.polyfit(P[fit, 0], P[fit, 1], 1)
-        err = np.abs(P[fit, 1] - slope * P[fit, 0] - off)
-        if float(np.sqrt(np.mean(err ** 2))) >= 2.5:     # coin en L (entrée de couloir) : isoler le mur latéral proche
-            ys = P[idx, 1] * k
+        x_idx = px[idx]
+        if float(x_idx.max() - x_idx.min()) < 16.0:
+            continue
+        y_idx = py[idx]
+        slope, off = _fit_line(x_idx, y_idx)
+        err = y_idx - slope * x_idx - off
+        if math.sqrt(float(np.mean(err * err))) >= 2.5:     # coin en L (entrée de couloir) : isoler le mur latéral proche
+            ys = y_idx * k
             band = ys <= float(np.percentile(ys, 15)) + 12.0
-            fit = idx[band]
-            if len(fit) < 5 or np.ptp(P[fit, 0]) < 16.0:
+            x_fit = x_idx[band]
+            if len(x_fit) < 5 or float(x_fit.max() - x_fit.min()) < 16.0:
                 continue
-            slope, off = np.polyfit(P[fit, 0], P[fit, 1], 1)
+            slope, off = _fit_line(x_fit, y_idx[band])
+            err = y_idx - slope * x_idx - off
         if abs(slope) >= 0.35 or slope * k < -0.28:      # mur frontal (> ~19°) : garder les rayons bruts
             continue
         inv = 1.0 / math.sqrt(1.0 + slope * slope)
-        dist = float(abs(off) * inv)                     # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
+        dist = abs(off) * inv                            # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
         if dist < BODY + 1.5:                            # mur trop près du corps : garder les rayons bruts
             continue
-        err_all = np.abs(P[idx, 1] - slope * P[idx, 0] - off)
-        inliers = idx[err_all < 4.5]
-        if len(inliers) < 5 or np.ptp(P[inliers, 0]) < 16.0:
+        err_all = np.abs(err)
+        in_mask = err_all < 4.5
+        if int(in_mask.sum()) < 5:
             continue
-        if float(np.sqrt(np.mean(err_all[err_all < 4.5] ** 2))) < 3.0:
+        x_in = x_idx[in_mask]
+        x_lo, x_hi = float(x_in.min()), float(x_in.max())
+        if x_hi - x_lo < 16.0:
+            continue
+        e_in = err_all[in_mask]
+        if math.sqrt(float(np.mean(e_in * e_in))) < 3.0:
             nu, ns = -slope * k * inv, k * inv           # vraie normale au mur, vers le mur
-            x0, x1 = float(P[inliers, 0].min()) - 3.0, float(P[inliers, 0].max()) + 3.0
-            wall_rays = idx[(err_all < 6.2) & (P[idx, 0] >= x0) & (P[idx, 0] <= x1)]   # couvre ~2,5 sigma du bruit lidar (2,5 px)
+            wall_rays = idx[(err_all < 6.2) & (x_idx >= x_lo - 3.0) & (x_idx <= x_hi + 3.0)]   # ~2,5 sigma bruit lidar
             out.append((nu, ns, dist, wall_rays))
     return out
 
@@ -111,20 +130,21 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
         use &= ~ignore
     if not use.any():
         return cmd_body.copy()
-    N = np.stack((np.cos(angles[use]), np.sin(angles[use])), 1)
+    au = angles[use]
+    N = np.column_stack((np.cos(au), np.sin(au)))
     d = r[use]
     room = d - guard
     if soft is not None:
         room = room + 4.0 * soft[use]
     N_all, room_all = N, room                     # pour la normale moyenne du glissement
     want = DRAG * vel_body + acc * cmd_body       # vitesse voulue après la commande
-    speed = float(np.linalg.norm(want))
+    speed = math.hypot(float(want[0]), float(want[1]))
     if speed > 0.3:
         u = want / speed
         side = np.array((-u[1], u[0]))
         keep = np.ones(len(d), bool)
         extra_n, extra_room = [], []
-        for nu, ns, dist, idx in _along_walls(np.stack((d * (N @ u), d * (N @ side)), 1), guard):
+        for nu, ns, dist, idx in _along_walls(np.column_stack((d * (N @ u), d * (N @ side))), guard):
             keep[idx] = False
             extra_n.append(nu * u + ns * side)
             extra_room.append(dist - guard)
@@ -139,10 +159,11 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
         for _ in range(20):
             viol = N @ c - b
             i = int(np.argmax(viol))
-            if viol[i] <= 1e-3:
+            vi = float(viol[i])
+            if vi <= 1e-3:
                 break
-            c = c - viol[i] * N[i]
-            m = float(np.linalg.norm(c))
+            c = c - vi * N[i]
+            m = math.hypot(float(c[0]), float(c[1]))
             if m > 1.0:
                 c = c / m
         return c
@@ -150,17 +171,18 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     out = solve(cmd_body)
     if speed > 0.5 and float((DRAG * vel_body + acc * out) @ want) / speed < SLIDE * speed:
         w = np.maximum(60.0 - (room_all + guard), 0.0)
-        nm = (w[:, None] * N_all).sum(0)
-        nn = float(np.linalg.norm(nm))
+        nm = w @ N_all
+        nn = math.hypot(float(nm[0]), float(nm[1]))
         if nn > 1e-6:
             tg = np.array((-nm[1], nm[0])) / nn
-            if abs(float(tg @ want)) < 0.3 * speed:       # de face (autre drone) : chacun glisse à SA droite
-                if float(tg @ np.array((want[1], -want[0]))) < 0.0:
+            dot_tg = float(tg @ want)
+            if abs(dot_tg) < 0.3 * speed:       # de face (autre drone) : chacun glisse à SA droite
+                if float(tg[0] * want[1] - tg[1] * want[0]) < 0.0:
                     tg = -tg
-            elif float(tg @ want) < 0.0:
+            elif dot_tg < 0.0:
                 tg = -tg
             slid = (tg * speed - DRAG * vel_body) / acc
-            m = float(np.linalg.norm(slid))
+            m = math.hypot(float(slid[0]), float(slid[1]))
             slid = solve(slid / m if m > 1.0 else slid)
             if float((DRAG * vel_body + acc * slid) @ tg) > float((DRAG * vel_body + acc * out) @ tg):
                 out = slid
