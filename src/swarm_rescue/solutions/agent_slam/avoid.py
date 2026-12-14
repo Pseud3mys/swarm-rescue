@@ -206,16 +206,21 @@ def lane_end(occ, cell, p, d):
 
 
 def lane_conflict(occ, cell, pos, u, drones):
-    """Un drone en face dans un couloir à un drone entre lui et moi, qui ne s'éloigne pas : sa position, sinon None."""
+    """Un drone en face dans un couloir à un drone entre lui et moi, qui ne s'éloigne pas : sa position, sinon None.
+    Un drone arrêté dans une grande salle AU-DELÀ du passage (ex. garé en zone de retour) ne bloque pas le couloir."""
     n = np.array((-u[1], u[0]))
     best = None
     for q, v in drones:
         e = np.asarray(q, float) - pos
         a = float(e @ u)
-        if not (0.0 < a < S_AHEAD) or abs(float(e @ n)) > S_LAT or float(np.asarray(v, float) @ u) > 0.3:
+        vu = float(np.asarray(v, float) @ u)
+        if not (0.0 < a < S_AHEAD) or abs(float(e @ n)) > S_LAT or vu > 0.3:
+            continue
+        q_arr = np.asarray(q, float)
+        if vu >= -0.25 and width(occ, cell, q_arr, n) >= LANE1:
             continue
         if best is None or a < best[0]:
-            best = (a, np.asarray(q, float))
+            best = (a, q_arr)
     if best is None:
         return None
     a, q = best
