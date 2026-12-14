@@ -78,10 +78,14 @@ def main():
                 if R["t"] % a.every == 0:
                     checkpoint()
                 ds = live()
-                R["idle"] = R["idle"] + 1 if ds and all(getattr(d._brain.brain, "state", d._brain.kind) in IDLE
-                                                        for d in ds) else 0
-                if a.idle_stop and R["idle"] >= a.idle_stop and R["gui"] is not None and not R["gui"]._terminate:
-                    print(f"ARRET ANTICIPE pas {R['t']} : tous sans mission depuis {a.idle_stop} pas", flush=True)
+                all_idle = bool(ds) and all(getattr(d._brain.brain, "state", d._brain.kind) in IDLE
+                                            and not getattr(d._brain, "_carrying", False) for d in ds)
+                all_parked = all_idle and all(d._brain.nav.goal is None for d in ds)
+                R["idle"] = R["idle"] + 1 if all_parked else 0
+                R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle else 0
+                if a.idle_stop and (R["idle"] >= a.idle_stop or R["idle_any"] >= a.idle_stop + 500) \
+                        and R["gui"] is not None and not R["gui"]._terminate:
+                    print(f"ARRET ANTICIPE pas {R['t']} : tous rentrés/sans mission", flush=True)
                     checkpoint()
                     R["gui"]._terminate = True
             return cmd
@@ -147,7 +151,9 @@ def main():
         R["rows"].append(row)
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
-    the_map._max_timestep_limit = a.steps
+    off_steps, off_wall = the_map._max_timestep_limit, the_map._max_walltime_limit
+    if a.steps > 0:
+        the_map._max_timestep_limit = a.steps
     if a.walltime:
         the_map._max_walltime_limit = a.walltime
     if a.n:
@@ -158,11 +164,19 @@ def main():
         from bb import BlackBox
         stem = a.bb or (os.path.splitext(os.path.basename(a.debug_video))[0] if a.debug_video else f"{a.map}_graine{a.seed}")
         bb = BlackBox(out(stem + ".bb.jsonl"), the_map, carte=a.map, graine=a.seed, zones=a.zones,
-                      cerveau=a.brain or "défaut", pas_max=a.steps)
+                      cerveau=a.brain or "défaut", pas_max=the_map._max_timestep_limit)
     upd_bb = the_map.explored_map.update_drones
+    R["last_rescue"] = 0
+    R["prev_rescued"] = 0
 
     def upd_all(drones):
         upd_bb(drones)
+        g = R.get("gui")
+        if g is not None:
+            rn = int(getattr(g, "_rescued_number", getattr(g, "rescued_number", 0)))
+            if rn > R["prev_rescued"]:
+                R["prev_rescued"] = rn
+                R["last_rescue"] = R["t"]
         if bb is not None and R["t"] > 0:
             bb.step(R["t"], list(the_map.drones))
     the_map.explored_map.update_drones = upd_all
@@ -195,16 +209,27 @@ def main():
     dead = sum(d.is_dead for d in the_map.drones)
     rescued = int(getattr(gui, "rescued_number", 0))
     total = int(getattr(the_map, "number_wounded_persons", 0)) or len(the_map._wounded_persons)   # la liste garde les sauvés
+    from swarm_rescue.simulation.reporting.score_manager import ScoreManager
+    sm = ScoreManager(number_drones=len(the_map.drones), max_timestep_limit=off_steps,
+                      max_walltime_limit=off_wall, total_number_wounded_persons=total)
+    explo_pct = 100.0 * (the_map.explored_map.score() if hasattr(the_map.explored_map, "score") else 0.0)
+    health_ret = 100.0 * the_map.compute_score_health_returned() if hasattr(the_map, "compute_score_health_returned") else 0.0
+    full_t = getattr(gui, "_full_rescue_timestep", 0) or (R["last_rescue"] if rescued >= total and total > 0 else off_steps)
+    sc, pr, st = sm.compute_score(rescued, explo_pct, health_ret, full_t if full_t else off_steps)
     jn = [getattr(getattr(d._brain, "nav", None), "jam_n", None) for d in the_map.drones if d._brain is not None]
     jn = [j for j in jn if j]
     if jn:
         print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
               f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}", flush=True)
+    print(f"SCORE OFFICIEL : {sc:.2f} (sauvés {pr:.1f}%, explo {explo_pct:.1f}%, santé rendue {health_ret:.1f}%, "
+          f"vitesse {st:.1f}%, dernier sauvetage pas {R['last_rescue']})", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
           f"{a.brain or 'défaut'} : {R['t']} pas en {time.time() - t0:.0f} s, sauvés {rescued}/{total}, vie perdue "
           f"{hp0 - hp}, morts {dead}")
     if bb is not None:
         print(bb.close(pas=R["t"], sauves=rescued, total=total, vie_perdue=hp0 - hp, morts=dead,
+                       score=round(sc, 2), explo=round(explo_pct, 1), sante_rendue=round(health_ret, 1),
+                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"],
                        bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
 
 

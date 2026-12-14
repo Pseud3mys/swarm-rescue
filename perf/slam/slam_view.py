@@ -44,8 +44,12 @@ RESCUE = (40, 90, 230)
 
 def _index(L, lo_occ) -> np.ndarray:
     """Log-odds agent_slam -> index de la table de couleurs de swarm (0 libre .. VIEW_CLIP inconnu .. 2 VIEW_CLIP mur)."""
-    v = np.where(L > 0, L * (OCC_THR / max(lo_occ, 1e-3)), L * (-FREE_THR / 0.5))
-    return (np.clip(v, -VIEW_CLIP, VIEW_CLIP) + VIEW_CLIP).astype(np.uint8)
+    kp = np.float32(OCC_THR / max(lo_occ, 1e-3))
+    kn = np.float32(-FREE_THR / 0.5)
+    v = np.where(L > 0, L * kp, L * kn)
+    np.clip(v, -VIEW_CLIP, VIEW_CLIP, out=v)
+    v += VIEW_CLIP
+    return v.astype(np.uint8)
 
 
 def _circles(discs, n=24):
@@ -237,15 +241,22 @@ class SlamDebugView(SwarmDebugView):
         self._draw_health(drones, t)
         big = self._big
         live = [d for d in drones if not (d.removed or d.is_dead) and d._brain.nav.pos is not None]
-        best, lo_occ = None, drones[0]._brain.p.lo_occ
+        best, abs_best, lo_occ = None, None, drones[0]._brain.p.lo_occ
         G0 = None
         known = None
         for d in live:                                     # case par case, la valeur la plus sûre (|log-odds| max)
             G = self._map(d, t)
             G0 = G
-            best = G.L.copy() if best is None else np.where(np.abs(G.L) > np.abs(best), G.L, best)
-            k = np.abs(G.L) > 0.5
-            known = k.astype(np.uint8) if known is None else known + k
+            abs_g = np.abs(G.L)
+            if best is None:
+                best = G.L.copy()
+                abs_best = abs_g
+                known = (abs_g > 0.5).astype(np.uint8)
+            else:
+                better = abs_g > abs_best
+                best[better] = G.L[better]
+                abs_best[better] = abs_g[better]
+                known += (abs_g > 0.5)
         if best is not None:
             if not getattr(self, "_lut_one", False):       # une couleur de plus : case connue d'un seul drone
                 lut = np.vstack([big.img.lut, [(200, 235, 255)]]).astype(np.uint8)
@@ -390,17 +401,15 @@ class SlamDebugView(SwarmDebugView):
 
 def grab(win):
     """Image BGR de la fenêtre Qt (rendu hors écran), comme perf/record_debug.py."""
-    import cv2
     from PySide6.QtGui import QImage
-    img = win.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
+    img = win.grab().toImage().convertToFormat(QImage.Format.Format_BGR888)
     w, h, bpl = img.width(), img.height(), img.bytesPerLine()
-    arr = np.frombuffer(img.constBits(), np.uint8, count=h * bpl).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3)
-    return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+    return np.frombuffer(img.constBits(), np.uint8, count=h * bpl).reshape(h, bpl)[:, :w * 3].reshape(h, w, 3).copy()
 
 
 class Recorder:
-    """Vidéo de l'écran de debug : la vue avance d'un morceau de dessin à chaque pas (SwarmDebugView.update), une image
-    est prise tous les `every` pas. MP4 fragmenté (perf/video.py) : lisible pendant l'écriture."""
+    """Vidéo de l'écran de debug : ne dessine que sur les pas capturés (t % every == 0), grand panneau + 2 petits
+    à tour de rôle. MP4 fragmenté (perf/video.py) : lisible pendant l'écriture."""
 
     def __init__(self, the_map, path, every=2, size=(1600, 1000), info=None):
         import os
@@ -413,20 +422,34 @@ class Recorder:
         self.vw = None
         self.frames = 0
         self.ms = 0.0
+        self._mini = 0
 
     def step(self, t, drones) -> None:
         import time
         from video import even, open_video
+        if t % self.every != 0 and self.view._win is not None:
+            return
         ds = [d for d in drones if getattr(d, "_brain", None) is not None and getattr(d._brain, "sense", None)]
         if not ds or all(d._brain.nav.pos is None for d in ds):
             return
         t0 = time.perf_counter()
         v = self.view
         first = v._win is None
-        v.update(ds, t)
         if first:
+            v.update(ds, t)
             v._win.setFixedSize(*self.size)
+            for p, d in zip(v._panels, ds):
+                v._draw_drone(p, d, t)
         if t % self.every == 0:
+            if not first:
+                v._draw_big(ds, t)
+                n = len(v._panels)
+                for _ in range(min(2, n)):
+                    i = self._mini % n
+                    v._draw_drone(v._panels[i], ds[i], t)
+                    self._mini += 1
+                v._app.processEvents()
+                v._restore_gl()
             fr = even(grab(v._win))
             if self.vw is None:
                 self.vw = open_video(self.stem, (fr.shape[1], fr.shape[0]))
