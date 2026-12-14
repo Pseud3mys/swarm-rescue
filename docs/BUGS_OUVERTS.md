@@ -1,0 +1,34 @@
+# Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14)
+
+État du socle `src/swarm_rescue/solutions/agent_slam/` après le passage en couche de couverture native (`cov_cls` + `cov_t` à 6 px sur `Grid`/`Submap`/`Slam`).
+
+## 1. Bugs ouverts / points à surveiller
+
+### A. Zones spéciales (`zones.py`, `world.py`)
+- **Validation complète sur `MapFinal_2025_26_03` (`NO_GPS_ZONE`)** : le correctif `ALIVE_NOGPS_R = 95 px` + vérification d'atteignabilité dans `_unexplained_mute` + condition `alert` pour les disques orange en zone comm a été validé par tests unitaires et sur `MapMedium02`, mais **pas encore rejoué en intégralité sur `F03`** (où 6 fausses épaves avaient piégé D2/D5 en salle sud-est sur `0c55c02`).
+- **Disques orange / rouges vs couche `cov_cls` (`COV_BODY`)** : un disque provisoire (orange) ou une suspicion dans une case déjà traversée physiquement par un drone vivant (`cov_cls == COV_BODY` et `cov_t` récent) pourrait être levé automatiquement via la nouvelle couche carte (à brancher proprement sans masquer une vraie `KillZone`).
+- **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
+- **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). À analyser via `m02_cov.bb.jsonl.gz`.
+
+### B. Exploration & couverture (`gridmap.py`, `slam.py`, `frontiers.py`, `isolated.py`)
+- **Simplification de `isolated.py` et `wall_seen` grâce à `cov_cls` / `cov_t`** : la couche native (`0=non vu`, `1=lidar`, `2=sémantique <= 185 px`, `3=corps traversé <= 24 px`, + `cov_t` dernier pas) est désormais calculée dans `Grid.insert`, transmise avec chaque sous-carte (`SlamComm`) et fusionnée dans `Slam.render_map`. Prochaines intégrations possibles :
+  - ré-exploration périodique des portes susceptibles de s'ouvrir en s'appuyant sur `t - cov_t` (à la place de `wall_seen`) ;
+  - recherche ciblée des blessés mobiles perdus dans les zones les plus anciennes (`cov_t`) ;
+  - simplification du filtrage des amas isolés douteux (`isolated.py`) dès qu'une case est passée à `COV_SEM`.
+- **Correction de pose tardive (fermeture de boucle)** : `Slam._plaque_cov` fusionne par `np.maximum` (monotone, très rapide), ce qui évite de retirer l'ancienne contribution lors d'une légère dérive ; si une très grosse fermeture de boucle déplace une sous-carte de plusieurs dizaines de px, une légère sur-couverture de bordure est possible (à vérifier sur cartes `NO_GPS` longues).
+
+### C. Attribution des tâches & cerveau (`brains/enchere.py`, `brains/essaim.py`)
+- **Arbitrage sauvetage / exploration et relais (modèle réel)** : `EnchereBrain` est volontairement resté un socle simple (enchères locales avec `W_PRIO = 900`, `WLEASE = 250`, pas de verrou `_homing`). L'intégration du cerveau intelligent issu de `perf/modele/` (répartition entre grandes zones, arbitrages de dépose intermédiaire / relais sur `MapGrande01`) reste à faire sur ce socle propre.
+- **Validation longue sur `MapGrande01` (`3400×2200`, 31 blessés)** : le run monitoré sur `be9d9b6` (`docs/replays_2026-12-14/g01_debug.mp4`, `g01.bb.jsonl.gz`) a atteint **2 205 pas** (`65,3 %` explo, `20` visés → `20` saisis → `14` déposés, `0` choc, `0` mort, `16,8 ms/drone/pas`) avant d'être coupé par la limite de temps mural. Un run complet jusqu'à 10 000 pas (avec et sans zones) reste à faire une fois le cerveau multi-zones branché.
+
+### D. Carte `MapFinal_2025_26_02`
+- **20e blessé muré dans le centre de secours** (`(-778, 496)`) : problème de la carte elle-même (`19/20` = 100 % des blessés atteignables ; vérifié dans la boîte noire `f02_val2`).
+
+### E. Performance CPU (`perf/slam/`, `agent_slam`)
+- **Points chauds restants sur `MapGrande01` (`3400×2200`)** d'après `cProfile` (200 pas, `16,8 ms/drone/pas` en moyenne) :
+  1. `route.py:_block` (`dijkstra` intra-bloc sur les blocs de 96 px lors des rafraîchissements) ;
+  2. `slam.py:_plaque` (`cv2.warpAffine` sur les sous-cartes pivotées) ;
+  3. `gridmap.py:insert` (`cv2.fillPoly` + `polylines` à chaque insertion) ;
+  4. `semantic.py:update` (`~65 ms` toutes les 40 itérations par drone, étalé) ;
+  5. `tracks.py:update` (suivi lidar+sémantique).
+  - *Note simulateur* : sur `MapGrande01`, le coût `paquet max` monte à ~3,2 Mo quand deux groupes se reconnectent après longtemps (débit radio simulé sans perte mais mémoire/copie à surveiller).

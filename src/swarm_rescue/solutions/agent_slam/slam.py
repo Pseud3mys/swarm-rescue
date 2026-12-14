@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .config import Params
-from .gridmap import Grid, mask_bodies, mask_rescue
+from .gridmap import COV_SCALE, COV_SEM, Grid, mask_bodies, mask_rescue
 from .isolated import IsolatedFilter
 from .posegraph import PoseGraph, compose, inverse, relative, wrap
 from .predict import PoseEKF, PX, PY, TH, VX, VY
@@ -84,6 +84,9 @@ class Slam(MapEvents, SlamComm):
         # carte globale entretenue par morceaux (render_map) : somme non bornée des sous-cartes plaquées, et pour
         # chaque sous-carte ce qui y a été ajouté (correction, version, copie de sa grille si elle bougeait encore)
         self._sum = np.zeros(self.grid.shape, np.float32)
+        cshape = (self.grid.shape[0] // COV_SCALE, self.grid.shape[1] // COV_SCALE)
+        self.cov_cls = np.zeros(cshape, np.uint8)   # couche couverture 6 px : 0=non vu, 1=lidar, 2=sémantique, 3=corps
+        self.cov_t = np.zeros(cshape, np.int32)     # dernier pas vu à portée sémantique / traversé (t+1, 0=jamais)
         self._rend: dict = {}
         # boîtes (ix0, ix1, iy0, iy1) changées, par lecteur (route, sémantique...) : chacun a sa liste, vidée par son
         # take_dirty(who). Avant, une seule liste : le premier lecteur la vidait pour l'autre.
@@ -394,6 +397,11 @@ class Slam(MapEvents, SlamComm):
             if box is None:
                 continue
             dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 1.0))
+            if s.grid.cov_cls is not None:
+                CW, CH = s.grid.cov_cls.shape
+                cbox = (box[0] // COV_SCALE, min((box[1] + COV_SCALE - 1) // COV_SCALE, CW),
+                        box[2] // COV_SCALE, min((box[3] + COV_SCALE - 1) // COV_SCALE, CH))
+                self._plaque_cov(s.grid.cov_cls, s.grid.cov_t, s.grid.origin, C, cbox)
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
         self._index_offsets()
@@ -407,11 +415,15 @@ class Slam(MapEvents, SlamComm):
                 continue
             if old is not None:                               # retirer ce qui avait été plaqué (sans redécompresser)
                 rdirty.append(self._plaque(old["crop"], old["origin"], old["C"], old["box"], -old["w"], cropped=True))
-            crop = old["crop"] if (old is not None and old["q"] is r["q"]) else self._remote_crop(r)
+            same_q = old is not None and old["q"] is r["q"]
+            crop = old["crop"] if same_q else self._remote_crop(r)
+            ccrop, cbox = (old["ccrop"], old["cbox"]) if same_q else self._remote_cov(r)
             if w > 0:
                 rdirty.append(self._plaque(crop, r["origin"], C, r["box"], w, cropped=True))
+                if ccrop is not None:
+                    self._plaque_cov(ccrop, None, r["origin"], C, cbox, t_stamp=int(r.get("C_t", 0)) + 1, cropped=True)
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w,
-                                          crop=crop)
+                                          crop=crop, ccrop=ccrop, cbox=cbox)
         out = Grid(self.grid.origin, self.grid.shape, p, alloc_hits=False, empty_L=True)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         own = [d for d in dirty if d is not None]
@@ -441,6 +453,74 @@ class Slam(MapEvents, SlamComm):
         own, rem = self._dirty[who]
         self._dirty[who] = ([], [])
         return (own, rem) if split else own + rem
+
+    def _plaque_cov(self, cov_cls, cov_t, origin_s, C, cbox, t_stamp: int = 0, cropped: bool = False) -> None:
+        """Fusionne (par maximum) la couche couverture 6 px d'une sous-carte (classe + dernier pas) dans la globale."""
+        if cbox is None:
+            return
+        bx0, bx1, by0, by1 = cbox
+        if bx1 <= bx0 or by1 <= by0:
+            return
+        inv_r = 1.0 / (self.p.res * COV_SCALE)
+        ogx, ogy = float(self.grid.origin[0]), float(self.grid.origin[1])
+        osx, osy = float(origin_s[0]), float(origin_s[1])
+        cx, cy, cth = float(C[0]), float(C[1]), float(C[2])
+        W, H = self.cov_cls.shape
+        if abs(cth) < 1e-6:
+            ox_f = (osx + cx - ogx) * inv_r + bx0
+            oy_f = (osy + cy - ogy) * inv_r + by0
+            ox_i, oy_i = int(round(ox_f)), int(round(oy_f))
+            if abs(ox_f - ox_i) < 1e-3 and abs(oy_f - oy_i) < 1e-3:
+                gx0, gy0 = max(ox_i, 0), max(oy_i, 0)
+                gx1, gy1 = min(ox_i + (bx1 - bx0), W), min(oy_i + (by1 - by0), H)
+                if gx1 <= gx0 or gy1 <= gy0:
+                    return
+                sx0, sy0 = gx0 - ox_i, gy0 - oy_i
+                sx1, sy1 = gx1 - ox_i, gy1 - oy_i
+                src_c = cov_cls[sx0:sx1, sy0:sy1] if cropped else cov_cls[bx0 + sx0:bx0 + sx1, by0 + sy0:by0 + sy1]
+                dst_c = self.cov_cls[gx0:gx1, gy0:gy1]
+                np.maximum(dst_c, src_c, out=dst_c)
+                dst_t = self.cov_t[gx0:gx1, gy0:gy1]
+                if cov_t is not None:
+                    src_t = cov_t[sx0:sx1, sy0:sy1] if cropped else cov_t[bx0 + sx0:bx0 + sx1, by0 + sy0:by0 + sy1]
+                    np.maximum(dst_t, src_t, out=dst_t)
+                elif t_stamp > 0:
+                    m = src_c >= COV_SEM
+                    if m.any():
+                        dst_t[m] = np.maximum(dst_t[m], t_stamp)
+                return
+        c, sn = math.cos(cth), math.sin(cth)
+        tx0 = (c * osx - sn * osy + cx - ogx) * inv_r - 0.5
+        ty0 = (sn * osx + c * osy + cy - ogy) * inv_r - 0.5
+        ux0, ux1, uy0, uy1 = bx0 + 0.5, bx1 + 0.5, by0 + 0.5, by1 + 0.5
+        gx_a, gx_b = c * ux0 - sn * uy0 + tx0, c * ux1 - sn * uy0 + tx0
+        gx_c, gx_d = c * ux0 - sn * uy1 + tx0, c * ux1 - sn * uy1 + tx0
+        gy_a, gy_b = sn * ux0 + c * uy0 + ty0, sn * ux1 + c * uy0 + ty0
+        gy_c, gy_d = sn * ux0 + c * uy1 + ty0, sn * ux1 + c * uy1 + ty0
+        gx0 = max(int(math.floor(min(gx_a, gx_b, gx_c, gx_d))) - 1, 0)
+        gy0 = max(int(math.floor(min(gy_a, gy_b, gy_c, gy_d))) - 1, 0)
+        gx1 = min(int(math.ceil(max(gx_a, gx_b, gx_c, gx_d))) + 2, W)
+        gy1 = min(int(math.ceil(max(gy_a, gy_b, gy_c, gy_d))) + 2, H)
+        if gx1 <= gx0 or gy1 <= gy0:
+            return
+        mx = c * (osx * inv_r + ux0) - sn * (osy * inv_r + uy0) + (cx - ogx) * inv_r - 0.5 - gx0
+        my = sn * (osx * inv_r + ux0) + c * (osy * inv_r + uy0) + (cy - ogy) * inv_r - 0.5 - gy0
+        Mc = np.array(((c, sn, my), (-sn, c, mx)), dtype=np.float64)
+        src_c = cov_cls if cropped else np.ascontiguousarray(cov_cls[bx0:bx1, by0:by1])
+        w_cls = cv2.warpAffine(src_c, Mc, (gy1 - gy0, gx1 - gx0), flags=cv2.INTER_NEAREST,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        dst_c = self.cov_cls[gx0:gx1, gy0:gy1]
+        np.maximum(dst_c, w_cls, out=dst_c)
+        dst_t = self.cov_t[gx0:gx1, gy0:gy1]
+        if cov_t is not None:
+            src_t = cov_t if cropped else np.ascontiguousarray(cov_t[bx0:bx1, by0:by1])
+            w_t = cv2.warpAffine(src_t.astype(np.float32), Mc, (gy1 - gy0, gx1 - gx0), flags=cv2.INTER_NEAREST,
+                                 borderMode=cv2.BORDER_CONSTANT, borderValue=0.0).astype(np.int32)
+            np.maximum(dst_t, w_t, out=dst_t)
+        elif t_stamp > 0:
+            m = w_cls >= COV_SEM
+            if m.any():
+                dst_t[m] = np.maximum(dst_t[m], t_stamp)
 
     def _plaque(self, L, origin_s, C, box, w, cropped: bool = False):
         """Ajoute w x (sous-carte L, cases box, déplacée par C) à la somme globale ; renvoie la boîte touchée."""

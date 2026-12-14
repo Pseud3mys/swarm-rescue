@@ -70,8 +70,15 @@ def pieces(planner, shadows=(), near=None, doubts=()) -> list:
     X0, Y0 = max(x0 - pad, 0), max(y0 - pad, 0)
     X1, Y1 = min(x1 + pad, known.shape[0]), min(y1 + pad, known.shape[1])
     K = known[X0:X1, Y0:Y1].copy()
-    if near is not None:                                           # couvert à portée sémantique / ExploredMap (~180 px)
-        K &= near[X0:X1, Y0:Y1]
+    if near is not None:                                           # couche couverture sémantique (6 px, slam.cov_cls >= COV_SEM)
+        nx, ny = near.shape
+        mx, my = min(X1, nx) - X0, min(Y1, ny) - Y0
+        if mx > 0 and my > 0:
+            K[:mx, :my] &= near[X0:X0 + mx, Y0:Y0 + my]
+        if mx < K.shape[0]:
+            K[max(mx, 0):, :] = False
+        if my < K.shape[1]:
+            K[:, max(my, 0):] = False
     cl = clear[X0:X1, Y0:Y1]
     O = occ[X0:X1, Y0:Y1]
     if doubts and near is None:                                    # amas isolés non résolus (utile seulement sans _near)

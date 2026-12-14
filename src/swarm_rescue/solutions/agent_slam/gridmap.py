@@ -18,18 +18,33 @@ import numpy as np
 from .config import Params
 
 SHIFT = 2                      # cv2.fillPoly : coordonnées en 1/4 de case
+COV_SCALE = 2                  # couche couverture sous-échantillonnée x2 (6 px, alignée sur route/frontières)
+COV_NONE = 0                   # jamais vu
+COV_LIDAR = 1                  # vu au lidar seul (> COV_SEM_R)
+COV_SEM = 2                    # vu à portée sémantique (<= COV_SEM_R, ~185 px)
+COV_BODY = 3                   # traversé par le corps du drone (<= COV_BODY_R)
+COV_SEM_R = 185.0              # px : portée sémantique / ExploredMap (~200 px, avec marge)
+COV_BODY_R = 24.0              # px : rayon de passage physique du corps
 
 
 _DILATE3 = np.ones((3, 3), np.uint8)
 
 
 class Grid:
-    def __init__(self, origin, shape, params: Params, alloc_hits: bool = True, empty_L: bool = False):
+    def __init__(self, origin, shape, params: Params, alloc_hits: bool = True, empty_L: bool = False,
+                 alloc_cov: bool = False):
         self.p = params
         self.res = params.res
         self.origin = np.asarray(origin, float)
         self.L = np.empty(shape, np.float32) if empty_L else np.zeros(shape, np.float32)
         self.hits = np.zeros(shape, np.float32) if alloc_hits else None  # impacts par case (non saturé) : scanmatch
+        if alloc_cov:
+            cshape = (shape[0] // COV_SCALE, shape[1] // COV_SCALE)
+            self.cov_cls = np.zeros(cshape, np.uint8)   # 0=non vu, 1=lidar, 2=sémantique, 3=traversé
+            self.cov_t = np.zeros(cshape, np.int32)     # dernier pas vu à portée sémantique / traversé (t+1, 0=jamais)
+        else:
+            self.cov_cls = None
+            self.cov_t = None
         self.version = 0                         # incrémenté à chaque insertion (caches des champs de recalage)
 
     # ------------------------------------------------------------------ coordonnées
@@ -45,7 +60,7 @@ class Grid:
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * self.res
 
     # ------------------------------------------------------------------ insertion
-    def insert(self, x: float, y: float, th: float, ranges, angles, mask=None, w: float = 1.0) -> None:
+    def insert(self, x: float, y: float, th: float, ranges, angles, mask=None, w: float = 1.0, t: int = 0) -> None:
         """Insère un scan pris à la pose (x, y, th). `mask` : rayons sur un corps mobile (ni impact, libre avant)."""
         p = self.p
         r = np.asarray(ranges, float)
@@ -116,6 +131,36 @@ class Grid:
         np.clip(sub, p.lo_min, p.lo_max, out=sub)
         if has_hit:
             Lf[k] = np.minimum(np.maximum(Lf[k], p.lo_min), p.lo_max)
+        if self.cov_cls is not None:
+            CW, CH = self.cov_cls.shape
+            clo0, clo1 = lo0 // COV_SCALE, lo1 // COV_SCALE
+            chi0 = min((hi0 + COV_SCALE - 1) // COV_SCALE, CW)
+            chi1 = min((hi1 + COV_SCALE - 1) // COV_SCALE, CH)
+            if chi0 > clo0 and chi1 > clo1:
+                cpw, cph = chi0 - clo0, chi1 - clo1
+                c_patch = np.zeros((cpw, cph), np.uint8)
+                # 1 : vu au lidar (sous-échantillonnage direct du patch libre déjà rasérisé)
+                c_patch[cv2.resize(patch, (cph, cpw), interpolation=cv2.INTER_AREA) > 0] = COV_LIDAR
+                # 2 : vu à portée sémantique (~185 px, arrêté aux murs par free_d)
+                sem_d = np.minimum(free_d, COV_SEM_R)
+                inv_cr = inv_r / COV_SCALE
+                sx = (x + sem_d * c - ox) * inv_cr
+                sy = (y + sem_d * s - oy) * inv_cr
+                qs = np.empty((len(r), 1, 2), np.int32)
+                qs[:, 0, 0] = np.rint((sy - (clo1 + 0.5)) * scale)
+                qs[:, 0, 1] = np.rint((sx - (clo0 + 0.5)) * scale)
+                cv2.fillPoly(c_patch, [qs], COV_SEM, lineType=cv2.LINE_8, shift=SHIFT)
+                # 3 : traversé physiquement par le corps du drone
+                cx_c = int(round(px0 / COV_SCALE - clo0 - 0.5))
+                cy_c = int(round(py0 / COV_SCALE - clo1 - 0.5))
+                rad_c = max(int(round(COV_BODY_R * inv_cr)), 1)
+                cv2.circle(c_patch, (cy_c, cx_c), rad_c, COV_BODY, -1)
+                cc_sub = self.cov_cls[clo0:chi0, clo1:chi1]
+                np.maximum(cc_sub, c_patch, out=cc_sub)
+                ct_sub = self.cov_t[clo0:chi0, clo1:chi1]
+                tick = int(t) + 1
+                vis_sem = c_patch >= COV_SEM
+                ct_sub[vis_sem] = np.maximum(ct_sub[vis_sem], tick)
         self.version += 1
 
 

@@ -30,7 +30,7 @@ class Submap:
         self.t0 = t
         h = params.submap_half
         n = int(math.ceil(2 * h / params.res))
-        self.grid = Grid((anchor[0] - h, anchor[1] - h), (n, n), params)
+        self.grid = Grid((anchor[0] - h, anchor[1] - h), (n, n), params, alloc_cov=True)
         self.field = Field(params)
         self.n_scans = 0
         self.finished = False
@@ -61,7 +61,7 @@ class SubmapSet:
             self.all.append(s)
             self.active.append(s)
         for s in self.active:
-            s.grid.insert(x, y, th, ranges, angles, mask)
+            s.grid.insert(x, y, th, ranges, angles, mask, t=t)
             s.n_scans += 1
             s.nodes.append((t, x, y, th))
         for s in list(self.active):

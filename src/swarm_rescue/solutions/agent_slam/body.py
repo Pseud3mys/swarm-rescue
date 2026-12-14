@@ -23,11 +23,12 @@ from scipy.optimize import linear_sum_assignment
 
 from .base import Navigator
 from .config import Params
+from .gridmap import COV_SEM
 from .handling import Hand
 from .motion import BODY
 from .net import Beacon, Net
-from .semantic import SemanticMap
 from .route import CELL
+from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, WOUNDED
 from .wallmap import LecteurCarte
@@ -54,13 +55,6 @@ MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
 MOBILE_N = 15           # ... aucun blessé vu à moins de 200 px (sémantique tout autour) autant de pas : fantôme
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
-NEAR_R = 185.0          # px : couverture sémantique locale (sémantique & ExploredMap = 200 px, lidar = 300 px)
-NEAR_PEER_R = 175.0     # px : couverture sémantique estimée des coéquipiers / sous-cartes reçues (avec murs)
-_NEAR_A = np.linspace(0.0, 2.0 * math.pi, 120, endpoint=False)
-_NEAR_S = np.arange(1, int(NEAR_R / CELL) + 1, dtype=np.float32)
-_NEAR_DX = np.round(np.cos(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
-_NEAR_DY = np.round(np.sin(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
-_NEAR_PEER_STEPS = int(NEAR_PEER_R / CELL)
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
 
@@ -103,11 +97,6 @@ class Body:
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
         self.comm_ms: list = []
         self._carrying = False
-        self._near = np.zeros(self.nav.planner.occ.shape, np.uint8)   # couvert à portée sémantique (~185 px)
-        self._near_me = None                                          # dernière pos locale marquée dans _near
-        self._near_peer: dict = {}                                    # origine -> dernière pos mise en file
-        self._near_q: list = []                                       # positions reçues en attente que pl.known les couvre
-        self._near_sub: dict = {}                                     # sous-cartes distantes : nb de points marqués
         self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
         self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
@@ -285,7 +274,6 @@ class Body:
         if pose is None:
             return 0.0, 0.0, 0.0, 0
         pos = self.nav.pos
-        self._update_near(f, pose, pos)
         self._see_rescue(f, pose, pos)
         self._watch_zones(f, pos)
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
@@ -446,68 +434,13 @@ class Body:
             self.nav.clear_goal()
             self._progress = (t, pos.copy())
 
-    def _mark_near_vis(self, xy, n_steps: int = _NEAR_PEER_STEPS) -> bool:
-        """Marque dans _near la zone à portée sémantique visible sans traverser les murs (_mocc).
-        Renvoie False si la case n'est pas encore dans pl.known (à réessayer quand la sous-carte arrivera)."""
-        pl = self.nav.planner
-        W, H = pl._mocc.shape
-        cx, cy = pl.cell(xy)
-        if not pl.known[cx, cy]:
-            return False
-        dx = _NEAR_DX[:, :n_steps]
-        dy = _NEAR_DY[:, :n_steps]
-        xs = np.clip(cx + dx, 0, W - 1)
-        ys = np.clip(cy + dy, 0, H - 1)
-        hit = pl._mocc[xs, ys]
-        first = np.argmax(hit, axis=1)
-        k = np.where(hit.any(axis=1), first, n_steps - 1)             # murs vrais uniquement (frontiers fait K = known & near)
-        ar = np.arange(len(_NEAR_A))
-        poly = np.stack((ys[ar, k], xs[ar, k]), axis=1).astype(np.int32)
-        cv2.fillPoly(self._near, [poly.reshape(-1, 1, 2)], 1)
-        return True
-
-    def _update_near(self, f: Frame, pose, pos) -> None:
-        """Couverture à portée sémantique (~185 px, alignée sur le capteur sémantique et ExploredMap=200 px)."""
-        if self._near_me is None or math.hypot(pos[0] - self._near_me[0], pos[1] - self._near_me[1]) > 20.0 or f.t in (0, 10, 25):
-            if self._mark_near_vis(pos, _NEAR_DX.shape[1]):
-                self._near_me = (float(pos[0]), float(pos[1]))
-        if f.t % 5 == 0:
-            for o, dr in self.world.drones.items():
-                p = (float(dr[1]), float(dr[2]))
-                prev = self._near_peer.get(o)
-                if prev is None or math.hypot(p[0] - prev[0], p[1] - prev[1]) > 35.0:
-                    self._near_peer[o] = p
-                    if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
-                        self._near_q.append(p)
-            for k, rem in self.slam.remote.items():
-                if rem.get("origin") is None or rem.get("C") is None:
-                    continue
-                pts = rem.get("trail") or (tuple(rem["origin"] + self.p.submap_half),)
-                done = self._near_sub.get(k, 0)
-                if done >= len(pts):
-                    continue
-                C, _ = self.slam.remote_placement(k)
-                if C is not None:
-                    c, s = math.cos(C[2]), math.sin(C[2])
-                    cx0, cy0 = float(C[0]), float(C[1])
-                    while done < len(pts):
-                        ox, oy = pts[done]
-                        p = (cx0 + c * ox - s * oy, cy0 + s * ox + c * oy)
-                        if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
-                            break
-                        done += 1
-                    if done:
-                        self._near_sub[k] = done
-            if self._near_q:                                          # dépile les positions dès que leur sous-carte arrive
-                self._near_q = [p for p in self._near_q if not self._mark_near_vis(p, _NEAR_PEER_STEPS)][-200:]
-
     def frontiers(self):
-        """Frontières à explorer (frontiers.py) : couverture sémantique (_near), ombres des blessés présents au sol
-        (libre / perdu / posé) et du centre de secours comptées comme vues."""
+        """Frontières à explorer (frontiers.py) : couche couverture sémantique de la carte (slam.cov_cls >= COV_SEM),
+        ombres des blessés présents au sol (libre / perdu / posé) et du centre de secours comptées comme vues."""
         sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks) if w.state in ("libre", "perdu", "pose")]
         if self.rescue is not None:
             sh.append(self.rescue)
-        return self.nav.frontier_pieces(sh, near=self._near.view(bool))
+        return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM))
 
     def _drop_point(self):
         """Où rendre un blessé : (point de face, place d'arrivée) dynamique.

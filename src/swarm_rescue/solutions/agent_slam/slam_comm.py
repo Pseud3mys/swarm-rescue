@@ -42,17 +42,15 @@ class SlamComm:
             C = self._correction(s)
             q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
             z = zlib.compress(q.tobytes(), 1)
-            trail = []
-            for _, nx, ny, _ in s.nodes:
-                if not trail or math.hypot(nx - trail[-1][0], ny - trail[-1][1]) >= 55.0:
-                    trail.append((round(float(nx), 1), round(float(ny), 1)))
-            if s.nodes:
-                lx, ly = round(float(s.nodes[-1][1]), 1), round(float(s.nodes[-1][2]), 1)
-                if not trail or math.hypot(lx - trail[-1][0], ly - trail[-1][1]) >= 15.0:
-                    trail.append((lx, ly))
-            trail_t = tuple(trail)
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, trail_t)
-            out.append(("carte", ("sub", s.id), data, len(z) + 40 + 8 * len(trail_t)))
+            cz = None
+            if s.grid.cov_cls is not None:
+                CW, CH = s.grid.cov_cls.shape
+                cb0, cb1 = box[0] // 2, min((box[1] + 1) // 2, CW)
+                cb2, cb3 = box[2] // 2, min((box[3] + 1) // 2, CH)
+                if cb1 > cb0 and cb3 > cb2:
+                    cz = zlib.compress(np.ascontiguousarray(s.grid.cov_cls[cb0:cb1, cb2:cb3]).tobytes(), 1)
+            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, cz)
+            out.append(("carte", ("sub", s.id), data, len(z) + (len(cz) if cz is not None else 0) + 40))
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
             self._last_pose_pub = t
@@ -75,17 +73,17 @@ class SlamComm:
         # flux à l'autre (un compteur par flux dans net.py) : les comparer faisait ignorer des corrections pour de bon.
         if it.key[0] == "sub":
             origin, box, z, C, tc, *rest = it.data
-            trail = rest[0] if rest else ()
+            cz = rest[0] if rest and isinstance(rest[0], (bytes, bytearray)) else None
             r = self.remote.get(k)
             if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
                 C, tc = r["C"], r["C_t"]
             self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=tc,
-                                  trail=trail)
+                                  cov_q=cz)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
         elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, trail=()))
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, cov_q=None))
             if it.data[3] >= r["C_t"]:
                 r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
 
@@ -345,6 +343,19 @@ class SlamComm:
         b = r["box"]
         q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
         return np.ascontiguousarray(q, dtype=np.float32) * self.p.comm_q
+
+    def _remote_cov(self, r):
+        cz = r.get("cov_q")
+        if cz is None:
+            return None, None
+        b = r["box"]
+        cb0, cb1 = b[0] // 2, (b[1] + 1) // 2
+        cb2, cb3 = b[2] // 2, (b[3] + 1) // 2
+        arr = np.frombuffer(zlib.decompress(cz), np.uint8)
+        w, h = cb1 - cb0, cb3 - cb2
+        if arr.size != w * h:
+            return None, None
+        return arr.reshape(w, h), (cb0, cb1, cb2, cb3)
 
     def _remote_L(self, r):
         b = r["box"]
