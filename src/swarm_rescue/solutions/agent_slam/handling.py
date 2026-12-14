@@ -32,6 +32,7 @@ SLIDE = 1.6             # px/pas : vitesse finale de la saisie (ne pas le pousse
 TAKE_MAX = 160          # pas de saisie au plus (dès qu'on est à STAND)
 APPROACH_MAX = 900      # pas d'approche au plus
 DELIVER_NEAR = 80.0     # px : blessé à moins de ça du centre : on le pousse dedans à vue
+DEPOSE_STALL = 60       # pas : dépose sans 3 px de progrès vers le point de poussée -> on repasse en « porte »
 TURN_ARRIVE = 110.0     # px de route restante : demi-tour « arrivee »
 STRAIGHT = 0.35         # rad : virage cumulé sous lequel la fin de route est une ligne droite
 SIDE_AT = 170.0         # px : à cette distance du blessé, on choisit le côté de saisie
@@ -67,6 +68,9 @@ class Hand(WallDrop):
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
         self.stand = None               # place d'arrivée d'une dépose (body._drop_point), None : la cible
         self._has_rescue = False        # True si target est bien le centre de secours (pas la maison)
+        self.center = None              # centre de secours vu (Body.rescue) : direction de poussée de la dépose
+        self._deep = None
+        self._dprog = None              # (distance au point de poussée, pas) : progrès de la dépose
         self.target_rel = None          # blessé visé (approche), dans MON repère (x devant, y à gauche), mesuré (Body)
 
     # ------------------------------------------------------------------ ordres du cerveau
@@ -368,11 +372,31 @@ class Hand(WallDrop):
             if front:
                 self.flipped = True
                 self.log.append((f.t, "demi-tour"))
+        if near and self.state == "depose" and self.mode == "secours":     # dépose qui n'avance plus (arrivée en biais,
+            dd = float(np.linalg.norm(self._deep - ld))                    # coincée contre un mur du centre) : on re-vise
+            if self._dprog is None or dd < self._dprog[0] - 3.0:
+                self._dprog = (dd, self._t)
+            elif self._t - self._dprog[1] > DEPOSE_STALL:
+                self.log.append((f.t, "dépose bloquée"))
+                self._dprog = None
+                self._set("porte")
+                nav.replan(f.t, True)
+                if not (self.stand is not None and nav.set_goal(self.stand, 15.0)):
+                    nav.set_goal(tgt, 90.0)
+                near = False
         if near:                                           # à vue : le blessé droit sur la cible
             if self.state != "depose":
                 self._set("depose")
+                self._dprog = None
                 u = tgt - nav.pos
-                self._deep = tgt + DEEP * u / max(float(np.linalg.norm(u)), 1e-6)   # fixé une fois : pas de toupie
+                u = u / max(float(np.linalg.norm(u)), 1e-6)
+                if self.mode == "secours" and self.center is not None:   # vers l'intérieur du centre, pas seulement
+                    v = self.center - tgt                                  # dans l'axe d'arrivée (en biais : on glissait
+                    nv = float(np.linalg.norm(v))                          # derrière un mur de son bord)
+                    if nv > 10.0:
+                        u = u + v / nv
+                        u = u / max(float(np.linalg.norm(u)), 1e-6)
+                self._deep = tgt + DEEP * u                # fixé une fois : pas de toupie
             if self.mode == "secours":                     # la cible est la surface vue : on pousse au-delà
                 d = self._deep - nav.pos
                 n = float(np.linalg.norm(d))

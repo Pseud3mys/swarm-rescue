@@ -49,7 +49,7 @@ LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plu
 
 def _n(v) -> float:
     """Norme d'un vecteur de 2 valeurs (même résultat que np.linalg.norm, sans son coût d'appel)."""
-    return math.sqrt(float(v[0]) * float(v[0]) + float(v[1]) * float(v[1]))
+    return math.hypot(v[0], v[1])
 
 
 class Track:
@@ -70,13 +70,24 @@ class Track:
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
-        pts = np.array(self.path + [self.pos]) if self.cat == MOBILE else self.pos[None]
-        return float(np.linalg.norm(pts - z, axis=1).min())
+        if self.cat != MOBILE:
+            return math.hypot(self.pos[0] - z[0], self.pos[1] - z[1])
+        zx, zy = float(z[0]), float(z[1])
+        d = math.hypot(self.pos[0] - zx, self.pos[1] - zy)
+        for p in self.path:
+            dp = math.hypot(p[0] - zx, p[1] - zy)
+            if dp < d:
+                d = dp
+        return d
 
     def at(self, t):
         if self.lost:
             return self.pos
-        return self.pos + self.vel * min(t - self.t, COAST[self.cat])
+        dt = t - self.t
+        if dt <= 0 or (self.vel[0] == 0.0 and self.vel[1] == 0.0):
+            return self.pos
+        c = COAST[self.cat]
+        return self.pos + self.vel * (dt if dt < c else c)
 
     def measure(self, z, t, trust=1.0):
         dt = max(t - self.t, 1)

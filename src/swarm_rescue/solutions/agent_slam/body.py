@@ -22,6 +22,7 @@ import numpy as np
 from .base import Navigator
 from .config import Params
 from .handling import Hand
+from .motion import BODY
 from .net import Beacon, Net
 from .semantic import SemanticMap
 from .route import CELL
@@ -278,10 +279,12 @@ class Body:
                 h.deliver(self.rescue if self.rescue is not None else self.home, is_rescue=self.rescue is not None)
                 if self.rescue is not None:
                     h.target, h.stand = self._drop_point()
+                    h.center = self.rescue
                 self.kind = "rescue"
         if h.state == "porte" and self.rescue is not None and h.mode == "secours" and (not h._has_rescue or f.t % 10 == 0):
             h._has_rescue = True
             h.target, h.stand = self._drop_point()         # la face du centre vue, la moins chère (pas son dos)
+            h.center = self.rescue
         if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
             w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
             tr = self.slam.tracker
@@ -325,6 +328,13 @@ class Body:
                 return out
             self.nav.clear_goal()
         self._stuck(f.t, pos)
+        nb = self.zones.nocom_bounce
+        if nb is not None and not f.carrying and h.state not in BUSY:    # 1er drone en NoComZone : ressort prévenir
+            d = nb["pt"] - pos
+            n = math.hypot(float(d[0]), float(d[1]))
+            want = d / n * min(6.0, 0.25 * n) if n > 10.0 else np.zeros(2)
+            fwd, lat = self.nav.command(f, want=want)
+            return fwd, lat, self.nav.rotation(), 0
         W = self.zones.watch
         if W is not None and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
             if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
@@ -396,28 +406,48 @@ class Body:
         return self.nav.frontier_pieces(sh)
 
     def _drop_point(self):
-        """Où rendre un blessé : (point de face, place d'arrivée). Point de face : un point de la surface du centre vue
-        au lidar (Slam.rescue_pts). Place d'arrivée : une case libre à moins de STAND_R px de lui, d'où on le VOIT (aucun
-        mur entre les deux), la moins chère par la route. Le moins cher des deux l'emporte. Une case juste derrière un mur
-        du centre est aussi à moins de 30 px de sa face : sans la vue, la route s'arrêtait là et le porteur poussait
-        contre le mur. Rien de vu : (centre, None)."""
+        """Où rendre un blessé : (point de face, place d'arrivée) dynamique.
+        Parmi les points de la surface du centre vus au lidar (Slam.rescue_pts), choisit la place libre la moins chère
+        d'où l'on voit la face sans mur entre, en pénalisant les places où un autre drone est déjà plus près que moi
+        (capteurs locaux + balises radio) : plusieurs porteurs se répartissent le long du centre au lieu de faire la queue."""
         pts = self.slam.rescue_pts
         if not pts:
             return self.rescue.copy(), None
         P = np.asarray(list(pts), float)
         P = P[np.linalg.norm(P - self.rescue, axis=1) < DROP_NEAR]
+        if len(P) == 0:
+            return self.rescue.copy(), None
         pl = self.nav.planner
+        me = self.nav.pos
+        t_now = self.hand._t
+        crowd = [np.asarray(tr.at(t_now), float) for tr in self.slam.tracker.tracks
+                 if tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
+                 and math.hypot(tr.pos[0] - self.rescue[0], tr.pos[1] - self.rescue[1]) < DROP_NEAR + 80.0]
+        for _, (tl, p, _, _, *_) in self.zones.neigh.items():
+            if t_now - tl <= 10 and math.hypot(p[0] - self.rescue[0], p[1] - self.rescue[1]) < DROP_NEAR + 80.0:
+                if not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
+                    crowd.append(p)
+        crowd_arr = np.asarray(crowd, float) if crowd else None
         best = None
         k = int(STAND_R / CELL) + 1
         for q in np.unique(np.round(P / 24.0) * 24.0, axis=0):
             ix, iy = pl.cell(q)
-            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]), max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
+            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]),
+                            max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
             C = pl.center(X, Y)
-            ok = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R)
+            near = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R)
+            ok = near & (pl.clear[X, Y] >= BODY + 2.0)
             if not ok.any():
-                continue
+                ok = near
+                if not ok.any():
+                    continue
             X, Y, C = X[ok], Y[ok], C[ok]
             D = pl._costs(X, Y)
+            if crowd_arr is not None:
+                d_me = np.linalg.norm(C - me, axis=1)
+                d_cr = np.linalg.norm(C[:, None, :] - crowd_arr[None, :, :], axis=2)
+                busy = ((d_cr < 55.0) & (d_cr < d_me[:, None] - 5.0)).sum(axis=1)
+                D = D + busy * 35.0               # +210 px en cases 6 px par drone déjà plus près de cette place
             for j in np.argsort(D)[:12]:
                 if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
                     break
@@ -490,8 +520,14 @@ class Body:
         if self.home is None:
             return False
         if self.nav.pos is not None:
+            d_home = float(np.linalg.norm(self.nav.pos - self.home))
             lim = 80.0 if (self.kind == "home" and self.nav.goal is None) else 25.0
-            if np.linalg.norm(self.nav.pos - self.home) < lim:
+            if d_home < 60.0 and d_home >= lim:
+                t_now = self.hand._t
+                if any(tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
+                       and float(np.linalg.norm(tr.pos - self.home)) < 32.0 for tr in self.slam.tracker.tracks):
+                    lim = 60.0
+            if d_home < lim:
                 self.kind = "home"
                 self.nav.clear_goal()
                 return True

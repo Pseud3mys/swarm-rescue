@@ -166,7 +166,12 @@ class EnchereBrain(EssaimBrain):
             self._publish(body, t, None, 0.0)
             if any(b[1] is not None and t - b[0] < LEASE for b in self.bids.values()):
                 self._last_active = t
-            self.state = "attente" if (t - self._last_active < QUIET or t < 100) else "fini"
+            if (t - self._last_active < QUIET or t < 100) and f.comm_ok:     # pas de mission pour moi : juste idle (s'écarte si besoin)
+                self.state = "idle"
+                body.kind = "idle"
+                nav.clear_goal()
+                return False
+            self.state = "fini"                              # essaim fini : rentrer en zone de retour (points santé)
             if not body.go_home():
                 body.kind = "idle"
                 nav.clear_goal()

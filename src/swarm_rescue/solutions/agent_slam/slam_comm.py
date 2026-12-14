@@ -138,20 +138,35 @@ class SlamComm:
         """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
         reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
         if getattr(self, "_oc_n", -1) != self.remote_rev:    # centres des sous-cartes reçues, par origine
-            self._oc_n, self._oc = self.remote_rev, {}
+            self._oc_n = self.remote_rev
+            tmp = {}
+            res = self.p.res
             for k, r in self.remote.items():
-                if r["C"] is None or r["box"] is None:
-                    continue
+                C = r["C"]
                 b = r["box"]
-                c = _apply(r["C"], (r["origin"] + 0.5 * self.p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
-                self._oc.setdefault(k[0], ([], []))
-                self._oc[k[0]][0].append(k)
-                self._oc[k[0]][1].append(c)
+                if C is None or b is None:
+                    continue
+                lx = float(r["origin"][0]) + 0.5 * res * (b[0] + b[1])
+                ly = float(r["origin"][1]) + 0.5 * res * (b[2] + b[3])
+                c, s = math.cos(float(C[2])), math.sin(float(C[2]))
+                gx, gy = float(C[0]) + c * lx - s * ly, float(C[1]) + s * lx + c * ly
+                o = k[0]
+                if o not in tmp:
+                    tmp[o] = ([], [], [])
+                tmp[o][0].append(k)
+                tmp[o][1].append(gx)
+                tmp[o][2].append(gy)
+            self._oc = {o: (ks, np.array(xs, float), np.array(ys, float)) for o, (ks, xs, ys) in tmp.items()}
         e = self._oc.get(origin)
         if e is None:
             return np.zeros(3)
-        cs = np.asarray(e[1])
-        best = e[0][int(np.argmin((cs[:, 0] - pos[0]) ** 2 + (cs[:, 1] - pos[1]) ** 2))]
+        ks, xs, ys = e
+        if len(ks) == 1:
+            best = ks[0]
+        else:
+            dx = xs - float(pos[0])
+            dy = ys - float(pos[1])
+            best = ks[int(np.argmin(dx * dx + dy * dy))]
         C, _ = self.remote_placement(best)
         return compose(C, inverse(self.remote[best]["C"]))
 
@@ -306,11 +321,15 @@ class SlamComm:
             if self.remote.get(k, {}).get("C") is not None:
                 self.graph.priors[i][1] = self._link_target(k, z, a)
 
-    def _remote_L(self, r):
+    def _remote_crop(self, r):
         b = r["box"]
         q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
+        return np.ascontiguousarray(q, dtype=np.float32) * self.p.comm_q
+
+    def _remote_L(self, r):
+        b = r["box"]
         L = np.zeros((b[1], b[3]), np.float32)             # sous-carte jusqu'à sa boîte (le reste n'est pas lu)
-        L[b[0]:, b[2]:] = q.astype(np.float32) * self.p.comm_q
+        L[b[0]:, b[2]:] = self._remote_crop(r)
         return L
 
 
@@ -329,8 +348,9 @@ def _on(g, q, mask):
 
 def _used_box(L):
     """Boîte (ix0, ix1, iy0, iy1) des cases non nulles d'une sous-carte, ou None."""
-    rows = np.flatnonzero(np.abs(L).max(axis=1) > 0)
+    nz = L != 0
+    rows = np.flatnonzero(nz.any(axis=1))
     if len(rows) == 0:
         return None
-    cols = np.flatnonzero(np.abs(L).max(axis=0) > 0)
+    cols = np.flatnonzero(nz.any(axis=0))
     return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1

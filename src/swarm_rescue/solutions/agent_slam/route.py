@@ -82,9 +82,11 @@ class RoutePlanner:
 
     def __init__(self, grid_origin, shape3, lo_occ: float):
         self.origin = np.asarray(grid_origin, float)
+        self._ox, self._oy = float(self.origin[0]), float(self.origin[1])
         self.lo_occ = lo_occ
         self.margin = 2.0               # px au-delà du corps : celle du contrôleur utilisé
         self.n6 = (shape3[0] // 2, shape3[1] // 2)
+        self._nx1, self._ny1 = self.n6[0] - 1, self.n6[1] - 1
         self.nb = ((self.n6[0] + B - 1) // B, (self.n6[1] + B - 1) // B)
         full = (self.nb[0] * B, self.nb[1] * B)
         self.occ = np.zeros(full, bool)
@@ -110,8 +112,17 @@ class RoutePlanner:
 
     # ------------------------------------------------------------------ coordonnées
     def cell(self, p):
-        c = np.floor((np.asarray(p, float) - self.origin) / CELL).astype(int)
-        return int(np.clip(c[0], 0, self.n6[0] - 1)), int(np.clip(c[1], 0, self.n6[1] - 1))
+        ix = int((float(p[0]) - self._ox) // CELL)
+        iy = int((float(p[1]) - self._oy) // CELL)
+        if ix < 0:
+            ix = 0
+        elif ix > self._nx1:
+            ix = self._nx1
+        if iy < 0:
+            iy = 0
+        elif iy > self._ny1:
+            iy = self._ny1
+        return ix, iy
 
     def center(self, ix, iy):
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * CELL
@@ -235,12 +246,17 @@ class RoutePlanner:
         here = (B - 1) * B + pos if axis == 0 else pos * B + B - 1
         there = pos if axis == 0 else pos * B
         # côtés d'un bloc : 0 = x+, 1 = y+, 2 = x-, 3 = y-
-        m["blocks"].setdefault((bx, by), {})[axis] = here
-        m["blocks"].setdefault(other, {})[axis + 2] = there
+        ba = m["blocks"].setdefault((bx, by), {})
+        bb = m["blocks"].setdefault(other, {})
+        ch_a = axis not in ba or not np.array_equal(ba[axis], here)
+        ch_b = (axis + 2) not in bb or not np.array_equal(bb[axis + 2], there)
+        ba[axis] = here
+        bb[axis + 2] = there
         i = self._node(bx, by, axis) + np.arange(len(pos))
         j = self._node(*other, axis + 2) + np.arange(len(pos))
         w = 0.5 * (m["cost"][bx, by][here] + m["cost"][other][there])
         m["inter"][axis, bx, by] = (np.concatenate((i, j)), np.concatenate((j, i)), np.concatenate((w, w)))
+        return ch_a, ch_b
 
     def _node(self, bx, by, side):
         return ((bx * self.nb[1] + by) * 4 + side) * K
@@ -275,12 +291,18 @@ class RoutePlanner:
         for k in need:
             m["cost"][k] = self._cost_block(*k)
         touched = set(need)
+        borders = set()
         for bx, by in need:
             for axis, a, b in ((0, (bx, by), (bx + 1, by)), (1, (bx, by), (bx, by + 1)),
                                (0, (bx - 1, by), (bx, by)), (1, (bx, by - 1), (bx, by))):
                 if a in m["built"] and b in m["built"]:
-                    self._border(m, axis, *a)
-                    touched |= {a, b}
+                    borders.add((axis, a, b))
+        for axis, a, b in borders:
+            ch_a, ch_b = self._border(m, axis, *a)
+            if ch_a:
+                touched.add(a)
+            if ch_b:
+                touched.add(b)
         for k in touched:
             self._block(m, k)
         parts = [(d["rows"], d["cols"], d["vals"]) for d in m["intra"].values()] + list(m["inter"].values())

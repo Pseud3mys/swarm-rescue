@@ -388,11 +388,13 @@ class Slam(MapEvents, SlamComm):
             old = self._rend.get(("r",) + k)
             if old is not None and old["q"] is r["q"] and old["w"] == w and self._same_place(old["C"], C):
                 continue
-            if old is not None:                               # retirer ce qui avait été plaqué (ancienne version)
-                rdirty.append(self._plaque(self._remote_L(old), old["origin"], old["C"], old["box"], -old["w"]))
+            if old is not None:                               # retirer ce qui avait été plaqué (sans redécompresser)
+                rdirty.append(self._plaque(old["crop"], old["origin"], old["C"], old["box"], -old["w"], cropped=True))
+            crop = old["crop"] if (old is not None and old["q"] is r["q"]) else self._remote_crop(r)
             if w > 0:
-                rdirty.append(self._plaque(self._remote_L(r), r["origin"], C, r["box"], w))
-            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w)
+                rdirty.append(self._plaque(crop, r["origin"], C, r["box"], w, cropped=True))
+            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w,
+                                          crop=crop)
         out = Grid(self.grid.origin, self.grid.shape, p)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         self._watch_openings(out.L, t_now)                                         # portes ouvertes
@@ -419,31 +421,47 @@ class Slam(MapEvents, SlamComm):
         self._dirty[who] = ([], [])
         return (own, rem) if split else own + rem
 
-    def _plaque(self, L, origin_s, C, box, w):
+    def _plaque(self, L, origin_s, C, box, w, cropped: bool = False):
         """Ajoute w x (sous-carte L, cases box, déplacée par C) à la somme globale ; renvoie la boîte touchée."""
-        p, r, o_g = self.p, self.p.res, self.grid.origin
+        r = self.p.res
+        inv_r = 1.0 / r
+        ogx, ogy = float(self.grid.origin[0]), float(self.grid.origin[1])
+        osx, osy = float(origin_s[0]), float(origin_s[1])
+        cx, cy, cth = float(C[0]), float(C[1]), float(C[2])
         bx0, bx1, by0, by1 = box
-        c, sn = math.cos(C[2]), math.sin(C[2])
-        A = np.array(((c, -sn), (sn, c)))
-        # case de la sous-carte (u, v) -> case globale : u_g = A (o_s + r (u + 0,5)) / r + C / r - o_g / r - 0,5
-        corners = np.array([(bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)], float)
-        g = (corners + 0.5) @ A.T + (A @ origin_s + C[:2] - o_g) / r - 0.5
+        c, sn = math.cos(cth), math.sin(cth)
+        # case de la sous-carte (u, v) -> case globale : u_g = A (u + 0.5) + (A origin_s + C - o_g) / r - 0.5
+        tx0 = (c * osx - sn * osy + cx - ogx) * inv_r - 0.5
+        ty0 = (sn * osx + c * osy + cy - ogy) * inv_r - 0.5
+        ux0, ux1, uy0, uy1 = bx0 + 0.5, bx1 + 0.5, by0 + 0.5, by1 + 0.5
+        gx_a = c * ux0 - sn * uy0 + tx0
+        gx_b = c * ux1 - sn * uy0 + tx0
+        gx_c = c * ux0 - sn * uy1 + tx0
+        gx_d = c * ux1 - sn * uy1 + tx0
+        gy_a = sn * ux0 + c * uy0 + ty0
+        gy_b = sn * ux1 + c * uy0 + ty0
+        gy_c = sn * ux0 + c * uy1 + ty0
+        gy_d = sn * ux1 + c * uy1 + ty0
         W, H = self._sum.shape
-        gx0, gy0 = max(int(math.floor(g[:, 0].min())) - 1, 0), max(int(math.floor(g[:, 1].min())) - 1, 0)
-        gx1, gy1 = min(int(math.ceil(g[:, 0].max())) + 2, W), min(int(math.ceil(g[:, 1].max())) + 2, H)
+        gx0 = max(int(math.floor(min(gx_a, gx_b, gx_c, gx_d))) - 1, 0)
+        gy0 = max(int(math.floor(min(gy_a, gy_b, gy_c, gy_d))) - 1, 0)
+        gx1 = min(int(math.ceil(max(gx_a, gx_b, gx_c, gx_d))) + 2, W)
+        gy1 = min(int(math.ceil(max(gy_a, gy_b, gy_c, gy_d))) + 2, H)
         if gx1 <= gx0 or gy1 <= gy0:
             return None
-        # transformation case globale (de la boîte) <- case de la sous-carte (de sa boîte)
-        M = np.zeros((2, 3))
-        M[:, :2] = A
-        M[:, 2] = A @ (origin_s / r + np.array((bx0, by0)) + 0.5) + (C[:2] - o_g) / r - 0.5 - np.array((gx0, gy0))
-        P = np.array(((0, 1), (1, 0)))                      # cv2 travaille en (colonne, ligne) = (iy, ix)
-        Mc = np.zeros((2, 3))
-        Mc[:, :2] = P @ M[:, :2] @ P
-        Mc[:, 2] = P @ M[:, 2]
-        src = np.ascontiguousarray(L[bx0:bx1, by0:by1])
-        self._sum[gx0:gx1, gy0:gy1] += w * cv2.warpAffine(src, Mc, (gy1 - gy0, gx1 - gx0), flags=cv2.INTER_LINEAR,
-                                                          borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        # cv2 travaille en (colonne, ligne) = (iy, ix) : Mc = P M P
+        mx = c * (osx * inv_r + ux0) - sn * (osy * inv_r + uy0) + (cx - ogx) * inv_r - 0.5 - gx0
+        my = sn * (osx * inv_r + ux0) + c * (osy * inv_r + uy0) + (cy - ogy) * inv_r - 0.5 - gy0
+        Mc = np.array(((c, sn, my), (-sn, c, mx)), dtype=np.float64)
+        src = L if cropped else np.ascontiguousarray(L[bx0:bx1, by0:by1])
+        warped = cv2.warpAffine(src, Mc, (gy1 - gy0, gx1 - gx0), flags=cv2.INTER_LINEAR,
+                                borderMode=cv2.BORDER_CONSTANT, borderValue=0.0)
+        if w == 1.0:
+            self._sum[gx0:gx1, gy0:gy1] += warped
+        elif w == -1.0:
+            self._sum[gx0:gx1, gy0:gy1] -= warped
+        else:
+            self._sum[gx0:gx1, gy0:gy1] += w * warped
         return (gx0, gx1, gy0, gy1)
 
     # ------------------------------------------------------------------ utilitaires
