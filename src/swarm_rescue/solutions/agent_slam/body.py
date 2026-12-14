@@ -56,7 +56,7 @@ GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensui
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 NEAR_R = 185.0          # px : couverture sémantique locale (sémantique & ExploredMap = 200 px, lidar = 300 px)
 NEAR_PEER_R = 175.0     # px : couverture sémantique estimée des coéquipiers / sous-cartes reçues (avec murs)
-_NEAR_A = np.linspace(0.0, 2.0 * math.pi, 72, endpoint=False)
+_NEAR_A = np.linspace(0.0, 2.0 * math.pi, 120, endpoint=False)
 _NEAR_S = np.arange(1, int(NEAR_R / CELL) + 1, dtype=np.float32)
 _NEAR_DX = np.round(np.cos(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
 _NEAR_DY = np.round(np.sin(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
@@ -475,10 +475,14 @@ class Body:
                     if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
                         self._near_q.append(p)
             for k, rem in self.slam.remote.items():
-                if k not in self._near_sub:
-                    p = self.slam.to_mine(k[0], rem["C"][:2])
-                    if self._mark_near_vis(p, _NEAR_PEER_STEPS):
-                        self._near_sub.add(k)
+                if k not in self._near_sub and rem.get("origin") is not None and rem.get("C") is not None:
+                    C, _ = self.slam.remote_placement(k)
+                    if C is not None:
+                        o = rem["origin"] + self.p.submap_half        # ancre réelle de la sous-carte (où le pair est passé)
+                        c, s = math.cos(C[2]), math.sin(C[2])
+                        p = (float(C[0] + c * o[0] - s * o[1]), float(C[1] + s * o[0] + c * o[1]))
+                        if self._mark_near_vis(p, _NEAR_PEER_STEPS):
+                            self._near_sub.add(k)
             if self._near_q:                                          # dépile les positions dès que leur sous-carte arrive
                 self._near_q = [p for p in self._near_q if not self._mark_near_vis(p, _NEAR_PEER_STEPS)][-200:]
 

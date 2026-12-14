@@ -114,22 +114,27 @@ def pieces(planner, shadows=(), near=None, doubts=()) -> list:
     starts = np.flatnonzero(first)
     ends = np.r_[starts[1:], len(order)]
     r = int(BEHIND / CELL)
+    ox, oy = np.mgrid[-2:3, -2:3]
+    ox, oy = ox.ravel(), oy.ravel()
+    H0, W0 = lab.shape
     out = []
     for s, e in zip(starts, ends):
         if e - s < MIN_CELLS:
             continue
         i = order[s]
         sel = order[s:e]
+        sx = np.clip(ix[sel, None] + ox[None, :], 0, H0 - 1)
+        sy = np.clip(iy[sel, None] + oy[None, :], 0, W0 - 1)
+        ids = np.unique(lab[sx, sy])
+        pkt = int(comp_sz[ids[ids > 0]].sum())
+        if pkt < MIN_BEHIND:                                        # vrai inconnu profond connexe côté libre (jamais à travers un mur)
+            continue
         cx, cy = int(round(ix[sel].mean())), int(round(iy[sel].mean()))
         ax, bx_ = max(cx - r, 0), min(cx + r + 1, deep.shape[0])
         ay, by_ = max(cy - r, 0), min(cy + r + 1, deep.shape[1])
-        n = int(S[bx_, by_] - S[ax, by_] - S[bx_, ay] + S[ax, ay])
+        n = min(int(S[bx_, by_] - S[ax, by_] - S[bx_, ay] + S[ax, ay]), pkt)
         if n < MIN_BEHIND:
             continue
-        px0, px1 = max(int(ix[i]) - 2, 0), min(int(ix[i]) + 3, lab.shape[0])
-        py0, py1 = max(int(iy[i]) - 2, 0), min(int(iy[i]) + 3, lab.shape[1])
-        ids = np.unique(lab[px0:px1, py0:py1])
-        pkt = int(comp_sz[ids[ids > 0]].sum())
         out.append(Frontier(float(d[i] * CELL), planner.center(gx[i], gy[i]), int(e - s), n,
                             (int(gx[i] // step), int(gy[i] // step)), pkt))
     out.sort(key=lambda f: f.cost)
