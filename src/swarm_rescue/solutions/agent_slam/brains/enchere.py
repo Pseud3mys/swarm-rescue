@@ -37,6 +37,9 @@ ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y 
 REFRESH = 10            # pas entre deux annonces identiques
 LOCK = -1e9             # offre « je le prends » (saisie lancée) : bat toute offre
 LOCK_T = 300            # pas : durée d'une offre « je le prends » sans autre nouvelle de son auteur
+POCKET_MAX = 180        # cases 6 px : petite poche fermée d'inconnu profond (coin / alcôve)
+POCKET_DIST = 280.0     # px : poche proche de moi -> finie avant de repartir ailleurs
+POCKET_BONUS = 150.0    # px : bonus de coût pour ne pas laisser de petits bouts oubliés derrière soi
 
 
 class EnchereBrain(EssaimBrain):
@@ -50,6 +53,7 @@ class EnchereBrain(EssaimBrain):
         self._pubd = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
         self._n_open = 0                # ouvertures de porte déjà traitées
+        self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
     # ------------------------------------------------------------------ canal du cerveau
     def on_item(self, body, it) -> None:
@@ -102,7 +106,7 @@ class EnchereBrain(EssaimBrain):
                 continue
             if w.mine is not None and getattr(w.mine, "held", False):
                 continue
-            cost = body.nav.cost_to(w.pos)
+            cost = body.nav.cost_to(w.pos, radius=40.0, sight=True)
             if cost is not None:
                 key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
                 out.append((("w", key, np.array(w.pos, float)), cost - W_PRIO, w))
@@ -111,8 +115,10 @@ class EnchereBrain(EssaimBrain):
             pt = fr.point
             if body.banned(pt, t) or any(np.hypot(pt[0] - q[0], pt[1] - q[1]) < CLOSED_R for q in closed):
                 continue
-            out.append((("f", tuple(int(k) for k in fr.key), np.array(pt, float)),
-                        fr.cost - min(VAL * fr.behind, VAL_MAX), None))
+            bonus = min(VAL * fr.behind, VAL_MAX)
+            if 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
+                bonus += POCKET_BONUS
+            out.append((("f", tuple(int(k) for k in fr.key), np.array(pt, float)), fr.cost - bonus, None))
         return out
 
     def _beaten(self, body, t, task, score) -> bool:
@@ -146,14 +152,22 @@ class EnchereBrain(EssaimBrain):
             return False
         if f.carrying:
             return False
-        if body.kind == "explore" and body.goal is not None and (
-                np.linalg.norm(pos - body.goal) < REACHED
-                or (nav.path is not None and len(nav.path) and np.linalg.norm(pos - nav.path[-1]) < 20.0
-                    and np.linalg.norm(nav.path[-1] - body.goal) < 40.0)):
-            if not any(np.linalg.norm(q - body.goal) < 20.0 for q in self.closed):
-                self.closed.append(body.goal.copy())         # là, et toujours frontière : fermée
-            nav.clear_goal()
-            self.task = None
+        at_exp = (body.kind == "explore" and body.goal is not None and (
+            np.linalg.norm(pos - body.goal) < REACHED
+            or (nav.path is not None and len(nav.path) and np.linalg.norm(pos - nav.path[-1]) < 20.0
+                and np.linalg.norm(nav.path[-1] - body.goal) < 40.0)))
+        if at_exp:
+            prev = self._at_goal
+            n_at = (prev[1] + 1) if (prev is not None and np.linalg.norm(prev[0] - body.goal) < 25.0) else 1
+            self._at_goal = (body.goal.copy(), n_at)
+            if n_at >= 2:                                    # sur place 2 décisions de suite et toujours frontière : fermée
+                if not any(np.linalg.norm(q - body.goal) < 20.0 for q in self.closed):
+                    self.closed.append(body.goal.copy())
+                self._at_goal = None
+                nav.clear_goal()
+                self.task = None
+        else:
+            self._at_goal = None
         best = None
         for task, score, w in self._tasks(body, t):
             if self._held(task):
@@ -200,16 +214,17 @@ class EnchereBrain(EssaimBrain):
                 body.blacklist.append((task[2].copy(), t + 200))
                 self.task = None
             return False
-        cost = body.nav.cost_to(task[2])
-        if w.mine is not None and cost is not None and cost < TAKE_R and body.take_ok(task[2], t):
+        cost = body.nav.cost_to(task[2], radius=40.0, sight=True)
+        if (w.mine is not None and not w.mine.lost and cost is not None and cost < TAKE_R
+                and body.take_ok(w.mine.at(t), t)):
             body.hand.take(w.mine, toward=body.rescue if body.rescue is not None else body.home)
             self._my_score = LOCK
             self._publish(body, t, task, LOCK)                # « je le prends » : n'expire pas comme une offre
             body.kind = "wounded"
-            body.events.append((t, "vise", np.round(task[2]).astype(int).tolist()))
+            body.events.append((t, "vise", np.round(w.mine.at(t)).astype(int).tolist()))
             self.state = "wounded"
             return True
-        if body.set_mission("wounded", task[2]):
+        if body.set_mission("wounded", task[2], radius=40.0, sight=True):
             self.state = "wounded"
             return False
         body.blacklist.append((task[2].copy(), t + 200))

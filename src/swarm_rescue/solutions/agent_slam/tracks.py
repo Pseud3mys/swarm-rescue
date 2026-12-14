@@ -39,8 +39,10 @@ COAST = {UNKNOWN: 10, FIXED: 0, MOBILE: 45}     # pas sans nouvelle pendant lesq
 EMPTY = {UNKNOWN: 8, FIXED: 15, MOBILE: 5}      # pas à voir sa place vide avant de la dire perdue
 KEEP_N = 5              # mesures à partir desquelles un blessé est gardé en mémoire
 PATH_STEP = 12.0        # px : un point de trajectoire tous les ça
-MOVED = 28.0            # px : s'est éloigné d'autant de sa première position moyenne : mobile
-STILL_T, STILL_R = 60, 14.0             # suivi aussi longtemps sans s'écarter de plus : fixe
+MOVED = 28.0            # px : drone s'est éloigné d'autant de sa première position moyenne : mobile
+STILL_T, STILL_R = 60, 14.0             # drone suivi aussi longtemps sans s'écarter de plus : fixe
+W_MOVED = 12.0          # px : blessé mobile (~1 px/pas) s'écarte vite de son point initial (bruit lidar ~2-4 px)
+W_STILL_T, W_STILL_N, W_STILL_R = 16, 8, 7.0    # blessé vu au passage sans pause : classé fixe dès 16 pas / 8 mesures
 TAKEN_GATE = 80.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
 MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien (rien à effacer)
 FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça derrière le plus proche (sa face)
@@ -63,6 +65,7 @@ class Track:
         self.home = self.pos.copy()     # moyenne des premières mesures
         self.n = 1                      # nombre de mesures
         self.since = t                  # début de la période immobile en cours
+        self._max_away = 0.0            # écart max vu par rapport à home (évite de rater un demi-tour)
         self.lost = False               # plus vu à sa place : gardé en mémoire seulement
         self.path = [self.pos.copy()]   # positions vues
         self.id = None                  # identifiant stable (Tracker._new)
@@ -104,16 +107,28 @@ class Track:
             self.pos, self.vel, self.lost = np.asarray(z, float).copy(), np.zeros(2), False
         if _n(self.pos - self.path[-1]) > PATH_STEP:
             self.path.append(self.pos.copy())
-        if self.n <= 8:
+        home_n = 4 if self.kind == WOUNDED else 8
+        if self.n <= home_n:
             self.home += (np.asarray(z, float) - self.home) / self.n
         away = float(_n(self.pos - self.home))
-        if self.cat != MOBILE and away > MOVED:
-            self.cat = MOBILE
-        elif self.cat == UNKNOWN:
-            if away > STILL_R:
-                self.since = t
-            elif t - self.since > STILL_T and self.n > 20:
-                self.cat = FIXED
+        if away > self._max_away:
+            self._max_away = away
+        if self.kind == WOUNDED:
+            if self.cat != MOBILE and (away > W_MOVED or self._max_away > W_MOVED + 3.0):
+                self.cat = MOBILE
+            elif self.cat == UNKNOWN:
+                if away > W_STILL_R:
+                    self.since = t
+                elif t - self.since >= W_STILL_T and self.n >= W_STILL_N:
+                    self.cat = FIXED
+        else:
+            if self.cat != MOBILE and away > MOVED:
+                self.cat = MOBILE
+            elif self.cat == UNKNOWN:
+                if away > STILL_R:
+                    self.since = t
+                elif t - self.since > STILL_T and self.n > 20:
+                    self.cat = FIXED
         if self.cat == FIXED:
             self.vel[:] = 0.0
         elif self.cat == MOBILE and self.kind == WOUNDED and n > 0.15:
@@ -245,8 +260,8 @@ class Tracker:
                 if q.n < KEEP_N or (q.kind == DRONE and q.cat != FIXED):   # drone qui bouge, détection fugace
                     continue
                 q.pos, q.lost = q.at(q.t).copy(), True
-                if q.kind == WOUNDED and q.cat == UNKNOWN:      # gardé : jamais « ? » ; pas vu assez longtemps
-                    q.cat = MOBILE                              # immobile pour le dire fixe : mobile (prudence)
+                if q.kind == WOUNDED and q.cat == UNKNOWN:      # gardé : jamais « ? » ; classé selon l'écart observé
+                    q.cat = MOBILE if q._max_away > 8.5 else FIXED
                 q.vel[:] = 0.0
             if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
                 continue

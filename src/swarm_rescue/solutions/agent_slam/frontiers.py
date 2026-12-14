@@ -32,8 +32,9 @@ from .route import CELL
 PIECE = 60.0            # px : longueur d'un morceau de frontière
 DEEP = 14.0             # px : inconnu à plus de ça des murs connus = où tient un corps (couloir fin 45 px)
 BEHIND = 90.0           # px : demi-côté du carré où l'on compte l'inconnu profond derrière un morceau
-MIN_BEHIND = 12         # cases 6 px d'inconnu profond pour qu'un morceau compte (~430 px²)
+MIN_BEHIND = 8          # cases 6 px d'inconnu profond pour qu'un morceau compte (~288 px², capte couloirs 45 px)
 SHADOW_R = 30.0         # px : ombre d'un blessé connu / du centre de secours, comptée comme vue
+DOUBT_R = 18.0          # px : disque à rouvrir autour d'un amas isolé douteux (> 140 px, isolated.py)
 MIN_CELLS = 1           # une entrée très étroite (1 case 6 px) compte si l'inconnu profond derrière >= MIN_BEHIND
 
 
@@ -44,6 +45,7 @@ class Frontier:
     cells: int              # cases frontière du morceau
     behind: int             # cases d'inconnu profond autour
     key: tuple              # (bx, by) : morceau (case // PIECE), stable d'un appel à l'autre
+    pocket: int = 0         # cases d'inconnu profond dans la poche connexe derrière ce morceau
 
 
 def piece_key(planner, p) -> tuple:
@@ -53,7 +55,7 @@ def piece_key(planner, p) -> tuple:
     return int(ix // step), int(iy // step)
 
 
-def pieces(planner, shadows=()) -> list:
+def pieces(planner, shadows=(), near=None, doubts=()) -> list:
     known, occ, clear = planner.known, planner.occ, planner.clear
     kx, ky = np.flatnonzero(known.any(1)), np.flatnonzero(known.any(0))
     if len(kx) == 0:
@@ -64,24 +66,40 @@ def pieces(planner, shadows=()) -> list:
     X0, Y0 = max(x0 - pad, 0), max(y0 - pad, 0)
     X1, Y1 = min(x1 + pad, known.shape[0]), min(y1 + pad, known.shape[1])
     K = known[X0:X1, Y0:Y1].copy()
-    for x, y in shadows:                                           # ombres : vues
-        ix, iy = planner.cell((x, y))
-        k = int(SHADOW_R / CELL) + 1
-        ax, bx_ = max(ix - k - X0, 0), min(ix + k + 1 - X0, K.shape[0])
-        ay, by_ = max(iy - k - Y0, 0), min(iy + k + 1 - Y0, K.shape[1])
-        if ax < bx_ and ay < by_:
-            K[ax:bx_, ay:by_] = True
+    if near is not None:                                           # couvert à portée sémantique / ExploredMap (~180 px)
+        K &= near[X0:X1, Y0:Y1]
     cl = clear[X0:X1, Y0:Y1]
     O = occ[X0:X1, Y0:Y1]
+    if doubts and near is None:                                    # amas isolés non résolus (utile seulement sans _near)
+        kd = int(DOUBT_R / CELL) + 1
+        for x, y in doubts:
+            if any((x - sx) ** 2 + (y - sy) ** 2 < SHADOW_R * SHADOW_R for sx, sy in shadows):
+                continue
+            ix, iy = planner.cell((x, y))
+            ax, bx_ = max(ix - kd - X0, 0), min(ix + kd + 1 - X0, K.shape[0])
+            ay, by_ = max(iy - kd - Y0, 0), min(iy + kd + 1 - Y0, K.shape[1])
+            if ax < bx_ and ay < by_:
+                K[ax:bx_, ay:by_] &= O[ax:bx_, ay:by_] | (cl[ax:bx_, ay:by_] < DEEP)
     passable = ~O & (cl >= BODY)                                   # distance 3 px : bouche les fentes < 28 px sans fermer les couloirs de 45 px
-    unk = ~K & passable
-    free = K & passable
+    free = K & passable                                            # seules les cases vraiment connues (& near) sont des stands frontière
+    K_unk = K.copy()
+    for x, y in shadows:                                           # ombres : masque l'inconnu derrière sans fabriquer de faux « libre »
+        ix, iy = planner.cell((x, y))
+        k = int(SHADOW_R / CELL) + 1
+        ax, bx_ = max(ix - k - X0, 0), min(ix + k + 1 - X0, K_unk.shape[0])
+        ay, by_ = max(iy - k - Y0, 0), min(iy + k + 1 - Y0, K_unk.shape[1])
+        if ax < bx_ and ay < by_:
+            K_unk[ax:bx_, ay:by_] = True
+    unk = ~K_unk & passable
     edge = free & (cv2.dilate(unk.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
     ix, iy = np.nonzero(edge)
     if len(ix) == 0:
         return []
-    deep = ~K & ~O & (cl >= DEEP)
+    deep = ~K_unk & ~O & (cl >= DEEP)
     S = cv2.integral(deep.astype(np.uint8))                        # somme sur un carré en 4 lectures
+    n_comp, lab = cv2.connectedComponents(deep.astype(np.uint8), connectivity=4)
+    comp_sz = np.bincount(lab.ravel(), minlength=n_comp)
+    comp_sz[0] = 0
     gx, gy = ix + X0, iy + Y0
     d = planner._costs(gx, gy)
     max_c = getattr(planner, "_max_cost", np.inf)
@@ -108,7 +126,11 @@ def pieces(planner, shadows=()) -> list:
         n = int(S[bx_, by_] - S[ax, by_] - S[bx_, ay] + S[ax, ay])
         if n < MIN_BEHIND:
             continue
+        px0, px1 = max(int(ix[i]) - 2, 0), min(int(ix[i]) + 3, lab.shape[0])
+        py0, py1 = max(int(iy[i]) - 2, 0), min(int(iy[i]) + 3, lab.shape[1])
+        ids = np.unique(lab[px0:px1, py0:py1])
+        pkt = int(comp_sz[ids[ids > 0]].sum())
         out.append(Frontier(float(d[i] * CELL), planner.center(gx[i], gy[i]), int(e - s), n,
-                            (int(gx[i] // step), int(gy[i] // step))))
+                            (int(gx[i] // step), int(gy[i] // step)), pkt))
     out.sort(key=lambda f: f.cost)
     return out

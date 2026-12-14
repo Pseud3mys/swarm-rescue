@@ -18,25 +18,29 @@ class SoloBrain:
                 w = q.at(t)
                 if body.banned(w, t):
                     continue
-                cost = body.nav.cost_to(w)
+                cost = body.nav.cost_to(w, radius=40.0, sight=True)
                 if cost is not None:
                     cands.append((cost, q))
             if cands:
-                q = min(cands, key=lambda c: c[0])[1]
-                body.hand.take(q, toward=body.rescue if body.rescue is not None else body.home)
-                body.kind = "wounded"
-                body.events.append((t, "vise", np.round(q.at(t)).astype(int).tolist()))
-                return True
-            fronts = [e for e in body.nav.frontiers() if not body.banned(e[1], t)]
+                cost, q = min(cands, key=lambda c: c[0])
+                w = q.at(t)
+                if not q.lost and cost < 150.0 and body.take_ok(w, t):
+                    body.hand.take(q, toward=body.rescue if body.rescue is not None else body.home)
+                    body.kind = "wounded"
+                    body.events.append((t, "vise", np.round(w).astype(int).tolist()))
+                    return True
+                if body.set_mission("wounded", w, radius=40.0, sight=True):
+                    return False
+            fronts = [fr for fr in body.frontiers() if not body.banned(fr.point, t)]
             if fronts:
                 best = fronts[0]
                 if body.kind == "explore" and body.goal is not None:
-                    near = [e for e in fronts if np.linalg.norm(e[1] - body.goal) < 40.0]
-                    if near and near[0][0] < 1.3 * best[0] + 10.0:
+                    near = [fr for fr in fronts if np.linalg.norm(fr.point - body.goal) < 40.0]
+                    if near and near[0].cost < 1.3 * best.cost + 10.0:
                         best = near[0]
-                if body.set_mission("explore", best[1]):
+                if body.set_mission("explore", best.point):
                     return False
-        if not body.set_mission("home", body.home, 120.0):
+        if not body.go_home():
             body.kind = "idle"
             body.nav.clear_goal()
         return False

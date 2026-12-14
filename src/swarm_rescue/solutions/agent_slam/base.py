@@ -109,17 +109,17 @@ class Navigator:
     def clear_goal(self) -> None:
         self.goal = self.path = None
 
-    def set_goal(self, target, radius: float = 60.0) -> bool:
+    def set_goal(self, target, radius: float = 60.0, sight: bool = False) -> bool:
         t0 = time.perf_counter()
-        found = self.planner.nearest_reachable(target, radius)
+        found = self.planner.nearest_reachable(target, radius, sight=sight)
         if found is not None:
             self.goal = np.asarray(target, float).copy()
             self.path = self.planner.path(found[1])
         self._lap("route", t0)
         return found is not None
 
-    def cost_to(self, target, radius: float = 60.0):
-        found = self.planner.nearest_reachable(target, radius)
+    def cost_to(self, target, radius: float = 60.0, sight: bool = False):
+        found = self.planner.nearest_reachable(target, radius, sight=sight)
         return None if found is None else float(found[0] * CELL)
 
     def frontiers(self):
@@ -128,11 +128,11 @@ class Navigator:
         self._lap("route", t0)
         return out
 
-    def frontier_pieces(self, shadows=()):
+    def frontier_pieces(self, shadows=(), near=None, doubts=()):
         """Frontières en morceaux, jugées sur l'inconnu derrière (frontiers.py)."""
         from .frontiers import pieces
         t0 = time.perf_counter()
-        out = pieces(self.planner, shadows)
+        out = pieces(self.planner, shadows, near=near, doubts=doubts)
         self._lap("route", t0)
         return out
 
@@ -224,18 +224,22 @@ class Navigator:
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
             if others and self.path is None and want is None and not f.carrying and float(np.linalg.norm(v)) < 0.3:
-                push = np.zeros(2)                               # au repos (ex. à la base) : s'écarter si un autre passe
+                push = np.zeros(2)                               # au repos (garé / idle) : s'écarter doucement si un autre passe
+                carried = self.slam.tracker.carried_now
                 for q, vo in others:
-                    d = self.pos - np.asarray(q, float)
+                    q_arr = np.asarray(q, float)
+                    d = self.pos - q_arr
                     dist = float(np.linalg.norm(d))
-                    if 1e-3 < dist < 68.0:
+                    is_carrier = any(math.hypot(c[0] - q_arr[0], c[1] - q_arr[1]) < 45.0 for c in carried)
+                    rad = 80.0 if is_carrier else 60.0
+                    if 1e-3 < dist < rad:
                         u_away = d / dist
                         closing = max(0.0, float(np.asarray(vo, float) @ u_away))
-                        if dist < 50.0 or closing > 0.3:
-                            push += u_away * (1.0 - dist / 68.0) * (1.0 + closing)
+                        if dist < (58.0 if is_carrier else 46.0) or closing > 0.3:
+                            push += u_away * (1.0 - dist / rad) * (1.3 if is_carrier else 1.0) * (1.0 + 0.6 * closing)
                 pn = float(np.linalg.norm(push))
                 if pn > 1e-3:
-                    v = push / pn * min(3.0, 2.5 * pn)
+                    v = push / pn * min(2.2, 1.8 * pn)
             if others and self.gap:
                 v = self._traffic(f, v, others, vel)
             if others and self.avoid:

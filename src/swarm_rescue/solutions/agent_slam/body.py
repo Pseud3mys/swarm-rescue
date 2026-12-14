@@ -17,7 +17,9 @@ import math
 import os
 import time
 
+import cv2
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 from .base import Navigator
 from .config import Params
@@ -40,6 +42,7 @@ PROG_T, PROG_D = 15, 8.0    # approche / saisie abandonnée si je ne me suis pas
 GRASP_NEAR = 55.0       # px : en saisie, déjà au contact (handling.GRASP_AT + 10) : pas d'abandon sans progrès
 STAND_R = 45.0          # px : place d'arrivée d'une dépose à moins de ça du point de face visé, et le voyant
 DROP_NEAR = 120.0       # px : points de surface du centre gardés autour de son centre (_drop_point)
+DROP_STALL = 80         # pas à portée de la place de dépose sans voir le centre -> place bannie, autre face
 TAKEN_R = 40.0          # px : un blessé vu porté par un autre à moins de ça du mien : il est pris, j'abandonne
 EMPTY_FIX = 50.0        # px : rayon d'une place vide annoncée (fantôme fixe, ou blessé pris là)
 NO_TAKE = 30            # pas sans nouvelle approche tout droit après un abandon (pas de va-et-vient)
@@ -51,6 +54,13 @@ MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
 MOBILE_N = 15           # ... aucun blessé vu à moins de 200 px (sémantique tout autour) autant de pas : fantôme
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
+NEAR_R = 185.0          # px : couverture sémantique locale (sémantique & ExploredMap = 200 px, lidar = 300 px)
+NEAR_PEER_R = 175.0     # px : couverture sémantique estimée des coéquipiers / sous-cartes reçues (avec murs)
+_NEAR_A = np.linspace(0.0, 2.0 * math.pi, 72, endpoint=False)
+_NEAR_S = np.arange(1, int(NEAR_R / CELL) + 1, dtype=np.float32)
+_NEAR_DX = np.round(np.cos(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
+_NEAR_DY = np.round(np.sin(_NEAR_A)[:, None] * _NEAR_S[None, :]).astype(np.int32)
+_NEAR_PEER_STEPS = int(NEAR_PEER_R / CELL)
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
 
 
@@ -93,6 +103,15 @@ class Body:
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
         self.comm_ms: list = []
         self._carrying = False
+        self._near = np.zeros(self.nav.planner.occ.shape, np.uint8)   # couvert à portée sémantique (~185 px)
+        self._near_me = None                                          # dernière pos locale marquée dans _near
+        self._near_peer: dict = {}                                    # origine -> dernière pos mise en file
+        self._near_q: list = []                                       # positions reçues en attente que pl.known les couvre
+        self._near_sub: set = set()                                   # sous-cartes distantes déjà marquées
+        self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
+        self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
+        self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
+        self._park_spot = None                                        # place de parking adaptative choisie
 
     @property
     def goal(self):
@@ -125,10 +144,18 @@ class Body:
         self._pose = self.nav.update(f)
         if self._pose is not None and self.home is None:
             self.home = self.nav.pos.copy()
+            self._home_starts[self.me] = self.home.copy()
         if self._pose is not None:
             t0 = time.perf_counter()
             self._radio_in(f.t, received or ())
             self.comm_ms.append(1e3 * (time.perf_counter() - t0))
+            if f.t <= 15:
+                for o, (_, p, *_) in self.zones.neigh.items():
+                    if o not in self._home_starts:
+                        self._home_starts[o] = np.asarray(p, float).copy()
+                for o, dr in self.world.drones.items():
+                    if o not in self._home_starts:
+                        self._home_starts[o] = np.array((dr[1], dr[2]), float)
         return self._pose
 
     def _sense_wounded(self, f, pos) -> None:
@@ -186,10 +213,9 @@ class Body:
                 continue
             self.blacklist.append((w.pos.copy(), t + (GHOST_T if fixed else GHOST_MOB_T)))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
-            if fixed:
-                self.world.empty_at(t, w.pos, EMPTY_FIX)       # dit à tous
-                if w.mine is not None and w.mine in tr.tracks:
-                    tr.tracks.remove(w.mine)
+            self.world.empty_at(t, w.pos, EMPTY_FIX)       # dit à tous (même mobile vérifié sur place : ancienne place vide)
+            if w.mine is not None and w.mine in tr.tracks and (fixed or w.mine.lost):
+                tr.tracks.remove(w.mine)
             if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - w.pos) < 40.0:
                 self.nav.clear_goal()                      # c'était ma cible : le cerveau redécide
         self._empty = cnt
@@ -254,6 +280,7 @@ class Body:
         if pose is None:
             return 0.0, 0.0, 0.0, 0
         pos = self.nav.pos
+        self._update_near(f, pose, pos)
         self._see_rescue(f, pose, pos)
         self._watch_zones(f, pos)
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
@@ -281,14 +308,31 @@ class Body:
                     h.target, h.stand = self._drop_point()
                     h.center = self.rescue
                 self.kind = "rescue"
-        if h.state == "porte" and self.rescue is not None and h.mode == "secours" and (not h._has_rescue or f.t % 10 == 0):
-            h._has_rescue = True
-            h.target, h.stand = self._drop_point()         # la face du centre vue, la moins chère (pas son dos)
-            h.center = self.rescue
+            self._drop_wait = None
+        if h.state == "porte" and self.rescue is not None and h.mode == "secours":
+            if h.stand is not None and float(np.linalg.norm(pos - h.stand)) < 45.0:
+                if self._drop_wait is None or float(np.linalg.norm(self._drop_wait[1] - h.stand)) > 30.0:
+                    self._drop_wait = (f.t, h.stand.copy())
+                elif f.t - self._drop_wait[0] > DROP_STALL:    # bloqué à la place de dépose sans voir le centre (mur entre)
+                    self._bad_drops.append((h.stand.copy(), f.t + 400))
+                    self.events.append((f.t, "face dépose bloquée", np.round(h.stand).astype(int).tolist()))
+                    self._drop_wait = None
+                    h.target, h.stand = self._drop_point()
+                    h.center = self.rescue
+                    self.nav._last_plan = -10 ** 9
+            else:
+                self._drop_wait = None
+            if not h._has_rescue or f.t % 10 == 0:
+                h._has_rescue = True
+                h.target, h.stand = self._drop_point()     # la face du centre vue, la moins chère (pas son dos)
+                h.center = self.rescue
+        else:
+            self._drop_wait = None
         if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
             w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
             tr = self.slam.tracker
-            taken = (h.track not in tr.tracks or self._taken_rx
+            lost_tr = h.track.lost and f.t - h.track.t > 15
+            taken = (h.track not in tr.tracks or self._taken_rx or lost_tr
                      or any(np.linalg.norm(c - w) < TAKEN_R for c in tr.carried_now))
             self._taken_rx = False
             self._cut = self._cut + 1 if h.state == "approche" and not self.line_clear(w, f.t) else 0
@@ -298,7 +342,7 @@ class Body:
             stalled = f.t - self._prog[1] > PROG_T and not (h.state == "saisie" and d < GRASP_NEAR)   # au contact :
                                                                                              # la pince se ferme
             if taken or self._cut >= CUT_N or stalled:     # pris, voie fermée, ou je n'avance plus (drone en travers) :
-                why = "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
+                why = "perdu de vue" if lost_tr else "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
                 self.events.append((f.t, "approche coupée", why))
                 h.track, h.state, self._cut, self._prog = None, "idle", 0, None
                 self._no_take = f.t + NO_TAKE              # on revient à la route, pas de reprise tout de suite
@@ -397,13 +441,56 @@ class Body:
             self.nav.clear_goal()
             self._progress = (t, pos.copy())
 
+    def _mark_near_vis(self, xy, n_steps: int = _NEAR_PEER_STEPS) -> bool:
+        """Marque dans _near la zone à portée sémantique visible sans traverser les murs (_mocc).
+        Renvoie False si la case n'est pas encore dans pl.known (à réessayer quand la sous-carte arrivera)."""
+        pl = self.nav.planner
+        W, H = pl._mocc.shape
+        cx, cy = pl.cell(xy)
+        if not pl.known[cx, cy]:
+            return False
+        dx = _NEAR_DX[:, :n_steps]
+        dy = _NEAR_DY[:, :n_steps]
+        xs = np.clip(cx + dx, 0, W - 1)
+        ys = np.clip(cy + dy, 0, H - 1)
+        hit = pl._mocc[xs, ys]
+        first = np.argmax(hit, axis=1)
+        k = np.where(hit.any(axis=1), first, n_steps - 1)             # murs vrais uniquement (frontiers fait K = known & near)
+        ar = np.arange(len(_NEAR_A))
+        poly = np.stack((ys[ar, k], xs[ar, k]), axis=1).astype(np.int32)
+        cv2.fillPoly(self._near, [poly.reshape(-1, 1, 2)], 1)
+        return True
+
+    def _update_near(self, f: Frame, pose, pos) -> None:
+        """Couverture à portée sémantique (~185 px, alignée sur le capteur sémantique et ExploredMap=200 px)."""
+        if self._near_me is None or math.hypot(pos[0] - self._near_me[0], pos[1] - self._near_me[1]) > 25.0 or f.t % 20 == 0:
+            if self._mark_near_vis(pos, _NEAR_DX.shape[1]):
+                self._near_me = (float(pos[0]), float(pos[1]))
+        if f.t % 5 == 0:
+            for o, dr in self.world.drones.items():
+                p = (float(dr[1]), float(dr[2]))
+                prev = self._near_peer.get(o)
+                if prev is None or math.hypot(p[0] - prev[0], p[1] - prev[1]) > 35.0:
+                    self._near_peer[o] = p
+                    if not self._mark_near_vis(p, _NEAR_PEER_STEPS):
+                        self._near_q.append(p)
+            for k, rem in self.slam.remote.items():
+                if k not in self._near_sub:
+                    p = self.slam.to_mine(k[0], rem["C"][:2])
+                    if self._mark_near_vis(p, _NEAR_PEER_STEPS):
+                        self._near_sub.add(k)
+            if self._near_q:                                          # dépile les positions dès que leur sous-carte arrive
+                self._near_q = [p for p in self._near_q if not self._mark_near_vis(p, _NEAR_PEER_STEPS)][-200:]
+
     def frontiers(self):
-        """Frontières à explorer (frontiers.py) : ombres des blessés connus (mémoire partagée) et du centre comptées
-        comme vues ; zones interdites déjà murs dans la route."""
+        """Frontières à explorer (frontiers.py) : couverture sémantique (_near), amas isolés douteux (isolated.py),
+        ombres des blessés connus (mémoire partagée) et du centre comptées comme vues."""
         sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks) if w.state != "oublie"]
         if self.rescue is not None:
             sh.append(self.rescue)
-        return self.nav.frontier_pieces(sh)
+        iso = self.slam.isolated
+        doubts = [iso.c[i] for i in range(len(iso.state)) if iso.state[i] == 0] if len(iso.state) else ()
+        return self.nav.frontier_pieces(sh, near=self._near.view(bool), doubts=doubts)
 
     def _drop_point(self):
         """Où rendre un blessé : (point de face, place d'arrivée) dynamique.
@@ -420,6 +507,9 @@ class Body:
         pl = self.nav.planner
         me = self.nav.pos
         t_now = self.hand._t
+        bad = [b for b, u in self._bad_drops if u > t_now]
+        if len(bad) != len(self._bad_drops):
+            self._bad_drops = [(b, u) for b, u in self._bad_drops if u > t_now]
         crowd = [np.asarray(tr.at(t_now), float) for tr in self.slam.tracker.tracks
                  if tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
                  and math.hypot(tr.pos[0] - self.rescue[0], tr.pos[1] - self.rescue[1]) < DROP_NEAR + 80.0]
@@ -430,7 +520,12 @@ class Body:
         crowd_arr = np.asarray(crowd, float) if crowd else None
         best = None
         k = int(STAND_R / CELL) + 1
-        for q in np.unique(np.round(P / 24.0) * 24.0, axis=0):
+        buckets = {}
+        for pt in P:                                      # déduplique par case 24 px SANS décaler le vrai point lidar
+            bk = (int(round(pt[0] / 24.0)), int(round(pt[1] / 24.0)))
+            if bk not in buckets:
+                buckets[bk] = pt
+        for q in buckets.values():
             ix, iy = pl.cell(q)
             X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]),
                             max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
@@ -451,18 +546,22 @@ class Body:
             for j in np.argsort(D)[:12]:
                 if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
                     break
+                if bad and any(math.hypot(C[j][0] - b[0], C[j][1] - b[1]) < 45.0 for b in bad):
+                    continue
                 if self._sees(C[j], q):
                     best = (float(D[j]), q, C[j])
                     break
         return (self.rescue.copy(), None) if best is None else (best[1], best[2])
 
     def _sees(self, a, q) -> bool:
-        """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête avant)."""
+        """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête 5 px avant)."""
         pl = self.nav.planner
         d = q - a
         L = float(np.linalg.norm(d))
-        u = d / max(L, 1e-6)
-        for s_ in np.arange(0.0, max(L - 12.0, 0.0), 3.0):
+        if L < 10.0:
+            return True
+        u = d / L
+        for s_ in np.arange(0.0, max(L - 5.0, 0.0), 3.0):
             ix, iy = pl.cell(a + u * s_)
             if 0 <= ix < pl._mocc.shape[0] and 0 <= iy < pl._mocc.shape[1] and pl._mocc[ix, iy]:
                 return False
@@ -513,25 +612,91 @@ class Body:
     def banned(self, q, t) -> bool:
         return any(u > t and np.linalg.norm(q - b) < 40.0 for b, u in self.blacklist)
 
+    def _home_spots(self) -> list:
+        """Places de parking déterministes dans la zone de retour : grille légèrement plus espacée que le départ
+        (~45 px au lieu de 40 px) dans l'emprise des départs (±8 px, marge >= 20 px sur toutes les cartes) avec
+        garde aux murs statiques (_mocc). Identique chez tous les drones pour l'affectation globale."""
+        pts = [self._home_starts[o] for o in sorted(self._home_starts)]
+        if len(pts) <= 1:
+            return [self.home]
+        P = np.asarray(pts, float)
+        x0, y0 = float(P[:, 0].min()) - 8.0, float(P[:, 1].min()) - 8.0
+        x1, y1 = float(P[:, 0].max()) + 8.0, float(P[:, 1].max()) + 8.0
+        pl = self.nav.planner
+        spots = []
+        for step in (45.0, 40.0):
+            nx = max(1, int(round((x1 - x0) / step)) + 1)
+            ny = max(1, int(round((y1 - y0) / step)) + 1)
+            xs = np.linspace(x0, x1, nx) if nx > 1 else np.array([0.5 * (x0 + x1)])
+            ys = np.linspace(y0, y1, ny) if ny > 1 else np.array([0.5 * (y0 + y1)])
+            cand = []
+            for x in xs:
+                for y in ys:
+                    ix, iy = pl.cell((x, y))
+                    if not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 5.0:
+                        cand.append(np.array((float(x), float(y)), float))
+            spots = cand
+            if len(spots) >= len(pts):
+                break
+        for p in pts:                                      # complète avec les places de départ si un mur serre la grille
+            if len(spots) >= len(pts):
+                break
+            if not any(math.hypot(p[0] - s[0], p[1] - s[1]) < 30.0 for s in spots):
+                spots.append(p)
+        return spots or pts
+
+    def _home_group(self, t_now: int, pos, home_c) -> dict:
+        """Drones en train de rentrer / garés près de la zone de retour (radio world.drones + balises zones.neigh).
+        Même vue chez tous les drones à portée radio : permet une affectation 1-à-1 sans doublon ni croisement."""
+        group = {self.me: np.asarray(pos, float)}
+        for o, dr in self.world.drones.items():
+            if o == self.me or t_now - dr[0] > 60:
+                continue
+            p = np.array((dr[1], dr[2]), float)
+            nb = self.zones.neigh.get(o)
+            if nb is not None and nb[0] >= dr[0] and t_now - nb[0] <= 15:
+                p = np.asarray(nb[1], float)
+            d_home = math.hypot(p[0] - home_c[0], p[1] - home_c[1])
+            if dr[3] == "home" or (dr[3] == "idle" and d_home < 180.0):
+                group[o] = p
+        return group
+
     def go_home(self) -> bool:
-        """Mission « rentrer », toujours sur le chemin de la base : la base ; sinon plus large ; sinon le point de ma
-        trajectoire le plus proche du départ qu'une route atteint (le chemin par lequel je suis venu). Route refaite
-        à chaque décision (évite les murs neufs et zones interdites, affine la passe 2 en avançant)."""
+        """Mission « rentrer » avec parking adaptatif coordonné par radio :
+        - résout l'affectation globale 1-à-1 (linear_sum_assignment) sur les drones en retour/garés avec un coût
+          légèrement convexe (d**1.15) : quand un nouveau drone arrive, les drones déjà garés se décalent proprement
+          d'une place vers le fond au lieu de laisser l'arrivant les croiser, et deux drones ne visent jamais la même
+          place ;
+        - léger biais vers le fond (loin du centre de secours) pour garder l'entrée dégagée aux porteurs."""
         if self.home is None:
             return False
-        if self.nav.pos is not None:
-            d_home = float(np.linalg.norm(self.nav.pos - self.home))
-            lim = 80.0 if (self.kind == "home" and self.nav.goal is None) else 25.0
-            if d_home < 60.0 and d_home >= lim:
-                t_now = self.hand._t
-                if any(tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
-                       and float(np.linalg.norm(tr.pos - self.home)) < 32.0 for tr in self.slam.tracker.tracks):
-                    lim = 60.0
-            if d_home < lim:
-                self.kind = "home"
-                self.nav.clear_goal()
-                return True
-        if self.set_mission("home", self.home, 120.0) or self.set_mission("home", self.home, 250.0):
+        pos = self.nav.pos
+        if pos is None:
+            return self.set_mission("home", self.home, 120.0)
+        t_now = self.hand._t
+        spots = self._home_spots()
+        S = np.asarray(spots, float)
+        home_c = S.mean(axis=0)
+        group = self._home_group(t_now, pos, home_c)
+        ids = sorted(group)
+        P = np.asarray([group[o] for o in ids], float)
+        D = np.linalg.norm(P[:, None, :] - S[None, :, :], axis=2)
+        C = np.power(D, 1.15)                              # convexe : se décaler d'1 place coûte moins cher que se croiser
+        if self.rescue is not None:
+            back = np.minimum(np.linalg.norm(S - self.rescue, axis=1), 240.0)
+            C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
+        C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
+        ri, ci = linear_sum_assignment(C)
+        row = ids.index(self.me)
+        hit = np.flatnonzero(ri == row)
+        spot = spots[int(ci[hit[0]])] if len(hit) else self.home
+        self._park_spot = spot
+        if float(np.linalg.norm(pos - spot)) < 18.0:
+            self.kind = "home"
+            self.nav.clear_goal()
+            return True
+        if self.set_mission("home", spot, 25.0) or self.set_mission("home", self.home, 120.0) \
+                or self.set_mission("home", self.home, 250.0):
             return True
         tr = self.slam.traj
         for i in np.linspace(0, len(tr) - 1, num=min(8, len(tr))).astype(int):
@@ -539,8 +704,8 @@ class Body:
                 return True
         return False
 
-    def set_mission(self, kind, target, radius=60.0) -> bool:
-        if not self.nav.set_goal(target, radius):
+    def set_mission(self, kind, target, radius=60.0, sight: bool = False) -> bool:
+        if not self.nav.set_goal(target, radius, sight=sight):
             return False
         self.kind = kind
         return True

@@ -388,8 +388,22 @@ class RoutePlanner:
         return out
 
     # ------------------------------------------------------------------ cibles
-    def nearest_reachable(self, target, radius: float = 60.0):
-        """Case libre la plus proche de `target` (qui peut être dans un obstacle). -> (coût, case) ou None."""
+    def _clear_sight(self, x: int, y: int, tx: int, ty: int) -> bool:
+        """Aucun mur vrai (_mocc) strictement entre la case (x, y) et la cible (tx, ty)."""
+        n = max(abs(tx - x), abs(ty - y))
+        if n <= 1:
+            return True
+        mocc = self._mocc
+        for k in range(1, n):
+            cx = int(round(x + (tx - x) * k / n))
+            cy = int(round(y + (ty - y) * k / n))
+            if mocc[cx, cy]:
+                return False
+        return True
+
+    def nearest_reachable(self, target, radius: float = 60.0, sight: bool = False):
+        """Case libre la plus proche de `target` (qui peut être dans un obstacle). -> (coût, case) ou None.
+        Si `sight=True`, n'accepte que les cases qui voient `target` sans traverser de mur vrai (_mocc)."""
         tx, ty = self.cell(target)
         r = int(radius / CELL)
         X, Y = np.mgrid[max(tx - r, 0):min(tx + r + 1, self.n6[0]), max(ty - r, 0):min(ty + r + 1, self.n6[1])]
@@ -407,8 +421,14 @@ class RoutePlanner:
         if not np.isfinite(D).any():
             return None
         score = D + 20.0 * np.hypot(X - tx, Y - ty)      # d'abord près de la cible, même dans l'inconnu
-        i = int(np.argmin(score))
-        return (float(D[i]), (int(X[i]), int(Y[i]))) if np.isfinite(D[i]) else None
+        if not sight:
+            i = int(np.argmin(score))
+            return (float(D[i]), (int(X[i]), int(Y[i]))) if np.isfinite(D[i]) else None
+        ok = np.flatnonzero(np.isfinite(D))
+        for i in ok[np.argsort(score[ok])]:
+            if self._clear_sight(int(X[i]), int(Y[i]), tx, ty):
+                return (float(D[i]), (int(X[i]), int(Y[i])))
+        return None
 
     def frontiers(self, min_cells: int = 6):
         """Frontières (libre connu au bord de l'inconnu) : [(coût, point)] par coût croissant."""
