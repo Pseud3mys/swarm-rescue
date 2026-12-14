@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import json
 import math
 import os
@@ -148,7 +149,9 @@ def path_of(name):
 def read(name):
     """-> (en-tête, [pas...], fin ou None). Une partie en cours se lit aussi (dernière ligne coupée ignorée)."""
     head, steps, fin = None, [], None
-    with open(path_of(name), encoding="utf-8") as f:
+    p = path_of(name)
+    opener = gzip.open if p.endswith(".gz") else open
+    with opener(p, "rt", encoding="utf-8") as f:
         for ln in f:
             try:
                 d = json.loads(ln)

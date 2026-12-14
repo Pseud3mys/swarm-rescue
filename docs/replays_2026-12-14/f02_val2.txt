@@ -1,0 +1,90 @@
+[W][27831.767053] pw.conf      | [          conf.c: 1031 try_load_conf()] can't load config client-rt.conf: No such file or directory
+[E][27831.767260] pw.conf      | [          conf.c: 1060 pw_conf_load_conf_for_context()] can't load config client-rt.conf: No such file or directory
+[ALSOFT] (EE) Failed to create PipeWire event context (errno: 2)
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+Skipping antialiasing due missing hardware/driver support
+count_reachable v3 = 1414066
+pas   200 | explo  30.9 % | carte connue / essaim : moy  86 % pire  82 % | murs faux méd  5.8 % pire  6.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet 14171 o max 225585 | reçus 20886 |  22.9 ms/pas/drone (radio 1.58) | explore 5 fini 1 wounded 4
+count_reachable v3 = 1414066
+pas   400 | explo  34.0 % | carte connue / essaim : moy  94 % pire  86 % | murs faux méd  3.5 % pire  4.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet 11107 o max 279815 | reçus 36453 |  19.5 ms/pas/drone (radio 1.31) | explore 3 fini 2 idle 1 wounded 3
+count_reachable v3 = 1414066
+pas   600 | explo  38.1 % | carte connue / essaim : moy  92 % pire  88 % | murs faux méd  1.2 % pire  1.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  9992 o max 479781 | reçus 53419 |  19.5 ms/pas/drone (radio 1.48) | explore 5 fini 2 wounded 2
+count_reachable v3 = 1414066
+pas   800 | explo  51.1 % | carte connue / essaim : moy  82 % pire  63 % | murs faux méd  1.7 % pire  2.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  9126 o max 479781 | reçus 63333 |  19.7 ms/pas/drone (radio 1.50) | explore 2 fini 2 wounded 5
+count_reachable v3 = 1414066
+pas  1000 | explo  51.9 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  1.5 % pire  1.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  8502 o max 561940 | reçus 75022 |  21.0 ms/pas/drone (radio 1.53) | explore 1 fini 2 wounded 6
+count_reachable v3 = 1414066
+pas  1200 | explo  54.5 % | carte connue / essaim : moy  96 % pire  94 % | murs faux méd  0.7 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  8254 o max 561940 | reçus 87956 |  21.8 ms/pas/drone (radio 1.90) | fini 2 wounded 7
+count_reachable v3 = 1414066
+pas  1400 | explo  62.1 % | carte connue / essaim : moy  87 % pire  84 % | murs faux méd  0.9 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  7508 o max 561940 | reçus 94718 |  19.7 ms/pas/drone (radio 1.49) | explore 2 fini 2 wounded 5
+count_reachable v3 = 1414066
+pas  1600 | explo  71.8 % | carte connue / essaim : moy  78 % pire  75 % | murs faux méd  1.0 % pire  3.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  7089 o max 561940 | reçus 100359 |  20.6 ms/pas/drone (radio 1.50) | fini 2 wounded 7
+count_reachable v3 = 1414066
+pas  1800 | explo  71.8 % | carte connue / essaim : moy  81 % pire  79 % | murs faux méd  0.8 % pire  3.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  6868 o max 561940 | reçus 110056 |  21.7 ms/pas/drone (radio 1.70) | explore 1 fini 2 wounded 6
+count_reachable v3 = 1414066
+pas  2000 | explo  71.8 % | carte connue / essaim : moy  81 % pire  78 % | murs faux méd  0.8 % pire  3.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  6611 o max 649859 | reçus 117871 |  22.7 ms/pas/drone (radio 2.00) | explore 3 fini 2 wounded 4
+count_reachable v3 = 1414066
+pas  2200 | explo  71.8 % | carte connue / essaim : moy  90 % pire  82 % | murs faux méd  2.4 % pire  2.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  6619 o max 895955 | reçus 134291 |  23.9 ms/pas/drone (radio 2.24) | explore 5 fini 2 wounded 2
+count_reachable v3 = 1414066
+pas  2400 | explo  79.9 % | carte connue / essaim : moy  91 % pire  90 % | murs faux méd  1.6 % pire  2.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  6481 o max 895955 | reçus 144290 |  23.5 ms/pas/drone (radio 1.89) | explore 3 fini 2 wounded 4
+count_reachable v3 = 1414066
+pas  2600 | explo  83.0 % | carte connue / essaim : moy  91 % pire  87 % | murs faux méd  1.5 % pire  1.8 % | reliés : sous-cartes reçues  99 % (pire  90 %) | paquet  6251 o max 895955 | reçus 149696 |  23.0 ms/pas/drone (radio 1.59) | explore 2 fini 2 wounded 5
+count_reachable v3 = 1414066
+pas  2800 | explo  84.8 % | carte connue / essaim : moy  89 % pire  83 % | murs faux méd  1.3 % pire  1.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  6027 o max 895955 | reçus 154158 |  23.4 ms/pas/drone (radio 1.72) | explore 1 fini 2 wounded 6
+count_reachable v3 = 1414066
+pas  3000 | explo  85.1 % | carte connue / essaim : moy  92 % pire  83 % | murs faux méd  0.8 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5858 o max 895955 | reçus 160799 |  23.8 ms/pas/drone (radio 1.96) | fini 2 wounded 7
+count_reachable v3 = 1414066
+pas  3200 | explo  85.7 % | carte connue / essaim : moy  96 % pire  91 % | murs faux méd  0.8 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5869 o max 1041276 | reçus 172306 |  25.1 ms/pas/drone (radio 2.51) | explore 2 fini 2 wounded 5
+count_reachable v3 = 1414066
+pas  3400 | explo  89.8 % | carte connue / essaim : moy  94 % pire  89 % | murs faux méd  0.8 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5746 o max 1041276 | reçus 176921 |  25.2 ms/pas/drone (radio 2.46) | explore 1 fini 2 wounded 6
+count_reachable v3 = 1414066
+pas  3600 | explo  90.1 % | carte connue / essaim : moy  96 % pire  89 % | murs faux méd  0.9 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5678 o max 1041276 | reçus 187371 |  28.0 ms/pas/drone (radio 2.99) | explore 3 fini 2 wounded 4
+count_reachable v3 = 1414066
+pas  3800 | explo  94.5 % | carte connue / essaim : moy  93 % pire  92 % | murs faux méd  0.9 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5612 o max 1187076 | reçus 195277 |  26.2 ms/pas/drone (radio 2.32) | explore 3 fini 2 wounded 4
+count_reachable v3 = 1414066
+pas  4000 | explo  99.6 % | carte connue / essaim : moy  91 % pire  89 % | murs faux méd  0.9 % pire  1.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5487 o max 1187076 | reçus 197900 |  26.0 ms/pas/drone (radio 2.34) | explore 3 fini 2 wounded 4
+count_reachable v3 = 1414066
+pas  4200 | explo  99.9 % | carte connue / essaim : moy  93 % pire  88 % | murs faux méd  0.6 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5466 o max 1187076 | reçus 206008 |  27.4 ms/pas/drone (radio 2.43) | explore 5 fini 2 wounded 2
+count_reachable v3 = 1414066
+pas  4400 | explo 100.0 % | carte connue / essaim : moy  93 % pire  90 % | murs faux méd  0.6 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5328 o max 1187076 | reçus 209377 |  25.0 ms/pas/drone (radio 1.78) | explore 4 fini 2 wounded 3
+count_reachable v3 = 1414066
+pas  4600 | explo 100.0 % | carte connue / essaim : moy  95 % pire  89 % | murs faux méd  0.6 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5382 o max 1187076 | reçus 217255 |  29.9 ms/pas/drone (radio 2.51) | explore 5 fini 2 wounded 2
+count_reachable v3 = 1414066
+pas  4800 | explo 100.0 % | carte connue / essaim : moy  97 % pire  89 % | murs faux méd  0.4 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5428 o max 1468186 | reçus 226062 |  30.1 ms/pas/drone (radio 2.82) | explore 4 fini 2 idle 1 wounded 2
+count_reachable v3 = 1414066
+pas  5000 | explo 100.0 % | carte connue / essaim : moy  97 % pire  89 % | murs faux méd  0.4 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5293 o max 1468186 | reçus 228622 |  31.5 ms/pas/drone (radio 2.21) | explore 3 fini 2 idle 2 wounded 2
+count_reachable v3 = 1414066
+pas  5200 | explo 100.0 % | carte connue / essaim : moy  97 % pire  89 % | murs faux méd  0.4 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5185 o max 1468186 | reçus 233047 |  29.8 ms/pas/drone (radio 2.12) | explore 3 fini 2 idle 2 wounded 2
+count_reachable v3 = 1414066
+pas  5400 | explo 100.0 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.2 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5187 o max 1713888 | reçus 242577 |  33.5 ms/pas/drone (radio 2.98) | explore 1 fini 2 idle 4 wounded 2
+count_reachable v3 = 1414066
+pas  5600 | explo 100.0 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.2 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5118 o max 1713888 | reçus 247931 |  32.7 ms/pas/drone (radio 2.68) | explore 2 fini 6 wounded 1
+count_reachable v3 = 1414066
+pas  5800 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.2 % pire  0.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5077 o max 1713888 | reçus 254198 |  32.9 ms/pas/drone (radio 2.86) | explore 2 fini 2 idle 4 wounded 1
+count_reachable v3 = 1414066
+pas  6000 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.2 % pire  0.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5037 o max 1713888 | reçus 260189 |  34.2 ms/pas/drone (radio 3.12) | explore 3 fini 2 idle 3 wounded 1
+count_reachable v3 = 1414066
+pas  6200 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.2 % pire  0.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  4998 o max 1713888 | reçus 267851 |  34.4 ms/pas/drone (radio 3.01) | explore 1 fini 8
+count_reachable v3 = 1414066
+pas  6400 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.0 % pire  0.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5086 o max 1713888 | reçus 280127 |  37.6 ms/pas/drone (radio 5.38) | explore 1 fini 8
+count_reachable v3 = 1414066
+pas  6600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.0 % pire  0.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5175 o max 2248749 | reçus 292015 |  34.8 ms/pas/drone (radio 5.22) | fini 9
+count_reachable v3 = 1414066
+pas  6800 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.0 % pire  0.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5249 o max 2248749 | reçus 307288 |  42.7 ms/pas/drone (radio 6.91) | fini 9
+count_reachable v3 = 1414066
+pas  7000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.0 % pire  0.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5144 o max 2248749 | reçus 314464 |  46.1 ms/pas/drone (radio 6.25) | fini 9
+ARRET ANTICIPE pas 7081 : tous rentrés/sans mission
+count_reachable v3 = 1414066
+pas  7081 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.0 % pire  0.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet  5102 o max 2248749 | reçus 317360 |  45.7 ms/pas/drone (radio 5.98) | fini 9
+count_reachable v3 = 1414066
+bouchons : E (face à face, l'un recule) 10, F (tas, recul par l'arrière) 5, S (couloir à un drone, l'un ressort) 5
+SCORE OFFICIEL : 85.20 (sauvés 95.0%, explo 100.0%, santé rendue 88.5%, vitesse 0.0%, dernier sauvetage pas 6008)
+RESULTAT MapFinal_2025_26_02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 7081 pas en 2526 s, sauvés 19/20, vie perdue 6, morts 1
+boîte noire : /home/antigravity/Pseud3mys/swarm-rescue/debug_export/slam/f02_val2.bb.jsonl
