@@ -223,7 +223,8 @@ class Navigator:
         if self.avoid or self.gap:                               # couche par défaut : les autres drones
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
-            if others and self.path is None and want is None and not f.carrying and float(np.linalg.norm(v)) < 0.3:
+            resting = self.path is None and want is None and not f.carrying
+            if others and resting and float(np.linalg.norm(v)) < 0.3:
                 push = np.zeros(2)                               # au repos (garé / idle) : s'écarter doucement si un autre passe
                 carried = self.slam.tracker.carried_now
                 for q, vo in others:
@@ -231,16 +232,21 @@ class Navigator:
                     d = self.pos - q_arr
                     dist = float(np.linalg.norm(d))
                     is_carrier = any(math.hypot(c[0] - q_arr[0], c[1] - q_arr[1]) < 45.0 for c in carried)
-                    rad = 80.0 if is_carrier else 60.0
+                    rad = 80.0 if is_carrier else 56.0
                     if 1e-3 < dist < rad:
                         u_away = d / dist
                         closing = max(0.0, float(np.asarray(vo, float) @ u_away))
-                        if dist < (58.0 if is_carrier else 46.0) or closing > 0.3:
-                            push += u_away * (1.0 - dist / rad) * (1.3 if is_carrier else 1.0) * (1.0 + 0.6 * closing)
+                        if is_carrier:
+                            if dist < 58.0 or closing > 0.3:
+                                push += u_away * (1.0 - dist / rad) * 1.3 * (1.0 + 0.6 * closing)
+                        elif dist < 35.0 or closing > 0.4:       # voisins garés à 45 px immobiles : ne pas se repousser
+                            push += u_away * (1.0 - dist / rad) * (1.0 + 0.5 * closing)
                 pn = float(np.linalg.norm(push))
                 if pn > 1e-3:
                     v = push / pn * min(2.2, 1.8 * pn)
-            if others and self.gap:
+            if resting:
+                self._lane = None                                # arrivé sur sa place : pas de recul couloir S
+            elif others and self.gap:
                 v = self._traffic(f, v, others, vel)
             if others and self.avoid:
                 v = give_way(self.pos, vel, v, others, self.room)

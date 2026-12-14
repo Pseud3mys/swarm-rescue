@@ -58,24 +58,41 @@ SLIDE = 0.3           # le freinage enlève plus de 70 % de la vitesse voulue : 
 
 
 def _along_walls(P, guard):
-    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle (non
-    convergente) à la marche : (normale dans (u, side), distance au mur, indices des rayons de ce mur)."""
+    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle ou rasante
+    (non frontale) à la marche : (normale dans (u, side), distance au mur, indices des rayons de ce mur).
+    Isole la bande latérale la plus proche en cas de coin en L (entrée de couloir fin) tout en gardant les rayons du
+    mur perpendiculaire comme contraintes brutes."""
     out = []
+    r = np.linalg.norm(P, axis=1)
     for k in (1.0, -1.0):
-        idx = np.flatnonzero((P[:, 1] * k >= BODY) & (np.linalg.norm(P, axis=1) < 80.0))
-        if len(idx) < 5 or np.ptp(P[idx, 0]) < 20.0:
+        idx = np.flatnonzero((P[:, 1] * k >= BODY - 2.0) & (P[:, 0] > -35.0) & (r < 95.0))
+        if len(idx) < 5 or np.ptp(P[idx, 0]) < 16.0:
             continue
-        slope, off = np.polyfit(P[idx, 0], P[idx, 1], 1)
-        if abs(slope) >= 0.18 or slope * k < -0.05:   # mur qui converge vers la trajectoire : garder ses rayons
+        fit = idx
+        slope, off = np.polyfit(P[fit, 0], P[fit, 1], 1)
+        err = np.abs(P[fit, 1] - slope * P[fit, 0] - off)
+        if float(np.sqrt(np.mean(err ** 2))) >= 2.5:     # coin en L (entrée de couloir) : isoler le mur latéral proche
+            ys = P[idx, 1] * k
+            band = ys <= float(np.percentile(ys, 15)) + 12.0
+            fit = idx[band]
+            if len(fit) < 5 or np.ptp(P[fit, 0]) < 16.0:
+                continue
+            slope, off = np.polyfit(P[fit, 0], P[fit, 1], 1)
+        if abs(slope) >= 0.35 or slope * k < -0.28:      # mur frontal (> ~19°) : garder les rayons bruts
             continue
         inv = 1.0 / math.sqrt(1.0 + slope * slope)
-        dist = float(abs(off) * inv)                   # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
-        if dist < BODY + 2.0:                          # mur trop près du corps : garder les rayons bruts
+        dist = float(abs(off) * inv)                     # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
+        if dist < BODY + 1.5:                            # mur trop près du corps : garder les rayons bruts
             continue
-        err = np.abs(P[idx, 1] - slope * P[idx, 0] - off)
-        if float(np.sqrt(np.mean(err ** 2))) < 2.5:
-            nu, ns = -slope * k * inv, k * inv         # vraie normale au mur, vers le mur
-            out.append((nu, ns, dist, idx[err < 4.5]))
+        err_all = np.abs(P[idx, 1] - slope * P[idx, 0] - off)
+        inliers = idx[err_all < 4.5]
+        if len(inliers) < 5 or np.ptp(P[inliers, 0]) < 16.0:
+            continue
+        if float(np.sqrt(np.mean(err_all[err_all < 4.5] ** 2))) < 3.0:
+            nu, ns = -slope * k * inv, k * inv           # vraie normale au mur, vers le mur
+            x0, x1 = float(P[inliers, 0].min()) - 3.0, float(P[inliers, 0].max()) + 3.0
+            wall_rays = idx[(err_all < 6.2) & (P[idx, 0] >= x0) & (P[idx, 0] <= x1)]   # couvre ~2,5 sigma du bruit lidar (2,5 px)
+            out.append((nu, ns, dist, wall_rays))
     return out
 
 
