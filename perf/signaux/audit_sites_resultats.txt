@@ -1,0 +1,8 @@
+MapFinal_2025_26_01     44 sites | fin de mur: 3 à 2 cl, 6 à 3 cl, 2 à 4 cl, 1 à 5 cl | angle extérieur: 2 à 2 cl, 1 à 3 cl | angle intérieur: 14 à 2 cl, 1 à 3 cl, 1 à 4 cl | carré: 2 à 2 cl, 1 à 3 cl, 10 à 4 cl
+MapFinal_2025_26_02     39 sites | fin de mur: 2 à 2 cl, 5 à 4 cl, 1 à 5 cl | angle extérieur: 2 à 2 cl, 2 à 3 cl | angle intérieur: 14 à 2 cl, 9 à 3 cl, 4 à 4 cl
+MapFinal_2025_26_03     48 sites | fin de mur: 8 à 2 cl, 7 à 3 cl, 7 à 4 cl | angle extérieur: 1 à 2 cl, 1 à 3 cl | angle intérieur: 16 à 2 cl, 2 à 3 cl, 1 à 4 cl | carré: 1 à 2 cl, 1 à 3 cl, 3 à 4 cl
+MapGrande01            105 sites | fin de mur: 19 à 3 cl, 1 à 4 cl, 20 à 5 cl | angle intérieur: 40 à 2 cl, 6 à 3 cl, 5 à 4 cl | carré: 1 à 3 cl, 13 à 4 cl
+MapIntermediate01        8 sites | fin de mur: 2 à 5 cl | angle intérieur: 3 à 2 cl, 1 à 3 cl, 2 à 4 cl
+MapIntermediate02        3 sites | angle intérieur: 2 à 3 cl, 1 à 4 cl
+MapMedium01             30 sites | fin de mur: 6 à 2 cl, 9 à 3 cl, 3 à 5 cl | angle intérieur: 6 à 2 cl, 1 à 3 cl, 3 à 4 cl | carré: 2 à 4 cl
+MapMedium02             12 sites | fin de mur: 5 à 3 cl | angle extérieur: 1 à 3 cl | angle intérieur: 1 à 2 cl, 3 à 3 cl, 1 à 4 cl | carré: 1 à 4 cl
