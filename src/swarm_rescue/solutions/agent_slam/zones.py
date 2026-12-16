@@ -13,6 +13,9 @@ la couche `COV_BODY` de l'étape 3). Trois structures séparées :
     qui l'explique ;
   - `Wreck` (pilier 2) : une piste de DRONE immobile que rien n'explique. Seule l'épave physique est gardée : les
     capsules de glissade (coupure -> épave) sont dessinées à la volée dans `_discs`, jamais stockées.
+    COV_BODY n'est PAS branché sur les épaves (choix du 2026-12-16) : un corps ne traverse pas une épave présente
+    (le suivi de piste voit déjà qu'elle a bougé), et `cov_t` est le dernier pas VU, pas le pas de la traversée :
+    `since_t = t_first` lèverait à tort une vraie épave regardée par un témoin.
 
 Sans radio (ce que le drone sait seul) :
   - passages d'une zone sans radio / sans GPS : MON signal se coupe ou revient -> passage = dernière position avec le
