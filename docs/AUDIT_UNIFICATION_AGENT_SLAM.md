@@ -398,6 +398,8 @@ flowchart TB
   * Validation simulateur : `perf/slam/zone_bench.py` + `swarm_bench.py` sur `MapMedium02` et `MapFinal_2025_26_03`.
 
 ### Étape 6 — Modèle Blessés unifié (`Present` / `Absent`)
+> **Fait le 2026-12-16** (branche `claude/project-thread-4bpbao`) ; écarts voulus et validation : `docs/BUGS_OUVERTS.md`, § 1 A bis.
+
 * **Dépendances** : `net.py` (`t`, `subscribe`, Étape 4).
 * **Fichiers touchés** : `tracks.py`, `world.py`, `body.py`, `handling.py`, `brains/enchere.py`.
 * **Modifications** :

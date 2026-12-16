@@ -114,7 +114,7 @@ class BlackBox:
             if z.watch is not None:
                 row["watch"] = _r(z.watch["pt"])
             if t % SLOW == 0:
-                row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ())))]
+                row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]
                 row["zd"] = _r(z.discs)
                 row["zr"] = _r(b.world.wrecks())                   # épaves confirmées reçues des autres

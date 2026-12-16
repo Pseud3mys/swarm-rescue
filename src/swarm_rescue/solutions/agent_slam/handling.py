@@ -110,43 +110,51 @@ class Hand(WallDrop):
         return self.nav.pos + LEVER * np.array((math.cos(th), math.sin(th)))
 
     def _follow(self, f) -> None:
-        """Piste du blessé tenu : à la place de la charge (le sémantique ne le voit plus) ; sans piste (prise hors
-        de la main), celle qui est sous la charge."""
+        """Piste du blessé tenu : à la place de la charge (le sémantique ne le voit plus). Elle n'est plus dans le
+        suivi (tracker.tracks) : porté, un blessé n'est nulle part au sol (world.py, Present / Absent) ; je la garde
+        ici et la remets au sol à la pose (_let_go). Sans piste (prise hors de la main), celle qui est sous la
+        charge, retirée du suivi."""
         tr = self.nav.slam.tracker
         ld = self.load()
         q = self.track
-        if q is None or q not in tr.tracks:
+        if q is None:
             near = [(float(np.linalg.norm(o.at(f.t) - ld)), i) for i, o in enumerate(tr.tracks) if o.kind == 1]
             d, i = min(near, default=(1e9, -1))
-            if d > 45.0:
-                q = None
-            else:
-                q = tr.tracks[i]
+            if d <= 45.0:
+                q = tr.tracks.pop(i)
             self.track = q
+        elif q in tr.tracks:
+            tr.tracks.remove(q)
         if q is None:
             return
-        q.held = True
         q.pos, q.vel, q.t, q.empty, q.lost = ld.copy(), np.zeros(2), f.t, 0, False
         if len(q.path) and np.linalg.norm(q.path[-1] - ld) > 12.0:
             q.path.append(ld.copy())
 
     def _let_go(self, saved: bool) -> None:
-        """Lâché : sauvé -> la piste disparaît (il n'existe plus) ; sinon elle reste où on l'a laissé, à revoir."""
-        q = self.track
-        if q is None:
-            return
-        q.held = False
+        """Lâché : sauvé -> la piste n'existe plus (déjà hors du suivi depuis la saisie) ; sinon elle est remise au
+        sol là où on l'a laissé, vue maintenant (Present plus récent que l'Absent de la saisie) : posée exprès
+        (« pose ») -> tag "relais" (ou "mur") ; tombée en route -> sans tag. Sans piste : une neuve, confirmée."""
         tr = self.nav.slam.tracker
+        q = self.track
+        if q is not None and q in tr.tracks:
+            tr.tracks.remove(q)
         if saved:
-            q.saved = True
-            if q in tr.tracks:
-                tr.tracks.remove(q)
-        else:                                              # posé : immobile à nouveau, classe à refaire là
-            q.pos, q.vel = self.load().copy(), np.zeros(2)
-            q.home, q.cat, q.since = q.pos.copy(), "?", self._t     # (q.n gardé : piste confirmée, pas effacée)
-            q.__dict__.pop("votes", None)
-            q.__dict__.pop("msg", None)
-            q.__dict__.pop("read_fail", None)
+            return
+        ld = self.load().copy()
+        if q is None:
+            q = tr._new(1, ld, self._t)
+            tr.tracks.remove(q)
+            q.n = 5                                        # tracks.KEEP_N : confirmée (je la portais)
+            self.track = q
+        q.pos, q.vel = ld, np.zeros(2)                     # immobile à nouveau, classe à refaire là
+        q.home, q.cat, q.since = q.pos.copy(), "?", self._t     # (q.n gardé : piste confirmée, pas effacée)
+        q.t, q.t_sem, q.empty, q.lost = self._t, self._t, 0, False
+        q.tag = ("mur" if self.mur else "relais") if self.state == "pose" else None
+        q.__dict__.pop("votes", None)
+        q.__dict__.pop("msg", None)
+        q.__dict__.pop("read_fail", None)
+        tr.tracks.append(q)
 
     def _wounded_at(self, t):
         q = self.track

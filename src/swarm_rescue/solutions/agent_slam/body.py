@@ -30,9 +30,9 @@ from .net import Beacon, Net
 from .route import CELL
 from .semantic import SemanticMap
 from .slam import Frame
-from .tracks import DRONE, WOUNDED
+from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
 from .wallmap import LecteurCarte
-from .world import World
+from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKE, R_TAKEN_SEEN, World, drop_cancelled
 from .zones import KILL_R, Zones
 
 SEM_EVERY = 40
@@ -45,7 +45,6 @@ STAND_R = 45.0          # px : place d'arrivée d'une dépose à moins de ça du
 DROP_NEAR = 120.0       # px : points de surface du centre gardés autour de son centre (_drop_point)
 DROP_STALL = 80         # pas à portée de la place de dépose sans voir le centre -> place bannie, autre face
 TAKEN_R = 40.0          # px : un blessé vu porté par un autre à moins de ça du mien : il est pris, j'abandonne
-EMPTY_FIX = 50.0        # px : rayon d'une place vide annoncée (fantôme fixe, ou blessé pris là)
 NO_TAKE = 30            # pas sans nouvelle approche tout droit après un abandon (pas de va-et-vient)
 APPROACH_T = 200        # pas d'approche tout droit au plus (Hand en a 900 : trop pour un blessé à 150 px de route)
 LINE_DRONE = 26.0       # px : un drone à moins de ça du segment moi -> blessé le coupe (deux demi-largeurs)
@@ -68,7 +67,8 @@ class Body:
         self._cut = 0                     # pas de suite où la voie vers mon blessé est fermée (approche)
         self._prog = None                 # (meilleure distance au blessé, pas, heure de l'approche) : progrès
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
-        self._taken_rx = False            # une prise par un autre, reçue, touche mon approche (_heard_taken)
+        self._taken_rx = False            # un Absent (reçu ou le mien) touche mon approche (_on_absent)
+        self._pre_take = None             # où était le blessé visé au dernier pas d'approche (Absent « taken »)
         self._no_take = -1                # pas avant lequel aucune approche tout droit ne repart (take_ok)
         self.brain = brain
         self.t_limit = t_limit
@@ -82,7 +82,6 @@ class Body:
         self.plan_drop = None         # (piste, position) -> (point, mur) pour poser au lieu de livrer ; None : livrer
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
-        self.posed_at: list = []      # où on a posé des blessés exprès
         self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
         self.sem.zone_gates = self.zones.known               # bords de zone : ceux de zones.py (miens + reçus)
@@ -91,6 +90,7 @@ class Body:
         self._sensed = None           # pas du dernier sense()
         self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
+        self.world.on_absent = self._on_absent               # Absent (miens + reçus) : mes pistes, ma cible
         self.zones.missing = self.world.mute                 # drones sans nouvelle : épave possible confirmée
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
         self.zones.alive = self.world.alive_at               # preuve de vie relayée (drone annoncé là)
@@ -116,11 +116,9 @@ class Body:
 
     @property
     def wounded(self):
-        """Blessés à prendre : pistes de blessés ni tenues ni sauvées ni portées par un autre (perdues de vue
-        comprises)."""
-        return [q for q in self.slam.tracker.tracks
-                if q.kind == WOUNDED and not any(getattr(q, k, False) for k in ("held", "saved", "posed"))
-                and not any(np.linalg.norm(q.pos - p) < 35.0 for p in self.posed_at)]
+        """Blessés à prendre : mes pistes de blessés au sol (perdues de vue comprises), sauf ceux que j'ai posés exprès
+        (tag : relais, mur). Celui que je porte n'est plus une piste."""
+        return [q for q in self.slam.tracker.tracks if q.kind == WOUNDED and q.tag is None]
 
     # ------------------------------------------------------------------ un pas
     def step(self, f: Frame):
@@ -159,37 +157,34 @@ class Body:
         h.target_rel = np.array((c * d[0] + s_ * d[1], -s_ * d[0] + c * d[1]))
 
     def _ghosts(self, f, pos) -> None:
-        """Blessé annoncé (libre / perdu) que je ne suis pas en train de voir, dont la place est vide : mis de côté
-        GHOST_T pas (blacklist). Fixe : sa place vue vide de loin (rayon lidar au-delà, EMPTY_N pas) ; sa place vide
-        est dite à tous et ma piste perdue effacée. Mobile ou pas classé (prudence : il a pu partir, il existe
-        encore) : sur sa place, aucun blessé vu autour (MOBILE_N pas) ; mis de côté chez moi seulement, rien
-        d'effacé, rien d'annoncé. À revoir : blessé mobile (le chercher le long de sa trajectoire ?)."""
+        """Blessé annoncé que je ne suis pas en train de voir, dont la place est vide : Absent dit à tous, et mis de
+        côté chez moi (blacklist). Fixe : sa place vue vide de loin (tous les rayons du cône, EMPTY_N pas) ->
+        Absent « empty_far » (n'annule que les fixes). Mobile ou pas classé (prudence : il a pu partir, il existe
+        encore) : sur sa place, aucun blessé vu autour (MOBILE_N pas) -> Absent « empty_site » (son ancienne place
+        est vide, il sera revu ailleurs). Mes pistes touchées tombent par l'Absent (World.apply_absent)."""
         if f.lidar is None:
             self._empty = []
             return
         t = f.t
         tr = self.slam.tracker
-        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t < 5
-                and not getattr(q, "held", False)]
+        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t < 5]
         r = np.where(np.isfinite(f.lidar), f.lidar, 1e4)
         a = f.angles + self.nav.pose.theta
         cnt = []
-        for w in self.world.wounded(tr.tracks):
-            if w.state not in ("libre", "perdu") or self.banned(w.pos, t):
+        for w in self.world.wounded(tr.tracks, t):
+            if self.banned(w.pos, t):
                 continue
             if w.mine is not None and not w.mine.lost:
                 continue
             d = float(np.linalg.norm(w.pos - pos))
-            fixed = w.cat == "fixe"
+            fixed = w.cat == FIXED
             if not fixed:
                 empty = d < MOBILE_AT and not any(np.linalg.norm(p - pos) < 200.0 for p in seen)
                 need = MOBILE_N
             else:
                 if d >= EMPTY_R:
                     continue
-                b = math.atan2(w.pos[1] - pos[1], w.pos[0] - pos[0])
-                i = int(np.argmin(np.abs((a - b + math.pi) % (2 * math.pi) - math.pi)))
-                empty = r[i] > d + 25.0 and not any(np.linalg.norm(p - w.pos) < 40.0 for p in seen)
+                empty = lidar_sees_empty(r, a, pos, w.pos) and not any(np.linalg.norm(p - w.pos) < 40.0 for p in seen)
                 need = EMPTY_N
             if not empty:
                 continue
@@ -199,12 +194,27 @@ class Body:
                 continue
             self.blacklist.append((w.pos.copy(), t + (GHOST_T if fixed else GHOST_MOB_T)))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
-            self.world.empty_at(t, w.pos, EMPTY_FIX)       # dit à tous (même mobile vérifié sur place : ancienne place vide)
-            if w.mine is not None and w.mine in tr.tracks and (fixed or w.mine.lost):
-                tr.tracks.remove(w.mine)
-            if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - w.pos) < 40.0:
-                self.nav.clear_goal()                      # c'était ma cible : le cerveau redécide
+            if fixed:
+                self.world.apply_absent(t, w.pos, R_EMPTY_FAR, "empty_far")
+            else:
+                self.world.apply_absent(t, w.pos, R_EMPTY_SITE, "empty_site")
         self._empty = cnt
+
+    def _on_absent(self, a) -> None:
+        """Un Absent (le mien ou reçu, World._absent) : mes pistes qu'il annule tombent (même règle que la mémoire
+        partagée) ; s'il touche ma cible de blessé, je redécide tout de suite ; s'il touche le blessé que j'approche
+        (vu avant lui), l'approche est coupée (c'est celui d'un autre, ou il n'est plus là)."""
+        t_a, x, y, r, kind = a
+        tr = self.slam.tracker
+        gone = drop_cancelled(tr.tracks, a)
+        if gone:
+            ids = {id(q) for q in gone}
+            tr.tracks = [q for q in tr.tracks if id(q) not in ids]
+        if self.kind == "wounded" and self.goal is not None and math.hypot(self.goal[0] - x, self.goal[1] - y) < r:
+            self.nav._last_plan = -10 ** 9
+        h = self.hand
+        if h.state in ("approche", "saisie") and h.track is not None and any(q is h.track for q in gone):
+            self._taken_rx = True
 
     # ------------------------------------------------------------------ radio (net.py)
     def _wire_net(self) -> None:
@@ -213,13 +223,12 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "blesse", "vide", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
+        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
         for k in ("bloc", "zcell"):
             net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
         net.subscribe(("opening",), self._heard_opening, priority=2)
-        net.subscribe(("vide",), lambda it: self._heard_taken(self.net.t, (it.origin, it.key[1])), priority=3)
         net.default_handler = self.on_item
 
     def _heard_opening(self, it) -> None:
@@ -244,14 +253,10 @@ class Body:
         for o, p in homes.items():
             if o != self.me:
                 self._home_starts[o] = p
+        for _, p, _ in self.slam.tracker.taken_now:       # vu porté par un autre là où j'avais sa piste : pris
+            self.world.apply_absent(t, p, R_TAKEN_SEEN, "taken")
         tr = self.slam.tracker.tracks
-        ws = self.world.wounded(tr)
-        self.slam.extra_bodies = [w.pos for w in ws                                # cachés dans ma carte rendue
-                                  if w.mine is None and w.state in ("libre", "perdu", "pose")]
-        if self.kind == "wounded" and self.goal is not None and self.hand.state not in BUSY:   # ma cible prise par un
-            near = [w for w in ws if np.linalg.norm(w.pos - self.goal) < TAKEN_R]             # autre (tenu / sauvé là,
-            if near and not any(w.state in ("libre", "perdu") for w in near):                 # plus rien de libre) :
-                self.nav._last_plan = -10 ** 9                                                # je redécide tout de suite
+        self.slam.extra_bodies = [w.pos for w in self.world.wounded(tr, t) if w.mine is None]   # cachés dans ma carte
         pos = self.nav.pos
         wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
@@ -303,14 +308,16 @@ class Body:
         h = self.hand
         h._t = f.t                                         # heure de Hand à jour : take() (ordre du cerveau) part d'ici
         if f.carrying and h.state not in BUSY:             # blessé en main sans saisie de Hand (départ, reprise)
-            h.track, h.state = None, "tenu"
+            h.track, h.state, self._pre_take = None, "tenu", None
         if h.state == "tenu":
-            if h.track is not None:
-                h.track.held = True
             self.events.append((f.t, "saisi", np.round(pos).astype(int).tolist()))
-            q = h.track                                    # pris : dit à tous, même sans piste (prise hors de la
-            at = h.load() if q is None else self.world._free_pos.get(getattr(q, "id", None), q.pos)    # main)
-            self.world.empty_at(f.t, at, EMPTY_FIX)        # les annonces libres d'avant la prise, là : lui (pris)
+            q = h.track                                    # pris : plus une piste au sol (Hand le garde), et Absent
+            tr = self.slam.tracker                         # « taken » là où il était, dit à tous (même sans piste :
+            if q is not None and q in tr.tracks:           # prise hors de la main)
+                tr.tracks.remove(q)
+            at = self._pre_take if self._pre_take is not None else h.load()
+            self.world.apply_absent(f.t, at, R_TAKE, "taken")
+            self._pre_take = None
             drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
             if drop is not None:                           # poser ailleurs (relais, message au mur)
                 h.drop_at(*drop)
@@ -343,6 +350,7 @@ class Body:
             self._drop_wait = None
         if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
             w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
+            self._pre_take = np.array(w, float)
             tr = self.slam.tracker
             lost_tr = h.track.lost and f.t - h.track.t > 15
             taken = (h.track not in tr.tracks or self._taken_rx or lost_tr
@@ -362,24 +370,18 @@ class Body:
                 self.nav.clear_goal()
             elif f.t - h.t0 > APPROACH_T:                  # trop long : échec (blessé mis de côté un temps)
                 self.events.append((f.t, "échec", "approche trop longue"))
-                h.track.held = False
                 self.blacklist.append((h.track.pos.copy(), f.t + 300))
                 h.track, h.state, self._cut = None, "idle", 0
                 self.nav.clear_goal()
         if h.state in BUSY:
             out = h.step(f)
-            if h.state == "fini" and h.track is not None and h.mode == "pose":
-                h.track.posed = True                       # posé exprès : on ne le reprend pas (piste ou place,
-                self.posed_at.append(h.track.pos.copy())   # si le suivi refait une piste)
-                self.events.append((f.t, "posé", np.round(h.track.pos).astype(int).tolist()))
-            if h.state == "fini" and h.track is not None and h.mode == "secours":
-                h.track.saved = True
-                self.world.saved(h.track)                  # sa piste est effacée : la mémoire partagée le garde
+            if h.state == "fini" and h.track is not None and h.mode == "pose":   # posé exprès : piste remise au
+                self.events.append((f.t, "posé", np.round(h.track.pos).astype(int).tolist()))   # sol par Hand (tag)
+            if h.state == "fini" and h.mode == "secours":  # livré : rien à publier (l'Absent de la saisie suffit)
                 self.events.append((f.t, "dépose", np.round(pos).astype(int).tolist()))
             elif h.state == "echec":
                 self.events.append((f.t, "échec", h.log[-2:]))
                 if h.track is not None:
-                    h.track.held = False
                     self.blacklist.append((h.track.pos.copy(), f.t + 300))
             if h.state in BUSY:
                 return out
@@ -472,7 +474,7 @@ class Body:
     def frontiers(self):
         """Frontières à explorer (frontiers.py) : couche couverture sémantique de la carte (slam.cov_cls >= COV_SEM),
         ombres des blessés présents au sol (libre / perdu / posé) et du centre de secours comptées comme vues."""
-        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks) if w.state in ("libre", "perdu", "pose")]
+        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks, self.hand._t)]
         if self.rescue is not None:
             sh.append(self.rescue)
         return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM))
@@ -551,21 +553,6 @@ class Body:
             if 0 <= ix < pl._mocc.shape[0] and 0 <= iy < pl._mocc.shape[1] and pl._mocc[ix, iy]:
                 return False
         return True
-
-    def _heard_taken(self, t, key) -> None:
-        """Un autre annonce une place vide (blessé pris là, ou fantôme) : si ma cible de blessé est dedans, je redécide
-        tout de suite (sans attendre ma prochaine décision ni la fin de son offre) ; si j'approche un blessé de là que je
-        n'ai pas vu depuis, l'approche est coupée (c'est le sien)."""
-        v = self.world.vides.get(key)
-        if v is None:
-            return
-        c, r = np.array(v[1:3]), v[3]
-        if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - c) < r:
-            self.nav._last_plan = -10 ** 9
-        h = self.hand
-        if h.state in ("approche", "saisie") and h.track is not None and h.track.t < v[0] \
-                and np.linalg.norm(h.track.pos - c) < r:
-            self._taken_rx = True
 
     def take_ok(self, target, t) -> bool:
         """Approche tout droit permise : pas juste après un abandon, et voie libre."""

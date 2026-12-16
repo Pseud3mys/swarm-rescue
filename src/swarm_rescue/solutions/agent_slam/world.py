@@ -3,10 +3,13 @@ secours et des épaves, construit sur net.py (flux « etat », relayé par tous,
 
 Ce que chaque drone publie (clé -> données), en SON repère global (corrigé à la réception par Slam.to_mine) :
   ("drone",)            (pas, x, y, mission, porte)                   tous les DRONE_EVERY pas
-  ("blesse", id)        (pas vu, x, y, catégorie, état[, (ax, ay)])    quand il change (état, > MOVE px) ou tous les
-                                                                       WOUNDED_EVERY pas ; état « oublie » quand ma
-                                                                       piste disparaît. (ax, ay) : sa place avant d'être
-                                                                       tenu / pris / sauvé (ancre, voir Fusion)
+  ("w_pres", id)        (x, y, catégorie, tag)                         Present : ma piste de blessé confirmée
+                                                                       (n >= KEEP_N, ou posée par moi : tag), Item.t =
+                                                                       dernier pas où je l'ai vu (jamais le pas d'envoi) ;
+                                                                       republiée si elle bouge de MOVE px, change de
+                                                                       catégorie / tag, ou tous les WOUNDED_EVERY pas revue
+  ("w_abs", gx, gy, dur) (x, y, r, kind)                               Absent : plus de blessé là au pas Item.t ; case de
+                                                                       ABS_Q px ; dur = kind annule toutes les catégories
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
   ("epave", (x, y))     (pas, x, y)                                    épave confirmée (zones.py), une fois
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
@@ -17,21 +20,24 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
                                                                        fermée plus ancienne à moins de OPEN_R px (net.py,
                                                                        patron P3 : fait / anti-fait horodatés, permanents)
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
-  ("vide", (x, y))      (pas, x, y, r)                                 place vue vide (fantôme) ou blessé pris là, une fois :
-                                                                       toute annonce libre / perdue plus ancienne à moins de
-                                                                       r px est retirée, chez tous
 
-États d'un blessé : libre, tenu (par moi), pose (posé exprès), sauve, perdu
-(plus vu à sa place). Un blessé sauvé le reste : un vieux message ne le fait pas revenir ; sa piste effacée, son annonce
-« sauve » reste (pas d'« oublie ») et je la garde moi-même (_saved) : son ancre absorbe toujours les vieilles annonces
-« libre » de sa place d'origine (sinon : blessés imaginaires après une dépose).
+Blessés (docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 4.3, patron P3) : au sol, un blessé est présent (Present) ou absent
+(Absent) ; porté, il n'est nulle part au sol (le porteur l'a retiré de ses pistes et l'annonce dans `carrying`).
+Un Present (t_p, p, cat) est annulé par un Absent (t_a, a, r, kind) si t_p < t_a et |p - a| < r, et :
+  - kind "taken"      : saisi là (par moi, ou vu porté par un autre près de ma piste) -> toutes catégories ;
+  - kind "empty_far"  : place vue vide de loin (lidar, plusieurs rayons, EMPTY_N pas) -> « fixe » seulement (un mobile
+                        a pu juste s'écarter : prudence, mieux vaut un candidat de trop qu'un blessé oublié) ;
+  - kind "empty_site" : visite sur place, aucun blessé vu autour -> toutes catégories.
+(t_p < t_a strict : un blessé vu au même pas que l'Absent est un autre, juste à côté.)
+Plus d'états « tenu / pris / sauve / oublie », ni d'ancres : la saisie annule toutes les annonces d'avant ; une pose
+(relais, chute) est une piste neuve, vue après la saisie, donc plus récente que l'Absent. Une livraison au centre
+ne publie rien.
 
-Fusion (comme swarm/world.fuse_tracks, en plus simple) : toutes les pistes, les miennes d'abord puis par fraîcheur,
-regroupées à moins de GATE px ; dans un groupe, la plus récente donne l'état et la position, sauf « sauve » qui gagne.
-Ancre : un blessé qui bouge (tenu, pris, sauvé, posé) ne fusionne plus par position avec les vieilles annonces de sa
-place d'origine. Chaque annonce de blessé en mouvement porte donc l'ancre (sa dernière place libre) : toute annonce libre
-plus ancienne à moins de GATE px de l'ancre est le même blessé et tombe dans son groupe (pas de fantôme à l'ancienne place).
-Elle est déterministe : deux drones qui ont les mêmes données obtiennent les mêmes blessés.
+apply_absent : un seul point d'entrée (le mien ou un reçu) : gardé (index par case), annonces annulées purgées de
+wounded_rx, et l'agent prévenu (on_absent : mes pistes, ma cible). wounded() est pur (aucune écriture d'état) et
+mis en cache par pas et version. Fusion : par fraîcheur, à moins de GATE px ; la plus récente donne la position et
+l'étiquette, la catégorie la plus prudente (mobile > fixe > ?) l'emporte. Même résultat chez tous ceux qui ont les
+mêmes données.
 """
 from __future__ import annotations
 
@@ -40,10 +46,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .tracks import GATE, WOUNDED
-
-MOVING = ("tenu", "pris", "sauve", "pose")      # états où le blessé n'est plus à sa place d'origine
-FREEISH = ("libre", "perdu")
+from .tracks import CAT_RANK, FIXED, GATE, KEEP_N, WOUNDED
 
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
@@ -51,17 +54,42 @@ MOVE = 15.0             # px : un blessé (ou le centre) qui a bougé d'autant e
 STALE = 60              # pas sans nouvelle d'un drone (direct ou relayé) : muet, pour le crochet Zones.missing
 CLOSED_Q = 20.0         # px : case d'une frontière fermée ou d'une ouverture (clé de publication)
 OPEN_R = 120.0          # px : une ouverture plus récente rouvre les frontières fermées à moins de ça
+ABS_Q = 20.0            # px : case d'un Absent (clé de publication, index)
+R_TAKE = GATE           # px : rayon d'un Absent « taken » à ma saisie (toute annonce à moins de GATE est lui : fusion)
+R_TAKEN_SEEN = 25.0     # px : rayon d'un Absent « taken » vu (blessé porté par un autre, sur ma piste)
+R_EMPTY_FAR = 30.0      # px : rayon d'un Absent « empty_far » (place vue vide de loin, multi-rayons)
+R_EMPTY_SITE = 50.0     # px : rayon d'un Absent « empty_site » (visite sur place)
+HARD = ("taken", "empty_site")      # Absent qui annulent toutes les catégories (empty_far : « fixe » seulement)
+_R_MAX = max(R_TAKE, R_TAKEN_SEEN, R_EMPTY_FAR, R_EMPTY_SITE)
+
+
+def cancels(t_p, p, cat, a) -> bool:
+    """L'Absent a = (t_a, x, y, r, kind) annule-t-il un Present (t_p, p, cat) ? (règle P3, la même partout)."""
+    t_a, x, y, r, kind = a
+    return t_p < t_a and math.hypot(p[0] - x, p[1] - y) < r and (kind in HARD or cat == FIXED)
+
+
+def drop_cancelled(tracks, a) -> list:
+    """Pistes de blessés (tracks.Track) que l'Absent a annule (même règle que pour les Present reçus)."""
+    return [q for q in tracks if q.kind == WOUNDED and cancels(int(q.t), q.pos, q.cat, a)]
 
 
 @dataclass
 class Wounded:
-    """Un blessé tel que l'essaim le croit."""
+    """Un blessé au sol tel que l'essaim le croit (Present non annulé)."""
     pos: np.ndarray
-    state: str
     t: int                              # dernier pas où quelqu'un l'a vu
     cat: str
     sources: list = field(default_factory=list)   # [(origine, id)]
     mine: object = None                 # ma piste (tracks.Track) s'il en fait partie
+    tag: object = None                  # None | "relais" | "mur" : posé là exprès (métadonnée pour le cerveau)
+
+    @property
+    def state(self) -> str:
+        """Résumé lisible (journal, vue) : « pose » (posé exprès), « perdu » (ma piste ne le voit plus), « libre »."""
+        if self.tag is not None:
+            return "pose"
+        return "perdu" if self.mine is not None and self.mine.lost else "libre"
 
 
 class World:
@@ -69,13 +97,16 @@ class World:
         self.me = me
         self.home = None                # ma place de départ (posée par l'agent) : publiée une fois
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
-        self.wounded_rx: dict = {}      # (origine, id) -> (pas, x, y, cat, état, ancre), en mon repère
+        self.wounded_rx: dict = {}      # (origine, id) -> (pas vu, x, y, cat, tag) : Present reçus non annulés
         self.rescue_rx: dict = {}       # origine -> (x, y)
         self.wrecks_rx: dict = {}       # (origine, clé) -> (pas, x, y)
-        self._pub_w: dict = {}          # id -> (pas publié, x, y, état)
-        self._saved: dict = {}          # id -> (pas, (x, y), cat, ancre) : mes blessés sauvés, gardés après leur piste
-        self._an: dict = {}             # id de ma piste -> (état, ancre ou None)
-        self._free_pos: dict = {}       # id de ma piste -> dernière place où elle était libre
+        self._pub_w: dict = {}          # id -> (pas vu publié, x, y, cat, tag)
+        self.absents: dict = {}         # (gx, gy) -> {(origine, dur): (pas, x, y, r, kind)} : Absent (miens + reçus)
+        self._pub_a: list = []          # mes Absent à publier : (clé, données, pas)
+        self._pub_pres: list = []       # mes Present à publier : (clé, données, pas vu)
+        self._wver = 0                  # version de wounded_rx / absents (cache de wounded())
+        self._wcache = None             # (clé, groupes) : wounded()
+        self.on_absent = None           # crochet de l'agent : on_absent((pas, x, y, r, kind)) (pistes, cible)
         self._pub_r = None
         self._pub_wrecks: set = set()
         self.gates_rx: dict = {}        # (origine, kind, x, y) -> (x, y, ux, uy), en mon repère
@@ -91,8 +122,6 @@ class World:
         self._pub_g: set = set()
         self._pub_s = None
         self._last_drone = -10 ** 9
-        self.vides: dict = {}           # (origine, clé) -> (pas, x, y, r), en mon repère
-        self._pub_v: list = []          # mes places vides à publier
 
     # ------------------------------------------------------------------ réception
     def comm_in(self, it, fr=None) -> bool:
@@ -115,15 +144,19 @@ class World:
         if k == "drone":
             t, x, y, kind, carrying, *rest = it.data
             self.drones[it.origin] = (t, *move(x, y), kind, carrying, bool(rest[0]) if rest else True)
-        elif k == "blesse":
-            t, x, y, cat, st, *an = it.data
-            old = self.wounded_rx.get((it.origin, it.key[1]))
-            if old is not None and old[4] == "sauve":     # un blessé sauvé le reste (ni « oublie », ni vieux message)
+        elif k == "w_pres":
+            x, y, cat, tag = it.data
+            p = move(x, y)
+            src = (it.origin, it.key[1])
+            if self.cancelled(int(it.t), p, cat):          # déjà annulé (Absent reçu avant lui) : rien à garder
+                if self.wounded_rx.pop(src, None) is not None:
+                    self._wver += 1
                 return True
-            self.wounded_rx[(it.origin, it.key[1])] = (t, *move(x, y), cat, st, move(*an[0]) if an and an[0] else None)
-        elif k == "vide":
-            t, x, y, r = it.data
-            self.vides[(it.origin, it.key[1])] = (t, *move(x, y), r)
+            self.wounded_rx[src] = (int(it.t), *p, cat, tag)
+            self._wver += 1
+        elif k == "w_abs":
+            x, y, r, kind = it.data
+            self._absent(it.origin, int(it.t), move(x, y), float(r), str(kind))
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
         elif k == "epave":
@@ -147,29 +180,76 @@ class World:
             return False
         return True
 
+    # ------------------------------------------------------------------ Absent (patron P3)
+    def _absent(self, origin, t, p, r, kind) -> None:
+        """Un Absent (le mien ou reçu) : gardé (le plus récent par case, origine et dureté), Present annulés purgés,
+        agent prévenu. Idempotent : le même Absent reçu deux fois ne change rien."""
+        x, y = float(p[0]), float(p[1])
+        cell = (int(round(x / ABS_Q)), int(round(y / ABS_Q)))
+        slot = (origin, kind in HARD)
+        box = self.absents.setdefault(cell, {})
+        old = box.get(slot)
+        if old is not None and (old[0], old[3]) >= (t, r):
+            return
+        a = (int(t), x, y, float(r), kind)
+        box[slot] = a
+        self._wver += 1
+        for src in [k for k, v in self.wounded_rx.items() if cancels(v[0], v[1:3], v[3], a)]:
+            del self.wounded_rx[src]                      # annulé : plus jamais lu (un Present plus récent le refera)
+        if self.on_absent is not None:
+            self.on_absent(a)
+
+    def apply_absent(self, t, pos, r, kind) -> None:
+        """Mon Absent au pas t : gardé, appliqué (mes pistes, ma cible : on_absent) et dit à tous (P3, permanent)."""
+        x, y = float(pos[0]), float(pos[1])
+        key = ("w_abs", int(round(x / ABS_Q)), int(round(y / ABS_Q)), kind in HARD)
+        self._pub_a.append((key, (x, y, float(r), kind), int(t)))
+        self._absent(self.me, int(t), (x, y), float(r), kind)
+
+    def cancelled(self, t_p, p, cat) -> bool:
+        """Un Present (t_p, p, cat) est-il annulé par un Absent connu ? (cases voisines seulement)"""
+        gx, gy = int(round(p[0] / ABS_Q)), int(round(p[1] / ABS_Q))
+        k = int(math.ceil(_R_MAX / ABS_Q)) + 1
+        A = self.absents
+        if not A:
+            return False
+        for ix in range(gx - k, gx + k + 1):
+            for iy in range(gy - k, gy + k + 1):
+                box = A.get((ix, iy))
+                if box and any(cancels(t_p, p, cat, a) for a in box.values()):
+                    return True
+        return False
+
     # ------------------------------------------------------------------ publication
     @staticmethod
     def track_state(q) -> str:
-        if getattr(q, "saved", False):
-            return "sauve"
-        if getattr(q, "held", False):
-            return "tenu"
-        if getattr(q, "posed", False):
+        """Résumé lisible d'une de mes pistes (vue, journal)."""
+        if getattr(q, "tag", None) is not None:
             return "pose"
         return "perdu" if q.lost else "libre"
 
-    def _anchor(self, q, st):
-        """Ancre de ma piste q : sa dernière place libre, tant qu'elle est tenue / prise / sauvée / posée."""
-        if st not in MOVING:
-            self._free_pos[q.id] = (float(q.pos[0]), float(q.pos[1]))
-            self._an[q.id] = (st, None)
-            return None
-        old = self._an.get(q.id)
-        a = old[1] if old and old[0] in MOVING else None
-        if a is None:
-            a = self._free_pos.get(q.id, (float(q.pos[0]), float(q.pos[1])))
-        self._an[q.id] = (st, a)
-        return a
+    def _presents_out(self, tracks) -> list:
+        """Mes Present à publier : (clé, données, pas vu)."""
+        out = []
+        for q in tracks:
+            if q.kind != WOUNDED or getattr(q, "id", None) is None:
+                continue
+            tag = getattr(q, "tag", None)
+            if q.n < KEEP_N and tag is None:              # piste pas encore confirmée : rien
+                continue
+            tq, x, y = int(q.t), float(q.pos[0]), float(q.pos[1])
+            old = self._pub_w.get(q.id)
+            if old is not None and old[3] == q.cat and old[4] == tag:
+                if tq <= old[0]:                          # rien de neuf vu depuis
+                    continue
+                if math.hypot(x - old[1], y - old[2]) < MOVE and tq - old[0] < WOUNDED_EVERY:
+                    continue
+            self._pub_w[q.id] = (tq, x, y, q.cat, tag)
+            out.append((("w_pres", q.id), (x, y, q.cat, tag), tq))
+        live = {q.id for q in tracks if q.kind == WOUNDED and getattr(q, "id", None) is not None}
+        for i in [i for i in self._pub_w if i not in live]:     # piste disparue : rien à dire (Absent ou doublon)
+            del self._pub_w[i]
+        return out
 
     def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True) -> list:
         """[(flux, clé, données)] à publier ce pas."""
@@ -177,31 +257,7 @@ class World:
         if t - self._last_drone >= DRONE_EVERY and pos is not None:
             self._last_drone = t
             out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying), bool(gps_ok))))
-        live = set()
-        for q in tracks:
-            if q.kind != WOUNDED or getattr(q, "id", None) is None:
-                continue
-            live.add(q.id)
-            st = self.track_state(q)
-            an = self._anchor(q, st)
-            old = self._pub_w.get(q.id)
-            if old is not None and old[3] == st and t - old[0] < WOUNDED_EVERY \
-                    and math.hypot(q.pos[0] - old[1], q.pos[1] - old[2]) < MOVE:
-                continue
-            self._pub_w[q.id] = (t, float(q.pos[0]), float(q.pos[1]), st)
-            out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ())))
-        for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme, sauvé)
-            if i in self._saved:                # sauvé (Hand efface la piste à la dépose) : « sauve » publié une fois,
-                if self._pub_w[i][3] != "sauve":    # avec son ancre ; l'annonce reste et absorbe les vieilles annonces
-                    ts, p, c, an = self._saved[i]   # « libre » / « perdu » de sa place d'origine
-                    self._pub_w[i] = (t, p[0], p[1], "sauve")
-                    out.append(("etat", ("blesse", i), (ts, p[0], p[1], c, "sauve") + ((an,) if an else ())))
-                continue
-            _, x, y, st0 = self._pub_w.pop(i)
-            out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie")))
-        for key, d in self._pub_v:
-            out.append(("etat", ("vide", key), d))
-        self._pub_v = []
+        self._pub_pres = self._presents_out(tracks)      # horodatés au pas vu : meta_out
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
             out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1]))))
@@ -219,10 +275,10 @@ class World:
         return out
 
     def meta_out(self) -> list:
-        """[(flux, clé, données, pas)] : frontières fermées et ouvertures en attente (horodatées : Item.t est
-        le pas du fait, pas celui de l'envoi)."""
-        out = [("etat", key, d, t) for key, d, t in self._pub_c]
-        self._pub_c = []
+        """[(flux, clé, données, pas)] : frontières fermées, ouvertures, Present et Absent en attente (horodatés :
+        Item.t est le pas du fait, pas celui de l'envoi)."""
+        out = [("etat", key, d, t) for key, d, t in self._pub_c + self._pub_pres + self._pub_a]
+        self._pub_c, self._pub_pres, self._pub_a = [], [], []
         return out
 
     # ------------------------------------------------------------------ frontières fermées / ouvertures (patron P3)
@@ -269,22 +325,6 @@ class World:
         """origine -> place de départ (np.array), la mienne comprise."""
         return {o: np.array(p, float) for o, p in self.homes_rx.items()}
 
-    def empty_at(self, t, pos, r) -> None:
-        """Place vue vide (fantôme) ou blessé pris là : les annonces libres / perdues plus anciennes à moins de r px
-        ne comptent plus, chez moi et chez tous ceux qui l'apprennent."""
-        x, y = float(pos[0]), float(pos[1])
-        key = (int(round(x / 20)), int(round(y / 20)))
-        self.vides[(self.me, key)] = (int(t), x, y, float(r))
-        self._pub_v.append((key, (int(t), x, y, float(r))))
-
-    def saved(self, q) -> None:
-        """Ma piste q vient d'être déposée au centre (body, avant que Hand ne l'efface) : gardée comme sauvée."""
-        if q is None or getattr(q, "id", None) is None:
-            return
-        old = self._an.get(q.id)
-        an = old[1] if old and old[1] is not None else self._free_pos.get(q.id)
-        self._saved[q.id] = (int(q.t), (float(q.pos[0]), float(q.pos[1])), q.cat, an)
-
     def _zones_out(self, z) -> list:
         """Passages (une fois chacun) et soupçons (liste remplacée quand elle change) de zones.py."""
         out = []
@@ -301,45 +341,37 @@ class World:
         return out
 
     # ------------------------------------------------------------------ lecture
-    def wounded(self, tracks) -> list:
-        """Blessés fusionnés : mes pistes et celles reçues. Les « oublie » ne comptent pas."""
-        mine = []
+    def wounded(self, tracks, t=None) -> list:
+        """Blessés au sol : mes pistes et les Present reçus, moins ceux qu'un Absent annule, fusionnés. Pur (n'écrit
+        rien) ; avec t, mis en cache pour ce pas (même pas, mêmes données, mêmes pistes : même résultat)."""
+        key = None
+        if t is not None:
+            key = (int(t), self._wver, id(tracks), len(tracks))
+            if self._wcache is not None and self._wcache[0] == key:
+                return self._wcache[1]
+        ent = []
         for q in tracks:
             if q.kind == WOUNDED:
-                st = self.track_state(q)
-                mine.append(((self.me, getattr(q, "id", -1)), int(q.t), q.pos, q.cat, st, q, self._anchor(q, st)))
-        ids = {getattr(q, "id", None) for q in tracks if q.kind == WOUNDED}
-        mine += [((self.me, i), t, np.array(p, float), c, "sauve", None, a)        # sauvés par moi, piste effacée
-                 for i, (t, p, c, a) in self._saved.items() if i not in ids]
-        rx = [(k, v[0], np.array(v[1:3]), v[3], v[4], None, v[5]) for k, v in self.wounded_rx.items() if v[4] != "oublie"]
-        V = list(self.vides.values())
-        allr = sorted([e for e in mine + rx if e[4] not in FREEISH                 # place vue vide depuis : retirée
-                       or not any(v[0] > e[1] and math.hypot(e[2][0] - v[1], e[2][1] - v[2]) < v[3] for v in V)],
-                      key=lambda e: (-e[1], e[0]))
+                p = (float(q.pos[0]), float(q.pos[1]))
+                if not self.cancelled(int(q.t), p, q.cat):
+                    ent.append(((self.me, getattr(q, "id", -1)), int(q.t), p, q.cat, getattr(q, "tag", None), q))
+        for src, (tp, x, y, cat, tag) in self.wounded_rx.items():
+            if src[0] != self.me:                         # les miens : mes pistes font foi (déjà dedans)
+                ent.append((src, tp, (x, y), cat, tag, None))
+        ent.sort(key=lambda e: (-e[1], e[0]))
         groups: list = []
-        anchors: list = []                                # (ancre, pas, groupe) des blessés en mouvement
-        for src, t, pos, cat, st, q, an in allr:
-            g = None
-            if st in FREEISH:                             # vieille annonce de la place d'origine d'un blessé emporté
-                g = next((a[2] for a in anchors if a[1] > t and math.hypot(pos[0] - a[0][0], pos[1] - a[0][1]) < GATE), None)
-                if g is not None:
-                    g.sources.append(src)
-                    continue
-            g = next((g for g in groups if np.linalg.norm(g.pos - pos) < GATE), None)
+        for src, tp, p, cat, tag, q in ent:
+            g = next((g for g in groups if math.hypot(g.pos[0] - p[0], g.pos[1] - p[1]) < GATE), None)
             if g is None:
-                groups.append(Wounded(np.array(pos, float), st, t, cat, [src], q))
-                if an and st in MOVING:
-                    anchors.append((an, t, groups[-1]))
+                groups.append(Wounded(np.array(p, float), tp, cat, [src], q, tag))
                 continue
-            if an and st in MOVING and not any(a[2] is g for a in anchors):
-                anchors.append((an, t, g))
             g.sources.append(src)
             if q is not None and g.mine is None:
                 g.mine = q
-            if st == "sauve" or (g.state != "sauve" and t > g.t):
-                g.state = st
-            if t > g.t:
-                g.t, g.pos, g.cat = t, np.array(pos, float), cat if cat != "?" else g.cat
+            if CAT_RANK.get(cat, 0) > CAT_RANK.get(g.cat, 0):
+                g.cat = cat
+        if key is not None:
+            self._wcache = (key, groups)
         return groups
 
     def rescue(self, own):

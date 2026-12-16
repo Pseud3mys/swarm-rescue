@@ -129,10 +129,8 @@ class EnchereBrain(EssaimBrain):
         """[(tâche, offre, extra)] : blessés libres / perdus, puis morceaux de frontière ouverts."""
         out = []
         pos = body.nav.pos
-        for w in body.world.wounded(body.slam.tracker.tracks):
-            if w.state not in ("libre", "perdu") or body.banned(w.pos, t):
-                continue
-            if w.mine is not None and getattr(w.mine, "held", False):
+        for w in body.world.wounded(body.slam.tracker.tracks, t):     # au sol (Present non annulés), relais compris
+            if body.banned(w.pos, t):
                 continue
             cost = body.nav.cost_to(w.pos, radius=40.0, sight=True)
             if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost)):

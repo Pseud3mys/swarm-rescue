@@ -89,8 +89,8 @@ class Navigator:
         self.pose = self.slam.step(f)
         if self.pose is not None:
             self.pos = np.array((self.pose.x, self.pose.y))
-            self.bodies = [[k.at(f.t), k.t] for k in self.slam.tracker.wounded(f.t)
-                           if not getattr(k, "held", False)]          # le blessé qu'on porte n'est pas un obstacle
+            self.bodies = [[k.at(f.t), k.t] for k in self.slam.tracker.wounded(f.t)]   # (celui que je porte n'est
+                                                                                         # plus une piste : Hand)
         self._lap("slam", t0)
         return self.pose
 
