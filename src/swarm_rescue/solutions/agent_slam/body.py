@@ -241,7 +241,7 @@ class Body:
             if near and not any(w.state in ("libre", "perdu") for w in near):                 # plus rien de libre) :
                 self.nav._last_plan = -10 ** 9                                                # je redécide tout de suite
         pos = self.nav.pos
-        wrecks = [w[2] for w in self.zones.wrecks if w[3]]
+        wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
         for st, key, data, size in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,

@@ -1,0 +1,248 @@
+"""Tests unitaires de agent_slam/zones.py (docs/AUDIT_UNIFICATION_AGENT_SLAM.md, étape 5), sans simulateur."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+
+from swarm_rescue.solutions.agent_slam import zones as Z
+from swarm_rescue.solutions.agent_slam.zones import Zones
+
+
+def track(x, y, t):
+    """Piste de drone vue au sémantique à ce pas."""
+    return SimpleNamespace(lost=False, t=t, t_sem=t, pos=np.array((x, y), float))
+
+
+class FakeSem:
+    """La part de SemanticMap que Zones lit : points « dans la zone » (les miens et ceux reçus)."""
+
+    def __init__(self):
+        self._inside = {"radio": [], "gps": []}
+
+    def zone_inside(self, kind, pos, inside):
+        pts = self._inside[kind]
+        q = np.asarray(pos, float)[:2]
+        if not pts or np.hypot(*(pts[-1][0] - q)) > 20.0 or pts[-1][1] != inside:
+            pts.append((q, inside))
+
+    def zone_cross(self, *a):
+        pass
+
+
+class FakeWorld:
+    """La part de World que Zones lit (crochet remote)."""
+
+    def __init__(self, me=0):
+        self.me = me
+        self.drones = {}            # origine -> (pas, x, y, mission, porte, gps)
+        self.gates_rx = []          # (x, y, ux, uy) radio
+        self.suspects_rx = {}
+        self.wrecks_rx = []
+
+    def gates(self, kind):
+        return list(self.gates_rx) if kind == "radio" else []
+
+    def wrecks(self):
+        return list(self.wrecks_rx)
+
+    def mute(self, t):
+        return [o for o, d in self.drones.items() if t - d[0] > 60]
+
+    def alive_at(self, x, y, r, since, r_nogps=None):
+        rn = r if r_nogps is None else max(r, r_nogps)
+        return any(d[0] >= since and np.hypot(d[1] - x, d[2] - y) < (r if d[5] else rn) for d in self.drones.values())
+
+
+def wire(z, w):
+    z.remote = w
+    z.missing = w.mute
+    z.news = lambda o: w.drones.get(o, (-1,))[0]
+    z.alive = w.alive_at
+
+
+def orange(z):
+    return [d for d in z.discs if not d[3]]
+
+
+# ---------------------------------------------------------------------------------------------- NoComZone (M02)
+def test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc():
+    """3 drones dans une NoComZone 414 x 254 (celle de MapMedium02) avec des arrêts de 30 pas : aucun disque orange."""
+    sem = FakeSem()
+    z = Zones(sem)
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))           # entrée est, vers l'ouest (partagée par un autre)
+    # zone vraie : x [-539, -125], y [-32, 222]. Un collègue y est déjà passé : ses points « sans radio » reçus.
+    for x in range(-140, -520, -20):
+        for y in (0.0, 100.0, 200.0):
+            sem._inside["radio"].append((np.array((float(x), y)), True))
+    stops = {1: (-300.0, 10.0), 2: (-450.0, 190.0), 3: (-200.0, 150.0)}
+    for t in range(1, 200):
+        me = (-250.0 - (t % 50), 100.0)
+        tr = []
+        for o, (x, y) in stops.items():
+            moving = (t // 30 + o) % 2 == 0                    # 30 pas arrêté, 30 pas en marche
+            tr.append(track(x + (3.0 * (t % 30) if moving else 0.0), y, t))
+        z.step(t, me, comm_ok=False, gps_ok=True, drone_tracks=tr)
+        assert not orange(z), (t, z.discs)
+    assert not any(wr.confirmed for wr in z.wrecks)
+
+
+def test_a_still_drone_just_outside_the_nocom_zone_stays_cautious():
+    """Sans radio, un drone immobile HORS de la NoComZone connue (KillZone voisine, M02) garde son disque orange."""
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
+    for t in range(1, 40):
+        z.step(t, (-200.0, 60.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-60.0, 22.0, t)])
+    assert orange(z), z.discs
+
+
+def test_the_nocom_model_learns_from_inside_points():
+    sem = FakeSem()
+    z = Zones(sem)
+    assert not z.nocom.contains((500.0, 500.0))
+    sem._inside["radio"].append((np.array((500.0, 500.0)), True))
+    sem._inside["radio"].append((np.array((900.0, 900.0)), False))   # avec radio : rien
+    z.nocom.sync()
+    assert z.nocom.contains((510.0, 505.0))
+    assert not z.nocom.contains((900.0, 900.0))
+    assert z.nocom.heading_into((440.0, 500.0), (1.0, 0.0))
+    assert not z.nocom.heading_into((440.0, 500.0), (-1.0, 0.0))
+
+
+# ---------------------------------------------------------------------------------------------- KillZone
+def _death(z, w, o, start, u, slide, t0, t_death, me):
+    """Le voisin o marche de start selon u, se tait à t_death (mort) et glisse de `slide` px : épave immobile."""
+    start, u = np.asarray(start, float), np.asarray(u, float)
+    for t in range(t0, t_death + 60):
+        if t <= t_death:
+            p = start + 5.0 * (t - t0) * u
+            z.heard(o, t, p, 5.0 * u)
+            if t % 10 == 0:
+                w.drones[o] = (t, p[0], p[1], "explore", False, True)
+            tr = []
+        else:
+            cut = start + 5.0 * (t_death - t0) * u
+            tr = [track(*(cut + slide * u), t)] if t > t_death + 3 else []
+        z.step(t, me, comm_ok=True, gps_ok=True, drone_tracks=tr)
+    return start + 5.0 * (t_death - t0) * u
+
+
+def test_a_slide_gives_one_wreck_a_red_capsule_and_a_second_death_is_still_confirmed():
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    w.drones[2] = (0, 900.0, 900.0, "explore", False, True)
+    cut = _death(z, w, 1, (-100.0, 0.0), (1.0, 0.0), 200.0, 30, 50, me=(-150.0, 60.0))
+    assert len(z.wrecks) == 1 and z.wrecks[0].confirmed, z.wrecks
+    reds = [d for d in z.discs if d[3]]
+    assert len(reds) >= 3                                      # épave + capsule de la coupure à l'épave
+    assert min(np.hypot(d[0] - cut[0], d[1] - cut[1]) for d in reds) <= Z.KILL_R + 1.0
+    assert len(z.confirmed_points()) == len(reds)
+    # 2e mort, ailleurs, sans soupçon (pas entendue) : un muet de plus que les morts connues
+    w.drones[2] = (95, 600.0, 300.0, "explore", False, True)
+    t1 = 140
+    for t in range(t1, t1 + 160):
+        z.step(t, (500.0, 250.0), comm_ok=True, gps_ok=True, drone_tracks=[track(640.0, 300.0, t)])
+    assert sum(wr.confirmed for wr in z.wrecks) == 2, [(wr.pos, wr.confirmed) for wr in z.wrecks]
+
+
+def test_a_wreck_in_front_of_a_nocom_entry_is_kept_and_confirmed():
+    """Épave immobile à 40 px devant une entrée sans radio (côté radio) : ni effacée ni prise pour un drone garé."""
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((0.0, 0.0, 1.0, 0.0))                   # entrée vers +x
+    _death(z, w, 1, (-40.0, -150.0), (0.0, 1.0), 30.0, 10, 34, me=(-200.0, 0.0))
+    for t in range(94, 200):
+        z.step(t, (-200.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[track(-40.0, 0.0, t)])
+    assert len(z.wrecks) == 1 and z.wrecks[0].confirmed
+    assert any(d[3] for d in z.discs)
+
+
+def _enter(z, lat):
+    for t in range(1, 40):
+        if t <= 10:
+            z.heard(1, t, (-60.0 + 5.0 * t, lat), (5.0, 0.0))  # se tait à 10 px de l'entrée, en y entrant
+        z.step(t, (-150.0, 0.0), comm_ok=True, gps_ok=True)
+
+
+def test_a_drone_entering_the_nocom_zone_is_not_a_suspect():
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((0.0, 0.0, 1.0, 0.0))
+    _enter(z, 60.0)                                             # dans le lobe du passage connu
+    assert 1 not in z.suspects
+
+
+def test_a_drone_entering_far_from_the_known_gate_is_explained_by_shared_inside_points():
+    """2e drone qui entre à 110 px de l'axe du passage connu (zone plus large que le lobe) : les points « sans
+    radio » partagés par ceux qui y sont déjà allés l'expliquent."""
+    sem = FakeSem()
+    z = Zones(sem)
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((0.0, 0.0, 1.0, 0.0))
+    _enter(z, 110.0)
+    assert 1 in z.suspects                                      # rien ne dit que la zone va jusque-là
+    sem2 = FakeSem()
+    for x in range(10, 200, 20):
+        sem2._inside["radio"].append((np.array((float(x), 110.0)), True))
+    z2 = Zones(sem2)
+    w2 = FakeWorld()
+    wire(z2, w2)
+    w2.gates_rx.append((0.0, 0.0, 1.0, 0.0))
+    _enter(z2, 110.0)
+    assert 1 not in z2.suspects
+
+
+def test_a_mute_drone_last_announced_before_the_edge_is_explained():
+    """Dernière position relayée 60 px avant le bord (DRONE_EVERY = 10 pas) en marche vers la zone : pas un muet
+    inexpliqué (plus de zone orange après 60 pas)."""
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((0.0, 0.0, 1.0, 0.0))
+    w.drones[1] = (10, -95.0, 0.0, "explore", False, True)
+    z.heard(1, 10, (-95.0, 0.0), (6.0, 0.0))
+    assert z._unexplained_mute([1]) == []
+
+
+# ---------------------------------------------------------------------------------------------- NoGPS, soupçons
+def test_a_suspect_is_lifted_by_a_living_drone_ahead_without_gps():
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    for t in range(1, 12):
+        if t <= 5:
+            z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0), gps_ok=False)
+        z.step(t, (-100.0, 0.0), comm_ok=True, gps_ok=False)
+    assert 1 in z.suspects
+    s = z.suspects[1]
+    ax, ay = s.ahead()
+    z.heard(3, 12, (ax + 70.0, ay), (0.0, 0.0), gps_ok=False)  # vivant à 70 px du point devant (dérive sans GPS)
+    z.step(12, (-100.0, 0.0), comm_ok=True, gps_ok=False)
+    assert 1 not in z.suspects
+
+
+def test_a_silence_is_judged_once_and_not_after_my_own_radio_cut():
+    z = Zones(FakeSem())
+    for t in range(1, 6):
+        z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0))
+        z.step(t, (-100.0, 0.0), comm_ok=True, gps_ok=True)
+    z.step(6, (-100.0, 0.0), comm_ok=False, gps_ok=True)       # ma radio coupe : son silence ne prouve rien
+    for t in range(7, 20):
+        z.step(t, (-100.0, 0.0), comm_ok=True, gps_ok=True)
+    assert 1 not in z.suspects
+
+
+def test_wreck_hysteresis_keeps_observation_under_jitter():
+    z = Zones(FakeSem())
+    for t in range(1, 40):
+        jitter = 22.0 if t % 2 else 0.0                          # bruit < STILL_R : même épave, observation cumulée
+        z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[track(100.0 + jitter, 0.0, t)])
+    assert len(z.wrecks) == 1 and z.wrecks[0].obs >= 30
