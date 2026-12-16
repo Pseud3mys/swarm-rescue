@@ -261,3 +261,17 @@ def test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm
             assert not any(wr.confirmed for wr in z.wrecks)
         assert not orange(z)
     assert any(wr.confirmed for wr in z.wrecks)
+
+
+def test_stillness_restarts_after_the_drone_was_out_of_sight():
+    """Un drone vu immobile, perdu de vue, puis revu à la même place : l'absence ne compte pas comme immobilité
+    (MapMedium02 graine 11 : rouges sur des drones immobiles depuis 12 à 40 pas seulement)."""
+    z = Zones(FakeSem())
+    for t in range(1, 100):
+        z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[track(100.0, 0.0, t)])
+    for t in range(100, 140):                                   # 40 pas hors de vue (< NOCOM_PRUD_LIFE : gardée)
+        z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[])
+    for t in range(140, 180):
+        z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[track(100.0, 0.0, t)])
+    assert len(z.wrecks) == 1 and z.wrecks[0].t_first >= 140
+    assert not any(wr.confirmed for wr in z.wrecks)

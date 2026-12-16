@@ -44,6 +44,8 @@ AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier poi
 # --- épaves
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
 STILL_R = 25.0          # px : ... et elle est restée immobile si elle n'a pas bougé de plus (hystérésis < MATCH_R)
+SEEN_GAP = 20           # pas : perdue de vue plus longtemps, l'immobilité recommence à zéro (un drone vivant a pu
+                        # partir et un autre, ou lui, revenir là : sinon « vu immobile » comptait toute l'absence)
 SEEN_MIN = 10           # pas : épave possible vue au moins ça : confirmable par une bulle de soupçon
 OBS_SEEN = 6            # pas réellement observés immobile avant confirmation dans une bulle de soupçon
 OBS_KILL = 15           # pas réellement observés immobile avant confirmation sans soupçon (zone comm)
@@ -413,7 +415,8 @@ class Zones:
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
-            if math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R or (self._comm and self.alive_at(q.pos, t)):
+            if (math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R or t - w.t_last > SEEN_GAP
+                    or (self._comm and self.alive_at(q.pos, t))):
                 w.t_first, w.pos, w.obs, w.had_comm, w.alert = t, q.pos.copy(), 1, comm_fresh, False
             else:
                 if w.t_last != t:
