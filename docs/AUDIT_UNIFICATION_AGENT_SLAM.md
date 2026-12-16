@@ -419,6 +419,9 @@ flowchart TB
   change de face (BUGS_OUVERTS G) ; `Frame.in_return`, `Frame.wall_s`. Pas fait (à part pour ne pas croiser l'étape 6
   qui réécrit les blocs « tenu » / fin de main de `body.py`) : rapatrier `line_clear` / `take_ok` / `PROG_T` / `CUT_N`
   dans `Hand`, `Hand.step -> (cmd, events)` complet, `_is_saved_at_release`, `_on_target`, `DriveIn.load`.
+  Validation (`--brain enchere --walltime 100000`, sans vidéo) : M02 graine 7 95,35 (main 95,26), graine 11 94,83
+  (95,11) ; F01 graine 11 95,59 (92,27) ; F02 graine 7 85,20 (85,35, 19/20 comme avant) ; F03 graine 7 94,80
+  (94,27) ; `b973093` + correctif dépose, M02 graine 7 : 95,48 (77,57).
 * **Dépendances** : modèle blessés (Étape 6) et `("home",)` / `("opening",)` (Étape 4).
 * **Fichiers touchés** : `handling.py`, `body.py`, `base.py`, `drone.py`, `brains/common.py`, `brains/auction.py`, `brains/enchere.py`.
 * **Modifications** :
