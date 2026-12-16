@@ -1,0 +1,64 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 608340
+This plugin does not support propagateSizeHints()
+vidéo de debug : /home/user/swarm-rescue/debug_export/slam/m02_e67.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   200 | explo  73.2 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  5.4 % pire  5.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.9 données max 144 | reçus 13520 |   6.9 ms/pas/drone (radio 0.43) | explore 2 idle 5 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   400 | explo  92.6 % | carte connue / essaim : moy  83 % pire  80 % | murs faux méd  4.5 % pire  8.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.0 données max 196 | reçus 21678 |   6.9 ms/pas/drone (radio 0.36) | explore 1 idle 6 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   600 | explo  97.4 % | carte connue / essaim : moy  82 % pire  77 % | murs faux méd  4.1 % pire  8.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.1 données max 196 | reçus 25976 |   6.0 ms/pas/drone (radio 0.30) | explore 2 idle 4 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   800 | explo  97.4 % | carte connue / essaim : moy  97 % pire  86 % | murs faux méd  7.9 % pire  8.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 209 | reçus 28566 |   5.7 ms/pas/drone (radio 0.21) | explore 5 idle 2 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  97 % pire  96 % | murs faux méd  5.4 % pire  5.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 490 | reçus 34238 |   6.2 ms/pas/drone (radio 0.29) | explore 1 fini 1 idle 5 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1200 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  2.7 % pire  2.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 490 | reçus 42110 |   6.8 ms/pas/drone (radio 0.34) | fini 8 wounded 1
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1400 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.0 % pire  3.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 490 | reçus 50749 |   7.9 ms/pas/drone (radio 0.41) | fini 1 idle 7 wounded 1
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.0 % pire  3.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 490 | reçus 58054 |   7.7 ms/pas/drone (radio 0.42) | fini 9
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+ARRET ANTICIPE pas 1752 : tous rentrés/sans mission
+count_reachable v3 = 608340
+pas  1752 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.2 % pire  3.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.9 données max 490 | reçus 63238 |   7.7 ms/pas/drone (radio 0.40) | fini 9
+vidéo de debug : 875 images, 33 ms/pas de dessin
+count_reachable v3 = 608340
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 5, S (couloir à un drone, l'un ressort) 1
+SCORE OFFICIEL : 94.96 (sauvés 100.0%, explo 100.0%, santé rendue 90.0%, vitesse 69.6%, dernier sauvetage pas 1521)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 1752 pas en 230 s, sauvés 6/6, vie perdue 0, morts 1
+boîte noire : /home/user/swarm-rescue/debug_export/slam/m02_e67.bb.jsonl
