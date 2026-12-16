@@ -146,3 +146,47 @@ def test_clear_active_and_continuation_without_others():
     assert np.allclose(v, np.array((-1.0, 0.0)) * avoid.YIELD_V)    # le recul F continue sans drone vu
     tc.clear_active()
     assert not tc.active and tc.stuck == 0
+
+
+# ---------------------------------------------------------------------------------------------- C : céder au porteur
+def carrier_nav(P, pos, carrier):
+    nav = nav_stub(P, pos)
+    nav.slam.tracker.carried_now = [np.asarray(carrier, float) + np.array((26.0, 0.0))]   # blessé tenu devant lui
+    return nav
+
+
+def test_yield_to_carrier_steps_aside_not_back():
+    P = planner_from(box(600, 300))                                 # couloir large (salle)
+    me, carrier = np.array((300.0, 150.0)), np.array((250.0, 150.0))
+    nav = carrier_nav(P, me, carrier)
+    tc = TrafficController()
+    want = np.array((-3.0, 0.0))                                    # je vais à l'ouest, le porteur vient de l'ouest
+    v = None
+    for t in range(60):
+        nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+        v = tc.step(nav, SimpleNamespace(t=t, carrying=False), want, [(carrier, np.array((0.5, 0.0)))], True)
+        if tc.jam_n["C"]:
+            break
+    assert tc.jam_n["C"] == 1 and tc.jam_n["E"] == 0
+    assert abs(v[1]) > 2.0 * abs(v[0])                              # de côté, pas en arrière dans l'axe
+    side = tc.yield_["side"]
+    assert abs(side[1] - carrier[1]) >= avoid.FILE_W + 2.0
+    # il passe derrière moi : fini
+    nav.pos = side.copy()
+    v = tc.step(nav, SimpleNamespace(t=100, carrying=False), want, [(me + np.array((40.0, 0.0)), np.array((1.0, 0.0)))])
+    assert tc.yield_ is None
+
+
+def test_lane_conflict_with_carrier_steps_aside_at_mouth():
+    walls = np.ones((int(600 / RES), int(300 / RES)), bool)
+    walls[int(300 / RES):int(594 / RES), int(6 / RES):int(294 / RES)] = False       # salle à l'est
+    walls[int(6 / RES):int(300 / RES), int(129 / RES):int(171 / RES)] = False      # couloir de 42 px à l'ouest
+    P = planner_from(walls)
+    me, carrier = np.array((330.0, 150.0)), np.array((150.0, 150.0))
+    nav = carrier_nav(P, me, carrier)
+    tc = TrafficController()
+    v = tc.step(nav, SimpleNamespace(t=5, carrying=False), np.array((-3.0, 0.0)),
+                [(carrier, np.array((1.0, 0.0)))], True)
+    assert tc.jam_n["C"] == 1 and tc.lane is None
+    assert abs(v[1]) > abs(v[0])
+
