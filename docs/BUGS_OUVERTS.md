@@ -102,6 +102,9 @@
   en 39 pas.
 - **Revérifié le 2026-12-16** (`main` @ `a9b7a90`, M02 graine 7) : 95,51, 6/6, dernier sauvetage au pas 1246, aucun
   `drop_blocked` dans la boîte noire (le blocage ne se produit même plus).
+- **Fin de l'étape 7** : les deux mécanismes (place atteinte sans voir le centre dans `Body`, face poussée sans avancer
+  dans `Hand`) sont une seule règle, `Hand._ban_face` (même durée, comptés ensemble, points de surface effacés
+  seulement si l'on a poussé contre).
 
 ### H. Bouchon « cas D3 » (porteur et drone à vide face à face) — corrigé (règle C, `b973093`)
 - Un drone à vide en E (face à face) ou S (couloir) contre un porteur s'écarte de côté hors de sa file au lieu de
@@ -137,3 +140,24 @@ sauf s'ils retardent un sauvetage ou exposent un drone. Les numéros de drone so
 
 Ce qu'il faut faire concrètement pour chaque point : un test unitaire qui reproduit la décision (frontière gardée
 sans radio ; deux épaves à 33 px ; vitesse en zone NoGPS), le correctif, puis M02 graines 7 et 11 avec la boîte noire.
+
+## 2 bis. Validation de la fin de l'étape 7 (2026-12-16)
+
+`MapMedium02`, zones NO_COM, NO_GPS, KILL, `--brain enchere --walltime 100000 --steps 0`, sans shader, `main` @ `6a2cab9`
+rejoué dans le même conteneur pour la référence. Tests `tests/agent_slam` : 87/87.
+
+| Graine | `main` | fin étape 7 | Dernier sauvetage (main → étape 7) |
+|---:|---:|---:|---|
+| 1 | 95,32 | 94,82 | 1316 → 1589 |
+| 2 | 96,92 | 96,92 | 1490 → 1490 |
+| 3 | 95,11 | 95,11 | 1369 → 1369 |
+| 7 | 95,51 | 93,85 | 1246 → 2050 |
+| 11 | 94,80 | 94,63 | 1574 → 1661 |
+| **moyenne** | **95,53** | **95,07** | |
+
+6/6 partout, une mort (premier drone dans la KillZone), aucune approche coupée ni saisie ratée, aucun « lâché devant le
+centre ». Graines 2 et 3 : parties identiques (la saisie part un pas plus tôt, sans rien changer d'autre) : le
+comportement est le même. Graines 1, 7, 11 : la partie diverge dès le premier blessé (un pas d'écart à la saisie) et
+l'écart vient de deux causes déjà connues, pas du nouveau code : graine 1, le blessé du nord-ouest trouvé au pas 926
+au lieu de 403 ; graine 7, deux porteurs dans la zone sans radio et sans GPS qui se gênent dans le même passage vers
+`(-330, 180)` de 1000 à 1500 (même cause que le « porteur très lent » du § 1 A). À traiter avec le § 2.

@@ -51,6 +51,7 @@ class Navigator:
         self.pilot = None                 # nom du pilote du dernier pas
         self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
+        self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
         self.mode = "libre"
         self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
         self.gap = True                   # bouchons : ne pas coller, céder, défaire un tas (avoid.py B E F), « ancien »
@@ -96,6 +97,14 @@ class Navigator:
 
     def due(self, t) -> bool:
         return self.path is None or t - self._last_plan >= PLAN_PERIOD
+
+    def request_replan(self, t, delay: int = 0) -> None:
+        """Route (et décision du cerveau) refaites dans `delay` pas ; 0 : au prochain appel de due()."""
+        self._last_plan = min(self._last_plan, t - PLAN_PERIOD + delay) if delay else -10 ** 9
+
+    def request_replan_at(self, t_at: int) -> None:
+        """Refaites au plus tard au pas `t_at`."""
+        self._last_plan = min(self._last_plan, t_at - PLAN_PERIOD)
 
     def replan(self, t, carrying: bool) -> None:
         t0 = time.perf_counter()
@@ -225,7 +234,7 @@ class Navigator:
         s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
-                    load_off=self.load_off, t=f.t)
+                    load_off=self.load_off, load=self.load if f.carrying else None, t=f.t)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         if self.avoid or self.gap:                               # couche par défaut : les autres drones
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks

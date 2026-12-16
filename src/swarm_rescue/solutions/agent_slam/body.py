@@ -9,7 +9,10 @@ Un pas se fait en deux temps, pour que la radio parte avec une pose à jour (doc
     cmd = body.act(frame)       # cerveau, manœuvres, commande : dans control
     cmd = body.step(frame)      # sense + act, pour un banc à un drone
 
-Cerveau : un objet avec `decide(body, f, pos) -> bool` (True : une manœuvre de blessé commence ce pas).
+Cerveau (brains/common.py, BrainBase ; brains/auction.py pour les enchères) : `decide(body, f, pos) -> bool` (True :
+une manœuvre de blessé commence ce pas), `on_hand_event(body, t, sorte, donnée)` (la main a saisi, fini, échoué...).
+Ordres du cerveau sur la main : `take(piste)`, puis à la saisie `deliver()` (au centre de secours) ou
+`drop_at(point, mur)` (relais). Sans ordre à la saisie : livrer. La main (handling.Hand) fait le reste seule.
 """
 from __future__ import annotations
 
@@ -17,18 +20,16 @@ import math
 import os
 import time
 
-import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .base import PLAN_PERIOD, Navigator
+from .base import Navigator
 from .brains.common import EndOfGameBudget
 from .config import Params
 from .gridmap import COV_SEM
-from .handling import Hand
+from .handling import BUSY, Hand
 from .motion import BODY
 from .net import Beacon, Net
-from .route import CELL
 from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
@@ -37,18 +38,7 @@ from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelle
 from .zones import KILL_R, Zones
 
 SEM_EVERY = 40
-# (essai : le drone ne sortait plus de la zone de départ, plus de frontières ; coupé, à revoir)
-
-CUT_N = 5               # pas de suite voie fermée avant d'abandonner l'approche tout droit
-PROG_T, PROG_D = 15, 8.0    # approche / saisie abandonnée si je ne me suis pas rapproché de PROG_D px en PROG_T pas
-GRASP_NEAR = 55.0       # px : en saisie, déjà au contact (handling.GRASP_AT + 10) : pas d'abandon sans progrès
-STAND_R = 45.0          # px : place d'arrivée d'une dépose à moins de ça du point de face visé, et le voyant
-DROP_NEAR = 120.0       # px : points de surface du centre gardés autour de son centre (_drop_point)
-DROP_STALL = 80         # pas à portée de la place de dépose sans voir le centre -> place bannie, autre face
-TAKEN_R = 40.0          # px : un blessé vu porté par un autre à moins de ça du mien : il est pris, j'abandonne
-NO_TAKE = 30            # pas sans nouvelle approche tout droit après un abandon (pas de va-et-vient)
-APPROACH_T = 200        # pas d'approche tout droit au plus (Hand en a 900 : trop pour un blessé à 150 px de route)
-LINE_DRONE = 26.0       # px : un drone à moins de ça du segment moi -> blessé le coupe (deux demi-largeurs)
+FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
 EMPTY_R = 180.0         # px : place d'un blessé annoncé (fixe ou pas encore classé) vue d'au plus ça...
 EMPTY_N = 8             # ... vide (le rayon lidar passe au-delà) autant de pas de suite : fantôme
 MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
@@ -63,10 +53,6 @@ PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée
 PARK_NUDGE = 12.0       # px : de combien
 PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
 PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repli (garé sur place si dans la zone)
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
-DROP_BAN = 400          # pas : une face de dépose bloquée est mise de côté autant
-DROP_PURGE = 18.0       # px : points de surface du centre effacés autour d'une face bloquée (faux points : un drone,
-                        # un blessé devant le centre, vus au lidar dans la direction du centre)
 
 
 class Body:
@@ -75,13 +61,9 @@ class Body:
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
-        self.hand = Hand(self.nav, side, turn)
-        self._cut = 0                     # pas de suite où la voie vers mon blessé est fermée (approche)
-        self._prog = None                 # (meilleure distance au blessé, pas, heure de l'approche) : progrès
+        self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
+        self.t = 0                        # pas courant (posé en tête de sense)
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
-        self._taken_rx = False            # un Absent (reçu ou le mien) touche mon approche (_on_absent)
-        self._pre_take = None             # où était le blessé visé au dernier pas d'approche (Absent « taken »)
-        self._no_take = -1                # pas avant lequel aucune approche tout droit ne repart (take_ok)
         self.brain = brain
         self.t_limit = t_limit
         self.budget = EndOfGameBudget(t_limit, wall_limit)            # fin de partie (brains/common.py)
@@ -92,7 +74,6 @@ class Body:
         self._empty: list = []        # (place d'un blessé annoncé, pas de suite vue vide) : _ghosts
         self._progress = (0, None)    # (pas, position) : détection de blocage
         self.events: list = []        # (pas, quoi, détail) : journal de mission
-        self.plan_drop = None         # (piste, position) -> (point, mur) pour poser au lieu de livrer ; None : livrer
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
@@ -113,9 +94,6 @@ class Body:
         self._wire_net()
         self.comm_ms: list = []
         self._carrying = False
-        self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
-        self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
-        self._drop_fails = 0                                          # faces de dépose bloquées pour ce blessé
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
         self._park_spot = None                                        # place de parking adaptative choisie
         self.parked = False                                           # garé sur sa place, dans la zone de retour
@@ -152,6 +130,7 @@ class Body:
         if self._sensed == f.t:
             return self._pose
         self._sensed = f.t
+        self.t = f.t
         self._carrying = f.carrying
         self._in_return = f.in_return
         self.budget.observe(f.t, f.wall_s)
@@ -164,20 +143,6 @@ class Body:
             self._radio_in(f.t, received or ())
             self.comm_ms.append(1e3 * (time.perf_counter() - t0))
         return self._pose
-
-    def _sense_wounded(self, f, pos) -> None:
-        """Approche : où est le blessé que je vise par rapport à moi (repère du drone : x devant, y à gauche), à chaque
-        pas, depuis sa piste (fusion sémantique + lidar, tracks.py). Canal à part des pistes : « mon blessé est là »,
-        pas « un blessé à prendre ici ». Une fois tenu, mes capteurs ne le voient plus (invisible_when_grasped) : rien.
-        -> self.hand.target_rel (np.array 2 ou None). Tuyau seulement : rien ne s'en sert encore pour conduire."""
-        h = self.hand
-        if f.carrying or h.track is None:
-            h.target_rel = None
-            return
-        th = self.nav.pose.theta
-        c, s_ = math.cos(th), math.sin(th)
-        d = np.asarray(h.track.at(f.t), float) - pos
-        h.target_rel = np.array((c * d[0] + s_ * d[1], -s_ * d[0] + c * d[1]))
 
     def _ghosts(self, f, pos) -> None:
         """Blessé annoncé que je ne suis pas en train de voir, dont la place est vide : Absent dit à tous, et mis de
@@ -235,9 +200,7 @@ class Body:
             tr.tracks = [q for q in tr.tracks if id(q) not in ids]
         if self.kind == "wounded" and self.goal is not None and math.hypot(self.goal[0] - x, self.goal[1] - y) < r:
             self.request_replan()
-        h = self.hand
-        if h.state in ("approche", "saisie") and h.track is not None and any(q is h.track for q in gone):
-            self._taken_rx = True
+        self.hand.forget(gone)
 
     # ------------------------------------------------------------------ radio (net.py)
     def _wire_net(self) -> None:
@@ -326,98 +289,13 @@ class Body:
         self._watch_zones(f, pos)
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
-        self._sense_wounded(f, pos)
         self._ghosts(f, pos)
         h = self.hand
-        h._t = f.t                                         # heure de Hand à jour : take() (ordre du cerveau) part d'ici
-        if f.carrying and h.state not in BUSY:             # blessé en main sans saisie de Hand (départ, reprise)
-            h.track, h.state, self._pre_take = None, "tenu", None
-        if h.state == "tenu":
-            self.events.append((f.t, "saisi", np.round(pos).astype(int).tolist()))
-            q = h.track                                    # pris : plus une piste au sol (Hand le garde), et Absent
-            tr = self.slam.tracker                         # « taken » là où il était, dit à tous (même sans piste :
-            if q is not None and q in tr.tracks:           # prise hors de la main)
-                tr.tracks.remove(q)
-            at = self._pre_take if self._pre_take is not None else h.load()
-            self.world.taken(f.t, at)
-            self._pre_take = None
-            drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
-            if drop is not None:                           # poser ailleurs (relais, message au mur)
-                h.drop_at(*drop)
-                self.kind = "pose"
-            else:
-                h.deliver(self.rescue if self.rescue is not None else self.home, is_rescue=self.rescue is not None)
-                if self.rescue is not None:
-                    h.target, h.stand = self._drop_point()
-                    h.center = self.rescue
-                self.kind = "rescue"
-            self._drop_wait = None
-            self._drop_fails = 0
-        if h.state == "porte" and self.rescue is not None and h.mode == "secours":
-            if h.stand is not None and float(np.linalg.norm(pos - h.stand)) < 45.0:
-                if self._drop_wait is None or float(np.linalg.norm(self._drop_wait[1] - h.stand)) > 30.0:
-                    self._drop_wait = (f.t, h.stand.copy())
-                elif f.t - self._drop_wait[0] > DROP_STALL:    # bloqué à la place de dépose sans voir le centre (mur entre)
-                    self._bad_drops.append((h.stand.copy(), f.t + 400))
-                    self.events.append((f.t, "face dépose bloquée", np.round(h.stand).astype(int).tolist()))
-                    self._drop_wait = None
-                    h.target, h.stand = self._drop_point()
-                    h.center = self.rescue
-                    self.request_replan()
-            else:
-                self._drop_wait = None
-            if not h._has_rescue or f.t % 10 == 0:
-                h._has_rescue = True
-                h.target, h.stand = self._drop_point()     # la face du centre vue, la moins chère (pas son dos)
-                h.center = self.rescue
-        else:
-            self._drop_wait = None
-        if h.state in ("approche", "saisie") and not f.carrying:     # approche tout droit : abandonnée si la voie
-            w = h.track.at(f.t)                                         # se ferme, si je n'avance plus, s'il est pris
-            self._pre_take = np.array(w, float)
-            tr = self.slam.tracker
-            lost_tr = h.track.lost and f.t - h.track.t > 15
-            taken = (h.track not in tr.tracks or self._taken_rx or lost_tr
-                     or any(np.linalg.norm(c - w) < TAKEN_R for c in tr.carried_now))
-            self._taken_rx = False
-            self._cut = self._cut + 1 if h.state == "approche" and not self.line_clear(w, f.t) else 0
-            d = float(np.linalg.norm(w - pos))
-            if self._prog is None or self._prog[2] != h.t0 or d < self._prog[0] - PROG_D:
-                self._prog = (d, f.t, h.t0)                # nouvelle approche, ou progrès
-            stalled = f.t - self._prog[1] > PROG_T and not (h.state == "saisie" and d < GRASP_NEAR)   # au contact :
-                                                                                             # la pince se ferme
-            if taken or self._cut >= CUT_N or stalled:     # pris, voie fermée, ou je n'avance plus (drone en travers) :
-                why = "perdu de vue" if lost_tr else "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
-                self.events.append((f.t, "approche coupée", why))
-                self._hand_event(f.t, "cut")
-                h.track, h.state, self._cut, self._prog = None, "idle", 0, None
-                self._no_take = f.t + NO_TAKE              # on revient à la route, pas de reprise tout de suite
-                self.nav.clear_goal()
-            elif f.t - h.t0 > APPROACH_T:                  # trop long : échec (blessé mis de côté un temps)
-                self.events.append((f.t, "échec", "approche trop longue"))
-                self._hand_event(f.t, "failed")
-                self.blacklist.append((h.track.pos.copy(), f.t + 300))
-                h.track, h.state, self._cut = None, "idle", 0
-                self.nav.clear_goal()
-        if h.state in BUSY:
-            out = h.step(f)
-            for kind, data in h.events:
-                if kind == "drop_blocked":
-                    self._drop_blocked(f.t, *data)
-            h.events.clear()
-            if h.state in ("fini", "echec"):              # main libre : le cerveau rend sa tâche tout de suite
-                self._hand_event(f.t, "failed" if h.state == "echec" else "saved" if h.mode == "secours" else "posed")
-            if h.state == "fini" and h.track is not None and h.mode == "pose":   # posé exprès : piste remise au
-                self.events.append((f.t, "posé", np.round(h.track.pos).astype(int).tolist()))   # sol par Hand (tag)
-            if h.state == "fini" and h.mode == "secours":  # livré : rien à publier (l'Absent de la saisie suffit)
-                self.events.append((f.t, "dépose", np.round(pos).astype(int).tolist()))
-            elif h.state == "echec":
-                self.events.append((f.t, "échec", h.log[-2:]))
-                if h.track is not None:
-                    self.blacklist.append((h.track.pos.copy(), f.t + 300))
+        if h.state in BUSY or f.carrying:                  # la main pilote (handling.Hand), le cerveau est prévenu
+            out = self._hand_step(f, pos)
             if h.state in BUSY:
                 return out
-            self.nav.clear_goal()
+            self.nav.clear_goal()                          # main libre : la route et le cerveau reprennent ce pas
         self._stuck(f.t, pos)
         nb = self.zones.nocom_bounce
         if nb is not None and not f.carrying and h.state not in BUSY:    # 1er drone en NoComZone : ressort prévenir
@@ -441,7 +319,7 @@ class Body:
                 self.nav.clear_goal()
             self.nav.replan(f.t, f.carrying)
             if self.brain is not None and self.brain.decide(self, f, pos):
-                return h.step(f)
+                return self._hand_step(f, pos)
             self._leave_nocom(f, pos)
         if self.kind != "home":
             self.parked = self._park_stuck = False
@@ -508,151 +386,78 @@ class Body:
     def frontiers(self):
         """Frontières à explorer (frontiers.py) : couche couverture sémantique de la carte (slam.cov_cls >= COV_SEM),
         ombres des blessés présents au sol (libre / perdu / posé) et du centre de secours comptées comme vues."""
-        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks, self.hand._t)]
+        sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks, self.t)]
         if self.rescue is not None:
             sh.append(self.rescue)
         return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM))
 
-    def _drop_point(self):
-        """Où rendre un blessé : (point de face, place d'arrivée) dynamique.
-        Parmi les points de la surface du centre vus au lidar (Slam.rescue_pts), choisit la place libre la moins chère
-        d'où l'on voit la face sans mur entre, en pénalisant les places où un autre drone est déjà plus près que moi
-        (capteurs locaux + balises radio) : plusieurs porteurs se répartissent le long du centre au lieu de faire la queue."""
-        pts = self.slam.rescue_pts
-        if not pts:
-            return self.rescue.copy(), None
-        P = np.asarray(list(pts), float)
-        P = P[np.linalg.norm(P - self.rescue, axis=1) < DROP_NEAR]
-        if len(P) == 0:
-            return self.rescue.copy(), None
-        pl = self.nav.planner
-        me = self.nav.pos
-        t_now = self.hand._t
-        bad = [b for b, u in self._bad_drops if u > t_now]
-        if len(bad) != len(self._bad_drops):
-            self._bad_drops = [(b, u) for b, u in self._bad_drops if u > t_now]
-        crowd = [np.asarray(tr.at(t_now), float) for tr in self.slam.tracker.tracks
-                 if tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
-                 and math.hypot(tr.pos[0] - self.rescue[0], tr.pos[1] - self.rescue[1]) < DROP_NEAR + 80.0]
-        for _, (tl, p, _, _, *_) in self.zones.neigh.items():
-            if t_now - tl <= 10 and math.hypot(p[0] - self.rescue[0], p[1] - self.rescue[1]) < DROP_NEAR + 80.0:
-                if not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
-                    crowd.append(p)
-        crowd_arr = np.asarray(crowd, float) if crowd else None
-        best = None
-        k = int(STAND_R / CELL) + 1
-        buckets = {}
-        for pt in P:                                      # déduplique par case 24 px SANS décaler le vrai point lidar
-            bk = (int(round(pt[0] / 24.0)), int(round(pt[1] / 24.0)))
-            if bk not in buckets:
-                buckets[bk] = pt
-        for q in buckets.values():
-            ix, iy = pl.cell(q)
-            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]),
-                            max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
-            C = pl.center(X, Y)
-            near = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R)
-            ok = near & (pl.clear[X, Y] >= BODY + 2.0)
-            if not ok.any():
-                ok = near
-                if not ok.any():
-                    continue
-            X, Y, C = X[ok], Y[ok], C[ok]
-            D = pl._costs(X, Y)
-            if crowd_arr is not None:
-                d_me = np.linalg.norm(C - me, axis=1)
-                d_cr = np.linalg.norm(C[:, None, :] - crowd_arr[None, :, :], axis=2)
-                busy = ((d_cr < 55.0) & (d_cr < d_me[:, None] - 5.0)).sum(axis=1)
-                D = D + busy * 35.0               # +210 px en cases 6 px par drone déjà plus près de cette place
-            for j in np.argsort(D)[:12]:
-                if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
-                    break
-                if bad and any(math.hypot(C[j][0] - b[0], C[j][1] - b[1]) < 45.0
-                               or math.hypot(q[0] - b[0], q[1] - b[1]) < 30.0 for b in bad):
-                    continue
-                if self._sees(C[j], q):
-                    best = (float(D[j]), q, C[j])
-                    break
-        return (self.rescue.copy(), None) if best is None else (best[1], best[2])
+    # ------------------------------------------------------------------ la main (handling.Hand)
+    def _hand_step(self, f: Frame, pos):
+        """Un pas de la main ; ses événements passent au journal et au cerveau."""
+        out, evs = self.hand.step(f, self.rescue, self.zones.neigh)
+        for kind, data in evs:
+            self._on_hand(f.t, pos, kind, data)
+        return out
 
-    def _drop_blocked(self, t, face, stand) -> None:
-        """Dépose qui n'avance plus contre une face du centre (Hand, DEPOSE_STALL) : la face et sa place mises de côté
-        DROP_BAN pas, les points de surface autour effacés (souvent faux : vus sur un drone ou un blessé devant le
-        centre ; ils reviennent s'ils sont vrais), nouvelle face. Après 3 échecs de suite sans autre face, les
-        bannissements sont levés (on réessaie tout, plutôt que rester bloqué)."""
-        self._drop_fails += 1
-        self.events.append((t, "face dépose bloquée", np.round(face).astype(int).tolist()))
-        self._bad_drops.append((np.asarray(face, float).copy(), t + DROP_BAN))
-        if stand is not None:
-            self._bad_drops.append((np.asarray(stand, float).copy(), t + DROP_BAN))
-        pts = self.slam.rescue_pts
-        gone = [q for q in pts if math.hypot(q[0] - face[0], q[1] - face[1]) < DROP_PURGE]
-        if len(gone) < len(pts):                            # jamais tout : il faut une surface pour viser
-            pts.difference_update(gone)
-        if self.rescue is None:
-            return
-        tgt, st = self._drop_point()
-        if st is None and self._drop_fails >= 3:            # plus aucune face : on réessaie tout
-            self._bad_drops = []
-            tgt, st = self._drop_point()
+    def _on_hand(self, t, pos, kind, data) -> None:
+        """Événement de la main (handling.py, en tête) : journal, mémoire partagée, puis le cerveau. À la saisie (et
+        quand une pose au mur ne trouve pas de poste), le cerveau choisit livrer ou poser ; sans ordre : livrer."""
         h = self.hand
-        h.target, h.stand, h.center = tgt, st, self.rescue
-        self.request_replan()
+        if kind == "grasped":                              # pris : Absent « taken » là où il était, dit à tous
+            self.events.append((t, "saisi", np.round(pos).astype(int).tolist()))
+            self.world.taken(t, data)
+        elif kind == "cut":
+            self.events.append((t, "approche coupée", data))
+        elif kind == "failed":
+            where, log = data
+            self.events.append((t, "échec", log))
+            if where is not None:
+                self.blacklist.append((where, t + FAIL_BAN))
+        elif kind == "saved":
+            self.events.append((t, "dépose", np.round(pos).astype(int).tolist()))
+        elif kind == "posed" and data is not None:         # posé exprès : piste remise au sol par Hand (tag)
+            self.events.append((t, "posé", np.round(data).astype(int).tolist()))
+        elif kind == "drop_blocked":
+            self.events.append((t, "face dépose bloquée",
+                                None if data is None else np.round(data).astype(int).tolist()))
+        self._hand_event(t, kind, data)
+        if kind in ("grasped", "no_post") and h.state == "tenu":
+            self.deliver()
 
     def _hand_event(self, t, kind, data=None) -> None:
         h = getattr(self.brain, "on_hand_event", None)
         if h is not None:
             h(self, t, kind, data)
 
+    # ordres du cerveau sur la main
+    def take(self, track) -> None:
+        """Aller saisir ce blessé (piste de tracks.py), tout droit : la main surveille l'approche (handling.py)."""
+        self.hand.take(track, self.t, toward=self.rescue if self.rescue is not None else self.home)
+        self.kind = "wounded"
+
+    def deliver(self) -> None:
+        """Blessé en main : le livrer au centre de secours (la maison tant que le centre n'est pas vu)."""
+        h = self.hand
+        h.rescue = self.rescue
+        h.deliver(self.rescue if self.rescue is not None else self.home, is_rescue=self.rescue is not None)
+        self.kind = "rescue"
+
+    def drop_at(self, point, mur: bool = False) -> None:
+        """Blessé en main : le poser en `point` (relais ; mur=True : collé au poste de mur le plus proche)."""
+        self.hand.drop_at(point, mur)
+        self.kind = "pose"
+
     def request_replan_at(self, t_at: int) -> None:
         """Redécider au plus tard au pas `t_at`."""
-        self.nav._last_plan = min(self.nav._last_plan, t_at - PLAN_PERIOD)
+        self.nav.request_replan_at(t_at)
 
     def request_replan(self, delay: int = 0) -> None:
         """Le cerveau / la route redécident dans `delay` pas (au lieu d'écrire nav._last_plan partout)."""
-        t = self.hand._t
-        self.nav._last_plan = min(self.nav._last_plan, t - PLAN_PERIOD + delay) if delay else -10 ** 9
-
-    def _sees(self, a, q) -> bool:
-        """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête 5 px avant)."""
-        pl = self.nav.planner
-        d = q - a
-        L = float(np.linalg.norm(d))
-        if L < 10.0:
-            return True
-        u = d / L
-        for s_ in np.arange(0.0, max(L - 5.0, 0.0), 3.0):
-            ix, iy = pl.cell(a + u * s_)
-            if 0 <= ix < pl._mocc.shape[0] and 0 <= iy < pl._mocc.shape[1] and pl._mocc[ix, iy]:
-                return False
-        return True
+        self.nav.request_replan(self.t, delay)
 
     def take_ok(self, target, t) -> bool:
-        """Approche tout droit permise : pas juste après un abandon, et voie libre."""
-        return t >= self._no_take and self.line_clear(target, t)
-
-    def line_clear(self, target, t) -> bool:
-        """Rien entre moi et `target` : ni mur connu (grille de route) ni drone suivi (lidar + sémantique) sur le
-        segment. Sert à ne lancer l'approche finale d'un blessé (Hand, tout droit) que la voie libre."""
-        pos, q = self.nav.pos, np.asarray(target, float)
-        d = q - pos
-        L = float(np.linalg.norm(d))
-        if L < 1e-6:
-            return True
-        u = d / L
-        pl = self.nav.planner
-        for s_ in np.arange(0.0, max(L - 15.0, 0.0), 3.0):              # le blessé lui-même n'est pas un mur
-            ix, iy = pl.cell(pos + u * s_)
-            if 0 <= ix < pl.occ.shape[0] and 0 <= iy < pl.occ.shape[1] and pl._mocc[ix, iy]:
-                return False
-        for tr in self.slam.tracker.tracks:
-            if tr.kind != DRONE or tr.lost or t - tr.t > 3:
-                continue
-            e = np.asarray(tr.at(t), float) - pos
-            a = float(e @ u)
-            if 0.0 < a < L and abs(float(e[0] * u[1] - e[1] * u[0])) < LINE_DRONE:
-                return False
-        return True
+        """Approche tout droit permise : pas juste après un abandon, et voie libre (handling.Hand.take_ok)."""
+        return self.hand.take_ok(target, t)
 
     def banned(self, q, t) -> bool:
         return any(u > t and np.linalg.norm(q - b) < 40.0 for b, u in self.blacklist)
@@ -735,7 +540,7 @@ class Body:
         pos = self.nav.pos
         if pos is None:
             return self.set_mission("home", self.home, 120.0)
-        t_now = self.hand._t
+        t_now = self.t
         inside = self._in_return
         if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
             self._park_prog, self._park_stuck = None, False

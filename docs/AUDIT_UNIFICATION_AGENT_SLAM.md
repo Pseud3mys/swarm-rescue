@@ -3,7 +3,7 @@
 > **Date** : 2026-12-14  
 > **Périmètre** : `src/swarm_rescue/solutions/agent_slam/` (~10 200 lignes, 40 fichiers) + historique Git des 20 derniers commits.  
 > **Statut** : Spécification de référence consolidée (recoupement complet des 6 sous-thèmes). Décrit pour chaque aspect **ce qui est voulu**, **ce qui est bugué/incohérent aujourd'hui**, **la mécanique cible unifiée**, et un **plan d'exécution incrémental testé unitairement (§ 10)**.
-> **Avancement (vérifié le 2026-12-16 sur `main` @ `a9b7a90`)** : les 7 étapes sont fusionnées dans `main`, l'étape 7 en partie. Ce qui reste, point par point : **§ 11**.
+> **Avancement (vérifié le 2026-12-16 sur `main` @ `a9b7a90`)** : les 7 étapes sont faites et dans `main` (l'étape 7 finie le même jour). Ce qui reste (nettoyage), point par point : **§ 11**.
 
 ---
 
@@ -425,14 +425,38 @@ flowchart TB
   * Dédoublonnage `< 20 px` : une piste `lost` plus ancienne ne supprime jamais une piste active fraîche.
 
 ### Étape 7 — Frontière `Hand` / `Body` / `EnchereBrain` + `EndOfGameBudget` unique
-* **État (2026-12-16, branche `claude/project-thread-c8q0i6`, fusionnée dans `main` par `fbd9bd6` ; revérifié sur `a9b7a90`)** : fait en partie, adapté. Fait : `brains/common.py`
+* **État (2026-12-16, fini)** : première partie sur `c8q0i6` (fusionnée par `fbd9bd6`) : `brains/common.py`
   (`BrainBase` avec `suspend` / `on_hand_event`, `EndOfGameBudget` ticks + temps réel désactivable `SLAM_WALLTIME=1`,
-  `StartSpread`) ; `EnchereBrain` n'hérite plus d'`EssaimBrain` ; LOCK rendu au même pas sur `cut` / `failed` / fin de
-  main ; témoin via `brain.suspend` ; `Body.request_replan[_at]` (plus d'écriture de `nav._last_plan` dans `body.py`
-  et `enchere.py`) ; `_home_spots` borné ; parking non bloquant et toujours dans la zone (BUGS_OUVERTS F) ; dépose qui
-  change de face (BUGS_OUVERTS G) ; `Frame.in_return`, `Frame.wall_s`. Pas fait (à part pour ne pas croiser l'étape 6
-  qui réécrit les blocs « tenu » / fin de main de `body.py`) : rapatrier `line_clear` / `take_ok` / `PROG_T` / `CUT_N`
-  dans `Hand`, `Hand.step -> (cmd, events)` complet, `_is_saved_at_release`, `_on_target`, `DriveIn.load`.
+  `StartSpread`) ; LOCK rendu au même pas sur `cut` / `failed` / fin de main ; témoin via `brain.suspend` ;
+  `request_replan[_at]` (maintenant sur `Navigator`, plus d'écriture de `nav._last_plan` hors de `base.py`) ;
+  `_home_spots` borné ; parking non bloquant et toujours dans la zone (BUGS_OUVERTS F) ; dépose qui change de face
+  (BUGS_OUVERTS G) ; `Frame.in_return`, `Frame.wall_s`. Fin de l'étape (branche `claude/project-thread-zq93r2`) :
+  - **`Hand` seul maître** (`handling.py`) : surveillance de l'approche (`line_clear`, `take_ok`, `CUT_N`, `PROG_T/D`,
+    `NO_TAKE`, pris par un autre via `Hand.forget`), un seul délai par phase (`APPROACH_MAX = 200`, `TAKE_MAX = 160`),
+    face et place de dépose (`_drop_point`, `_watch_drop`), **une seule règle de dépose bloquée** (`_ban_face` : place
+    atteinte sans voir le centre, ou face poussée sans avancer ; mise de côté `DROP_BAN`, comptée, points de surface
+    effacés seulement si l'on a poussé contre). `Body` ne lit ni n'écrit plus l'intérieur de `Hand`.
+  - **`Hand.step(f, rescue, neigh) -> (cmd, events)`** : `grasped`, `no_post`, `cut`, `failed`, `saved`, `posed`,
+    `drop_blocked`. `Body._on_hand` tient le journal et la mémoire partagée (Absent « taken » à la saisie), puis passe
+    l'événement au cerveau.
+  - **Livrer ou poser : choisi par le cerveau.** À `grasped` (et `no_post`), le cerveau donne l'ordre `body.deliver()`
+    ou `body.drop_at(point, mur)` ; sans ordre, l'agent livre. `Body.plan_drop` est supprimé (les bancs `wall_bench` /
+    `video --mur` passent par le cerveau). Une pose au mur sans poste ne republie plus un Absent « taken ».
+  - **`brains/auction.py` (`AuctionBase`)** : toute mission est une tâche mise aux enchères. À vide :
+    `generate_tasks` / `execute_task` ; blessé en main : `carry_tasks` (« d » livrer, « p » poser en relais) /
+    `execute_carry`. Le socle porte l'enchère (offres, bail, rabais HOLD, ACT_WAIT, LOCK, canal radio). `EnchereBrain`
+    n'y ajoute que ses tâches et ses offres ; il livre toujours (comportement inchangé). `SoloBrain` hérite de
+    `BrainBase`. `essai.py` et `essaim.py` supprimés (accord d'Alexandre).
+  - **`_saved_at_release`** : livré = à portée de la cible (comme avant) ou d'un point de surface du centre, ET aucun
+    blessé libre *nouveau* vu à moins de 45 px de la charge. Écart voulu au plan (« et » sur les deux distances) :
+    dans le doute on dit livré, car un faux « raté » remettrait au sol une piste fantôme ; un blessé déjà suivi là
+    (muré dans le centre, F02) ne compte pas.
+  - **`_on_target`** : ne masque plus que les rayons de mon blessé (les autres restent des obstacles).
+  - **`DriveIn.load`** : `pilots.Load` posé à la saisie, passé au pilote porteur. Même cap qu'avant (`pivot_off` = le
+    côté mesuré à la saisie) tant que `Porteur.AIM_PIVOT` est faux.
+  - `Body.t` (pas courant, posé en tête de `sense`) remplace `hand._t` ; `Body.take(piste)` pour les cerveaux.
+  - Tests : `test_hand_brain.py` (+6 : portage par défaut, relais choisi par un cerveau, lâché devant le centre → raté,
+    `_on_target`, une règle de dépose bloquée, approche coupée). Validation M02 : `docs/BUGS_OUVERTS.md`, § 2 bis.
 * **Dépendances** : modèle blessés (Étape 6) et `("home",)` / `("opening",)` (Étape 4).
 * **Fichiers touchés** : `handling.py`, `body.py`, `base.py`, `drone.py`, `brains/common.py`, `brains/auction.py`, `brains/enchere.py`.
 * **Modifications** :
@@ -465,12 +489,15 @@ pas 2300). Les parties sont reproductibles.
 | 4 Socle comm | Fait, quelques écarts à la table § 3.2 | Mineurs, ci-dessous |
 | 5 Zones | Fait, adapté | Constantes (34 → ~15), `near_gate` mort, orange possible en zone connue non couverte (soupçon) |
 | 6 Blessés Present / Absent | Fait | Rien dans le plan ; fantôme tant qu'un porteur est seul (limite radio) |
-| 7 Hand / Body / Brain | **En partie** | Point 1 (`Hand` propriétaire unique) presque entier, `brains/auction.py` |
+| 7 Hand / Body / Brain | **Fait** (voir l'état de l'étape 7) | Rien dans le plan |
 
-Le plan n'est donc **pas fini** : il reste le gros du point 1 de l'étape 7, puis du nettoyage. Ce qu'il faut faire,
+*Mise à jour (2026-12-16, fin de journée) : l'étape 7 est finie (point 1 ci-dessous fait, `essai` / `essaim` retirés). Le
+plan est donc fini ; reste le nettoyage des points 2 à 5.*
+
+Le plan n'était donc **pas fini** : il restait le gros du point 1 de l'étape 7, puis du nettoyage. Ce qu'il faut faire,
 dans l'ordre conseillé :
 
-1. **Étape 7, `Hand` propriétaire unique** (le seul vrai morceau du plan qui manque).
+1. ~~**Étape 7, `Hand` propriétaire unique**~~ : **fait** (le choix `auction.py` : créé, à la demande d'Alexandre).
    - Déplacer de `body.py` vers `handling.py` : `line_clear`, `take_ok`, `CUT_N`, `PROG_T/PROG_D`, `NO_TAKE`,
      `APPROACH_T` (qui doit remplacer `APPROACH_MAX = 900` de `handling.py` : un seul délai par phase),
      `_drop_point`, `_drop_wait`, `DROP_STALL`, `_bad_drops`, `_drop_blocked`. Aujourd'hui `Body.act()`

@@ -129,7 +129,7 @@ Fichiers (un rôle par fichier) :
 | `motion.py`, `curve.py`, `control.py` | trois contrôleurs et le filtre de sécurité |
 | `base.py` | réunit SLAM, route et conduite |
 | `explore.py`, `brain.py` | mission d'essai (explorer, revoir) ; `brain.py` = base + cerveau solo (compatibilité) |
-| `body.py`, `brains/` | base de l'agent et cerveaux interchangeables (`PLAN_CERVEAU.md`) |
+| `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
 | `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |

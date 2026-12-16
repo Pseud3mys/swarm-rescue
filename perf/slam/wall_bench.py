@@ -64,7 +64,8 @@ def main():
         def control(self):
             if self._brain is None:
                 self._brain = Brain(self.size_area, t_limit=a.steps)
-                self._brain.plan_drop = lambda track, pos: (pos.copy(), True)
+                self._brain.brain.on_hand_event = lambda body, t, kind, data=None: (   # saisi : poser au mur
+                    body.drop_at(body.nav.pos.copy(), mur=True) if kind == "grasped" else None)
                 self._brain.read_walls = True
             b = self._brain
             before = b.hand.state

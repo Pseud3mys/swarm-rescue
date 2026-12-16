@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from .common import BrainBase
 
-class SoloBrain:
+
+class SoloBrain(BrainBase):
     name = "solo"
 
     def decide(self, body, f, pos) -> bool:
@@ -25,8 +27,7 @@ class SoloBrain:
                 cost, q = min(cands, key=lambda c: c[0])
                 w = q.at(t)
                 if not q.lost and cost < 150.0 and body.take_ok(w, t):
-                    body.hand.take(q, toward=body.rescue if body.rescue is not None else body.home)
-                    body.kind = "wounded"
+                    body.take(q)
                     body.events.append((t, "vise", np.round(w).astype(int).tolist()))
                     return True
                 if body.set_mission("wounded", w, radius=40.0, sight=True):

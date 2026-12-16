@@ -85,3 +85,101 @@ def test_suspend_releases_task_for_others():
     br.suspend(body, 6, "temoin")
     assert br.task is None and br.state == "temoin"
     assert body.pub[-1][2][0] is None
+
+
+# ---------------------------------------------------------------------------------------------- main (Hand) et portage
+from swarm_rescue.solutions.agent_slam.brains.auction import AuctionBase  # noqa: E402
+from swarm_rescue.solutions.agent_slam.handling import DROP_BAN, NO_TAKE, Hand  # noqa: E402
+from swarm_rescue.solutions.agent_slam.tracks import WOUNDED, Track  # noqa: E402
+
+
+def _carry_body():
+    b = _body()
+    b.rescue, b.orders = np.array((300.0, 0.0)), []
+    b.hand = SimpleNamespace(no_post=False)
+    b.deliver = lambda: b.orders.append(("deliver",))
+    b.drop_at = lambda p, mur=False: b.orders.append(("drop_at", tuple(p), mur))
+    return b
+
+
+def test_grasped_default_carry_is_deliver():
+    """Le cerveau de base livre : la saisie remonte au socle d'enchères, qui choisit « livrer »."""
+    body = _carry_body()
+    EnchereBrain().on_hand_event(body, 50, "grasped", np.zeros(2))
+    assert body.orders == [("deliver",)]
+
+
+class _Relay(AuctionBase):
+    def carry_tasks(self, body, t):
+        return super().carry_tasks(body, t) + [(("p", "relais", np.array((40.0, 5.0))), -1.0, False)]
+
+
+def test_grasped_brain_can_choose_relay_drop():
+    """Un cerveau qui propose une pose en relais moins chère : l'agent pose au lieu de livrer."""
+    body = _carry_body()
+    br = _Relay()
+    br.on_hand_event(body, 50, "grasped", np.zeros(2))
+    assert body.orders == [("drop_at", (40.0, 5.0), False)] and br.carry[0] == "p"
+    body.orders.clear()
+    body.hand.no_post = True                           # pose au mur sans poste : plus de pose, on livre
+    br.on_hand_event(body, 80, "no_post")
+    assert body.orders == [("deliver",)]
+
+
+def _hand(pos=(0.0, 0.0), tracks=(), pts=()):
+    tracker = SimpleNamespace(tracks=list(tracks), on_wounded=None, carried_now=[])
+    slam = SimpleNamespace(tracker=tracker, rescue_pts=set(pts), _is_wall=lambda P: np.zeros(len(P), bool))
+    nav = SimpleNamespace(pos=np.asarray(pos, float), pose=SimpleNamespace(theta=0.0), slam=slam, load=None,
+                          replans=[])
+    nav.request_replan = lambda t, delay=0: nav.replans.append(t)
+    free = np.zeros((100, 100), bool)                  # grille de route sans mur (cases de 6 px, origine -300)
+    nav.planner = SimpleNamespace(occ=free, _mocc=free, cell=lambda p: (int((p[0] + 300) // 6), int((p[1] + 300) // 6)))
+    return Hand(nav)
+
+
+def test_release_with_wounded_seen_in_front_is_failed_not_saved():
+    """Lâché à 60 px du centre et le blessé revu au sémantique devant moi : raté, pas livré."""
+    h = _hand(pos=(0.0, 0.0), pts=[(85.0, 0.0)])
+    h.deliver((100.0, 0.0), is_rescue=True)            # sans centre vu côté Hand : la cible seule
+    h.target, h.stand, h._t = np.array((60.0, 0.0)), np.array((20.0, 0.0)), 100
+    seen = SimpleNamespace(sem=[(1.0, 22.0, 0.0, 0.0)], t=100)        # blessé libre à 22 px devant (charge à 20 px)
+    assert not h._saved_at_release(seen)
+    old = Track(WOUNDED, (22.0, 0.0), 10)                             # ...sauf s'il était déjà suivi là (muré)
+    h.nav.slam.tracker.tracks.append(old)
+    assert h._saved_at_release(seen)
+    assert h._saved_at_release(SimpleNamespace(sem=[], t=100))         # rien vu : livré
+
+
+def test_on_target_masks_only_my_wounded():
+    """Les rayons posés sur un AUTRE blessé suivi restent des obstacles pour le filtre de sécurité."""
+    h = _hand(pos=(0.0, 0.0))
+    h.track = Track(WOUNDED, (50.0, 0.0), 0)
+    angles = np.array((0.0, np.pi / 2))
+    h.nav.slam.tracker.on_wounded = np.array((True, True))
+    m = h._on_target(SimpleNamespace(t=0, angles=angles, lidar=np.array((45.0, 60.0))))
+    assert m[0] and not m[1]
+
+
+def test_drop_blocked_one_rule_for_both_cases():
+    """Place atteinte sans voir le centre, ou poussée sans avancer : même règle (mise de côté DROP_BAN pas,
+    compté) ; les points de surface ne sont effacés que si l'on a poussé contre la face."""
+    pts = [(100.0, 0.0), (100.0, 10.0), (100.0, 60.0)]
+    h = _hand(pts=pts)
+    h._t = 500
+    h._ban_face(None, np.array((70.0, 0.0)), purge=False)
+    assert h._drop_fails == 1 and len(h.nav.slam.rescue_pts) == 3
+    assert h._bad_drops[-1][1] == 500 + DROP_BAN
+    h._ban_face(np.array((100.0, 2.0)), np.array((70.0, 0.0)), purge=True)
+    assert h._drop_fails == 2 and h.nav.slam.rescue_pts == {(100.0, 60.0)}
+    assert [e[0] for e in h.events] == ["drop_blocked", "drop_blocked"]
+
+
+def test_cut_approach_is_an_event_and_blocks_retake():
+    """Approche dont la piste disparaît du suivi (prise ailleurs) : événement « cut », pas de reprise NO_TAKE pas."""
+    h = _hand(pos=(0.0, 0.0))
+    q = Track(WOUNDED, (60.0, 0.0), 0)
+    h.take(q, t=10)
+    h.nav.slam.tracker.tracks = []                     # plus suivie
+    assert h._supervise(SimpleNamespace(t=11))
+    assert h.state == "idle" and h.track is None and h.events == [("cut", "pris par un autre")]
+    assert not h.take_ok((60.0, 0.0), 11 + NO_TAKE - 1)

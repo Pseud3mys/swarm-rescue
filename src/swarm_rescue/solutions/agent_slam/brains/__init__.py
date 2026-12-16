@@ -1,15 +1,15 @@
 """Cerveaux interchangeables d'agent_slam : un par fichier, choisi par son nom (`make(nom)`).
 
 Un cerveau lit les faits de l'agent (body.py) et lui donne une mission ; il ne touche ni au SLAM ni à la conduite.
+Socle : common.py (BrainBase, fin de partie, départ) et auction.py (AuctionBase : toute mission est une tâche mise
+aux enchères). `enchere` est le cerveau de base posé sur ce socle ; `solo` sert aux bancs à un drone.
 """
 from __future__ import annotations
 
 from .enchere import EnchereBrain
-from .essai import EssaiBrain
-from .essaim import EssaimBrain
 from .solo import SoloBrain
 
-BRAINS = {b.name: b for b in (SoloBrain, EssaiBrain, EssaimBrain, EnchereBrain)}
+BRAINS = {b.name: b for b in (SoloBrain, EnchereBrain)}
 DEFAULT = "solo"
 
 
