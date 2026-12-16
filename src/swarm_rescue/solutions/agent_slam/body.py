@@ -83,24 +83,26 @@ class Body:
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.posed_at: list = []      # où on a posé des blessés exprès
-        self.sem = SemanticMap(self.p, me=me)                # carte sémantique (passages, régions), tous les SEM_EVERY pas
-        self.sem.origin = self.slam.grid.origin.copy()
+        self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
+        self.sem.zone_gates = self.zones.known               # bords de zone : ceux de zones.py (miens + reçus)
         self.sem_ms: list = []
         self._pose = None
         self._sensed = None           # pas du dernier sense()
-        self.net = Net(me, budget=self.p.comm_budget)        # com de bas niveau (net.py)
+        self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
         self.zones.missing = self.world.mute                 # drones sans nouvelle : épave possible confirmée
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
         self.zones.alive = self.world.alive_at               # preuve de vie relayée (drone annoncé là)
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
+        self._wire_net()
         self.comm_ms: list = []
         self._carrying = False
         self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
         self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
         self._park_spot = None                                        # place de parking adaptative choisie
+        self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
 
     @property
     def goal(self):
@@ -138,13 +140,6 @@ class Body:
             t0 = time.perf_counter()
             self._radio_in(f.t, received or ())
             self.comm_ms.append(1e3 * (time.perf_counter() - t0))
-            if f.t <= 15:
-                for o, (_, p, *_) in self.zones.neigh.items():
-                    if o not in self._home_starts:
-                        self._home_starts[o] = np.asarray(p, float).copy()
-                for o, dr in self.world.drones.items():
-                    if o not in self._home_starts:
-                        self._home_starts[o] = np.array((dr[1], dr[2]), float)
         return self._pose
 
     def _sense_wounded(self, f, pos) -> None:
@@ -210,6 +205,26 @@ class Body:
         self._empty = cnt
 
     # ------------------------------------------------------------------ radio (net.py)
+    def _wire_net(self) -> None:
+        """Qui reçoit quoi (net.subscribe), dans l'ordre : 0 SLAM, 1 mémoire partagée, 2 sémantique, 3 crochets de
+        l'agent ; le reste (canal du cerveau) va à on_item."""
+        net, w = self.net, self.world
+        net.subscribe(("sub",), self.slam.comm_in, priority=0)
+        net.subscribe(("pose",), self.slam.comm_in, priority=0)
+        for k in ("drone", "blesse", "vide", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
+            net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
+        ready = lambda: self.sem.origin is not None
+        for k in ("bloc", "in"):
+            net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
+        net.subscribe(("opening",), self._heard_opening, priority=2)
+        net.subscribe(("vide",), lambda it: self._heard_taken(self.net.t, (it.origin, it.key[1])), priority=3)
+        net.default_handler = self.on_item
+
+    def _heard_opening(self, it) -> None:
+        """Ouverture vue par un autre : les blocs sémantiques touchés seront redécrits (ordre (open_t, ...))."""
+        x, y, _ = it.data
+        self.sem.note_opening(int(it.t), self.slam.to_mine(it.origin, (x, y)))
+
     def _radio_in(self, t, received) -> None:
         net = self.net
         net.ingest(received, t)
@@ -222,16 +237,11 @@ class Body:
                 self.zones.heard(s, t, (T[0] + c * bx - sn * by, T[1] + sn * bx + c * by),
                                  (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
                                  carrying=b.carrying, gps_ok=b.gps)
-        for it in net.take_new():
-            k = it.key[0]
-            if k in ("sub", "pose"):
-                self.slam.comm_in(it)
-            elif k in ("bloc", "zone", "in"):
-                self.sem.comm_in(it, self.slam)
-            elif not self.world.comm_in(it, self.slam):
-                self.on_item(it)
-            elif k == "vide":
-                self._heard_taken(t, (it.origin, it.key[1]))
+        net.dispatch()                                     # données reçues -> modules abonnés (_wire_net)
+        homes = self.world.homes()                         # places de départ de tous (« home », partagé)
+        for o, p in homes.items():
+            if o != self.me:
+                self._home_starts[o] = p
         tr = self.slam.tracker.tracks
         ws = self.world.wounded(tr)
         self.slam.extra_bodies = [w.pos for w in ws                                # cachés dans ma carte rendue
@@ -243,10 +253,19 @@ class Body:
         pos = self.nav.pos
         wrecks = [w[2] for w in self.zones.wrecks if w[3]]
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
-        for st, key, data, size in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
+        n_open = len(self.slam.openings)
+        if n_open != self._n_open_seen:                    # mes ouvertures : partagées, et la sémantique prévenue
+            for t_o, mid, _ in self.slam.openings[self._n_open_seen:]:
+                self.sem.note_opening(int(t_o), mid)
+            self._n_open_seen = n_open
+        self.world.note_openings(self.slam.openings)
+        self.world.home = self.home
+        for st, key, data, *_ in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,
                                                           self.rescue, wrecks, self.zones, gps_ok=gps_ok)):
-            net.publish(st, key, data, size)
+            net.publish(st, key, data, t=t)
+        for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
+            net.publish(st, key, data, t=t_fact)
 
     def on_item(self, it) -> None:
         """Donnée reçue qui n'est pas de l'étage carte : mémoire partagée (étape 2), canal du cerveau."""

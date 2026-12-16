@@ -29,7 +29,7 @@ from scipy import ndimage
 from skimage.morphology import skeletonize
 
 from .config import Params
-from .semantic_comm import SemanticComm, ZONE_KINDS
+from .semantic_comm import SemanticComm, ZONE_KINDS, block_rank
 from .semantic_cuts import Cuts, _cut_len, _pos_key, _seg_dist, _side_label, _virtual_cut
 
 
@@ -59,13 +59,14 @@ class Region:
 
 
 class SemanticMap(SemanticComm, Cuts):
-    def __init__(self, params: Params, me: int = 0):
+    def __init__(self, params: Params, me: int = 0, origin=None):
         self.p = params
         self.me = me
         self.passages: List[Passage] = []
         self.regions: Dict[int, Region] = {}
         self.rid: Optional[np.ndarray] = None        # identifiant de région par case (-1 : mur / rien)
-        self.origin = None
+        self.origin = None if origin is None else np.asarray(origin, float).copy()   # coin de la grille (dès t = 0)
+        self.zone_gates = None                       # crochet : kind -> [(x, y, ux, uy)] (zones.known) ; None : les miens
         self.D: Optional[np.ndarray] = None          # distance au mur (px)
         self._next_rid = 0
         self._next_pid = 0
@@ -78,9 +79,13 @@ class SemanticMap(SemanticComm, Cuts):
         self._blocks: Dict[tuple, list] = {}
         self._received: set = set()
         self.t_update = -10 ** 9
-        # com (étape 4c.4) : par bloc, (cases connues, auteur) de la description gardée ; blocs décrits par moi à
-        # publier ; mes propres bords de zone et points « dans la zone » (les reçus vont dans _events / _inside)
+        # com (étape 4c.4) : par bloc, (open_t, cases connues, auteur, version) de la description gardée (ordre total
+        # block_rank, appliqué pareil à la réception et au recalcul local) ; blocs décrits par moi à publier ; mes
+        # propres bords de zone et points « dans la zone » (les reçus vont dans _inside)
         self._bmeta: Dict[tuple, tuple] = {}
+        self._open_t: Dict[tuple, int] = {}          # bloc -> pas de la dernière ouverture (mur disparu) connue
+        self._force: set = set()                     # blocs à redécrire au prochain calcul (ouverture)
+        self._ver = 0                                # compteur de mes descriptions
         self._to_pub: set = set()
         self._own_ev: Dict[str, list] = {k: [] for k in ZONE_KINDS}
         self._own_in: Dict[str, list] = {k: [] for k in ZONE_KINDS}
@@ -158,6 +163,11 @@ class SemanticMap(SemanticComm, Cuts):
                 recv[key] = db[key]
                 db[key] = False
         self._received = set()
+        for key in self._force:                               # ouverture : redécrit même si reçu (plus récent)
+            if 0 <= key[0] < nbx and 0 <= key[1] < nby:
+                db[key] = True
+                recv[key] = False
+        self._force = set()
         t0 = self._lap("changements", t0)
         self.stats["blocs_refaits"] = self.stats.get("blocs_refaits", 0) + int(db.sum())
         self.stats["blocs_recus"] = self.stats.get("blocs_recus", 0) + int(recv.sum())
@@ -175,7 +185,7 @@ class SemanticMap(SemanticComm, Cuts):
                 by0, bx0, bh, bw = st[k, 0], st[k, 1], st[k, 2], st[k, 3]
                 core = (bx0 * B, min((bx0 + bw) * B, Wc), by0 * B, min((by0 + bh) * B, Hc))
                 win = (max(core[0] - M, 0), min(core[1] + M, Wc), max(core[2] - M, 0), min(core[3] + M, Hc))
-                self._window(L, core, win, describe)
+                self._window(L, core, win, describe, cand=db)
         db = db | recv
         for (x0, x1, y0, y1), st in getattr(self, "_pending", {}).items():
             m = np.repeat(np.repeat(db, B, 0), B, 1)[x0:x1, y0:y1]
@@ -343,9 +353,11 @@ class SemanticMap(SemanticComm, Cuts):
         self.passages, self.regions, self.rid, self.origin, self.D = passages, regions, rid, origin, D
         self._lap("description", t0)
 
-    def _window(self, L, core, win, describe=True):
+    def _window(self, L, core, win, describe=True, cand=None):
         """Refait squelette, points critiques et bouts de mur dans la fenêtre `win` (cases f) ; garde le résultat
-        dans `core` (la marge sert seulement à voir assez loin autour)."""
+        dans `core` (la marge sert seulement à voir assez loin autour). Description des blocs : seuls sont redécrits
+        les blocs candidats (`cand` : changés, non dilatés ; ou décrits par moi / pas encore décrits) dont ma nouvelle
+        description bat la gardée dans l'ordre block_rank (une description reçue plus renseignée reste)."""
         p, f, r = self.p, self.p.sem_pool, self.p.res * self.p.sem_pool
         x0, x1, y0, y1 = win
         L3 = L[x0 * f:x1 * f, y0 * f:y1 * f]
@@ -377,12 +389,25 @@ class SemanticMap(SemanticComm, Cuts):
             return cx0 <= m[0] < cx1 and cy0 <= m[1] < cy1
 
         B = p.sem_block_cells
+        mine = set()                                            # blocs que je redécris
         for bx in range(cx0 // B, -(-cx1 // B)):
             for by in range(cy0 // B, -(-cy1 // B)):
-                self._blocks[(bx, by)] = []                     # décrit, même vide (« rien ici » se transmet aussi)
+                key = (bx, by)
+                cur = self._bmeta.get(key)
+                if cand is not None and cur is not None and cur[2] != self.me and not (
+                        0 <= bx < cand.shape[0] and 0 <= by < cand.shape[1] and cand[bx, by]):
+                    continue                                    # reçu, voisin seulement (dilatation) : gardé
                 n = int((~self._unknown[bx * B:(bx + 1) * B, by * B:(by + 1) * B]).sum())
-                self._bmeta[(bx, by)] = (n, self.me)             # cases connues sur lesquelles repose la description
-                self._to_pub.add((bx, by))
+                if cur is not None and cur[2] == self.me:
+                    n = max(n, cur[1])                          # ce que j'ai vu ne s'oublie pas (ordre stable)
+                meta = (self._open_t.get(key, 0), n, self.me, self._ver + 1)
+                if cur is not None and block_rank(meta) < block_rank(cur):
+                    continue                                    # la gardée est plus récente ou plus renseignée
+                self._ver += 1
+                self._blocks[key] = []                          # décrit, même vide (« rien ici » se transmet aussi)
+                self._bmeta[key] = meta                         # cases connues sur lesquelles repose la description
+                self._to_pub.add(key)
+                mine.add(key)
         keep = []
         for (ix, iy, dd, kind, o1, o2) in crit:
             o1, o2 = tuple(np.asarray(o1) + off), tuple(np.asarray(o2) + off)
@@ -393,7 +418,29 @@ class SemanticMap(SemanticComm, Cuts):
                 keep.append(dict(kind="bout", o1=o1, o2=o2))
         for cd in keep:
             m = ((np.asarray(cd["o1"], float) + np.asarray(cd["o2"], float)) / 2 + 0.5) / f - 0.5
-            self._blocks.setdefault((int(m[0]) // B, int(m[1]) // B), []).append(cd)
+            key = (int(m[0]) // B, int(m[1]) // B)
+            if key in mine:
+                self._blocks[key].append(cd)
+
+    def note_opening(self, t: int, pos, r: float = 60.0) -> None:
+        """Un mur a disparu au pas t vers `pos` (monde) : les blocs à moins de r px prennent open_t = t et seront
+        redécrits (une description d'avant l'ouverture perd contre toute description d'après, block_rank)."""
+        if self.origin is None:
+            return
+        B = self.p.sem_block_cells
+        side = self.res * B
+        q = (np.asarray(pos, float)[:2] - self.origin) / side
+        for bx in range(int(math.floor(q[0] - r / side)), int(math.floor(q[0] + r / side)) + 1):
+            for by in range(int(math.floor(q[1] - r / side)), int(math.floor(q[1] + r / side)) + 1):
+                if bx < 0 or by < 0:
+                    continue
+                dx = max(bx - q[0], 0.0, q[0] - (bx + 1)) * side
+                dy = max(by - q[1], 0.0, q[1] - (by + 1)) * side
+                if math.hypot(dx, dy) > r:
+                    continue
+                if int(t) > self._open_t.get((bx, by), -1):
+                    self._open_t[(bx, by)] = int(t)
+                    self._force.add((bx, by))
 
     # ------------------------------------------------------------------ identifiants
     def _inherit_regions(self, lab, real, origin):

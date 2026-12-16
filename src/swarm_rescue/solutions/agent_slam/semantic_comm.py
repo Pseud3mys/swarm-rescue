@@ -1,5 +1,17 @@
 """Carte sémantique : bords de zone vus par le drone, et com de l'étage carte (mixin de SemanticMap, semantic.py ;
-étape 4c.4)."""
+étape 4c.4).
+
+Blocs (flux « petit », clé ("bloc", bx, by), données (open_t, n, ver, passages)) : CRDT à ordre total strict
+block_rank = (open_t, n, -origine, ver), appliqué pareil à la réception (comm_in) et au recalcul local
+(SemanticMap._window) : la description gardée est la max ; deux drones qui ont reçu les mêmes descriptions gardent
+la même, quel que soit l'ordre d'arrivée.
+  - open_t : pas de la dernière ouverture (mur disparu) connue dans le bloc : une description d'après l'ouverture bat
+    toute description d'avant, même plus renseignée ;
+  - n : cases connues sur lesquelles repose la description (« le plus renseigné gagne ») ;
+  - origine : à égalité, le plus petit identifiant ; ver : à égalité, la plus récente du même auteur.
+
+Bords de zone : lus dans zones.py (crochet zone_gates = Zones.known : les miens et ceux reçus par world.py) ; plus de
+canal « zone » à part (doublon de world « porte »)."""
 from __future__ import annotations
 
 import math
@@ -7,6 +19,12 @@ import math
 import numpy as np
 
 ZONE_KINDS = ("radio", "gps")
+
+
+def block_rank(meta) -> tuple:
+    """Ordre total des descriptions de bloc : meta = (open_t, n, origine, ver) -> clé croissante."""
+    open_t, n, origin, ver = meta
+    return (open_t, n, -origin, ver)
 
 
 class SemanticComm:
@@ -31,35 +49,30 @@ class SemanticComm:
 
     # ------------------------------------------------------------------ com de l'étage carte (étape 4c.4)
     def comm_out(self, t: int) -> list:
-        """Ce que la sémantique publie [(flux, clé, données, octets)], tout dans le flux « petit » :
-          - chaque bloc que j'ai décrit depuis la dernière fois, avec ses cases connues, sauf si j'en garde une
-            description reçue plus renseignée (« le plus renseigné gagne », README § 10.5) ;
-          - mes bords de zone (un par passage du signal), une fois ;
+        """Ce que la sémantique publie [(flux, clé, données)], tout dans le flux « petit » :
+          - chaque bloc que j'ai décrit depuis la dernière fois (open_t, cases connues, version), sauf si j'en garde
+            une description reçue qui la bat (block_rank) ;
           - mes points « dans la zone / hors zone », par lots."""
         out = []
         for key in sorted(self._to_pub):
-            n, src = self._bmeta.get(key, (0, self.me))
-            if src != self.me:
+            meta = self._bmeta.get(key)
+            if meta is None or meta[2] != self.me:
                 continue
             items = tuple((it["kind"], tuple(it["o1"]), tuple(it["o2"]), it["id"])
                           for it in self.export_block(key, self.origin if self.origin is not None else (0.0, 0.0)))
-            out.append(("petit", ("bloc",) + tuple(key), (n, items), 8 + 30 * len(items)))
+            out.append(("petit", ("bloc",) + tuple(key), (meta[0], meta[1], meta[3], items)))
         self._to_pub.clear()
         for kind in ZONE_KINDS:
-            ev, k0 = self._own_ev[kind], self._pub_n.get(("zone", kind), 0)
-            for j in range(k0, len(ev)):
-                out.append(("petit", ("zone", kind, j), (tuple(ev[j][0]), tuple(ev[j][1])), 24))
-            self._pub_n[("zone", kind)] = len(ev)
             ins, k0 = self._own_in[kind], self._pub_n.get(("in", kind), 0)
             if len(ins) - k0 >= self.p.sem_comm_in_batch or (len(ins) > k0 and t % 100 == 0):
                 pts = tuple((float(q[0]), float(q[1]), bool(b)) for q, b in ins[k0:])
-                out.append(("petit", ("in", kind, k0), pts, 9 * len(pts)))
+                out.append(("petit", ("in", kind, k0), pts))
                 self._pub_n[("in", kind)] = len(ins)
         return out
 
     def comm_in(self, it, fr=None) -> None:
-        """Donnée reçue (net.Item) : bloc, bord de zone ou points de zone d'un autre drone. fr : la conversion commune
-        des positions reçues (Slam.to_mine) ; absente : aucune."""
+        """Donnée reçue (net.Item) : bloc ou points de zone d'un autre drone. fr : la conversion commune des positions
+        reçues (Slam.to_mine) ; absente : aucune."""
         kind = it.key[0]
 
         def move(pos):
@@ -67,21 +80,20 @@ class SemanticComm:
 
         if kind == "bloc":
             key = tuple(it.key[1:])
-            n, items = it.data
+            open_t, n, ver, items = it.data
+            if open_t > self._open_t.get(key, -1):
+                self._open_t[key] = int(open_t)              # ouverture apprise : mes prochaines descriptions la portent
+            meta = (int(open_t), int(n), int(it.origin), int(ver))
             cur = self._bmeta.get(key)
-            if cur is not None and (n < cur[0] or n == cur[0] and it.origin >= cur[1]):
-                return                                       # la mienne (ou une reçue) est au moins aussi renseignée
+            if cur is not None and block_rank(meta) <= block_rank(cur):
+                return                                       # la gardée (mienne ou reçue) la bat
             if self.origin is None:
                 return
             self.import_block(key, [dict(kind=k, o1=move(o1), o2=move(o2), id=pid) for k, o1, o2, pid in items],
                               self.origin)
-            self._bmeta[key] = (n, it.origin)
+            self._bmeta[key] = meta
             self._to_pub.discard(key)
-        elif kind == "zone":
-            mid, d = it.data
-            m2 = move(mid)
-            d2 = move((mid[0] + d[0], mid[1] + d[1])) - m2
-            self._events[it.key[1]].append((m2, d2 / max(np.linalg.norm(d2), 1e-6)))
+            self._force.discard(key)
         elif kind == "in":
             self._inside[it.key[1]].extend((move((x, y)), b) for x, y, b in it.data)
 
@@ -123,8 +135,14 @@ class SemanticComm:
 
     # ------------------------------------------------------------------ zones
     def _zone_clusters(self, kind):
+        """Bords de zone (milieu, direction vers l'intérieur), regroupés à moins de sem_zone_merge px. Source : le
+        crochet zone_gates (zones.py : mes passages et ceux reçus) ; sans crochet (bancs) : mes propres événements."""
+        if self.zone_gates is not None:
+            src = [(np.array(g[:2], float), np.array(g[2:4], float)) for g in self.zone_gates(kind)]
+        else:
+            src = self._events[kind]
         out = []
-        for mid, din in self._events[kind]:
+        for mid, din in src:
             for c in out:
                 if np.hypot(*(c[0] / c[2] - mid)) < self.p.sem_zone_merge:
                     c[0] += mid

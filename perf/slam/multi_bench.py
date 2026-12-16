@@ -10,7 +10,7 @@ construit au pas k par un drone est lu au pas k+1 (--delay) par ceux qui ont ré
 Mesures, par drone, en fin de partie :
   - carte de ce drone seul (ses sous-cartes) contre carte avec celles reçues : murs justes / faux, écart au vrai mur,
     cases murs, cases connues ;
-  - octets par paquet (moyen, max), délai entre la publication d'une sous-carte et sa réception ;
+  - données par paquet (moyen, max), délai entre la publication d'une sous-carte et sa réception ;
   - ms par pas : com (paquet, réception, pose des données reçues) et carte globale (tous les --period pas).
 """
 from __future__ import annotations
@@ -100,7 +100,6 @@ def main():
     ap.add_argument("--ids", type=int, nargs="*")
     ap.add_argument("--steps", type=int, default=0)
     ap.add_argument("--period", type=int, default=40)
-    ap.add_argument("--budget", type=int, default=0)
     ap.add_argument("--watch", type=int, help="drone suivi (banc prison) : ce qu'il sait de la carte des autres, au fil du temps")
     ap.add_argument("--delay", type=int, default=1, help="pas entre fabrication et lecture (1 : define_message_for_all)")
     ap.add_argument("--xreg", type=int, default=0, help="1 : avec recalage croisé (4c.3, coupé par défaut), sous-cartes non recalées à demi-poids")
@@ -125,7 +124,7 @@ def main():
     SM = {D["id"]: SemanticMap(p, me=D["id"]) for D in Ds} if a.sem else {}
     zprev = {i: None for i in ids}
     tsem = {i: [] for i in ids}
-    C = {D["id"]: Comm(D["id"], budget=a.budget or p.comm_budget) for D in Ds}
+    C = {D["id"]: Comm(D["id"]) for D in Ds}
     gens = {D["id"]: frames(D) for D in Ds}
     n = {D["id"]: len(D["t"]) for D in Ds}
     heard = {D["id"]: D["heard"] for D in Ds}
@@ -158,8 +157,8 @@ def main():
                 zprev[i] = (gps, com, pos)
             tc = time.perf_counter()
             pubs = S[i].comm_out(k, C[i].neighbors(k)) + (SM[i].comm_out(k) if a.sem == 1 else [])
-            for st, key, data, sz in pubs:
-                C[i].publish(st, key, data, sz)
+            for st, key, data, *_ in pubs:
+                C[i].publish(st, key, data, t=k)
                 if key[0] == "sub":
                     t_pub.setdefault((i, key), k)
             pk = [P for (snd, P) in sent.get(k - a.delay, ()) if (int(heard[i][k]) >> snd) & 1]
@@ -170,9 +169,8 @@ def main():
                 else:
                     S[i].comm_in(it)
                 if i == a.watch:
-                    c = recv_kind.setdefault(it.key[0], [0, 0])
+                    c = recv_kind.setdefault(it.key[0], [0])
                     c[0] += 1
-                    c[1] += it.size
                 if it.key[0] == "sub" and (it.origin, it.key) in t_pub:
                     delays.append(k - t_pub[(it.origin, it.key)])
             S[i].cross_register(p.xreg_per_step)
@@ -229,7 +227,7 @@ def main():
         st = C[i].stats
         print(f"{i:5d} | {100 * m1['justes']:.0f} % / {100 * m1['fausses']:.1f} % / {m1['ecart']:.1f} / {m1['cases']} / "
               f"{m1['connu']} | {100 * m['justes']:.0f} % / {100 * m['fausses']:.1f} % / {m['ecart']:.1f} / {m['cases']} / "
-              f"{m['connu']} | {len(s.remote)} ({s.stats.get('xreg_ok', 0)} / {s.stats.get('xreg_try', 0)}) | {st['octets'] / max(st['paquets'], 1):.0f} / {st['max']} | "
+              f"{m['connu']} | {len(s.remote)} ({s.stats.get('xreg_ok', 0)} / {s.stats.get('xreg_try', 0)}) | {st['items_envoyes'] / max(st['paquets'], 1):.0f} / {st['max_items']} | "
               f"{tcomm[i] / n[i]:.2f} | {np.median(trend[i]) if trend[i] else 0:.0f}")
     # recalages croisés contre la vérité : déplacement du centre de la sous-carte reçue, avant (prior) / après
     def c_true(j, sid):
@@ -272,7 +270,7 @@ def main():
         for row in watch_rows:
             print(f"   pas {row[0]:5d} : " + " ; ".join(f"drone {j} {int(nk)} cases, connues {100 * fk:.0f} %, murs {100 * fw:.0f} %"
                                                     for j, nk, fk, fw in row[1:]))
-        print("   reçu : " + ", ".join(f"{k} {c[0]} ({c[1] / 1e3:.0f} ko)" for k, c in recv_kind.items()))
+        print("   reçu : " + ", ".join(f"{k} {c[0]}" for k, c in recv_kind.items()))
     if delays:
         print(f"délai publication -> réception d'une sous-carte : médiane {np.median(delays):.0f} pas, "
               f"p95 {np.percentile(delays, 95):.0f}, max {max(delays)} ({len(delays)} réceptions)")

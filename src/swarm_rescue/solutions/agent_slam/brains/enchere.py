@@ -10,7 +10,10 @@ Ici :
   - offre = mon VRAI coût (route recalculée à chaque décision, pas extrapolé) : trajet − valeur de l'inconnu derrière ;
     un blessé passe avant toute frontière (W_PRIO) ; la tâche que je tiens a un rabais HOLD (pas de changement pour un
     gain minime) ;
-  - chaque drone publie sa tâche et son offre (« cerveau », « offre ») ; une offre vaut LEASE pas ;
+  - chaque drone publie sa tâche et son offre (« cerveau », « offre ») ; une offre vaut LEASE pas (durée de vie de
+    l'Item dans net.py : périmée, elle est purgée et ne ressuscite jamais à une reconnexion) ;
+  - frontières fermées : partagées à part (world.py, (« closed », gx, gy)), rouvertes par une ouverture plus récente
+    (world.closed_points) ;
   - même règle chez tous : une tâche va à l'offre la plus basse (égalité : plus petit identifiant) ; je prends la
     meilleure tâche que personne ne me bat ; battu sur la mienne, je redécide au pas suivant ;
   - je n'agis sur une NOUVELLE tâche qu'après l'avoir annoncée et tenue ACT_WAIT pas sans être battu (les offres des
@@ -49,41 +52,53 @@ class EnchereBrain(EssaimBrain):
 
     def __init__(self):
         super().__init__()
-        self.bids: dict = {}            # origine -> (pas, sorte, clé, x, y, offre, fermés)
+        self.bids: dict = {}            # origine -> (pas, sorte, clé, x, y, offre)
         self.task = None                # (sorte, clé, position, offre sans rabais) : ma tâche
         self._pend = None               # (tâche, pas) : nouvelle tâche annoncée, pas encore suivie
         self._pubd = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
-        self._n_open = 0                # ouvertures de porte déjà traitées
         self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
     # ------------------------------------------------------------------ canal du cerveau
     def on_item(self, body, it) -> None:
         if it.key != ("cerveau", "offre"):
             return
-        t, kind, key, x, y, score, cl = it.data
+        kind, key, x, y, score = it.data
+        t = it.t
         fr = body.slam                                       # positions reçues : son repère -> le mien (Slam.to_mine)
-        cl = tuple(tuple(fr.to_mine(it.origin, q)) for q in cl)
         if kind is not None:
             x, y = fr.to_mine(it.origin, (x, y))
             key = (piece_key(body.nav.planner, (x, y)) if kind == "f"     # clé : recalculée sur MA grille
                    else (int(round(x / WNEAR)), int(round(y / WNEAR))))
-        self.bids[it.origin] = (t, kind, key, x, y, score, cl)
+        self.bids[it.origin] = (t, kind, key, x, y, score)
         mine = self._pend[0] if self._pend is not None else self.task
         if mine is None or kind is None:
             return
         if self._same(mine, (kind, key, np.array((x, y)))) and (score, it.origin) < (self._my_score, body.me):
             body.nav._last_plan = -10 ** 9                   # battu sur ma tâche : je redécide au prochain pas
 
+    @staticmethod
+    def lease_for(kind, score) -> int:
+        """Durée de vie d'une offre (pas) : « je le prends » LOCK_T, blessé WLEASE, frontière ou rien LEASE."""
+        if kind is not None and score <= LOCK / 2:
+            return LOCK_T
+        return WLEASE if kind == "w" else LEASE
+
     def _publish(self, body, t, task, score) -> None:
-        val = (None if task is None else (task[0], task[1], round(score)), len(self.closed))
+        val = None if task is None else (task[0], task[1], round(score))
         if val == self._pubd[0] and t - self._pubd[1] < REFRESH:
             return
-        cl = tuple((float(x), float(y)) for x, y in self.closed)
-        data = ((t, None, None, 0.0, 0.0, 0.0, cl) if task is None
-                else (t, task[0], task[1], float(task[2][0]), float(task[2][1]), float(score), cl))
-        body.net.publish("etat", ("cerveau", "offre"), data, 40 + 8 * len(cl))
+        data = ((None, None, 0.0, 0.0, 0.0) if task is None
+                else (task[0], task[1], float(task[2][0]), float(task[2][1]), float(score)))
+        kind = None if task is None else task[0]
+        body.net.publish("etat", ("cerveau", "offre"), data, t=t, ttl=self.lease_for(kind, score))
         self._pubd = (val, t)
+
+    def _close(self, body, t, pt) -> None:
+        """Frontière atteinte et restée frontière : fermée, chez moi et chez tous (world.add_closed)."""
+        if not any(np.linalg.norm(q - pt) < 20.0 for q in body.world.own_closed()):
+            body.world.add_closed(t, pt)
+        self.closed = body.world.own_closed()
 
     # ------------------------------------------------------------------ tâches et offres
     @staticmethod
@@ -123,10 +138,7 @@ class EnchereBrain(EssaimBrain):
             if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost)):
                 key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
                 out.append((("w", key, np.array(w.pos, float)), cost - W_PRIO, w))
-        closed = self.closed + [np.array(q) for b in self.bids.values() for q in b[6]]
-        if body.slam.openings:
-            mids = [mid for _, mid, _ in body.slam.openings]
-            closed = [q for q in closed if all(np.linalg.norm(q - mid) > 120.0 for mid in mids)]
+        closed = body.world.closed_points()                  # miennes et reçues, moins celles rouvertes depuis
         for fr in body.frontiers():
             pt = fr.point
             if body.banned(pt, t) or any(np.hypot(pt[0] - q[0], pt[1] - q[1]) < CLOSED_R for q in closed):
@@ -144,7 +156,7 @@ class EnchereBrain(EssaimBrain):
         for o, b in self.bids.items():
             if b[1] is None:
                 continue
-            ttl = LOCK_T if b[5] <= LOCK / 2 else (WLEASE if b[1] == "w" else LEASE)
+            ttl = self.lease_for(b[1], b[5])
             if t - b[0] >= ttl:
                 continue
             if self._same(task, (b[1], b[2], np.array((b[3], b[4])))) and (b[5], o) < (score, body.me):
@@ -156,10 +168,7 @@ class EnchereBrain(EssaimBrain):
         t = f.t
         nav = body.nav
         nav.calm = self._slot is None or t < self._slot + 30
-        if len(body.slam.openings) > self._n_open:
-            for _, mid, _ in body.slam.openings[self._n_open:]:
-                self.closed = [q for q in self.closed if np.linalg.norm(q - mid) > 120.0]
-            self._n_open = len(body.slam.openings)
+        self.closed = body.world.own_closed()                # vue (débogage, vidéo) : mes fermées encore valables
         if not f.carrying and self._start(body, t, pos):
             self.state = "depart"
             return False
@@ -182,8 +191,7 @@ class EnchereBrain(EssaimBrain):
             n_at = (prev[1] + 1) if (prev is not None and np.linalg.norm(prev[0] - body.goal) < 25.0) else 1
             self._at_goal = (body.goal.copy(), n_at)
             if n_at >= 2:                                    # sur place 2 décisions de suite et toujours frontière : fermée
-                if not any(np.linalg.norm(q - body.goal) < 20.0 for q in self.closed):
-                    self.closed.append(body.goal.copy())
+                self._close(body, t, body.goal.copy())
                 self._at_goal = None
                 nav.clear_goal()
                 self.task = None

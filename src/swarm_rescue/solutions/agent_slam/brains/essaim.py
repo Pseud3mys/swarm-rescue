@@ -113,10 +113,10 @@ class EssaimBrain:
             cl = tuple((float(x), float(y)) for x, y in self.closed)
             data = ((t, None, None, 0.0, cl, t) if target is None
                     else (t, float(target[0]), float(target[1]), float(cost), cl, self._since))
-            body.net.publish("etat", ("cerveau", "cible"), data, 24 + 8 * len(cl))
+            body.net.publish("etat", ("cerveau", "cible"), data)
         else:
             data = (t, None, None, 0.0) if target is None else (t, float(target[0]), float(target[1]), float(cost))
-            body.net.publish("etat", ("cerveau", "blesse"), data, 24)
+            body.net.publish("etat", ("cerveau", "blesse"), data)
         self._pub[k] = (val, t)
 
     # ------------------------------------------------------------------ règle commune (tasks.mine)

@@ -1,6 +1,6 @@
 """Com de bas niveau d'agent_slam (PLAN_CERVEAU.md, étape 1). Remplace comm_map.py.
 
-Ce fichier ne connaît ni la carte ni le cerveau : des clés, des révisions, des octets.
+Ce fichier ne connaît ni la carte ni le cerveau : des clés, des révisions, des pas.
 
 Principe (repris de swarm/comms.py et de comm_map.py) :
   - chaque donnée a un propriétaire (`origin`) et une révision, un compteur du propriétaire PAR FLUX ; pour une même
@@ -20,6 +20,15 @@ Corrigé par rapport à comm_map.py :
   - un compteur de révisions par flux ; pas de limite au nombre de drones ;
   - accusés : pour mes données, la plus haute révision qu'un voisin a déclarée reçue (`acked`).
 
+Socle unifié (docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 3.1) :
+  - chaque Item porte `t` (pas global de publication) et `ttl` (None : permanent ; périmé dès t_now - t >= ttl) ;
+  - compaction `purge(t)` tous les PURGE_EVERY pas : les périmés quittent le store ; `known` et les compteurs de
+    révision ne reculent jamais, et `build` annonce la plage (base, known] même quand rien n'est à envoyer (tout est
+    périmé ou remplacé) : un voisin en retard rattrape en un paquet, sans STALL ;
+  - anti-résurrection à la réception : rejet de ce qui est de moi, périmé, déjà couvert par known, ou pas plus récent ;
+  - distribution déclarative : `subscribe(préfixe, handler, ready=, priority=)` puis `dispatch()` (par priorité ;
+    file coalescée par clé tant que l'abonné n'est pas prêt) ; le reste va à `default_handler`.
+
 Flux, par priorité dans le paquet : « etat » (états relayés, blessés, canal du cerveau), « petit » (sémantique, bords
 de zone, corrections de sous-cartes), « carte » (sous-cartes compressées).
 
@@ -33,10 +42,10 @@ from dataclasses import dataclass
 from typing import Iterable
 
 STREAMS = ("etat", "petit", "carte")
-HEADER = 48                      # octets : en-tête et balise
 COOLDOWN = 3                     # pas : délai d'accusé (paquet fait au pas k, lu à k+1, son résumé revient à k+2)
 STALL = 8                        # pas sans progrès d'un voisin en retard : tout le monde le sert
 PEER_TTL = 5                     # pas : un voisin entendu depuis moins que ça est « à portée »
+PURGE_EVERY = 20                 # pas entre deux compactions du store (données périmées retirées)
 
 
 @dataclass(frozen=True)
@@ -44,9 +53,13 @@ class Item:
     origin: int
     stream: str
     key: tuple
-    rev: int
+    rev: int              # strictement croissant par (origin, stream)
     data: object          # figé : tuple ou bytes
-    size: int             # octets (estimation de la taille sur une vraie radio)
+    t: int = 0            # pas de simulation (global) de la publication
+    ttl: int | None = None   # None : permanent ; sinon périmé dès que t_now - t >= ttl (purgé, jamais relayé ni ressuscité)
+
+    def expired(self, t_now: int) -> bool:
+        return self.ttl is not None and t_now - self.t >= self.ttl
 
 
 @dataclass(frozen=True)
@@ -69,13 +82,16 @@ class Packet:
     known: tuple          # par flux : ((origine, révision), ...)
     items: tuple
     ranges: tuple         # ((flux, origine, lo, hi), ...)
-    size: int
 
 
 class Net:
-    def __init__(self, me: int, budget: int = 6000):
+    def __init__(self, me: int):
         self.me = me
-        self.budget = budget
+        self.t = 0                                      # dernier pas vu (ingest / build) : horodatage par défaut
+        self._purged = 0                                # pas de la dernière compaction
+        self._subs: list = []                           # (priorité, ordre, préfixe, handler, ready)
+        self._pending: dict = {}                        # (abonné, flux, origine, clé) -> Item : attend que l'abonné soit prêt
+        self.default_handler = None                     # données sans abonné (ex. canal du cerveau)
         self.store = {s: {} for s in STREAMS}          # flux -> origine -> {clé: Item}
         self._revs = {s: {} for s in STREAMS}          # flux -> origine -> révisions triées (périmées sautées)
         self._rk = {s: {} for s in STREAMS}            # flux -> origine -> {révision: clé}
@@ -88,20 +104,49 @@ class Net:
         self.beacons: dict = {}                         # émetteur -> Beacon (direct)
         self.acked = {s: 0 for s in STREAMS}            # mes données : plus haute révision reçue par un voisin
         self._new: list = []
-        self.stats = {"paquets": 0, "octets": 0, "max": 0, "recus": 0, "doublons": 0, "items_envoyes": 0}
+        self.stats = {"paquets": 0, "max_items": 0, "recus": 0, "doublons": 0, "items_envoyes": 0}
 
     # ------------------------------------------------------------------ mes données
-    def publish(self, stream: str, key: tuple, data, size: int) -> int:
-        """Publie (ou remplace) ma donnée `key` ; -> sa révision."""
+    def publish(self, stream: str, key: tuple, data, *, t: int | None = None, ttl: int | None = None) -> int:
+        """Publie (ou remplace) ma donnée `key` ; -> sa révision. t : pas de publication (défaut : dernier pas vu) ;
+        ttl : durée de vie en pas (None : permanent)."""
         self._rev[stream] += 1
-        it = Item(self.me, stream, tuple(key), self._rev[stream], data, int(size))
+        it = Item(self.me, stream, tuple(key), self._rev[stream], data,
+                  int(self.t if t is None else t), ttl)
         self._put(it)
         self.known[stream][self.me] = it.rev
         return it.rev
 
-    def is_acked(self, stream: str, rev: int) -> bool:
-        """Un voisin a-t-il reçu ma donnée de cette révision (ou une plus récente qui la remplace) ?"""
-        return self.acked[stream] >= rev
+    def get(self, stream: str, origin: int, key: tuple):
+        """La donnée gardée pour (origine, clé), ou None."""
+        return self.store[stream].get(origin, {}).get(tuple(key))
+
+    # ------------------------------------------------------------------ compaction
+    def purge(self, t: int) -> int:
+        """Retire du store les données périmées (ttl) et reconstruit l'index des révisions. `known` et les compteurs
+        de révision ne reculent jamais : une plage dont les données ont toutes disparu reste annonçable (build).
+        -> nombre de données retirées."""
+        n = 0
+        for s in STREAMS:
+            for o, d in self.store[s].items():
+                dead = [k for k, it in d.items() if it.expired(t)]
+                if not dead:
+                    continue
+                for k in dead:
+                    del d[k]
+                n += len(dead)
+                live = {x.rev: x.key for x in d.values()}
+                self._revs[s][o] = sorted(live)
+                self._rk[s][o] = live
+        for key in [k for k, it in self._pending.items() if it.expired(t)]:
+            del self._pending[key]
+        self._purged = t
+        self.stats["purges"] = self.stats.get("purges", 0) + n
+        return n
+
+    def _maybe_purge(self, t: int) -> None:
+        if t - self._purged >= PURGE_EVERY:
+            self.purge(t)
 
     def _put(self, it: Item) -> None:
         d = self.store[it.stream].setdefault(it.origin, {})
@@ -122,8 +167,8 @@ class Net:
         revs = self._revs[s].get(o)
         return max(revs[-1] if revs else 0, self.known[s].get(o, 0))
 
-    def _after(self, s: str, o: int, base: int) -> list:
-        """Mes données de l'origine o, révision > base, par révisions croissantes."""
+    def _after(self, s: str, o: int, base: int, t: int | None = None) -> list:
+        """Mes données de l'origine o, révision > base, par révisions croissantes (périmées au pas t sautées)."""
         revs = self._revs[s].get(o)
         if not revs:
             return []
@@ -131,12 +176,16 @@ class Net:
         out = []
         for rev in revs[bisect.bisect_right(revs, base):]:
             it = d.get(rk.get(rev))
-            if it is not None and it.rev == rev:
+            if it is not None and it.rev == rev and (t is None or not it.expired(t)):
                 out.append(it)
         return out
 
     # ------------------------------------------------------------------ réception
     def ingest(self, packets: Iterable[Packet], t: int) -> None:
+        """Paquets reçus. Une donnée est rejetée (anti-résurrection, RAM O(1)) si elle est de moi, périmée, déjà
+        couverte par known (je l'ai eue, ou sa remplaçante, même purgée depuis) ou pas plus récente que la mienne."""
+        self.t = max(self.t, int(t))
+        self._maybe_purge(t)
         self.heard = set()
         for pk in packets:
             if not isinstance(pk, Packet) or pk.sender == self.me:
@@ -152,7 +201,8 @@ class Net:
                     self.acked[s] = a
             for it in pk.items:
                 old = self.store[it.stream].get(it.origin, {}).get(it.key)
-                if it.origin == self.me or (old is not None and old.rev >= it.rev):
+                if (it.origin == self.me or (old is not None and old.rev >= it.rev) or it.expired(t)
+                        or it.rev <= self.known[it.stream].get(it.origin, 0)):
                     self.stats["doublons"] += 1
                     continue
                 self._put(it)
@@ -170,6 +220,68 @@ class Net:
     def take_new(self) -> list:
         out, self._new = self._new, []
         return out
+
+    # ------------------------------------------------------------------ distribution aux modules
+    def subscribe(self, prefix: tuple, handler, *, ready=None, priority: int = 10) -> None:
+        """`handler(item)` reçoit chaque donnée nouvelle dont la clé commence par `prefix`, par priorité croissante
+        (0 : SLAM, 1 : mémoire partagée, 2 : sémantique, 3 : cerveau / crochets), à égalité dans l'ordre
+        d'abonnement. Plusieurs abonnés peuvent recevoir la même donnée. `ready()` faux : la donnée attend dans une
+        file coalescée (une par (flux, origine, clé), la plus haute révision) et part dès qu'il devient vrai."""
+        self._subs.append((int(priority), len(self._subs), tuple(prefix), handler, ready))
+        self._subs.sort(key=lambda e: (e[0], e[1]))
+
+    def dispatch(self) -> int:
+        """Distribue les données nouvelles (take_new) et celles en attente devenues livrables. Une donnée sans
+        abonné va à `default_handler` (s'il existe). -> nombre de livraisons."""
+        new = self.take_new()
+        if not self._subs:
+            if self.default_handler is not None:
+                for it in new:
+                    self.default_handler(it)
+            return len(new)
+        ready_now = {}
+
+        def is_ready(sub):
+            r = sub[4]
+            if r is None:
+                return True
+            i = sub[1]
+            if i not in ready_now:
+                ready_now[i] = bool(r())
+            return ready_now[i]
+
+        jobs = []                                       # (priorité, rang, ordre, handler, item)
+        subs = {sub[1]: sub for sub in self._subs}
+        waiting, self._pending = self._pending, {}
+        rank = 0
+        for (i, *_), it in waiting.items():             # en attente : seulement l'abonné qui n'était pas prêt
+            sub = subs[i]
+            if is_ready(sub):
+                jobs.append((sub[0], rank, i, sub[3], it))
+                rank += 1
+            else:
+                self._pending[(i, it.stream, it.origin, it.key)] = it
+        for it in new:
+            matched = False
+            for sub in self._subs:
+                pfx = sub[2]
+                if it.key[:len(pfx)] != pfx:
+                    continue
+                matched = True
+                if not is_ready(sub):
+                    k = (sub[1], it.stream, it.origin, it.key)
+                    old = self._pending.get(k)
+                    if old is None or old.rev < it.rev:
+                        self._pending[k] = it
+                    continue
+                jobs.append((sub[0], rank, sub[1], sub[3], it))
+            if not matched and self.default_handler is not None:
+                jobs.append((10 ** 6, rank, 0, self.default_handler, it))
+            rank += 1
+        jobs.sort(key=lambda j: (j[0], j[1], j[2]))
+        for _, _, _, h, it in jobs:
+            h(it)
+        return len(jobs)
 
     # ------------------------------------------------------------------ émission
     def _lagging(self, s: str, fresh: dict, t: int, hp_fresh=None) -> list:
@@ -226,35 +338,27 @@ class Net:
         return [(p, o, b) for p, _, o, b in out]
 
     def build(self, t: int, beacon: Beacon | None = None) -> Packet:
+        self.t = max(self.t, int(t))
+        self._maybe_purge(t)
         fresh = {P: v for P, v in self._peers.items() if t - v[0] <= PEER_TTL}
         items, ranges = [], []
-        left = self.budget - HEADER
         if fresh:
             hp_fresh = {P: [q for q in v[2] if q in fresh and q != P] for P, v in fresh.items()}
             for s in STREAMS:
-                if left <= 0:
-                    break
                 for _, o, base in self._lagging(s, fresh, t, hp_fresh):
-                    if left <= 0:
-                        break
-                    sent = []
-                    for it in self._after(s, o, base):
-                        if it.size > left and (sent or items):
-                            break                           # trop gros pour ce paquet : au suivant
-                        sent.append(it)
-                        left -= it.size
-                    if not sent:
-                        continue
-                    items += sent
-                    # plage complète : jamais au-delà de ce que je connais moi-même sans trou
-                    hi = min(sent[-1].rev, self.known[s].get(o, 0))
+                    sent = self._after(s, o, base, t)     # tout part : la radio du simulateur n'a pas de plafond
+                    # tout ce que je garde au-delà de base part (ou rien : périmé / remplacé depuis) : la plage va
+                    # jusqu'à ce que je connais sans trou, même sans donnée (anti-STALL)
+                    hi = self.known[s].get(o, 0)
                     if hi > base:
                         ranges.append((s, o, base, hi))
-                    self._cursor[(s, o)] = (sent[-1].rev, t)
+                    if sent:
+                        items += sent
+                        self._cursor[(s, o)] = (sent[-1].rev, t)
+                    elif hi > base:
+                        self._cursor[(s, o)] = (hi, t)
         known = tuple(tuple(sorted(self.known[s].items())) for s in STREAMS)
-        size = HEADER + sum(it.size for it in items) + 16 * len(ranges) + 6 * sum(len(k) for k in known)
         self.stats["paquets"] += 1
-        self.stats["octets"] += size
-        self.stats["max"] = max(self.stats["max"], size)
+        self.stats["max_items"] = max(self.stats["max_items"], len(items))
         self.stats["items_envoyes"] += len(items)
-        return Packet(self.me, t, beacon, tuple(sorted(self.heard)), known, tuple(items), tuple(ranges), size)
+        return Packet(self.me, t, beacon, tuple(sorted(self.heard)), known, tuple(items), tuple(ranges))

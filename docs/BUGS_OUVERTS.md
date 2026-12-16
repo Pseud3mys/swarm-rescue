@@ -32,3 +32,6 @@
   4. `semantic.py:update` (`~65 ms` toutes les 40 itérations par drone, étalé) ;
   5. `tracks.py:update` (suivi lidar+sémantique).
   - *Note simulateur* : sur `MapGrande01`, le coût `paquet max` monte à ~3,2 Mo quand deux groupes se reconnectent après longtemps (débit radio simulé sans perte mais mémoire/copie à surveiller).
+
+### F. Parking en zone de retour (`body.py` : `go_home`, `_home_spots`) — à traiter à l'étape 7
+- **Drone « garé » hors de la zone de retour** (trouvé le 2026-12-16, `MapMedium02` graine 7, branche socle comm) : la grille de places est collée au bord de la zone de retour (place de coin `(369, 223)` à ~28 px du bord), et `go_home` considère le drone garé dès qu'il est à `< 18 px` de sa place. D8 s'est arrêté à 15 px, en `(352, 232)`, juste hors de la zone, et y est resté de `t=1650` à la fin : vivant (39/40 PV) mais non compté → santé rendue 89,5 % → 79,5 %, score 95,16 → 93,14 (−2 pts, poids 0,2). Sur main, la même place était prise par D6, arrêté dans la zone (`(361, 228)`). Pistes : tolérance de parking plus serrée, et/ou grille tenue à une marge ≥ rayon drone + tolérance du bord réel de la zone de retour.
