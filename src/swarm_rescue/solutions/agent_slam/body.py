@@ -62,7 +62,8 @@ PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de �
 PARK_NEAR = 40.0        # px : approche finale directe de la place (sans route)
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
-PARK_STALL = 80         # pas sans 10 px d'avance vers ma place -> la place libre la plus proche
+PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
+PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repli (garé sur place si dans la zone)
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
 DROP_BAN = 400          # pas : une face de dépose bloquée est mise de côté autant
 DROP_PURGE = 18.0       # px : points de surface du centre effacés autour d'une face bloquée (faux points : un drone,
@@ -122,7 +123,8 @@ class Body:
         self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
         self._in_return = None                                        # dans la zone de retour (Frame.in_return)
         self._park_prog = None                                        # (meilleure distance à ma place, pas)
-        self._park_stuck = False                                      # plus d'avance : place libre la plus proche
+        self._park_stuck = False                                      # plus d'avance près des places : repli
+        self._park_t = -10 ** 9                                       # pas du dernier go_home
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
 
     @property
@@ -748,6 +750,9 @@ class Body:
             return self.set_mission("home", self.home, 120.0)
         t_now = self.hand._t
         inside = self._in_return
+        if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
+            self._park_prog, self._park_stuck = None, False
+        self._park_t = t_now
         base = self._home_spots()
         spots = [self._nudged(b) for b in base]
         S = np.asarray(spots, float)
@@ -785,7 +790,7 @@ class Body:
         d = float(np.linalg.norm(pos - spot))
         if self._park_prog is None or d < self._park_prog[0] - 10.0:
             self._park_prog = (d, t_now)
-        elif t_now - self._park_prog[1] > PARK_STALL and not self._park_stuck:
+        elif t_now - self._park_prog[1] > PARK_STALL and not self._park_stuck and d < PARK_JAM:
             self._park_stuck = True                        # plus d'avance vers ma place : la plus proche de moi
             self._park_prog = None
             self.events.append((t_now, "parking bloqué", np.round(spot).astype(int).tolist()))
@@ -826,7 +831,7 @@ class Body:
             return None
         e = spot - pos
         n = float(np.linalg.norm(e))
-        if n < PARK_HOLD and (self.parked or n < 3.0):
+        if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
             return None
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
                 q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai

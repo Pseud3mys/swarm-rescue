@@ -411,6 +411,14 @@ flowchart TB
   * Dédoublonnage `< 20 px` : une piste `lost` plus ancienne ne supprime jamais une piste active fraîche.
 
 ### Étape 7 — Frontière `Hand` / `Body` / `EnchereBrain` + `EndOfGameBudget` unique
+* **État (2026-12-16, branche `claude/project-thread-c8q0i6`)** : fait en partie, adapté. Fait : `brains/common.py`
+  (`BrainBase` avec `suspend` / `on_hand_event`, `EndOfGameBudget` ticks + temps réel désactivable `SLAM_WALLTIME=1`,
+  `StartSpread`) ; `EnchereBrain` n'hérite plus d'`EssaimBrain` ; LOCK rendu au même pas sur `cut` / `failed` / fin de
+  main ; témoin via `brain.suspend` ; `Body.request_replan[_at]` (plus d'écriture de `nav._last_plan` dans `body.py`
+  et `enchere.py`) ; `_home_spots` borné ; parking non bloquant et toujours dans la zone (BUGS_OUVERTS F) ; dépose qui
+  change de face (BUGS_OUVERTS G) ; `Frame.in_return`, `Frame.wall_s`. Pas fait (à part pour ne pas croiser l'étape 6
+  qui réécrit les blocs « tenu » / fin de main de `body.py`) : rapatrier `line_clear` / `take_ok` / `PROG_T` / `CUT_N`
+  dans `Hand`, `Hand.step -> (cmd, events)` complet, `_is_saved_at_release`, `_on_target`, `DriveIn.load`.
 * **Dépendances** : modèle blessés (Étape 6) et `("home",)` / `("opening",)` (Étape 4).
 * **Fichiers touchés** : `handling.py`, `body.py`, `base.py`, `drone.py`, `brains/common.py`, `brains/auction.py`, `brains/enchere.py`.
 * **Modifications** :
