@@ -23,3 +23,24 @@ Notes :
   reçue par tous. La chute à 77.57 vue sur `3ptknr` seul (graine 7, porteur bloqué en « depose ») ne se reproduit pas.
 - MapBouchon01 graine 7 (sans vidéo) : 90.73, 14/14, aucune paire de drones à moins de 30 px.
 - Avec la vidéo debug, un processus monte à ~4,3 Go vers le pas 4000 : quatre parties en parallèle saturent 16 Go.
+
+## Étape 6 (blessés Present / Absent), branche `claude/project-thread-4bpbao`
+
+Mêmes réglages (`--brain enchere --walltime 100000`, sans vidéo), `main` @ `157701d` rejoué dans le même conteneur.
+« Visées imaginaires » : `bb.py fantomes` (drone x lieu visé sans vrai blessé libre).
+
+| Carte | Zones | Graine | main | étape 6 | Visées imaginaires main -> étape 6 |
+|---|---|---:|---:|---:|---|
+| MapMedium02 | NO_COM, NO_GPS, KILL | 1 | 95.56 | 95.30 | 4 -> 0 |
+| MapMedium02 | NO_COM, NO_GPS, KILL | 2 | 95.37 | 96.61 | 0 -> 0 |
+| MapMedium02 | NO_COM, NO_GPS, KILL | 3 | 95.21 | 95.50 | 3 -> 0 |
+| MapMedium02 | NO_COM, NO_GPS, KILL | 7 | 95.26 | 95.43 | 1 -> 0 |
+| MapMedium02 | NO_COM, NO_GPS, KILL | 11 | 95.11 | 94.82 | 0 -> 0 |
+| **M02, moyenne** | | | **95.30** | **95.53** | 8 -> 0 |
+| MapFinal_2025_26_02 | NO_COM, NO_GPS, KILL | 7 | 84.28 (19/20, dernier 6229) | 85.50 (19/20, dernier 5415) | 49 -> 25 |
+| MapFinal_2025_26_03 | NO_GPS | 7 | 94.79 (21/21) | 94.61 (21/21) | 11 -> 16 |
+
+M02 : 6/6 partout, une mort (premier drone dans la KillZone). L'écart d'une graine à l'autre vient surtout de l'heure à
+laquelle le blessé du nord-ouest (-470, 165) est trouvé (370 à 850 pas) et du portage lent à travers la zone sans radio
+et sans GPS (300 à 650 pas), pas du modèle des blessés. F03 : la plupart des visées imaginaires visent un seul blessé
+saisi par un porteur resté hors de portée radio 900 pas (son Absent n'a pu partir qu'à son retour) : limite radio.
