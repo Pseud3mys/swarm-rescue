@@ -8,14 +8,13 @@ import math
 
 import numpy as np
 
-BODY = 14.0           # px : corps du drone
-V_MAX, V_MAX_CARRY = 11.0, 3.6
-ACC, ACC_CARRY = 0.55, 0.18
-DRAG = 0.95
+from .config import ACC, ACC_CARRY, DRAG, DRONE_R, SAFE_R, V_MAX, V_MAX_CARRY   # table physique unique
+
+BODY = DRONE_R        # px : corps du drone
 STEP = 8.0            # px entre deux points de la trajectoire
 ROOM = 28.0           # px : distance aux murs que le lissage ne réduit pas
 TURN = 0.7            # part de la poussée pour tourner
-SAFE = BODY + 4.0     # px : rayon du disque balayé (corps : 12 à 17 px selon la direction)
+SAFE = SAFE_R         # px : rayon du disque balayé (corps : 12 à 17 px selon la direction)
 
 
 def _stop_table(brake: float):

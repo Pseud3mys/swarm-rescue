@@ -205,7 +205,12 @@ class Slam(MapEvents, SlamComm):
             self._see_walls(f.t, g, f.lidar, f.angles, hide)
             tl = self._lap("portes", tl)
         self.timing.append(1e3 * (time.perf_counter() - t0))
-        return Pose(float(g[0]), float(g[1]), float(g[2]), float(pose.vx), float(pose.vy), pose.cov, f.gps is not None)
+        # Pose 100 % monde : la vitesse du filtre (repère local) tournée par T_gl comme la position
+        a = float(self.T_gl[2]) if p.use_graph else 0.0
+        ca, sa = math.cos(a), math.sin(a)
+        vx, vy = float(pose.vx), float(pose.vy)
+        return Pose(float(g[0]), float(g[1]), float(g[2]), ca * vx - sa * vy, sa * vx + ca * vy, pose.cov,
+                    f.gps is not None)
 
     def _is_wall(self, pts) -> np.ndarray:
         """Points (global) déjà mur dans la carte assemblée, à une case près."""

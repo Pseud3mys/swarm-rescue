@@ -13,7 +13,7 @@ rot = None : le pilote ne choisit pas le cap (l'appelant garde le sien, « face 
 | sprint | drone seul, zone connue, grands trajets | route tirée en droites (vue directe), mêmes lignes, marge plus faible |
 
 Physique (simulateur, mesurée) : v' = 0,95 v + a u, |u| <= 1 ; a = 0,55 à vide, 0,55 / 3 en portant (masse 150 au lieu
-de 50). Dans un virage tenu, la poussée doit couvrir la traînée (0,05 v) et la courbure (v² k) : (0,05 v)² + (v² k)² <= a².
+de 50 ; config.ACC_CARRY = 0,18, arrondi prudent). Dans un virage tenu, la poussée doit couvrir la traînée (0,05 v) et la courbure (v² k) : (0,05 v)² + (v² k)² <= a².
 """
 from __future__ import annotations
 
@@ -23,13 +23,11 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import motion
+from .config import ACC, ACC_CARRY, CARRIER_LEVER, DRAG, ROT_MAX, SAFE_R, V_MAX, V_MAX_CARRY   # table physique unique
 
-ACC, ACC_CARRY = 0.55, 0.55 / 3.0
-DRAG = 0.95
-V_MAX, V_MAX_CARRY = 11.0, 0.55 / 3.0 / 0.05
-ROT = 0.176               # rad/pas pour une commande de rotation de 1
+ROT = ROT_MAX             # rad/pas pour une commande de rotation de 1
 END = 40.0                # px de route restante : l'approche finale est celle de l'ancien suivi
-SAFE = 18.0               # px : centre du drone -> impact (corps 12 à 17 px)
+SAFE = SAFE_R             # px : centre du drone -> impact (corps 12 à 17 px)
 
 
 @dataclass
@@ -50,7 +48,7 @@ class DriveIn:
     origin: object = None             # coin de la grille
     cell: float = 6.0
     load_off: float = 0.0             # rad : direction du blessé tenu par rapport au cap
-    lever: float = 26.0               # px : centre du drone -> centre du blessé tenu
+    lever: float = CARRIER_LEVER      # px : centre du drone -> centre du blessé tenu
     load: object = None               # Load du blessé tenu (le plus juste) ; sinon lever et load_off
     t: int = 0
 
@@ -479,7 +477,7 @@ class Rapide(Pilot):
             p0, t0, _ = L.at(sp)
             _, ta, va = L.at(sp + 0.5 * max(speed, 1.0) + 1.0)
             if s.seen is not None:                        # s'arrêter avant l'inconnu
-                room = max(s.seen - SAFE - sp, 0.0)
+                room = max(s.seen - SAFE, 0.0)            # seen : mesuré depuis le drone (seen_ahead(path, pos))
                 va = min(va, math.sqrt(2.0 * 0.6 * acc * room))
             if L.ended and L.s[-1] - sp < 3.0:
                 va = 0.0
@@ -493,7 +491,10 @@ class Rapide(Pilot):
             if self.AIM:
                 rot = self._aim(L, sp, speed, s)
             if L.ended and L.s[-1] - sp < END:           # fin de route : l'approche de l'ancien suivi (réglée avec
-                v_next = motion.follow(np.asarray(s.path, float), s.pos, s.carrying, s.v_cap, s.seen)   # le cerveau)
+                # le cerveau), sur ce qui reste DEVANT le drone : la ligne après lui, jusqu'au but exact. La route
+                # entière partait d'où était le drone au calcul : son 2e point peut être derrière (demi-tour).
+                rest = np.vstack((s.pos, L.P[L.k + 1:-1], np.asarray(s.path, float)[-1]))
+                v_next = motion.follow(rest, s.pos, s.carrying, s.v_cap, s.seen)
         return v_next, rot
 
 
@@ -630,7 +631,7 @@ class Porteur(Pilot):
             else:
                 va *= max(0.0, math.cos(err)) ** 2
             if s.seen is not None:
-                room = max(s.seen - SAFE - s.lever - sp, 0.0)
+                room = max(s.seen - SAFE - s.lever, 0.0)  # seen : mesuré depuis le drone
                 va = min(va, math.sqrt(2.0 * 0.6 * acc * room))
             if L.ended and L.s[-1] - sp < 3.0:
                 va = 0.0

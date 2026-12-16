@@ -16,10 +16,9 @@ import math
 
 import numpy as np
 
-ACC, ACC_CARRY = 0.55, 0.18
-DRAG = 0.95
-V_MAX, V_MAX_CARRY = 11.0, 3.6
-SAFE = 18.0               # px : centre du drone -> impact lidar (corps : 12 à 17 px)
+from .config import ACC, ACC_CARRY, DRAG, SAFE_R, V_MAX, V_MAX_CARRY   # table physique unique
+
+SAFE = SAFE_R             # px : centre du drone -> impact lidar (corps : 12 à 17 px)
 HORIZON = 12              # pas de conduite simulés avant le freinage
 TAIL = 26                 # pas de freinage au plus
 LOOK = np.array((24.0, 48.0, 90.0, 140.0))                        # px devant sur la route

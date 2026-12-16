@@ -18,7 +18,9 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 
-from .motion import BODY
+from .config import DRONE_R, WOUNDED_R
+
+BODY = DRONE_R          # px : corps du drone (table physique, config.py)
 
 CELL = 6.0
 B = 16                  # cases par côté de bloc (96 px)
@@ -31,7 +33,7 @@ OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entr
 KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
 TIGHT = 1e5             # coût d'un mur ou d'un passage où le corps ne tient pas : pris seulement s'il n'y a rien d'autre
-BODY_R = 12.0           # px : rayon d'un blessé, obstacle de route (pas dans la carte)
+BODY_R = WOUNDED_R      # px : rayon d'un blessé, obstacle de route (pas dans la carte)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
 # sens de circulation (règle simple, après la route) : ligne du milieu du passage, arrondie, décalée à droite de la marche
@@ -437,8 +439,25 @@ class RoutePlanner:
             bx, by = self._sb
             sb_sl = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
             s_free = (~self.occ[sb_sl] & (self.clear[sb_sl] >= BODY)).ravel()
-            d_esc = float(self._sd[s_free].min()) if s_free.any() else 0.0
+            d_esc = float(self._sd[s_free].min()) if s_free.any() else math.inf
+            if not math.isfinite(d_esc):        # bloc de départ entièrement étroit : sortie par les blocs voisins
+                d_esc = self._escape_cost(bx, by)
             self._max_cost = (d_esc if math.isfinite(d_esc) else 0.0) + 0.5 * TIGHT
+
+    def _escape_cost(self, bx, by) -> float:
+        """Coût du drone à la case libre (le corps y tient) la plus proche dans les 8 blocs voisins construits."""
+        best = math.inf
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                k = (bx + dx, by + dy)
+                if (dx, dy) == (0, 0) or k not in self._m["intra"]:
+                    continue
+                sl = (slice(k[0] * B, (k[0] + 1) * B), slice(k[1] * B, (k[1] + 1) * B))
+                free = (~self.occ[sl] & (self.clear[sl] >= BODY)).ravel()
+                if free.any():
+                    d, _ = self._field(k)
+                    best = min(best, float(d[free].min()))
+        return best
 
     def _field(self, k):
         """Coût du drone à chaque case du bloc k, et par quel point de passage (-1 : directement)."""
@@ -554,17 +573,26 @@ class RoutePlanner:
         keep = keep[np.argsort(d[keep])]
         return [(float(d[i]), self.center(ix[i], iy[i])) for i in keep]
 
-    def seen_ahead(self, path, reach: float = 200.0):
-        """Px de route déjà vus devant avant la première case inconnue ; None : tout est vu sur `reach`."""
+    def seen_ahead(self, path, pos=None, reach: float = 200.0):
+        """Px de route déjà vus devant avant la première case inconnue ; None : tout est vu sur `reach`.
+        Mesuré depuis `pos` (projeté sur la route : la route part d'où était le drone au dernier calcul, jusqu'à
+        PLAN_PERIOD pas plus tôt), sinon depuis le début de la route."""
+        path = np.asarray(path, float)
         seg = np.diff(path, axis=0)
         s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(seg, axis=1))))
-        d = np.arange(0.0, min(reach, s[-1]), CELL)
+        s0 = 0.0
+        if pos is not None and len(seg):
+            L2 = np.maximum((seg ** 2).sum(1), 1e-9)
+            tt = np.clip(((np.asarray(pos, float) - path[:-1]) * seg).sum(1) / L2, 0.0, 1.0)
+            k = int(np.argmin(((path[:-1] + seg * tt[:, None] - pos) ** 2).sum(1)))
+            s0 = float(s[k] + tt[k] * (s[k + 1] - s[k]))
+        d = s0 + np.arange(0.0, min(reach, s[-1] - s0), CELL)
         if len(d) == 0:
             return None
         q = np.floor((np.stack((np.interp(d, s, path[:, 0]), np.interp(d, s, path[:, 1])), 1) - self.origin) / CELL)
         q = np.clip(q.astype(int), 0, np.array(self.known.shape) - 1)
         unseen = np.flatnonzero(~self.known[q[:, 0], q[:, 1]])
-        return float(d[unseen[0]]) if len(unseen) else None
+        return float(d[unseen[0]] - s0) if len(unseen) else None
 
     # ------------------------------------------------------------------ route
     def coarse_cells(self, goal):
@@ -754,7 +782,35 @@ class RoutePlanner:
         out = M + R * np.minimum(off, np.maximum(dr - LANE_WALL, 0.0))[:, None]   # jamais plus près du mur que LANE_WALL
         out = self._safe_revert(out, Q)
         out[0], out[-1] = P[0], P[-1]
-        return cv2.approxPolyDP(out.astype(np.float32), 2.0, False)[:, 0].astype(float)
+        return self._simplify_safe(out, Q)
+
+    def _simplify_safe(self, out, ref, eps: float = 2.0):
+        """Simplification (approxPolyDP, eps px) qui ne défait pas _safe_revert : une corde qui passe plus près d'un mur
+        que la route vérifiée (ou dans un mur) est rendue à ses points d'origine."""
+        idx = cv2.approxPolyDP(out.astype(np.float32).reshape(-1, 1, 2), eps, False)
+        keep = [int(np.flatnonzero(np.all(np.abs(out - p) < 1e-3, axis=1))[0]) for p in idx[:, 0].astype(float)]
+        keep = sorted(set(keep) | {0, len(out) - 1})
+        clr = self.clear
+        res = []
+        for a, b in zip(keep[:-1], keep[1:]):
+            res.append(a)
+            if b - a < 2:
+                continue
+            n = max(int(np.linalg.norm(out[b] - out[a]) / 3.0), 1)
+            pts = out[a] + (out[b] - out[a]) * (np.arange(1, n) / n)[:, None]
+            if not len(pts):
+                continue
+            c = np.floor((pts - self.origin) / CELL).astype(int)
+            c[:, 0] = np.clip(c[:, 0], 0, self.n6[0] - 1)
+            c[:, 1] = np.clip(c[:, 1], 0, self.n6[1] - 1)
+            cr = np.floor((ref[a:b + 1] - self.origin) / CELL).astype(int)
+            cr[:, 0] = np.clip(cr[:, 0], 0, self.n6[0] - 1)
+            cr[:, 1] = np.clip(cr[:, 1], 0, self.n6[1] - 1)
+            need = min(LANE_WALL, float(clr[cr[:, 0], cr[:, 1]].min()))
+            if self.occ[c[:, 0], c[:, 1]].any() or float(clr[c[:, 0], c[:, 1]].min()) < need - 0.5:
+                res.extend(range(a + 1, b))                 # corde dangereuse : on garde la route vérifiée
+        res.append(keep[-1])
+        return out[res]
 
     def _fine(self, pts):
         """Passe 2 : Dijkstra 3 px dans la bande autour de `pts` (points monde de la passe 1)."""
@@ -820,5 +876,7 @@ class RoutePlanner:
         chain.reverse()
         cells = np.stack((cx[chain], cy[chain]), 1)
         out = org + (cells + 0.5) * res
+        if self.lanes:                            # _keep_right rééchantillonne puis simplifie (_simplify_safe) : une
+            return out                            # seule simplification, après la vérification des murs
         return cv2.approxPolyDP(out.astype(np.float32), 3.0, False)[:, 0].astype(float)   # jamais à plus de 3 px
 

@@ -12,8 +12,11 @@ La vitesse voulue est modifiée avant le filtre de sécurité (qui reste le dern
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
+
+from .config import CARRIER_MATCH_R, DRONE_R, DRONE_SPAN
 
 HORIZON = 30            # pas
 CLEAR = 42.0            # px entre centres : en dessous, on se frôle
@@ -77,7 +80,7 @@ def give_way(pos, vel, want, drones, room=None):
 # Deux files qui se croisent à droite (écart latéral ~32 px) ne se gênent pas : rien ne se déclenche quand tout roule.
 FILE_W = 30.0           # px : écart latéral en deçà duquel l'autre est dans ma file (2 x 13 + 4)
 LOOK = 90.0             # px : on regarde les drones devant à moins de ça
-BODIES = 26.0           # px : deux demi-largeurs de drone
+BODIES = DRONE_SPAN     # px : deux demi-largeurs de drone
 GAP = 28.0              # px : écart voulu entre deux drones qui se suivent (un drone)
 K_GAP = 0.12            # (px/pas) par px d'écart en trop
 FACE_D = 60.0           # px : un drone arrêté ou de face dans ma file, plus près que ça : bloqueur possible (E)
@@ -248,3 +251,206 @@ def room_behind(pos, u, drones, room) -> bool:
         if 0.0 < back < JAM_BACK + BODIES and abs(float(d @ _right(u))) < FILE_W:
             return False
     return True
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Repos (garé / idle) : s'écarter doucement si un autre drone passe tout près ou vient vers moi (plus large si porteur).
+IDLE_R, IDLE_R_CARRY = 56.0, 80.0      # px : rayon regardé (autre drone à vide / porteur)
+IDLE_NEAR, IDLE_NEAR_CARRY = 35.0, 58.0  # px : en deçà, on s'écarte même s'il ne vient pas vers moi
+IDLE_CLOSE, IDLE_CLOSE_CARRY = 0.4, 0.3  # px/pas : vitesse vers moi au-delà de laquelle on s'écarte
+IDLE_V = 2.2                           # px/pas au plus
+OUT_ROOM = DRONE_R + 2.0               # px : place libre exigée aux points de recul de S (sortie, puis côté)
+
+
+def idle_push(pos, others, carried, v):
+    """Poussée au repos : v (np.array 2) remplacée par un écart doux si un autre drone passe ; sinon v inchangé.
+    carried : positions des blessés portés vus (un drone à moins de CARRIER_MATCH_R de l'un d'eux est porteur)."""
+    push = np.zeros(2)
+    for q, vo in others:
+        q_arr = np.asarray(q, float)
+        d = pos - q_arr
+        dist = float(np.linalg.norm(d))
+        is_carrier = any(math.hypot(c[0] - q_arr[0], c[1] - q_arr[1]) < CARRIER_MATCH_R for c in carried)
+        rad = IDLE_R_CARRY if is_carrier else IDLE_R
+        if 1e-3 < dist < rad:
+            u_away = d / dist
+            closing = max(0.0, float(np.asarray(vo, float) @ u_away))
+            if is_carrier:
+                if dist < IDLE_NEAR_CARRY or closing > IDLE_CLOSE_CARRY:
+                    push += u_away * (1.0 - dist / rad) * 1.3 * (1.0 + 0.6 * closing)
+            elif dist < IDLE_NEAR or closing > IDLE_CLOSE:   # voisins garés à 45 px immobiles : ne pas se repousser
+                push += u_away * (1.0 - dist / rad) * (1.0 + 0.5 * closing)
+    pn = float(np.linalg.norm(push))
+    if pn > 1e-3:
+        return push / pn * min(IDLE_V, 1.8 * pn)
+    return v
+
+
+class TrafficController:
+    """Règles de bouchon B, E, F et S (ci-dessus) pour un drone : leur état et leur ordre. Sans radio.
+
+        tc.step(nav, f, want, others, has_goal) -> vitesse voulue modifiée (monde)
+        tc.clear_active()                       au repos : plus aucun recul ni attente en cours
+
+    nav fournit pos, room(p), calm, planner (_mocc, occ, cell) et slam.tracker.carried_now."""
+
+    def __init__(self):
+        self.face = 0                     # pas bloqué de face (E)
+        self.yield_ = None                # (fin, direction) : je recule pour céder le passage (E)
+        self.stuck = 0                    # pas de suite où je veux avancer (E, F)
+        self.trail = []                   # mes positions, quand je veux avancer (JAM_WAIT derniers pas)
+        self.heads = []                   # (pas, position) des drones vus venir vers moi (E)
+        self.jam_n = {"E": 0, "F": 0, "S": 0}     # déclenchements (mesure)
+        self.lane = None                  # S en cours : dict(out, exit_, target, at, u, t0, seen)
+        self.jam = None                   # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
+        self.jam_cool = -10 ** 9          # pas avant lequel pas de nouveau recul (F)
+        self.jam_f = os.environ.get("SLAM_JAM_F", "1") != "0"      # règle F (SLAM_JAM_F=0 : coupée)
+
+    @property
+    def active(self) -> bool:
+        """Un recul ou une attente en cours (S, E ou F) : à poursuivre même si plus aucun drone n'est vu."""
+        return self.lane is not None or self.yield_ is not None or self.jam is not None
+
+    def clear_active(self) -> None:
+        self.lane = self.yield_ = self.jam = None
+        self.stuck, self.trail, self.face = 0, [], 0
+
+    # ------------------------------------------------------------------ S
+    @staticmethod
+    def _spot_ok(nav, p) -> bool:
+        ix, iy = nav.planner.cell(p)
+        return not nav.planner.occ[ix, iy] and nav.room(p) >= OUT_ROOM
+
+    @staticmethod
+    def _seg_ok(nav, a, b) -> bool:
+        d = float(np.linalg.norm(b - a))
+        for k in np.arange(0.0, d + 1e-6, 3.0):
+            ix, iy = nav.planner.cell(a + (b - a) * (k / max(d, 1e-9)))
+            if nav.planner._mocc[ix, iy]:
+                return False
+        return True
+
+    def lane_points(self, nav, exit_, u):
+        """Points de recul de S : sortie (au-delà de la bouche, dans l'axe) puis cible de côté. Sondés contre les murs
+        (jonction en T : un mur juste derrière la bouche) : la sortie est raccourcie jusqu'à une case où le corps tient,
+        le côté est celui où l'écart le plus long tient (puis le plus de place)."""
+        out = exit_.copy()
+        for s_ in (S_OUT, 40.0, 30.0, 20.0, 10.0):
+            cand = exit_ - s_ * u
+            if self._spot_ok(nav, cand) and self._seg_ok(nav, exit_, cand):
+                out = cand
+                break
+        n = np.array((-u[1], u[0]))
+        best, best_key = out, None
+        for sgn in (n, -n):
+            for k in (S_SIDE, 45.0, 35.0, 25.0):
+                cand = out + k * sgn
+                if self._spot_ok(nav, cand) and self._seg_ok(nav, out, cand):
+                    key = (k, nav.room(cand))
+                    if best_key is None or key > best_key:
+                        best, best_key = cand, key
+                    break
+        return out, best
+
+    def lane_decide(self, nav, f, u, q) -> None:
+        """S : qui recule ? Moi : cible = au-delà de la sortie derrière moi, puis de côté."""
+        occ, cell = nav.planner._mocc, nav.planner.cell
+        him = any(np.linalg.norm(c - q) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
+        mine, exit_ = lane_end(occ, cell, nav.pos, -u)
+        his, _ = lane_end(occ, cell, q, u)
+        if bool(f.carrying) != him:                     # un seul porte : l'autre recule, sauf porteur tout près de
+            c, o = (mine, his) if f.carrying else (his, mine)   # sa sortie et l'autre loin de la sienne
+            quick = math.isfinite(c) and c < CARRY_OUT and (not math.isfinite(o) or o - c > EVIDENT)
+            go = bool(f.carrying) == quick
+        elif math.isfinite(mine) and (not math.isfinite(his) or his - mine > EVIDENT):
+            go = True
+        elif math.isfinite(his) and (not math.isfinite(mine) or mine - his > EVIDENT):
+            go = False
+        else:
+            go = math.isfinite(mine) and float((q[0] - nav.pos[0]) + 0.37 * (q[1] - nav.pos[1])) > 0.0
+        if not go or exit_ is None:
+            return
+        out, target = self.lane_points(nav, exit_, u)
+        self.lane = dict(out=out, exit_=exit_, target=target, at=exit_ + 10.0 * u, u=u.copy(), t0=f.t, seen=f.t)
+        self.jam_n["S"] += 1
+
+    def lane_step(self, nav, f, others):
+        """S en cours : recul droit jusqu'à la sortie, puis de côté, puis attente. None : S fini."""
+        L = self.lane
+        in_corr = float((nav.pos - L["exit_"]) @ L["u"]) > -12.0 and np.linalg.norm(nav.pos - L["out"]) > 15.0
+        probe = nav.pos if in_corr else L["at"]                    # encore dedans : voir devant moi, pas à 400 px
+        if lane_conflict(nav.planner._mocc, nav.planner.cell, probe, L["u"], others) is not None:
+            L["seen"] = f.t
+        if f.t - L["seen"] > S_CLEAR or f.t - L["t0"] > S_MAX_T:
+            self.lane = None
+            return None
+        goal = L["out"] if in_corr else L["target"]
+        d = goal - nav.pos
+        n = float(np.linalg.norm(d))
+        v_s = 2.5 if f.carrying else S_V
+        return d / n * min(v_s, 0.25 * n) if n > 6.0 else np.zeros(2)
+
+    # ------------------------------------------------------------------ B, E, F, S
+    def step(self, nav, f, want, others, has_goal: bool = True):
+        """Bouchons : B (keep_gap), E (face à face bloqué : l'un recule), F (tas : il se défait par les bords), S
+        (couloir à un drone). Bloqué = je veux avancer et j'ai fait moins de STUCK_D px en JAM_WAIT pas.
+        has_goal : une route (ou une vitesse imposée) est suivie ; arrêté avec un but (porteur qui tourne sur place),
+        le compte de blocage est gelé, pas remis à zéro."""
+        pos = nav.pos
+        sp = float(np.linalg.norm(want))
+        u = want / sp if sp > 0.3 else None
+        out, who, head = keep_gap(pos, want, others, nav.room)
+        if head:
+            self.heads.append((f.t, who.copy()))
+        self.heads = [(t, q) for t, q in self.heads if f.t - t <= FACE_MEM]
+        face = who is not None and any(np.linalg.norm(q - who) < FACE_MOVED for _, q in self.heads)
+        if self.lane is not None:                                       # S en cours
+            v = self.lane_step(nav, f, others)
+            if v is not None:
+                return v
+        if self.yield_ is not None:                                     # E en cours
+            if f.t < self.yield_[0] and who is not None:
+                return self.yield_[1] * YIELD_V
+            self.yield_ = None
+        if self.jam is not None:                                        # F en cours : recul, puis attente
+            if f.t < self.jam[0]:
+                return self.jam[2] * YIELD_V
+            if f.t < self.jam[1]:
+                return np.zeros(2)
+            self.jam = None
+        if u is None:
+            if not has_goal:                                            # plus de but : rien n'est bloqué
+                self.stuck, self.trail = 0, []
+            return out                                                  # but gardé (tourne sur place) : gelé
+        self.stuck += 1
+        self.trail = (self.trail + [pos.copy()])[-JAM_WAIT:]
+        stuck = self.stuck >= JAM_WAIT and np.linalg.norm(self.trail[-1] - self.trail[0]) < STUCK_D
+        self.face = self.face + 1 if face and stuck else 0
+        if nav.calm:                                                    # départ : B seulement
+            return out
+        if self.lane is None:                                           # S : couloir à un drone, l'autre en face
+            q = lane_conflict(nav.planner._mocc, nav.planner.cell, pos, u, others)
+            if q is not None:
+                self.lane_decide(nav, f, u, q)
+                if self.lane is not None:                               # S décidé : il agit dès ce pas (pas de E / F)
+                    v = self.lane_step(nav, f, others)
+                    if v is not None:
+                        return v
+        if face and self.face > FACE_WAIT:                              # E
+            him = any(np.linalg.norm(c - who) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
+            if must_yield(pos, u, who, nav.room, bool(f.carrying), him):
+                self.yield_, self.face = (f.t + YIELD_T, back_off(u)), 0
+                self.stuck, self.trail = 0, []
+                self.jam_n["E"] += 1
+                return self.yield_[1] * YIELD_V
+        if self.jam_f and not face and stuck and f.t >= self.jam_cool:  # F
+            near = sum(np.linalg.norm(np.asarray(q, float) - pos) < JAM_R           # proches ET arrêtés :
+                       and np.linalg.norm(np.asarray(v, float)) < 0.3 for q, v in others)  # s'ils bougent, pas un tas
+            if near >= JAM_N and room_behind(pos, u, others, nav.room):
+                t_back = f.t + int(JAM_BACK / YIELD_V)
+                self.jam = (t_back, t_back + JAM_HOLD, -u)
+                self.jam_cool = t_back + JAM_HOLD + JAM_COOL
+                self.stuck, self.trail = 0, []
+                self.jam_n["F"] += 1
+                return -u * YIELD_V
+        return out

@@ -9,10 +9,9 @@ import math
 
 import numpy as np
 
-BODY = 14.0           # px : corps du drone
-V_MAX, V_MAX_CARRY = 11.0, 3.6
-ACC, ACC_CARRY = 0.55, 0.18
-DRAG = 0.95
+from .config import ACC, ACC_CARRY, DRAG, DRONE_R, SAFE_R, V_MAX, V_MAX_CARRY   # noqa: F401 (réexportés)
+
+BODY = DRONE_R        # px : corps du drone (nom gardé pour les modules qui l'importent d'ici)
 
 
 def follow(path, pos, carrying: bool, v_cap: float = None, seen: float = None) -> np.ndarray:
@@ -123,7 +122,7 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     soft : rayons sur un blessé, approchés de plus près (le toucher ne coûte rien)."""
     acc = ACC_CARRY if carrying else ACC
     brake = 0.6 * acc
-    guard = BODY + 4.0
+    guard = SAFE_R
     r = np.asarray(lidar, float)
     use = np.isfinite(r) & (r < 150.0)
     if ignore is not None:

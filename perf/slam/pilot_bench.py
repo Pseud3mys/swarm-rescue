@@ -197,8 +197,7 @@ def run(a, pilot_name):
                 S["cmd"] = (0.0, 0.0, 0.0)
                 return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": int(a.carry)}
             est, th_e = nav.pos.copy(), float(pose.theta)
-            cg, sg_ = math.cos(nav.slam.T_gl[2]), math.sin(nav.slam.T_gl[2])
-            vel_e = np.array((cg * pose.vx - sg_ * pose.vy, sg_ * pose.vx + cg * pose.vy))
+            vel_e = np.array((pose.vx, pose.vy))                     # Pose 100 % monde (Slam.step)
             S["perr"].append(float(np.linalg.norm(est - pos)))
         else:
             if a.noise:

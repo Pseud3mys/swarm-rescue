@@ -7,15 +7,31 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+# ====================================================================== TABLE PHYSIQUE UNIQUE (importée partout)
+# Simulateur, mesuré : v' = DRAG v + ACC u, |u| <= 1. Ne pas redéfinir ailleurs : importer d'ici.
+DRAG = 0.95                # traînée par pas
+ACC = 0.55                 # px/pas² pour une poussée de 1, à vide
+ACC_CARRY = 0.18           # px/pas² en portant (drone 50 + blessé 100 : 0,55 / 3 arrondi par défaut, prudent)
+V_MAX = 11.0               # px/pas : vitesse limite à vide (ACC / (1 - DRAG))
+V_MAX_CARRY = 3.6          # px/pas : vitesse limite en portant (ACC_CARRY / (1 - DRAG))
+ROT_MAX = 0.176            # rad/pas pour une commande de rotation de 1
+# Géométrie (px)
+DRONE_R = 14.0             # corps du drone (12 px sur les côtés, 17 aux coins)
+SAFE_R = DRONE_R + 4.0     # centre du drone -> impact lidar gardé libre (filtres de sécurité)
+WOUNDED_R = 12.0           # rayon d'un blessé (obstacle de route, pas dans la carte)
+CARRIER_LEVER = 26.0       # centre du drone -> centre du blessé tenu
+CARRIER_MATCH_R = 45.0     # un blessé porté vu à moins de ça d'un drone : ce drone est porteur
+DRONE_SPAN = 2.0 * 13.0    # deux demi-largeurs de drone (deux drones côte à côte)
+
 
 @dataclass
 class Params:
     # ================================================================== SIMULATEUR (mesuré ou lu, ne pas régler)
-    accel_per_cmd: float = 0.55        # px/pas² pour une commande de 1
-    accel_per_cmd_carry: float = 0.18  # en portant (masse x3)
-    drag: float = 0.95                 # v = drag v + accel u
-    ang_per_cmd: float = 0.176         # rad/pas pour une commande de rotation de 1
-    robot_radius: float = 14.0         # px : corps du drone (12 px sur les côtés, 17 aux coins)
+    accel_per_cmd: float = ACC         # px/pas² pour une commande de 1 (table physique ci-dessus)
+    accel_per_cmd_carry: float = ACC_CARRY  # en portant (masse x3)
+    drag: float = DRAG                 # v = drag v + accel u
+    ang_per_cmd: float = ROT_MAX       # rad/pas pour une commande de rotation de 1
+    robot_radius: float = DRONE_R      # px : corps du drone (12 px sur les côtés, 17 aux coins)
     gps_phi: float = 0.98              # biais GPS AR(1)
     gps_sigma: float = 5.0
     compass_phi: float = 0.98          # biais boussole AR(1)

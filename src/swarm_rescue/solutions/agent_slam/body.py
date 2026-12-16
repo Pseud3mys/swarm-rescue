@@ -259,9 +259,8 @@ class Body:
         if self._pose is None:
             return None
         t0 = time.perf_counter()
-        pose, a = self._pose, self.slam.T_gl[2]
-        c, s = math.cos(a), math.sin(a)
-        b = Beacon(t, float(pose.x), float(pose.y), float(c * pose.vx - s * pose.vy), float(s * pose.vx + c * pose.vy),
+        pose = self._pose                                  # Pose 100 % monde (vitesse comprise, Slam.step)
+        b = Beacon(t, float(pose.x), float(pose.y), float(pose.vx), float(pose.vy),
                    bool(self._carrying), bool(pose.gps_ok))
         pk = self.net.build(t, b)
         if self.comm_ms:
