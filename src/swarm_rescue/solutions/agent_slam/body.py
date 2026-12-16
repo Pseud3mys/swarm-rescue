@@ -21,7 +21,8 @@ import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .base import Navigator
+from .base import PLAN_PERIOD, Navigator
+from .brains.common import EndOfGameBudget
 from .config import Params
 from .gridmap import COV_SEM
 from .handling import Hand
@@ -55,12 +56,23 @@ MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
 MOBILE_N = 15           # ... aucun blessé vu à moins de 200 px (sémantique tout autour) autant de pas : fantôme
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "pose", "aligne", "pousse")
+PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
+PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
+PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
+PARK_NEAR = 40.0        # px : approche finale directe de la place (sans route)
+PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
+PARK_NUDGE = 12.0       # px : de combien
+PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
+PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repli (garé sur place si dans la zone)
+BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
+DROP_BAN = 400          # pas : une face de dépose bloquée est mise de côté autant
+DROP_PURGE = 18.0       # px : points de surface du centre effacés autour d'une face bloquée (faux points : un drone,
+                        # un blessé devant le centre, vus au lidar dans la direction du centre)
 
 
 class Body:
     def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side="devant",
-                 turn="arrivee", me: int = 0):
+                 turn="arrivee", me: int = 0, wall_limit=None):
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
@@ -72,6 +84,7 @@ class Body:
         self._no_take = -1                # pas avant lequel aucune approche tout droit ne repart (take_ok)
         self.brain = brain
         self.t_limit = t_limit
+        self.budget = EndOfGameBudget(t_limit, wall_limit)            # fin de partie (brains/common.py)
         self.home = None
         self.rescue = None            # centre de secours vu (moyenne des points vus)
         self.kind = "idle"            # mission en cours, posée par le cerveau
@@ -102,8 +115,16 @@ class Body:
         self._carrying = False
         self._bad_drops: list = []                                    # (place, jusqu'au pas) : face derrière un mur
         self._drop_wait = None                                        # (pas, stand) : attente devant la face de dépose
+        self._drop_fails = 0                                          # faces de dépose bloquées pour ce blessé
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
         self._park_spot = None                                        # place de parking adaptative choisie
+        self.parked = False                                           # garé sur sa place, dans la zone de retour
+        self._park_out = 0                                            # pas sur ma place mais hors zone de retour
+        self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
+        self._in_return = None                                        # dans la zone de retour (Frame.in_return)
+        self._park_prog = None                                        # (meilleure distance à ma place, pas)
+        self._park_stuck = False                                      # plus d'avance près des places : repli
+        self._park_t = -10 ** 9                                       # pas du dernier go_home
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
 
     @property
@@ -134,6 +155,8 @@ class Body:
             return self._pose
         self._sensed = f.t
         self._carrying = f.carrying
+        self._in_return = f.in_return
+        self.budget.observe(f.t, f.wall_s)
         self._pose = self.nav.update(f)
         if self._pose is not None and self.home is None:
             self.home = self.nav.pos.copy()
@@ -251,7 +274,7 @@ class Body:
         if self.kind == "wounded" and self.goal is not None and self.hand.state not in BUSY:   # ma cible prise par un
             near = [w for w in ws if np.linalg.norm(w.pos - self.goal) < TAKEN_R]             # autre (tenu / sauvé là,
             if near and not any(w.state in ("libre", "perdu") for w in near):                 # plus rien de libre) :
-                self.nav._last_plan = -10 ** 9                                                # je redécide tout de suite
+                self.request_replan()                                                # je redécide tout de suite
         pos = self.nav.pos
         wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
@@ -322,6 +345,7 @@ class Body:
                     h.center = self.rescue
                 self.kind = "rescue"
             self._drop_wait = None
+            self._drop_fails = 0
         if h.state == "porte" and self.rescue is not None and h.mode == "secours":
             if h.stand is not None and float(np.linalg.norm(pos - h.stand)) < 45.0:
                 if self._drop_wait is None or float(np.linalg.norm(self._drop_wait[1] - h.stand)) > 30.0:
@@ -332,7 +356,7 @@ class Body:
                     self._drop_wait = None
                     h.target, h.stand = self._drop_point()
                     h.center = self.rescue
-                    self.nav._last_plan = -10 ** 9
+                    self.request_replan()
             else:
                 self._drop_wait = None
             if not h._has_rescue or f.t % 10 == 0:
@@ -357,17 +381,25 @@ class Body:
             if taken or self._cut >= CUT_N or stalled:     # pris, voie fermée, ou je n'avance plus (drone en travers) :
                 why = "perdu de vue" if lost_tr else "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
                 self.events.append((f.t, "approche coupée", why))
+                self._hand_event(f.t, "cut")
                 h.track, h.state, self._cut, self._prog = None, "idle", 0, None
                 self._no_take = f.t + NO_TAKE              # on revient à la route, pas de reprise tout de suite
                 self.nav.clear_goal()
             elif f.t - h.t0 > APPROACH_T:                  # trop long : échec (blessé mis de côté un temps)
                 self.events.append((f.t, "échec", "approche trop longue"))
+                self._hand_event(f.t, "failed")
                 h.track.held = False
                 self.blacklist.append((h.track.pos.copy(), f.t + 300))
                 h.track, h.state, self._cut = None, "idle", 0
                 self.nav.clear_goal()
         if h.state in BUSY:
             out = h.step(f)
+            for kind, data in h.events:
+                if kind == "drop_blocked":
+                    self._drop_blocked(f.t, *data)
+            h.events.clear()
+            if h.state in ("fini", "echec"):              # main libre : le cerveau rend sa tâche tout de suite
+                self._hand_event(f.t, "failed" if h.state == "echec" else "saved" if h.mode == "secours" else "posed")
             if h.state == "fini" and h.track is not None and h.mode == "pose":
                 h.track.posed = True                       # posé exprès : on ne le reprend pas (piste ou place,
                 self.posed_at.append(h.track.pos.copy())   # si le suivi refait une piste)
@@ -397,9 +429,8 @@ class Body:
             if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
                 if not self.set_mission("temoin", W["pt"], 15.0):           # point hors route : sur place
                     self.set_mission("temoin", pos, 15.0) or setattr(self, "kind", "temoin")
-                if self.brain is not None and hasattr(self.brain, "_publish"):
-                    self.brain._publish(self, f.t, None, 0.0)            # ma tâche est libre pour les autres
-                    self.brain.task = None
+                if self.brain is not None and hasattr(self.brain, "suspend"):
+                    self.brain.suspend(self, f.t, "temoin")              # ma tâche est libre pour les autres
             if self.nav.due(f.t):
                 self.nav.replan(f.t, f.carrying)
         elif self.nav.due(f.t) or self.kind == "temoin":
@@ -410,7 +441,10 @@ class Body:
             if self.brain is not None and self.brain.decide(self, f, pos):
                 return h.step(f)
             self._leave_nocom(f, pos)
-        fwd, lat = self.nav.command(f)
+        if self.kind != "home":
+            self.parked = self._park_stuck = False
+        cmd = self._park_drive(f, pos)
+        fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
 
     def _leave_nocom(self, f: Frame, pos) -> None:
@@ -436,7 +470,7 @@ class Body:
                | {("d", round(x / 20), round(y / 20), conf) for x, y, _, conf in z.discs}
                | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()})
         if sus - self._sus_seen:                           # nouvelle bulle (coupure) ou épave (provisoire ou rouge) :
-            self.nav._last_plan = -10 ** 9                 # route refaite tout de suite, la bulle est un mur
+            self.request_replan()                 # route refaite tout de suite, la bulle est un mur
         self._sus_seen = sus
         if f.t % SEM_EVERY == (4 * self.me) % SEM_EVERY:      # étalé entre drones : pas de pic commun
             t0 = time.perf_counter()
@@ -531,12 +565,51 @@ class Body:
             for j in np.argsort(D)[:12]:
                 if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
                     break
-                if bad and any(math.hypot(C[j][0] - b[0], C[j][1] - b[1]) < 45.0 for b in bad):
+                if bad and any(math.hypot(C[j][0] - b[0], C[j][1] - b[1]) < 45.0
+                               or math.hypot(q[0] - b[0], q[1] - b[1]) < 30.0 for b in bad):
                     continue
                 if self._sees(C[j], q):
                     best = (float(D[j]), q, C[j])
                     break
         return (self.rescue.copy(), None) if best is None else (best[1], best[2])
+
+    def _drop_blocked(self, t, face, stand) -> None:
+        """Dépose qui n'avance plus contre une face du centre (Hand, DEPOSE_STALL) : la face et sa place mises de côté
+        DROP_BAN pas, les points de surface autour effacés (souvent faux : vus sur un drone ou un blessé devant le
+        centre ; ils reviennent s'ils sont vrais), nouvelle face. Après 3 échecs de suite sans autre face, les
+        bannissements sont levés (on réessaie tout, plutôt que rester bloqué)."""
+        self._drop_fails += 1
+        self.events.append((t, "face dépose bloquée", np.round(face).astype(int).tolist()))
+        self._bad_drops.append((np.asarray(face, float).copy(), t + DROP_BAN))
+        if stand is not None:
+            self._bad_drops.append((np.asarray(stand, float).copy(), t + DROP_BAN))
+        pts = self.slam.rescue_pts
+        gone = [q for q in pts if math.hypot(q[0] - face[0], q[1] - face[1]) < DROP_PURGE]
+        if len(gone) < len(pts):                            # jamais tout : il faut une surface pour viser
+            pts.difference_update(gone)
+        if self.rescue is None:
+            return
+        tgt, st = self._drop_point()
+        if st is None and self._drop_fails >= 3:            # plus aucune face : on réessaie tout
+            self._bad_drops = []
+            tgt, st = self._drop_point()
+        h = self.hand
+        h.target, h.stand, h.center = tgt, st, self.rescue
+        self.request_replan()
+
+    def _hand_event(self, t, kind, data=None) -> None:
+        h = getattr(self.brain, "on_hand_event", None)
+        if h is not None:
+            h(self, t, kind, data)
+
+    def request_replan_at(self, t_at: int) -> None:
+        """Redécider au plus tard au pas `t_at`."""
+        self.nav._last_plan = min(self.nav._last_plan, t_at - PLAN_PERIOD)
+
+    def request_replan(self, delay: int = 0) -> None:
+        """Le cerveau / la route redécident dans `delay` pas (au lieu d'écrire nav._last_plan partout)."""
+        t = self.hand._t
+        self.nav._last_plan = min(self.nav._last_plan, t - PLAN_PERIOD + delay) if delay else -10 ** 9
 
     def _sees(self, a, q) -> bool:
         """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête 5 px avant)."""
@@ -561,7 +634,7 @@ class Body:
             return
         c, r = np.array(v[1:3]), v[3]
         if self.kind == "wounded" and self.goal is not None and np.linalg.norm(self.goal - c) < r:
-            self.nav._last_plan = -10 ** 9
+            self.request_replan()
         h = self.hand
         if h.state in ("approche", "saisie") and h.track is not None and h.track.t < v[0] \
                 and np.linalg.norm(h.track.pos - c) < r:
@@ -598,16 +671,20 @@ class Body:
         return any(u > t and np.linalg.norm(q - b) < 40.0 for b, u in self.blacklist)
 
     def _home_spots(self) -> list:
-        """Places de parking déterministes dans la zone de retour : grille légèrement plus espacée que le départ
-        (~45 px au lieu de 40 px) dans l'emprise des départs (±8 px, marge >= 20 px sur toutes les cartes) avec
-        garde aux murs statiques (_mocc). Identique chez tous les drones pour l'affectation globale."""
+        """Places de parking déterministes dans la zone de retour : grille un peu plus espacée que le départ (~45 px au
+        lieu de 40 px) DANS l'emprise des places de départ (qui sont dans la zone de retour), sans marge vers
+        l'extérieur : une place de coin était à ~28 px du bord et un drone arrêté à 15 px de sa place restait dehors
+        (BUGS_OUVERTS F). Garde aux murs statiques (_mocc), indices bornés à la grille. Identique chez tous les drones
+        pour l'affectation globale ; une place trouvée hors zone (capteur is_inside_return_area) est rentrée vers le
+        centre de PARK_NUDGE px chez moi (_spot_nudge)."""
         pts = [self._home_starts[o] for o in sorted(self._home_starts)]
         if len(pts) <= 1:
-            return [self.home]
+            return [np.asarray(self.home, float)]
         P = np.asarray(pts, float)
-        x0, y0 = float(P[:, 0].min()) - 8.0, float(P[:, 1].min()) - 8.0
-        x1, y1 = float(P[:, 0].max()) + 8.0, float(P[:, 1].max()) + 8.0
+        x0, y0 = float(P[:, 0].min()), float(P[:, 1].min())
+        x1, y1 = float(P[:, 0].max()), float(P[:, 1].max())
         pl = self.nav.planner
+        W, H = pl._mocc.shape
         spots = []
         for step in (45.0, 40.0):
             nx = max(1, int(round((x1 - x0) / step)) + 1)
@@ -618,7 +695,7 @@ class Body:
             for x in xs:
                 for y in ys:
                     ix, iy = pl.cell((x, y))
-                    if not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 5.0:
+                    if 0 <= ix < W and 0 <= iy < H and not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 5.0:
                         cand.append(np.array((float(x), float(y)), float))
             spots = cand
             if len(spots) >= len(pts):
@@ -627,8 +704,14 @@ class Body:
             if len(spots) >= len(pts):
                 break
             if not any(math.hypot(p[0] - s[0], p[1] - s[1]) < 30.0 for s in spots):
-                spots.append(p)
-        return spots or pts
+                spots.append(np.asarray(p, float))
+        return [np.asarray(s, float) for s in (spots or pts)]
+
+    def _nudged(self, s):
+        """Place `s` rentrée vers le centre de la zone de départ si elle a été trouvée hors zone de retour."""
+        k = (int(round(float(s[0]))), int(round(float(s[1]))))
+        off = self._spot_nudge.get(k)
+        return np.asarray(s, float) if off is None else np.asarray(s, float) + off
 
     def _home_group(self, t_now: int, pos, home_c) -> dict:
         """Drones en train de rentrer / garés près de la zone de retour (radio world.drones + balises zones.neigh).
@@ -647,19 +730,31 @@ class Body:
         return group
 
     def go_home(self) -> bool:
-        """Mission « rentrer » avec parking adaptatif coordonné par radio :
-        - résout l'affectation globale 1-à-1 (linear_sum_assignment) sur les drones en retour/garés avec un coût
-          légèrement convexe (d**1.15) : quand un nouveau drone arrive, les drones déjà garés se décalent proprement
-          d'une place vers le fond au lieu de laisser l'arrivant les croiser, et deux drones ne visent jamais la même
-          place ;
-        - léger biais vers le fond (loin du centre de secours) pour garder l'entrée dégagée aux porteurs."""
+        """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester.
+        - garé = à moins de PARK_R px de sa place ET dans la zone de retour (capteur officiel is_inside_return_area,
+          exactement ce que compte le score) ; une fois garé, la place est gardée (hystérésis PARK_KEEP) : plus de
+          ré-affectation qui fait bouger des drones déjà garés (la partie ne finissait pas : chaque reprise de place
+          relançait un but de 5 pas, BUGS_OUVERTS F) ;
+        - affectation globale 1-à-1 (linear_sum_assignment, même calcul chez tous) des drones qui rentrent ou sont
+          garés, coût légèrement convexe (d**1.15) : quand un nouveau drone arrive, les garés se décalent d'une place
+          vers le fond au lieu de le laisser les croiser ; léger biais vers le fond (loin du centre de secours) ;
+        - sans 10 px d'avance en PARK_STALL pas (passage fermé par des garés) : garé où je suis si je suis déjà dans
+          la zone de retour ;
+        - à moins de PARK_NEAR px de la place : approche finale directe (Body._park_drive), sans route : le but de route
+          s'arrêtait à 25 px ;
+        - sur sa place mais hors zone PARK_OUT_N pas : la place est rentrée vers le centre (_spot_nudge)."""
         if self.home is None:
             return False
         pos = self.nav.pos
         if pos is None:
             return self.set_mission("home", self.home, 120.0)
         t_now = self.hand._t
-        spots = self._home_spots()
+        inside = self._in_return
+        if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
+            self._park_prog, self._park_stuck = None, False
+        self._park_t = t_now
+        base = self._home_spots()
+        spots = [self._nudged(b) for b in base]
         S = np.asarray(spots, float)
         home_c = S.mean(axis=0)
         group = self._home_group(t_now, pos, home_c)
@@ -672,22 +767,79 @@ class Body:
             C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
         C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
         ri, ci = linear_sum_assignment(C)
-        row = ids.index(self.me)
-        hit = np.flatnonzero(ri == row)
-        spot = spots[int(ci[hit[0]])] if len(hit) else self.home
+        hit = np.flatnonzero(ri == ids.index(self.me))
+        sj = int(ci[hit[0]]) if len(hit) else None
+        spot = spots[sj] if sj is not None else np.asarray(self.home, float)
+        old = self._park_spot
+        if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck) \
+                and float(np.linalg.norm(pos - old)) < PARK_KEEP and inside is not False:
+            self.kind = "home"                             # garé, même place : je n'y touche plus (hystérésis)
+            self.nav.clear_goal()
+            return True
+        self.parked = False
+        if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
+            spot = pos.copy()
+        elif self._park_stuck:                             # bloqué dehors : droit vers le centre des places, les garés
+            u = home_c - pos                               # s'écartent (_park_drive)
+            n = float(np.linalg.norm(u))
+            if n > 1.0:
+                spot = pos + u / n * min(n, PARK_NEAR - 5.0)
+        if self._park_spot is None or float(np.linalg.norm(self._park_spot - spot)) > 10.0:
+            self._park_prog = None                         # nouvelle place : progrès remis à zéro
         self._park_spot = spot
-        if float(np.linalg.norm(pos - spot)) < 18.0:
+        d = float(np.linalg.norm(pos - spot))
+        if self._park_prog is None or d < self._park_prog[0] - 10.0:
+            self._park_prog = (d, t_now)
+        elif t_now - self._park_prog[1] > PARK_STALL and not self._park_stuck and d < PARK_JAM:
+            self._park_stuck = True                        # plus d'avance vers ma place : la plus proche de moi
+            self._park_prog = None
+            self.events.append((t_now, "parking bloqué", np.round(spot).astype(int).tolist()))
+        if d < PARK_R:
+            if inside is False:                            # sur la place mais dehors : la place est mauvaise
+                self._park_out += 1
+                if self._park_out >= PARK_OUT_N:
+                    self._park_out = 0
+                    u = home_c - spot
+                    n = float(np.linalg.norm(u))
+                    if n > 1.0 and sj is not None:
+                        k = (int(round(float(base[sj][0]))), int(round(float(base[sj][1]))))
+                        self._spot_nudge[k] = self._spot_nudge.get(k, np.zeros(2)) + PARK_NUDGE * u / n
+                        self.events.append((t_now, "place hors zone", np.round(spot).astype(int).tolist()))
+            else:
+                self._park_out = 0
+                if not self.parked:
+                    self.events.append((t_now, "garé", np.round(pos).astype(int).tolist()))
+                self.parked = True
+        if d < PARK_NEAR:                                  # approche finale directe (_park_drive), pas de route
             self.kind = "home"
             self.nav.clear_goal()
             return True
-        if self.set_mission("home", spot, 25.0) or self.set_mission("home", self.home, 120.0) \
-                or self.set_mission("home", self.home, 250.0):
+        if self.set_mission("home", spot, 10.0) or self.set_mission("home", spot, 25.0) \
+                or self.set_mission("home", self.home, 120.0) or self.set_mission("home", self.home, 250.0):
             return True
         tr = self.slam.traj
         for i in np.linspace(0, len(tr) - 1, num=min(8, len(tr))).astype(int):
             if self.set_mission("home", np.array(tr[i][1:3], float), 60.0):
                 return True
         return False
+
+    def _park_drive(self, f, pos):
+        """Garé ou en approche finale de sa place : (avant, latéral) vers la place, doucement ; None : rien à faire
+        (garé sur place : le repos de la conduite laisse passer les autres). Plus de place : None."""
+        spot = self._park_spot
+        if self.kind != "home" or self.goal is not None or spot is None or f.carrying:
+            return None
+        e = spot - pos
+        n = float(np.linalg.norm(e))
+        if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
+            return None
+        if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
+                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
+                and float(np.linalg.norm(q.vel)) > 0.5
+                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
+            return None
+        want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
+        return self.nav.command(f, want=want)
 
     def set_mission(self, kind, target, radius=60.0, sight: bool = False) -> bool:
         if not self.nav.set_goal(target, radius, sight=sight):

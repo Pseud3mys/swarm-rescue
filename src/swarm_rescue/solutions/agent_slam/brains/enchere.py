@@ -28,10 +28,18 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..base import PLAN_PERIOD
 from ..frontiers import piece_key
-from .essaim import (CLOSED_R, HOME_ADD, HOME_MARGIN, NEAR, QUIET, REACHED, TAKE_R, V_EST, VAL, VAL_MAX, WNEAR,
-                     EssaimBrain)
+from .common import BrainBase, EndOfGameBudget, StartSpread
+
+NEAR = 50.0             # px : deux frontières annoncées à moins de ça = la même
+WNEAR = 45.0            # px : deux blessés à moins de ça = le même
+VAL = 0.12              # px de coût gagnés par case d'inconnu profond derrière (Frontier.behind, au plus ~960)
+VAL_MAX = 90.0
+QUIET = 60              # pas sans aucune offre active avant de dire l'essaim fini
+REACHED = 35.0          # px : cible atteinte qui reste une frontière : fermée pour tous
+CLOSED_R = 45.0
+START_CALM = 30         # pas après mon départ sans règles de tas (E, F) : on sort de la base, ce n'est pas un bouchon
+TAKE_R = 150.0          # px de route : en deçà, et rien entre lui et moi (mur, drone), je saisis le blessé
 
 LEASE = 60              # pas : une offre de frontière non renouvelée vaut ça (republiée tous les ~5-10 pas)
 WLEASE = 250            # pas : une offre de blessé vaut plus longtemps (drone en route hors de portée radio)
@@ -47,11 +55,15 @@ POCKET_DIST = 280.0     # px : poche proche de moi -> finie avant de repartir ai
 POCKET_BONUS = 150.0    # px : bonus de coût pour ne pas laisser de petits bouts oubliés derrière soi
 
 
-class EnchereBrain(EssaimBrain):
+class EnchereBrain(BrainBase):
     name = "enchere"
 
     def __init__(self):
-        super().__init__()
+        self.state = "depart"
+        self.closed: list = []          # mes frontières fermées encore valables (vue, débogage)
+        self._last_active = 0
+        self.start = StartSpread()
+        self.budget = None              # EndOfGameBudget (Body.budget), pris au premier decide
         self.bids: dict = {}            # origine -> (pas, sorte, clé, x, y, offre)
         self.task = None                # (sorte, clé, position, offre sans rabais) : ma tâche
         self._pend = None               # (tâche, pas) : nouvelle tâche annoncée, pas encore suivie
@@ -75,7 +87,26 @@ class EnchereBrain(EssaimBrain):
         if mine is None or kind is None:
             return
         if self._same(mine, (kind, key, np.array((x, y)))) and (score, it.origin) < (self._my_score, body.me):
-            body.nav._last_plan = -10 ** 9                   # battu sur ma tâche : je redécide au prochain pas
+            body.request_replan()                            # battu sur ma tâche : je redécide au prochain pas
+
+    # ------------------------------------------------------------------ sécurités et main (BrainBase)
+    def release(self, body, t) -> None:
+        """Ma tâche rendue aux autres tout de suite (offre vide, publiée sans attendre REFRESH)."""
+        self.task, self._pend = None, None
+        self._my_score = 0.0
+        self._pubd = (("force",), -10 ** 9)
+        self._publish(body, t, None, 0.0)
+
+    def suspend(self, body, t, reason) -> None:
+        self.release(body, t)
+        self.state = reason
+
+    def on_hand_event(self, body, t, kind, data=None) -> None:
+        """Saisie finie, ratée ou coupée : le LOCK « je le prends » tombe au même pas (sinon il bloquait le blessé
+        jusqu'à ma prochaine décision, ou LOCK_T pas si je restais hors radio)."""
+        if kind in ("saved", "posed", "failed", "cut"):
+            self.release(body, t)
+            body.request_replan()
 
     @staticmethod
     def lease_for(kind, score) -> int:
@@ -115,15 +146,9 @@ class EnchereBrain(EssaimBrain):
             return self._same(task, self.task)
         return task[1] == self.task[1] or float(np.hypot(*(task[2] - self.task[2]))) < SAME_R
 
-    @staticmethod
-    def _fits_time(body, t, pos, pt, cost) -> bool:
-        """Assez de pas restants pour aller jusqu'à `pt` et revenir en zone de retour (sans explosion par TIGHT)."""
-        if body.t_limit is None or body.home is None:
-            return True
-        d_go = float(np.hypot(pt[0] - pos[0], pt[1] - pos[1]))
-        d_go = min(float(cost), max(2.2 * d_go, d_go + 300.0))
-        d_back = 1.4 * float(np.hypot(pt[0] - body.home[0], pt[1] - body.home[1]))
-        return t + HOME_MARGIN * (d_go + d_back) / V_EST + HOME_ADD <= body.t_limit
+    def _fits_time(self, body, t, pos, pt, cost) -> bool:
+        """Assez de pas restants pour aller jusqu'à `pt` et revenir en zone de retour (EndOfGameBudget)."""
+        return self.budget is None or self.budget.fits_time(body, t, pos, pt, cost)
 
     def _tasks(self, body, t) -> list:
         """[(tâche, offre, extra)] : blessés libres / perdus, puis morceaux de frontière ouverts."""
@@ -167,12 +192,14 @@ class EnchereBrain(EssaimBrain):
     def decide(self, body, f, pos) -> bool:
         t = f.t
         nav = body.nav
-        nav.calm = self._slot is None or t < self._slot + 30
+        self.budget = getattr(body, "budget", None)
+        slot = self.start.slot
+        nav.calm = slot is None or t < slot + START_CALM     # départ : pas de E / F (pas de tas)
         self.closed = body.world.own_closed()                # vue (débogage, vidéo) : mes fermées encore valables
-        if not f.carrying and self._start(body, t, pos):
+        if not f.carrying and self.start(body, t, pos):
             self.state = "depart"
             return False
-        if not f.carrying and self._late(body, t):
+        if not f.carrying and self.budget is not None and self.budget.must_go_home(body, t):
             self.task, self._pend = None, None
             self._publish(body, t, None, 0.0)
             self.state = "fini"
@@ -227,7 +254,7 @@ class EnchereBrain(EssaimBrain):
             p = self._pend
             if p is None or not self._same(p[0], task):
                 self._pend = (task, t)
-                nav._last_plan = t - PLAN_PERIOD + ACT_WAIT
+                body.request_replan_at(t + ACT_WAIT)
                 return False
             if t - p[1] < ACT_WAIT:
                 return False

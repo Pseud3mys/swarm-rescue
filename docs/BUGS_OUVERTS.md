@@ -44,5 +44,24 @@
   5. `tracks.py:update` (suivi lidar+sémantique).
   - *Note simulateur* : sur `MapGrande01`, le coût `paquet max` monte à ~3,2 Mo quand deux groupes se reconnectent après longtemps (débit radio simulé sans perte mais mémoire/copie à surveiller).
 
-### F. Parking en zone de retour (`body.py` : `go_home`, `_home_spots`) — à traiter à l'étape 7
-- **Drone « garé » hors de la zone de retour** (trouvé le 2026-12-16, `MapMedium02` graine 7, branche socle comm) : la grille de places est collée au bord de la zone de retour (place de coin `(369, 223)` à ~28 px du bord), et `go_home` considère le drone garé dès qu'il est à `< 18 px` de sa place. D8 s'est arrêté à 15 px, en `(352, 232)`, juste hors de la zone, et y est resté de `t=1650` à la fin : vivant (39/40 PV) mais non compté → santé rendue 89,5 % → 79,5 %, score 95,16 → 93,14 (−2 pts, poids 0,2). Sur main, la même place était prise par D6, arrêté dans la zone (`(361, 228)`). Pistes : tolérance de parking plus serrée, et/ou grille tenue à une marge ≥ rayon drone + tolérance du bord réel de la zone de retour.
+### F. Parking en zone de retour (`body.py` : `go_home`, `_home_spots`) — corrigé à l'étape 7 (2026-12-16)
+- **Drone « garé » hors de la zone de retour** (`MapMedium02` graine 7 : D8 arrêté à 15 px de sa place de coin, dehors,
+  −2 pts). Corrigé : grille de places tenue dans l'emprise des places de départ (plus de marge de 8 px vers l'extérieur),
+  « garé » = à moins de 8 px de sa place **et** `is_inside_return_area` vrai (capteur officiel, documenté dans le
+  README : c'est exactement ce que compte le score), approche finale directe des 40 derniers px (la route s'arrêtait
+  à 25 px), hystérésis 22 px, place hors zone rentrée de 12 px vers le centre, et si le passage est fermé par des garés
+  (80 pas sans avance) : garé sur place s'il est déjà dans la zone, sinon droit vers le centre (les garés s'écartent).
+- **Partie qui ne s'arrêtait pas** (banc, `--idle-stop`) : des drones garés à 17-19 px de leur place franchissaient le
+  seuil de 18 px et relançaient un but de 5 pas, ce qui remettait le compteur d'arrêt à zéro (F01 : +600 pas, F03 :
+  +700 pas). Corrigé par ce qui précède. Reste (hors étape 7) : un drone qui explore encore des frontières en zone sans
+  radio alors que l'essaim a déjà tout vu (M02 graine 11, D7 de 1100 à 1700), puis rentre très lentement en zone sans
+  GPS ni radio (400 pas pour 800 px). Rappel : le simulateur officiel ne s'arrête jamais en avance ; seul le banc le fait.
+
+### G. Dépose bloquée contre le centre de secours — corrigé à l'étape 7 (2026-12-16)
+- `3ptknr` seul (b973093), M02 graine 7 : D6 a poussé son blessé contre le bout d'un mur collé au centre de secours de
+  1100 à la fin (score 77,57). Causes : « points de surface » du centre faux (points lidar vus dans la direction du
+  centre sur un drone ou un blessé devant lui, gardés pour toujours dans `slam.rescue_pts`), et `DEPOSE_STALL` qui
+  repassait en « porte » puis redéposait aussitôt sur la même face (boucle). Corrigé : `Hand` émet `drop_blocked`,
+  recule 18 pas ; `Body._drop_blocked` bannit la face et sa place 400 pas, efface les points de surface à moins de
+  18 px, choisit une autre face (tout est réautorisé après 3 échecs sans autre face). Rejoué : 95,48, blocage levé
+  en 39 pas.

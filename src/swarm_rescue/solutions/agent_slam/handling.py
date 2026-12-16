@@ -32,7 +32,8 @@ SLIDE = 1.6             # px/pas : vitesse finale de la saisie (ne pas le pousse
 TAKE_MAX = 160          # pas de saisie au plus (dès qu'on est à STAND)
 APPROACH_MAX = 900      # pas d'approche au plus
 DELIVER_NEAR = 80.0     # px : blessé à moins de ça du centre : on le pousse dedans à vue
-DEPOSE_STALL = 60       # pas : dépose sans 3 px de progrès vers le point de poussée -> on repasse en « porte »
+DEPOSE_STALL = 60       # pas : dépose sans 3 px de progrès vers le point de poussée -> face bloquée : recul, autre face
+BACK_N = 18             # pas de recul après une face de dépose bloquée (le blessé décroché du coin de mur)
 TURN_ARRIVE = 110.0     # px de route restante : demi-tour « arrivee »
 STRAIGHT = 0.35         # rad : virage cumulé sous lequel la fin de route est une ligne droite
 SIDE_AT = 170.0         # px : à cette distance du blessé, on choisit le côté de saisie
@@ -72,6 +73,8 @@ class Hand(WallDrop):
         self._deep = None
         self._dprog = None              # (distance au point de poussée, pas) : progrès de la dépose
         self.target_rel = None          # blessé visé (approche), dans MON repère (x devant, y à gauche), mesuré (Body)
+        self.events: list = []          # (sorte, donnée) de ce pas, lus et vidés par Body : "drop_blocked" (face)
+        self._back_u = None             # direction du recul (« recul »)
 
     # ------------------------------------------------------------------ ordres du cerveau
     def take(self, track, toward=None) -> None:
@@ -170,8 +173,18 @@ class Hand(WallDrop):
                 d = w - nav.pos
                 self.off = float(np.clip(_wrap(math.atan2(d[1], d[0]) - nav.pose.theta), -0.8, 0.8))
             s = self.state
-        if s in ("tenu", "porte", "depose", "aligne", "pousse") and f.carrying:
+        if s in ("tenu", "porte", "depose", "recul", "aligne", "pousse") and f.carrying:
             self._follow(f)
+        if s == "recul":
+            if not f.carrying:
+                self._set("porte")
+                s = "porte"
+            elif self._t - self.t0 >= BACK_N:
+                self._set("porte")
+                return self._carry(f)
+            else:
+                fwd, lat = nav.command(f, want=self._back_u * 1.5)
+                return fwd, lat, 0.0, 1
         if s in ("aligne", "pousse"):
             return self._wall_step(f)
         if s == "tenu":
@@ -376,14 +389,16 @@ class Hand(WallDrop):
             dd = float(np.linalg.norm(self._deep - ld))                    # coincée contre un mur du centre) : on re-vise
             if self._dprog is None or dd < self._dprog[0] - 3.0:
                 self._dprog = (dd, self._t)
-            elif self._t - self._dprog[1] > DEPOSE_STALL:
-                self.log.append((f.t, "dépose bloquée"))
+            elif self._t - self._dprog[1] > DEPOSE_STALL:      # face bloquée (coin de mur, faux point de surface) :
+                self.log.append((f.t, "dépose bloquée"))      # on recule et le corps choisit une autre face
+                self.events.append(("drop_blocked", (tgt.copy(), None if self.stand is None else self.stand.copy())))
                 self._dprog = None
-                self._set("porte")
-                nav.replan(f.t, True)
-                if not (self.stand is not None and nav.set_goal(self.stand, 15.0)):
-                    nav.set_goal(tgt, 90.0)
-                near = False
+                u = self._deep - nav.pos
+                self._back_u = -u / max(float(np.linalg.norm(u)), 1e-6)
+                self._set("recul")
+                nav.clear_goal()
+                fwd, lat = nav.command(f, want=self._back_u * 1.5)
+                return fwd, lat, 0.0, 1
         if near:                                           # à vue : le blessé droit sur la cible
             if self.state != "depose":
                 self._set("depose")

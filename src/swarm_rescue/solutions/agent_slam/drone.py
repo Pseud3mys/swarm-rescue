@@ -37,11 +37,13 @@ class SlamDrone(DroneAbstract):
         self._frame = None
         self._last_cmd = (0.0, 0.0, 0.0)
         self._t_limit = getattr(misc_data, "max_timestep_limit", None)
+        self._wall_limit = getattr(misc_data, "max_walltime_limit", None)
         self.ms: list = []            # ms de calcul de l'agent par pas (les deux moitiés), pour les bancs
         self._ms_sense = 0.0
 
     def _make_brain(self):
-        return Body(self.size_area, brains.make(self.BRAIN), t_limit=self._t_limit, me=int(self.identifier or 0))
+        return Body(self.size_area, brains.make(self.BRAIN), t_limit=self._t_limit, me=int(self.identifier or 0),
+                    wall_limit=self._wall_limit)
 
     def _read_frame(self) -> Frame:
         sem = np.zeros((N_SEM, 4), np.float32)
@@ -59,6 +61,8 @@ class SlamDrone(DroneAbstract):
             carrying=len(self.grasped_wounded_persons()) > 0,
             last_cmd=self._last_cmd,
             comm_ok=not self.communicator_is_disabled(),
+            in_return=bool(getattr(self, "is_inside_return_area", False)),
+            wall_s=getattr(self, "elapsed_walltime", None),
         )
 
     def define_message_for_all(self):
