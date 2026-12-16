@@ -32,12 +32,15 @@
   annulation stricte `t_p < t_a` (un blessé vu au pas même de l'Absent est un voisin) ; rayons `taken` 40 px (= GATE de
   fusion), `taken` vu chez un autre 25 px, `empty_far` 30 px, `empty_site` 50 px ; l'effacement « vu porté » garde la
   piste la plus proche à < 35 px qui n'a pas été revue libre ce pas (pas seulement les perdues : à la saisie, la piste
-  de l'observateur est encore active). En plus : une piste de blessé n'est plus recalée au lidar sur l'amas d'un drone
+  de l'observateur est encore active) ; une piste publiée qui disparaît chez son auteur (saisie, annulée, fondue) est
+  aussi retirée sous sa clé (`w_pres` -> None) : sans GPS, l'Absent spatial converti dans un repère qui a dérivé peut
+  tomber loin du Present reçu plus tôt. En plus : une piste de blessé n'est plus recalée au lidar sur l'amas d'un drone
   reconnu ce pas (M02 graine 11 : la piste glissait sur le porteur et republiait le blessé après sa saisie).
   Tests : `tests/agent_slam/test_wounded_model.py`. Validation M02 5 graines : voir `docs/replays_2026-12-16/README.md`.
 - **Fantôme qui dure tant que le porteur est seul** (M02 graine 7) : un porteur sans voisin radio garde son Absent
   « taken » ; un Present relayé avant (par un drone passé près de lui) circule seul jusqu'à son retour (~300 pas) ->
-  une visée imaginaire. Limite radio, pas du modèle.
+  une visée imaginaire. Même cas sur F03 graine 7 (porteur seul 900 pas, 5 drones visent le blessé déjà pris en fin
+  de partie). Limite radio, pas du modèle.
 
 ### B. Exploration & couverture (`gridmap.py`, `slam.py`, `frontiers.py`, `isolated.py`)
 - **Simplification de `isolated.py` et `wall_seen` grâce à `cov_cls` / `cov_t`** : la couche native (`0=non vu`, `1=lidar`, `2=sémantique <= 185 px`, `3=corps traversé <= 24 px`, + `cov_t` dernier pas) est désormais calculée dans `Grid.insert`, transmise avec chaque sous-carte (`SlamComm`) et fusionnée dans `Slam.render_map`. Prochaines intégrations possibles :
