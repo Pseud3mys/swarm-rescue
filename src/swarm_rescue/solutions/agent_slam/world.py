@@ -10,7 +10,12 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
   ("epave", (x, y))     (pas, x, y)                                    épave confirmée (zones.py), une fois
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
-  ("lien", kind, i, j)  (x1, y1, ux1, uy1, x2, y2, ux2, uy2)           entrée -> sortie de la même zone, une fois
+  ("home",)             (x, y)                                         ma place de départ (zone de retour), une fois
+  ("closed", gx, gy)    (x, y)                                         frontière fermée (atteinte, restée frontière) ; case
+                                                                       de CLOSED_Q px ; horodatée par Item.t
+  ("opening", gx, gy)   (x, y, longueur)                               mur disparu (slam.openings) ; annule toute frontière
+                                                                       fermée plus ancienne à moins de OPEN_R px (net.py,
+                                                                       patron P3 : fait / anti-fait horodatés, permanents)
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
   ("vide", (x, y))      (pas, x, y, r)                                 place vue vide (fantôme) ou blessé pris là, une fois :
                                                                        toute annonce libre / perdue plus ancienne à moins de
@@ -44,6 +49,8 @@ DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
 MOVE = 15.0             # px : un blessé (ou le centre) qui a bougé d'autant est republié
 STALE = 60              # pas sans nouvelle d'un drone (direct ou relayé) : muet, pour le crochet Zones.missing
+CLOSED_Q = 20.0         # px : case d'une frontière fermée ou d'une ouverture (clé de publication)
+OPEN_R = 120.0          # px : une ouverture plus récente rouvre les frontières fermées à moins de ça
 
 
 @dataclass
@@ -60,6 +67,7 @@ class Wounded:
 class World:
     def __init__(self, me: int):
         self.me = me
+        self.home = None                # ma place de départ (posée par l'agent) : publiée une fois
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
         self.wounded_rx: dict = {}      # (origine, id) -> (pas, x, y, cat, état, ancre), en mon repère
         self.rescue_rx: dict = {}       # origine -> (x, y)
@@ -71,7 +79,14 @@ class World:
         self._pub_r = None
         self._pub_wrecks: set = set()
         self.gates_rx: dict = {}        # (origine, kind, x, y) -> (x, y, ux, uy), en mon repère
-        self.links_rx: dict = {}        # (origine, kind, i, j) -> (entrée, sortie), en mon repère
+        self.homes_rx: dict = {}        # origine -> (x, y) : places de départ (la mienne comprise), en mon repère
+        self.closed_rx: dict = {}       # (origine, gx, gy) -> (pas, x, y) : frontières fermées (les miennes comprises)
+        self.open_rx: dict = {}         # (origine, gx, gy) -> (pas, x, y, longueur) : ouvertures (les miennes comprises)
+        self._pub_home = None
+        self._pub_c: list = []          # mes frontières fermées / ouvertures à publier : (clé, données, pas)
+        self._pub_open: dict = {}       # indice dans slam.openings -> (clé, pas, milieu) déjà publiés
+        self._closed_cache = None       # (version, points) : closed_points
+        self._cver = 0                  # version de closed_rx / open_rx
         self.suspects_rx: dict = {}     # origine de l'annonceur -> [(suspect, x, y, ux, uy, pas)], en mon repère
         self._pub_g: set = set()
         self._pub_s = None
@@ -116,9 +131,16 @@ class World:
             self.wrecks_rx[(it.origin, it.key[1])] = (t, *move(x, y))
         elif k == "porte":
             self.gates_rx[(it.origin, *it.key[1:])] = gate(*it.data)
-        elif k == "lien":
-            d = it.data
-            self.links_rx[(it.origin, *it.key[1:])] = (gate(*d[:4]), gate(*d[4:]))
+        elif k == "home":
+            self.homes_rx[it.origin] = move(*it.data)
+        elif k == "closed":
+            x, y = it.data
+            self.closed_rx[(it.origin, *it.key[1:])] = (int(it.t), *move(x, y))
+            self._cver += 1
+        elif k == "opening":
+            x, y, size = it.data
+            self.open_rx[(it.origin, *it.key[1:])] = (int(it.t), *move(x, y), float(size))
+            self._cver += 1
         elif k == "soupcons":
             self.suspects_rx[it.origin] = [(o, *gate(x, y, ux, uy), t) for o, x, y, ux, uy, t in it.data]
         else:
@@ -192,7 +214,62 @@ class World:
                 out.append(("etat", ("epave", key), (t, float(w[0]), float(w[1])), 16))
         if zones is not None:
             out += self._zones_out(zones)
+        if self.home is not None and self._pub_home is None:
+            self._pub_home = (float(self.home[0]), float(self.home[1]))
+            self.homes_rx[self.me] = self._pub_home
+            out.append(("etat", ("home",), self._pub_home, 12))
         return out
+
+    def meta_out(self) -> list:
+        """[(flux, clé, données, octets, pas)] : frontières fermées et ouvertures en attente (horodatées : Item.t est
+        le pas du fait, pas celui de l'envoi)."""
+        out = [("etat", key, d, 12, t) for key, d, t in self._pub_c]
+        self._pub_c = []
+        return out
+
+    # ------------------------------------------------------------------ frontières fermées / ouvertures (patron P3)
+    def add_closed(self, t, pt) -> None:
+        """Frontière fermée par moi au pas t (atteinte, restée frontière) : gardée et dite à tous."""
+        x, y = float(pt[0]), float(pt[1])
+        key = (int(round(x / CLOSED_Q)), int(round(y / CLOSED_Q)))
+        self.closed_rx[(self.me, *key)] = (int(t), x, y)
+        self._cver += 1
+        self._pub_c.append((("closed", *key), (x, y), int(t)))
+
+    def note_openings(self, openings) -> None:
+        """Ouvertures vues par mon SLAM (slam.openings : [(pas, milieu, longueur)], une entrée peut grandir) :
+        gardées et dites à tous, chacune une fois (et de nouveau si elle a bougé de plus de CLOSED_Q px)."""
+        for i, (t, mid, size) in enumerate(openings):
+            x, y = float(mid[0]), float(mid[1])
+            old = self._pub_open.get(i)
+            if old is not None and math.hypot(old[2][0] - x, old[2][1] - y) < CLOSED_Q:
+                continue
+            key = (int(round(x / CLOSED_Q)), int(round(y / CLOSED_Q)))
+            self._pub_open[i] = (key, int(t), (x, y))
+            self.open_rx[(self.me, *key)] = (int(t), x, y, float(size))
+            self._cver += 1
+            self._pub_c.append((("opening", *key), (x, y, float(size)), int(t)))
+
+    def closed_points(self) -> list:
+        """Frontières fermées encore valables (les miennes et celles reçues) : une ouverture plus récente à moins de
+        OPEN_R px les rouvre. Même résultat chez tous ceux qui ont les mêmes données."""
+        if self._closed_cache is not None and self._closed_cache[0] == self._cver:
+            return self._closed_cache[1]
+        ops = list(self.open_rx.values())
+        pts = [np.array((x, y)) for _, (tc, x, y) in sorted(self.closed_rx.items())
+               if not any(to > tc and math.hypot(x - ox, y - oy) <= OPEN_R for to, ox, oy, _ in ops)]
+        self._closed_cache = (self._cver, pts)
+        return pts
+
+    def own_closed(self) -> list:
+        """Mes frontières fermées encore valables."""
+        ops = list(self.open_rx.values())
+        return [np.array((x, y)) for (o, *_), (tc, x, y) in sorted(self.closed_rx.items()) if o == self.me
+                and not any(to > tc and math.hypot(x - ox, y - oy) <= OPEN_R for to, ox, oy, _ in ops)]
+
+    def homes(self) -> dict:
+        """origine -> place de départ (np.array), la mienne comprise."""
+        return {o: np.array(p, float) for o, p in self.homes_rx.items()}
 
     def empty_at(self, t, pos, r) -> None:
         """Place vue vide (fantôme) ou blessé pris là : les annonces libres / perdues plus anciennes à moins de r px
@@ -211,7 +288,7 @@ class World:
         self._saved[q.id] = (int(q.t), (float(q.pos[0]), float(q.pos[1])), q.cat, an)
 
     def _zones_out(self, z) -> list:
-        """Passages, liens (une fois chacun) et soupçons (liste remplacée quand elle change) de zones.py."""
+        """Passages (une fois chacun) et soupçons (liste remplacée quand elle change) de zones.py."""
         out = []
         for kind in ("radio", "gps"):
             for g in z.gates[kind]:
@@ -219,11 +296,6 @@ class World:
                 if key not in self._pub_g:
                     self._pub_g.add(key)
                     out.append(("etat", key, tuple(g), 20))
-            for a, b in z.links[kind]:
-                key = ("lien", kind, tuple(int(round(v)) for v in a[:2]), tuple(int(round(v)) for v in b[:2]))
-                if key not in self._pub_g:
-                    self._pub_g.add(key)
-                    out.append(("etat", key, (*a, *b), 36))
         cur = tuple(sorted((o, *s) for o, s in z.suspects.items()))
         if cur != self._pub_s:
             self._pub_s = cur
@@ -273,10 +345,11 @@ class World:
         return groups
 
     def rescue(self, own):
-        """Centre de secours : le mien, sinon un reçu."""
+        """Centre de secours : le mien, sinon un reçu (celui du plus petit identifiant : le même chez tous, quel que
+        soit l'ordre d'arrivée)."""
         if own is not None:
             return own
-        return np.array(next(iter(self.rescue_rx.values())), float) if self.rescue_rx else None
+        return np.array(self.rescue_rx[min(self.rescue_rx)], float) if self.rescue_rx else None
 
     def wrecks(self) -> list:
         return [(x, y) for _, x, y in self.wrecks_rx.values()]
