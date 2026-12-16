@@ -125,43 +125,53 @@ class Grid:
         if has_hit:
             inside = (hx >= 0) & (hy >= 0) & (hx < Wd) & (hy < Hd)
             k = hx[inside] * Hd + hy[inside]
-            Lf, Hf = self.L.reshape(-1), self.hits.reshape(-1)
+            Lf = self.L.reshape(-1)
             Lf[k] += p.lo_hit * w           # index répétés : ajoutés une seule fois (un impact par case et par scan)
-            Hf[k] += w
+            if self.hits is not None:       # carte globale : pas de compteur d'impacts (alloc_hits=False)
+                self.hits.reshape(-1)[k] += w
         np.clip(sub, p.lo_min, p.lo_max, out=sub)
         if has_hit:
             Lf[k] = np.minimum(np.maximum(Lf[k], p.lo_min), p.lo_max)
         if self.cov_cls is not None:
-            CW, CH = self.cov_cls.shape
-            clo0, clo1 = lo0 // COV_SCALE, lo1 // COV_SCALE
-            chi0 = min((hi0 + COV_SCALE - 1) // COV_SCALE, CW)
-            chi1 = min((hi1 + COV_SCALE - 1) // COV_SCALE, CH)
-            if chi0 > clo0 and chi1 > clo1:
-                cpw, cph = chi0 - clo0, chi1 - clo1
-                c_patch = np.zeros((cpw, cph), np.uint8)
-                # 1 : vu au lidar (sous-échantillonnage direct du patch libre déjà rasérisé)
-                c_patch[cv2.resize(patch, (cph, cpw), interpolation=cv2.INTER_AREA) > 0] = COV_LIDAR
-                # 2 : vu à portée sémantique (~185 px, arrêté aux murs par free_d)
-                sem_d = np.minimum(free_d, COV_SEM_R)
-                inv_cr = inv_r / COV_SCALE
-                sx = (x + sem_d * c - ox) * inv_cr
-                sy = (y + sem_d * s - oy) * inv_cr
-                qs = np.empty((len(r), 1, 2), np.int32)
-                qs[:, 0, 0] = np.rint((sy - (clo1 + 0.5)) * scale)
-                qs[:, 0, 1] = np.rint((sx - (clo0 + 0.5)) * scale)
-                cv2.fillPoly(c_patch, [qs], COV_SEM, lineType=cv2.LINE_8, shift=SHIFT)
-                # 3 : traversé physiquement par le corps du drone
-                cx_c = int(round(px0 / COV_SCALE - clo0 - 0.5))
-                cy_c = int(round(py0 / COV_SCALE - clo1 - 0.5))
-                rad_c = max(int(round(COV_BODY_R * inv_cr)), 1)
-                cv2.circle(c_patch, (cy_c, cx_c), rad_c, COV_BODY, -1)
-                cc_sub = self.cov_cls[clo0:chi0, clo1:chi1]
-                np.maximum(cc_sub, c_patch, out=cc_sub)
-                ct_sub = self.cov_t[clo0:chi0, clo1:chi1]
-                tick = int(t) + 1
-                vis_sem = c_patch >= COV_SEM
-                ct_sub[vis_sem] = np.maximum(ct_sub[vis_sem], tick)
+            self._insert_cov(patch, lo0, lo1, hi0, hi1, px0, py0, t)
         self.version += 1
+
+    def _insert_cov(self, patch, lo0, lo1, hi0, hi1, px0, py0, t) -> None:
+        """Couche couverture 6 px de ce scan, dérivée du libre 3 px qu'il vient de tracer (`patch`, cases [lo0:hi0,
+        lo1:hi1]) : pooling 2 x 2 exact (OU) sur des bornes paires, puis classes par distance au drone, seulement sur
+        les cases vues libres. Pas d'éventail ni de disque tracés à part : rien ne passe derrière un mur fin."""
+        CW, CH = self.cov_cls.shape
+        S = COV_SCALE
+        clo0, clo1 = lo0 // S, lo1 // S
+        chi0 = min((hi0 + S - 1) // S, CW)
+        chi1 = min((hi1 + S - 1) // S, CH)
+        if chi0 <= clo0 or chi1 <= clo1:
+            return
+        cpw, cph = chi0 - clo0, chi1 - clo1
+        # patch recalé sur la grille paire : case fine (lo0 + i) -> case grossière (lo0 + i) // S
+        fx0, fy0 = clo0 * S, clo1 * S
+        P = np.zeros((cpw * S, cph * S), np.uint8)
+        ax0, ay0 = lo0 - fx0, lo1 - fy0
+        bx = min(hi0 - lo0, cpw * S - ax0)
+        by = min(hi1 - lo1, cph * S - ay0)
+        P[ax0:ax0 + bx, ay0:ay0 + by] = patch[:bx, :by]
+        seen = P.reshape(cpw, S, cph, S).max(axis=(1, 3)) > 0
+        if not seen.any():
+            return
+        c_patch = seen.astype(np.uint8)                              # COV_LIDAR
+        # distance (px) du centre de chaque case grossière au drone
+        cr = self.res * S
+        dx = (np.arange(clo0, chi0, dtype=np.float32) + 0.5) * cr - px0 * self.res
+        dy = (np.arange(clo1, chi1, dtype=np.float32) + 0.5) * cr - py0 * self.res
+        d2 = dx[:, None] ** 2 + dy[None, :] ** 2
+        c_patch[seen & (d2 <= COV_SEM_R * COV_SEM_R)] = COV_SEM
+        c_patch[seen & (d2 <= COV_BODY_R * COV_BODY_R)] = COV_BODY
+        cc_sub = self.cov_cls[clo0:chi0, clo1:chi1]
+        np.maximum(cc_sub, c_patch, out=cc_sub)
+        vis_sem = c_patch >= COV_SEM
+        if vis_sem.any():
+            ct_sub = self.cov_t[clo0:chi0, clo1:chi1]
+            ct_sub[vis_sem] = np.maximum(ct_sub[vis_sem], int(t) + 1)
 
 
 def mask_rescue(ranges, angles, sem):

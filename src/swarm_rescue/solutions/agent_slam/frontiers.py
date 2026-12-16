@@ -8,8 +8,12 @@ entrée de salle vue en biais était ignorée ; une ombre de quelques cases comp
 
 Ici, sur la grille 6 px de la route :
   - case frontière : libre connue, où tient un drone, au bord d'une case inconnue ;
-  - ombres : l'inconnu à moins de SHADOW_R d'un blessé connu ou du centre de secours compte comme vu (un corps cache
-    toujours un peu de sol derrière lui, ce n'est pas à explorer) ;
+  - ombres : l'inconnu à moins de SHADOW_R (disque) d'un blessé connu ou du centre de secours compte comme vu (un corps
+    cache toujours un peu de sol derrière lui, ce n'est pas à explorer) ; le disque s'arrête aux murs de la carte
+    (composante 4-connexe hors murs qui contient le corps), sauf si le corps est lui-même sur un mur (centre de
+    secours, gravé comme un mur) ;
+  - 4-connexité stricte partout (bord d'inconnu, poche derrière un morceau) : rien ne se relie en diagonale ou par
+    sondage à travers un mur fin ;
   - une frontière est coupée en morceaux de PIECE px (case // PIECE) : plusieurs drones sur une longue bordure ;
   - valeur d'un morceau : cases d'inconnu PROFOND (à plus de DEEP px de tout mur connu, là où tient un drone ou un
     blessé) dans un carré de BEHIND px autour de lui ; un morceau compte s'il en a au moins MIN_BEHIND, quelle que
@@ -34,7 +38,6 @@ DEEP = 14.0             # px : inconnu à plus de ça des murs connus = où tien
 BEHIND = 90.0           # px : demi-côté du carré où l'on compte l'inconnu profond derrière un morceau
 MIN_BEHIND = 8          # cases 6 px d'inconnu profond pour qu'un morceau compte (~288 px², capte couloirs 45 px)
 SHADOW_R = 30.0         # px : ombre d'un blessé connu / du centre de secours, comptée comme vue
-DOUBT_R = 18.0          # px : disque à rouvrir autour d'un amas isolé douteux (> 140 px, isolated.py)
 MIN_CELLS = 1           # une entrée très étroite (1 case 6 px) compte si l'inconnu profond derrière >= MIN_BEHIND
 
 
@@ -55,11 +58,33 @@ def piece_key(planner, p) -> tuple:
     return int(ix // step), int(iy // step)
 
 
-_DILATE3 = np.ones((3, 3), np.uint8)
-_OX, _OY = (a.ravel() for a in np.mgrid[-2:3, -2:3])
+_CROSS4 = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+_OX = np.array((0, 1, -1, 0, 0))                    # la case et ses 4 voisines cardinales
+_OY = np.array((0, 0, 0, 1, -1))
 
 
-def pieces(planner, shadows=(), near=None, doubts=()) -> list:
+def _shadow_disc(planner, xy, X0, Y0, shape) -> tuple:
+    """Ombre d'un corps : (tranche, masque) des cases (fenêtre [X0:, Y0:]) à moins de SHADOW_R de xy, limitées à la
+    composante 4-connexe hors murs (planner._mocc) qui contient le corps ; disque entier si le corps est sur un mur."""
+    k = int(SHADOW_R / CELL) + 1
+    ix_, iy_ = planner.cell(xy)
+    ax, bx = max(ix_ - k - X0, 0), min(ix_ + k + 1 - X0, shape[0])
+    ay, by = max(iy_ - k - Y0, 0), min(iy_ + k + 1 - Y0, shape[1])
+    if ax >= bx or ay >= by:
+        return None
+    gx = planner._ox + (np.arange(ax + X0, bx + X0) + 0.5) * CELL - float(xy[0])
+    gy = planner._oy + (np.arange(ay + Y0, by + Y0) + 0.5) * CELL - float(xy[1])
+    disc = (gx * gx)[:, None] + (gy * gy)[None, :] <= SHADOW_R * SHADOW_R
+    cx, cy = ix_ - X0 - ax, iy_ - Y0 - ay
+    mocc = planner._mocc[ax + X0:bx + X0, ay + Y0:by + Y0]
+    if 0 <= cx < bx - ax and 0 <= cy < by - ay and not mocc[cx, cy]:
+        free = (disc & ~mocc).view(np.uint8)
+        _, lab = cv2.connectedComponents(free, connectivity=4)
+        disc = lab == lab[cx, cy]
+    return (slice(ax, bx), slice(ay, by)), disc
+
+
+def pieces(planner, shadows=(), near=None) -> list:
     known, occ, clear = planner.known, planner.occ, planner.clear
     kx, ky = np.flatnonzero(known.any(1)), np.flatnonzero(known.any(0))
     if len(kx) == 0:
@@ -81,32 +106,18 @@ def pieces(planner, shadows=(), near=None, doubts=()) -> list:
             K[:, max(my, 0):] = False
     cl = clear[X0:X1, Y0:Y1]
     O = occ[X0:X1, Y0:Y1]
-    if doubts and near is None:                                    # amas isolés non résolus (utile seulement sans _near)
-        kd = int(DOUBT_R / CELL) + 1
-        for x, y in doubts:
-            if any((x - sx) ** 2 + (y - sy) ** 2 < SHADOW_R * SHADOW_R for sx, sy in shadows):
-                continue
-            ix_, iy_ = planner.cell((x, y))
-            ax, bx_ = max(ix_ - kd - X0, 0), min(ix_ + kd + 1 - X0, K.shape[0])
-            ay, by_ = max(iy_ - kd - Y0, 0), min(iy_ + kd + 1 - Y0, K.shape[1])
-            if ax < bx_ and ay < by_:
-                K[ax:bx_, ay:by_] &= O[ax:bx_, ay:by_] | (cl[ax:bx_, ay:by_] < DEEP)
     passable = ~O & (cl >= BODY)                                   # distance 3 px : bouche les fentes < 28 px sans fermer les couloirs de 45 px
     free = K & passable                                            # seules les cases vraiment connues (& near) sont des stands frontière
     if shadows:
         K_unk = K.copy()
-        k_sh = int(SHADOW_R / CELL) + 1
-        H0_, W0_ = K_unk.shape
-        for x, y in shadows:                                       # ombres : masque l'inconnu derrière sans fabriquer de faux « libre »
-            ix_, iy_ = planner.cell((x, y))
-            ax, bx_ = max(ix_ - k_sh - X0, 0), min(ix_ + k_sh + 1 - X0, H0_)
-            ay, by_ = max(iy_ - k_sh - Y0, 0), min(iy_ + k_sh + 1 - Y0, W0_)
-            if ax < bx_ and ay < by_:
-                K_unk[ax:bx_, ay:by_] = True
+        for xy in shadows:                                         # ombres : masque l'inconnu derrière sans fabriquer de faux « libre »
+            sd = _shadow_disc(planner, xy, X0, Y0, K_unk.shape)
+            if sd is not None:
+                K_unk[sd[0]] |= sd[1]
     else:
         K_unk = K
     unk = ~K_unk & passable
-    edge = free & (cv2.dilate(unk.view(np.uint8), _DILATE3) > 0)
+    edge = free & (cv2.dilate(unk.view(np.uint8), _CROSS4) > 0)
     ix, iy = np.nonzero(edge)
     if len(ix) == 0:
         return []
@@ -139,7 +150,7 @@ def pieces(planner, shadows=(), near=None, doubts=()) -> list:
     H0, W0 = lab.shape
     sx_all = np.clip(ix_o[:, None] + _OX[None, :], 0, H0 - 1)
     sy_all = np.clip(iy_o[:, None] + _OY[None, :], 0, W0 - 1)
-    labs_all = lab[sx_all, sy_all]                                  # (n_edge, 25) en un seul appel vectorisé
+    labs_all = lab[sx_all, sy_all]                                  # (n_edge, 5) : la case et ses 4 voisines
     sum_ix = np.add.reduceat(ix_o, starts)
     sum_iy = np.add.reduceat(iy_o, starts)
     r = int(BEHIND / CELL)

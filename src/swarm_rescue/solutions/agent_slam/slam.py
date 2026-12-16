@@ -80,7 +80,7 @@ class Slam(MapEvents, SlamComm):
         W, H = size_area
         m = 30.0
         self.grid = Grid((-W / 2 - m, -H / 2 - m), (int(math.ceil((W + 2 * m) / p.res)),
-                                                    int(math.ceil((H + 2 * m) / p.res))), p)
+                                                    int(math.ceil((H + 2 * m) / p.res))), p, alloc_hits=False)
         # carte globale entretenue par morceaux (render_map) : somme non bornée des sous-cartes plaquées, et pour
         # chaque sous-carte ce qui y a été ajouté (correction, version, copie de sa grille si elle bougeait encore)
         self._sum = np.zeros(self.grid.shape, np.float32)
@@ -88,6 +88,10 @@ class Slam(MapEvents, SlamComm):
         self.cov_cls = np.zeros(cshape, np.uint8)   # couche couverture 6 px : 0=non vu, 1=lidar, 2=sémantique, 3=corps
         self.cov_t = np.zeros(cshape, np.int32)     # dernier pas vu à portée sémantique / traversé (t+1, 0=jamais)
         self._rend: dict = {}
+        # couverture plaquée, par source (sid ou ("r", origine, sid)) : arguments de _plaque_cov + boîte globale
+        # touchée. La fusion est par maximum : quand une source bouge, on efface sa vieille boîte (ROI) et on y
+        # replaque toutes les sources qui la recoupent (cov_cls ne garde pas de fantôme après une boucle).
+        self._cov_src: dict = {}
         # boîtes (ix0, ix1, iy0, iy1) changées, par lecteur (route, sémantique...) : chacun a sa liste, vidée par son
         # take_dirty(who). Avant, une seule liste : le premier lecteur la vidait pour l'autre.
         self._dirty: dict = {}              # lecteur -> ([mes boîtes], [boîtes des sous-cartes reçues])
@@ -389,6 +393,7 @@ class Slam(MapEvents, SlamComm):
             return self._render_out
         G = self.graph
         dirty = []
+        cov_todo = []                                        # (source, arguments de _plaque_cov ou None, a bougé)
         for s in self.submaps.all:
             a = getattr(s, "node", None)
             C = compose(G.nodes[a].x, inverse(G.nodes[a].local)) if (p.use_graph and a is not None) else np.zeros(3)
@@ -403,10 +408,8 @@ class Slam(MapEvents, SlamComm):
                 continue
             dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 1.0))
             if s.grid.cov_cls is not None:
-                CW, CH = s.grid.cov_cls.shape
-                cbox = (box[0] // COV_SCALE, min((box[1] + COV_SCALE - 1) // COV_SCALE, CW),
-                        box[2] // COV_SCALE, min((box[3] + COV_SCALE - 1) // COV_SCALE, CH))
-                self._plaque_cov(s.grid.cov_cls, s.grid.cov_t, s.grid.origin, C, cbox)
+                moved = old is not None and not self._same_place(old["C"], C)
+                cov_todo.append((s.id, (s.grid.cov_cls, s.grid.cov_t, s.grid.origin, C.copy(), None, 0, False), moved))
             self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
                                     L=None if s.finished else s.grid.L.copy())
         self._index_offsets()
@@ -423,18 +426,27 @@ class Slam(MapEvents, SlamComm):
             same_q = old is not None and old["q"] is r["q"]
             crop = old["crop"] if same_q else self._remote_crop(r)
             ccrop, cbox = (old["ccrop"], old["cbox"]) if same_q else self._remote_cov(r)
+            moved = old is not None and (old["w"] != w or not self._same_place(old["C"], C))
             if w > 0:
                 rdirty.append(self._plaque(crop, r["origin"], C, r["box"], w, cropped=True))
-                if ccrop is not None:
-                    self._plaque_cov(ccrop, None, r["origin"], C, cbox, t_stamp=int(r.get("C_t", 0)) + 1, cropped=True)
+            if w > 0 and ccrop is not None:
+                t_scan = r.get("scan_t", -1)
+                t_stamp = int(t_scan if t_scan is not None and t_scan >= 0 else r.get("C_t", 0)) + 1
+                cov_todo.append((("r",) + k, (ccrop, None, r["origin"], np.array(C, float), cbox, t_stamp, True),
+                                 moved))
+            else:
+                cov_todo.append((("r",) + k, None, True))     # plus plaquée : effacer son empreinte
             self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w,
                                           crop=crop, ccrop=ccrop, cbox=cbox)
+        if cov_todo:
+            self._update_cov(cov_todo)
         out = Grid(self.grid.origin, self.grid.shape, p, alloc_hits=False, empty_L=True)
         np.clip(self._sum, p.lo_min, p.lo_max, out=out.L)
         own = [d for d in dirty if d is not None]
         rem = [d for d in rdirty if d is not None]
         self._watch_openings(out.L, t_now, own + rem)                              # portes ouvertes
-        iso_d = self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ)      # petits groupes en doute
+        iso_d = self.isolated.apply(out.L, self.grid.origin, p.res, p.lo_occ,      # petits groupes en doute
+                                    cov_cls=self.cov_cls, cov_t=self.cov_t, t=t_now)
         bod_d = self._hide_bodies(out.L)                                           # blessés et drones suivis
         if iso_d:
             own.extend(d for d in iso_d if d is not None)
@@ -459,13 +471,43 @@ class Slam(MapEvents, SlamComm):
         self._dirty[who] = ([], [])
         return (own, rem) if split else own + rem
 
-    def _plaque_cov(self, cov_cls, cov_t, origin_s, C, cbox, t_stamp: int = 0, cropped: bool = False) -> None:
-        """Fusionne (par maximum) la couche couverture 6 px d'une sous-carte (classe + dernier pas) dans la globale."""
+    def _update_cov(self, todo) -> None:
+        """Couche couverture globale : plaque les sources changées. Une source qui a bougé (correction de boucle,
+        poids) ou disparu laisse sa vieille boîte (ROI) : effacée, puis toutes les sources qui la recoupent y sont
+        replaquées. Hors boucle (aucune ROI), simple fusion par maximum : rien à refaire."""
+        roi = []
+        for key, args, moved in todo:
+            old = self._cov_src.get(key)
+            if moved and old is not None and old[1] is not None:
+                roi.append(old[1])
+            if args is None:
+                self._cov_src.pop(key, None)
+            else:
+                self._cov_src[key] = (args, None)
+        for gx0, gx1, gy0, gy1 in roi:
+            self.cov_cls[gx0:gx1, gy0:gy1] = 0
+            self.cov_t[gx0:gx1, gy0:gy1] = 0
+        redo = {key for key, args, _ in todo if args is not None}
+        if roi:
+            for key, (args, gb) in self._cov_src.items():
+                if gb is not None and any(gb[0] < b[1] and b[0] < gb[1] and gb[2] < b[3] and b[2] < gb[3]
+                                          for b in roi):
+                    redo.add(key)
+        for key in redo:
+            args = self._cov_src[key][0]
+            src_c, src_t, origin, C, cbox, t_stamp, cropped = args
+            if cbox is None:                                  # sous-carte à moi : boîte de sa couverture actuelle
+                cbox = _used_box(src_c)
+            self._cov_src[key] = (args, self._plaque_cov(src_c, src_t, origin, C, cbox, t_stamp, cropped))
+
+    def _plaque_cov(self, cov_cls, cov_t, origin_s, C, cbox, t_stamp: int = 0, cropped: bool = False):
+        """Fusionne (par maximum) la couche couverture 6 px d'une sous-carte (classe + dernier pas) dans la globale ;
+        renvoie la boîte globale (gx0, gx1, gy0, gy1) touchée, ou None."""
         if cbox is None:
-            return
+            return None
         bx0, bx1, by0, by1 = cbox
         if bx1 <= bx0 or by1 <= by0:
-            return
+            return None
         inv_r = 1.0 / (self.p.res * COV_SCALE)
         ogx, ogy = float(self.grid.origin[0]), float(self.grid.origin[1])
         osx, osy = float(origin_s[0]), float(origin_s[1])
@@ -479,7 +521,7 @@ class Slam(MapEvents, SlamComm):
                 gx0, gy0 = max(ox_i, 0), max(oy_i, 0)
                 gx1, gy1 = min(ox_i + (bx1 - bx0), W), min(oy_i + (by1 - by0), H)
                 if gx1 <= gx0 or gy1 <= gy0:
-                    return
+                    return None
                 sx0, sy0 = gx0 - ox_i, gy0 - oy_i
                 sx1, sy1 = gx1 - ox_i, gy1 - oy_i
                 src_c = cov_cls[sx0:sx1, sy0:sy1] if cropped else cov_cls[bx0 + sx0:bx0 + sx1, by0 + sy0:by0 + sy1]
@@ -493,7 +535,7 @@ class Slam(MapEvents, SlamComm):
                     m = src_c >= COV_SEM
                     if m.any():
                         dst_t[m] = np.maximum(dst_t[m], t_stamp)
-                return
+                return (gx0, gx1, gy0, gy1)
         c, sn = math.cos(cth), math.sin(cth)
         tx0 = (c * osx - sn * osy + cx - ogx) * inv_r - 0.5
         ty0 = (sn * osx + c * osy + cy - ogy) * inv_r - 0.5
@@ -507,7 +549,7 @@ class Slam(MapEvents, SlamComm):
         gx1 = min(int(math.ceil(max(gx_a, gx_b, gx_c, gx_d))) + 2, W)
         gy1 = min(int(math.ceil(max(gy_a, gy_b, gy_c, gy_d))) + 2, H)
         if gx1 <= gx0 or gy1 <= gy0:
-            return
+            return None
         mx = c * (osx * inv_r + ux0) - sn * (osy * inv_r + uy0) + (cx - ogx) * inv_r - 0.5 - gx0
         my = sn * (osx * inv_r + ux0) + c * (osy * inv_r + uy0) + (cy - ogy) * inv_r - 0.5 - gy0
         Mc = np.array(((c, sn, my), (-sn, c, mx)), dtype=np.float64)
@@ -526,6 +568,8 @@ class Slam(MapEvents, SlamComm):
             m = w_cls >= COV_SEM
             if m.any():
                 dst_t[m] = np.maximum(dst_t[m], t_stamp)
+        return (gx0, gx1, gy0, gy1)
+
 
     def _plaque(self, L, origin_s, C, box, w, cropped: bool = False):
         """Ajoute w x (sous-carte L, cases box, déplacée par C) à la somme globale ; renvoie la boîte touchée."""

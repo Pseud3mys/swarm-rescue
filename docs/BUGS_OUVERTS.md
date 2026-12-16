@@ -14,8 +14,8 @@
 - **Simplification de `isolated.py` et `wall_seen` grâce à `cov_cls` / `cov_t`** : la couche native (`0=non vu`, `1=lidar`, `2=sémantique <= 185 px`, `3=corps traversé <= 24 px`, + `cov_t` dernier pas) est désormais calculée dans `Grid.insert`, transmise avec chaque sous-carte (`SlamComm`) et fusionnée dans `Slam.render_map`. Prochaines intégrations possibles :
   - ré-exploration périodique des portes susceptibles de s'ouvrir en s'appuyant sur `t - cov_t` (à la place de `wall_seen`) ;
   - recherche ciblée des blessés mobiles perdus dans les zones les plus anciennes (`cov_t`) ;
-  - simplification du filtrage des amas isolés douteux (`isolated.py`) dès qu'une case est passée à `COV_SEM`.
-- **Correction de pose tardive (fermeture de boucle)** : `Slam._plaque_cov` fusionne par `np.maximum` (monotone, très rapide), ce qui évite de retirer l'ancienne contribution lors d'une légère dérive ; si une très grosse fermeture de boucle déplace une sous-carte de plusieurs dizaines de px, une légère sur-couverture de bordure est possible (à vérifier sur cartes `NO_GPS` longues).
+  - ~~simplification du filtrage des amas isolés douteux (`isolated.py`) dès qu'une case est passée à `COV_SEM`~~ : fait (étape 3 du plan d'unification, `IsolatedFilter.promote`).
+- ~~**Correction de pose tardive (fermeture de boucle)**~~ : corrigé (étape 3) : quand une sous-carte bouge, `Slam._update_cov` efface son ancienne boîte (ROI) et y replaque toutes les sources qui la recoupent ; `cov_t` des sous-cartes reçues est daté de `scan_t`, plus de la correction `C_t`. Couverture dérivée du libre 3 px du scan (pooling 2×2 exact) : plus de fuite derrière un mur fin.
 
 ### C. Attribution des tâches & cerveau (`brains/enchere.py`, `brains/essaim.py`)
 - **Arbitrage sauvetage / exploration et relais (modèle réel)** : `EnchereBrain` est volontairement resté un socle simple (enchères locales avec `W_PRIO = 900`, `WLEASE = 250`, pas de verrou `_homing`). L'intégration du cerveau intelligent issu de `perf/modele/` (répartition entre grandes zones, arbitrages de dépose intermédiaire / relais sur `MapGrande01`) reste à faire sur ce socle propre.

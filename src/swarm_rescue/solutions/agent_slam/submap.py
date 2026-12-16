@@ -18,7 +18,7 @@ import math
 import numpy as np
 
 from .config import Params
-from .gridmap import Grid
+from .gridmap import COV_SCALE, Grid
 from .scanmatch import Field
 
 
@@ -30,6 +30,7 @@ class Submap:
         self.t0 = t
         h = params.submap_half
         n = int(math.ceil(2 * h / params.res))
+        n += (-n) % COV_SCALE                               # multiple de COV_SCALE : couche couverture sans reste
         self.grid = Grid((anchor[0] - h, anchor[1] - h), (n, n), params, alloc_cov=True)
         self.field = Field(params)
         self.n_scans = 0
