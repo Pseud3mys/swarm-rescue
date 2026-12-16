@@ -49,7 +49,6 @@ STILL_T, STILL_R = 60, 14.0             # drone suivi aussi longtemps sans s'éc
 W_MOVED = 12.0          # px : blessé mobile (~1 px/pas) s'écarte vite de son point initial (bruit lidar ~2-4 px)
 W_STILL_T, W_STILL_N, W_STILL_R = 16, 8, 7.0    # blessé vu au passage sans pause : classé fixe dès 16 pas / 8 mesures
 TAKEN_GATE = 35.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
-MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien (rien à effacer)
 FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça derrière le plus proche (sa face)
 LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
 EMPTY_MARGIN = 25.0     # px : place vue vide si les rayons qui la visent vont au moins autant plus loin
@@ -162,7 +161,9 @@ class Tracker:
     def __init__(self):
         self.tracks: list = []
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
-        self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py)
+        self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py).
+                                        # Aussi quand je porte, même tout près : deux porteurs nez à nez doivent se
+                                        # voir porteurs, sinon chacun croit l'autre à vide et aucun ne cède (règle E)
         self.taken_now: list = []       # [(pas vu, position, catégorie)] : mes pistes effacées ce pas, blessé vu porté
         self._next_id = 0
         self._last_scan = None
@@ -209,7 +210,8 @@ class Tracker:
         return out
 
     def update(self, t, pose, lidar, angles, sem, wall, carrying: bool = False) -> np.ndarray:
-        """pose : (x, y, cap) global prévu ; wall(points) -> bool : déjà un mur dans la carte ; carrying : je porte.
+        """pose : (x, y, cap) global prévu ; wall(points) -> bool : déjà un mur dans la carte ; carrying : je porte
+        (sans effet sur les blessés vus portés : le mien est invisible à mes capteurs, voir `carried_now`).
         -> rayons à retirer."""
         r = np.asarray(lidar, float)
         hit = np.isfinite(r) & (r < 292.0)
@@ -259,7 +261,8 @@ class Tracker:
                 z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
             zx, zy = float(z[0]), float(z[1])
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
-                if k == WOUNDED and not (carrying and d < MINE_R):
+                if k == WOUNDED:                    # jamais le mien : le simulateur le cache à mes capteurs
+                                                    # (invisible_when_grasped) ; près de moi, c'est un autre porteur
                     self.carried_now.append(z.copy())
                     best_d, best_i = 1e9, -1
                     for i, q in enumerate(self.tracks):

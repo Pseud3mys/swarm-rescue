@@ -262,3 +262,15 @@ def test_taken_track_is_withdrawn_by_name_even_if_absent_lands_elsewhere():
     for t in range(20, 30):
         _step([A, B], t)
     assert B.wounded(29) == [] and (0, 9) not in B.world.wounded_rx
+
+
+def test_carrier_sees_other_carrier_load_even_close():
+    """Je porte : un blessé vu porté à 30 px de moi est celui d'un autre porteur (le mien est invisible à mes capteurs,
+    invisible_when_grasped). Il doit être dans carried_now, sinon deux porteurs nez à nez se croient chacun face à un
+    drone à vide et aucun ne cède (M02 graine 7, 43147b0 : D0 et D5 bloqués ~450 pas)."""
+    tr = Tracker()
+    lidar, angles = _empty_scan()
+    sem = [(float(WOUNDED), 30.0, 0.3, 1.0)]
+    tr.update(50, (0.0, 0.0, 0.0), lidar, angles, sem, lambda P: np.zeros(len(P), bool), True)
+    assert len(tr.carried_now) == 1
+    assert np.linalg.norm(tr.carried_now[0] - 30.0 * np.array((math.cos(0.3), math.sin(0.3)))) < 12.0

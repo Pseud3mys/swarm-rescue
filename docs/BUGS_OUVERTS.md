@@ -161,3 +161,26 @@ comportement est le même. Graines 1, 7, 11 : la partie diverge dès le premier 
 l'écart vient de deux causes déjà connues, pas du nouveau code : graine 1, le blessé du nord-ouest trouvé au pas 926
 au lieu de 403 ; graine 7, deux porteurs dans la zone sans radio et sans GPS qui se gênent dans le même passage vers
 `(-330, 180)` de 1000 à 1500 (même cause que le « porteur très lent » du § 1 A). À traiter avec le § 2.
+
+### Audit de la baisse de la graine 7 (93,85 contre 95,51) : vraie cause, corrigée
+
+Rejeu CPU des deux commits (`6a2cab9` et `43147b0`) dans le même conteneur, boîtes noires comparées pas à pas.
+- **Ce que change `43147b0` dans cette partie** : rien d'autre que le moment où la saisie est traitée (événement
+  `grasped` au pas même, donc `deliver()`, `_drop_point()` et l'Absent « taken » un pas plus tôt) et le cap du porteur
+  lu dans `DriveIn.load` (`pivot_off`, égal à `load_off` à l'arrondi près). Preuve : `43147b0` avec la saisie traitée
+  un pas plus tard et sans `DriveIn.load` redonne **exactement** `6a2cab9` (95,51, boîte noire identique à chaque pas).
+  Ni la règle unique de dépose bloquée (aucun `drop_blocked`), ni l'approche, ni `_on_target`, ni l'enchère ne jouent.
+- **Pourquoi un pas d'écart coûte 1,7 point** : la partie diverge au pas 66 et, plus tard, deux porteurs (D0 et D5)
+  arrivent ensemble au carrefour `(-325, 170)` de la zone sans radio, nez à nez, leurs blessés presque collés
+  (~22 px). Bug ancien de `tracks.py` : quand je porte, un blessé vu porté à moins de `MINE_R = 50` px de moi était
+  pris pour le mien et ignoré. Or le mien est **invisible** à mes capteurs (`invisible_when_grasped=True` pour le
+  lidar et le sémantique) : ce test ne masquait que le blessé de l'autre porteur. Chacun croyait donc l'autre à vide ;
+  la règle E (`must_yield`) dit alors « le porteur passe » des deux côtés : aucun ne cède, ~450 pas de blocage
+  (1050-1500), avec quatre drones à vide qui tournent dans le même couloir sans radio. Le même masque gênait déjà D8 et
+  D0 vers `(-330, 50)` de 600 à 750 (5 042 détections du blessé d'un autre masquées dans la partie).
+- **Correctif** : plus d'exception `MINE_R` ; un blessé vu porté est toujours celui d'un autre (`carried_now`).
+  Test `test_carrier_sees_other_carrier_load_even_close` (`tests/agent_slam` 88/88). M02 (mêmes réglages que le
+  tableau ci-dessus) : graine 7 **95,30** (dernier sauvetage 2050 -> 1350, E 14 -> 1, 0 choc) ; graines 1, 2, 3, 11 :
+  94,82, 96,92, 95,11, 94,63, inchangées ; moyenne **95,36** (étape 7 : 95,07 ; `6a2cab9` : 95,53).
+- Reste (déjà connu, § 1 A) : un porteur met encore 700 à 800 pas à traverser la zone sans radio ni GPS, sur les deux
+  commits.
