@@ -69,7 +69,7 @@ class EssaiBrain:
         closed = tuple((float(x), float(y)) for x, y in self.closed)
         data = (t, None, None, 0.0, closed) if target is None else \
             (t, float(target[0]), float(target[1]), float(cost), closed)
-        body.net.publish("etat", ("cerveau", "cible"), data, 24 + 8 * len(closed))
+        body.net.publish("etat", ("cerveau", "cible"), data)
         self._pub = (val, t)
 
     # ------------------------------------------------------------------ décision

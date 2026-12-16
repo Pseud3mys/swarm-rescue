@@ -49,7 +49,7 @@ class SemanticComm:
 
     # ------------------------------------------------------------------ com de l'étage carte (étape 4c.4)
     def comm_out(self, t: int) -> list:
-        """Ce que la sémantique publie [(flux, clé, données, octets)], tout dans le flux « petit » :
+        """Ce que la sémantique publie [(flux, clé, données)], tout dans le flux « petit » :
           - chaque bloc que j'ai décrit depuis la dernière fois (open_t, cases connues, version), sauf si j'en garde
             une description reçue qui la bat (block_rank) ;
           - mes points « dans la zone / hors zone », par lots."""
@@ -60,13 +60,13 @@ class SemanticComm:
                 continue
             items = tuple((it["kind"], tuple(it["o1"]), tuple(it["o2"]), it["id"])
                           for it in self.export_block(key, self.origin if self.origin is not None else (0.0, 0.0)))
-            out.append(("petit", ("bloc",) + tuple(key), (meta[0], meta[1], meta[3], items), 12 + 30 * len(items)))
+            out.append(("petit", ("bloc",) + tuple(key), (meta[0], meta[1], meta[3], items)))
         self._to_pub.clear()
         for kind in ZONE_KINDS:
             ins, k0 = self._own_in[kind], self._pub_n.get(("in", kind), 0)
             if len(ins) - k0 >= self.p.sem_comm_in_batch or (len(ins) > k0 and t % 100 == 0):
                 pts = tuple((float(q[0]), float(q[1]), bool(b)) for q, b in ins[k0:])
-                out.append(("petit", ("in", kind, k0), pts, 9 * len(pts)))
+                out.append(("petit", ("in", kind, k0), pts))
                 self._pub_n[("in", kind)] = len(ins)
         return out
 

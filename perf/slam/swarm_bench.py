@@ -7,7 +7,7 @@ Tous les --every pas, une ligne :
   - exploration (score du simulateur) ;
   - carte : ce que chaque drone connaît rapporté à ce que l'essaim connaît (union), moyenne et pire ; murs faux
     (cases mur à plus de 6 px d'un vrai mur), médiane et pire ;
-  - radio : octets par paquet (moyenne, max), données reçues ; calcul : ms/pas par drone (agent, dont radio).
+  - radio : données par paquet (moyenne, max), données reçues ; calcul : ms/pas par drone (agent, dont radio).
 Fin : sauvés, vie perdue, morts.
 """
 from __future__ import annotations
@@ -108,8 +108,8 @@ def main():
         p = ds[0]._brain.p
         fausses = [grid_metrics(R["truth"], g, p)["fausses"] for g in G]
         st = [d._brain.net.stats for d in ds]
-        byt = sum(s["octets"] for s in st) / max(sum(s["paquets"] for s in st), 1)
-        mx = max(s["max"] for s in st)
+        byt = sum(s["items_envoyes"] for s in st) / max(sum(s["paquets"] for s in st), 1)
+        mx = max(s["max_items"] for s in st)
         rec = sum(s["recus"] for s in st)
         ms = np.mean([np.mean(d.ms[-a.every:]) for d in ds])
         cms = np.mean([np.mean(d._brain.comm_ms[-a.every:]) if d._brain.comm_ms else 0.0 for d in ds])
@@ -140,7 +140,7 @@ def main():
         expl = the_map.explored_map.score() if hasattr(the_map.explored_map, "score") else float("nan")
         row = (f"pas {R['t']:5d} | explo {100 * expl:5.1f} % | carte connue / essaim : moy {100 * np.mean(share):3.0f} %"
                f" pire {100 * min(share):3.0f} % | murs faux méd {100 * np.median(fausses):4.1f} % pire "
-               f"{100 * max(fausses):4.1f} % | {linked} | paquet {byt:5.0f} o max {mx} | reçus {rec} | {ms:5.1f} ms/pas/drone "
+               f"{100 * max(fausses):4.1f} % | {linked} | paquet {byt:5.1f} données max {mx} | reçus {rec} | {ms:5.1f} ms/pas/drone "
                f"(radio {cms:4.2f})")
         states = {}
         for d in ds:

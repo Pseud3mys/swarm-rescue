@@ -1,6 +1,6 @@
 """Com de bas niveau d'agent_slam (PLAN_CERVEAU.md, étape 1). Remplace comm_map.py.
 
-Ce fichier ne connaît ni la carte ni le cerveau : des clés, des révisions, des octets.
+Ce fichier ne connaît ni la carte ni le cerveau : des clés, des révisions, des pas.
 
 Principe (repris de swarm/comms.py et de comm_map.py) :
   - chaque donnée a un propriétaire (`origin`) et une révision, un compteur du propriétaire PAR FLUX ; pour une même
@@ -42,7 +42,6 @@ from dataclasses import dataclass
 from typing import Iterable
 
 STREAMS = ("etat", "petit", "carte")
-HEADER = 48                      # octets : en-tête et balise
 COOLDOWN = 3                     # pas : délai d'accusé (paquet fait au pas k, lu à k+1, son résumé revient à k+2)
 STALL = 8                        # pas sans progrès d'un voisin en retard : tout le monde le sert
 PEER_TTL = 5                     # pas : un voisin entendu depuis moins que ça est « à portée »
@@ -56,7 +55,6 @@ class Item:
     key: tuple
     rev: int              # strictement croissant par (origin, stream)
     data: object          # figé : tuple ou bytes
-    size: int = 0         # octets : estimation pour les statistiques seulement (la radio du simulateur n'a pas de plafond)
     t: int = 0            # pas de simulation (global) de la publication
     ttl: int | None = None   # None : permanent ; sinon périmé dès que t_now - t >= ttl (purgé, jamais relayé ni ressuscité)
 
@@ -84,13 +82,11 @@ class Packet:
     known: tuple          # par flux : ((origine, révision), ...)
     items: tuple
     ranges: tuple         # ((flux, origine, lo, hi), ...)
-    size: int
 
 
 class Net:
-    def __init__(self, me: int, budget: int = 10 ** 9):
+    def __init__(self, me: int):
         self.me = me
-        self.budget = budget
         self.t = 0                                      # dernier pas vu (ingest / build) : horodatage par défaut
         self._purged = 0                                # pas de la dernière compaction
         self._subs: list = []                           # (priorité, ordre, préfixe, handler, ready)
@@ -108,15 +104,14 @@ class Net:
         self.beacons: dict = {}                         # émetteur -> Beacon (direct)
         self.acked = {s: 0 for s in STREAMS}            # mes données : plus haute révision reçue par un voisin
         self._new: list = []
-        self.stats = {"paquets": 0, "octets": 0, "max": 0, "recus": 0, "doublons": 0, "items_envoyes": 0}
+        self.stats = {"paquets": 0, "max_items": 0, "recus": 0, "doublons": 0, "items_envoyes": 0}
 
     # ------------------------------------------------------------------ mes données
-    def publish(self, stream: str, key: tuple, data, size: int = 0, *, t: int | None = None,
-                ttl: int | None = None) -> int:
+    def publish(self, stream: str, key: tuple, data, *, t: int | None = None, ttl: int | None = None) -> int:
         """Publie (ou remplace) ma donnée `key` ; -> sa révision. t : pas de publication (défaut : dernier pas vu) ;
         ttl : durée de vie en pas (None : permanent)."""
         self._rev[stream] += 1
-        it = Item(self.me, stream, tuple(key), self._rev[stream], data, int(size),
+        it = Item(self.me, stream, tuple(key), self._rev[stream], data,
                   int(self.t if t is None else t), ttl)
         self._put(it)
         self.known[stream][self.me] = it.rev
@@ -347,29 +342,14 @@ class Net:
         self._maybe_purge(t)
         fresh = {P: v for P, v in self._peers.items() if t - v[0] <= PEER_TTL}
         items, ranges = [], []
-        left = self.budget - HEADER
         if fresh:
             hp_fresh = {P: [q for q in v[2] if q in fresh and q != P] for P, v in fresh.items()}
             for s in STREAMS:
-                if left <= 0:
-                    break
                 for _, o, base in self._lagging(s, fresh, t, hp_fresh):
-                    if left <= 0:
-                        break
-                    sent = []
-                    todo = self._after(s, o, base, t)
-                    for it in todo:
-                        if it.size > left and (sent or items):
-                            break                           # trop gros pour ce paquet : au suivant
-                        sent.append(it)
-                        left -= it.size
-                    k_o = self.known[s].get(o, 0)
-                    if len(sent) == len(todo):
-                        # tout ce que je garde au-delà de base est parti (ou rien : périmé / remplacé depuis) :
-                        # la plage va jusqu'à ce que je connais sans trou, même sans donnée (anti-STALL)
-                        hi = k_o
-                    else:                                   # plage complète : jamais au-delà de ce qui est parti
-                        hi = min(sent[-1].rev, k_o)
+                    sent = self._after(s, o, base, t)     # tout part : la radio du simulateur n'a pas de plafond
+                    # tout ce que je garde au-delà de base part (ou rien : périmé / remplacé depuis) : la plage va
+                    # jusqu'à ce que je connais sans trou, même sans donnée (anti-STALL)
+                    hi = self.known[s].get(o, 0)
                     if hi > base:
                         ranges.append((s, o, base, hi))
                     if sent:
@@ -378,9 +358,7 @@ class Net:
                     elif hi > base:
                         self._cursor[(s, o)] = (hi, t)
         known = tuple(tuple(sorted(self.known[s].items())) for s in STREAMS)
-        size = HEADER + sum(it.size for it in items) + 16 * len(ranges) + 6 * sum(len(k) for k in known)
         self.stats["paquets"] += 1
-        self.stats["octets"] += size
-        self.stats["max"] = max(self.stats["max"], size)
+        self.stats["max_items"] = max(self.stats["max_items"], len(items))
         self.stats["items_envoyes"] += len(items)
-        return Packet(self.me, t, beacon, tuple(sorted(self.heard)), known, tuple(items), tuple(ranges), size)
+        return Packet(self.me, t, beacon, tuple(sorted(self.heard)), known, tuple(items), tuple(ranges))

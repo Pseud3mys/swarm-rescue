@@ -52,8 +52,8 @@ def test_reconnect_after_long_cut_converges_without_stall_or_resurrection():
             WA.add_closed(100, (900.0, 900.0))
         if t == 200:
             WA.note_openings([(200, np.array((350.0, 320.0)), 40.0)])
-        for st, key, d, sz, tf in WA.meta_out():
-            A.publish(st, key, d, sz, t=tf)
+        for st, key, d, tf in WA.meta_out():
+            A.publish(st, key, d, t=tf)
         A.publish("petit", ("bruit",), (t,), t=t, ttl=10)
         _exchange([A, B], t, link=False)
     t = 520
@@ -95,14 +95,14 @@ def test_range_announced_even_when_everything_expired():
 
 def test_ingest_rejects_expired_and_already_known_items():
     B = Net(1)
-    old = Item(0, "etat", ("o",), 3, ("old",), 0, 0, 10)
+    old = Item(0, "etat", ("o",), 3, ("old",), 0, 10)
     pk = Net(0).build(0)
-    pk = type(pk)(0, 50, None, (), ((), (), ()), (old,), (), 0)
+    pk = type(pk)(0, 50, None, (), ((), (), ()), (old,), ())
     B.ingest([pk], 50)
     assert B.get("etat", 0, ("o",)) is None              # périmé : rejeté
     B.known["etat"][0] = 7
-    ok = Item(0, "etat", ("p",), 5, ("p",), 0, 49, None)
-    B.ingest([type(pk)(0, 51, None, (), ((), (), ()), (ok,), (), 0)], 51)
+    ok = Item(0, "etat", ("p",), 5, ("p",), 49, None)
+    B.ingest([type(pk)(0, 51, None, (), ((), (), ()), (ok,), ())], 51)
     assert B.get("etat", 0, ("p",)) is None              # rév <= known : déjà couverte (remplacée / purgée)
 
 
@@ -138,8 +138,8 @@ def test_closed_and_opening_causal_cancel():
     assert len(pts) == 1 and np.allclose(pts[0], (40.0, 0.0))     # fermée après l'ouverture : reste fermée
     # même résultat chez un autre drone qui reçoit les faits dans un autre ordre
     A, B = Net(0), Net(1)
-    for st, key, d, sz, tf in reversed(W.meta_out()):
-        A.publish(st, key, d, sz, t=tf)
+    for st, key, d, tf in reversed(W.meta_out()):
+        A.publish(st, key, d, t=tf)
     _exchange([A, B], 400)
     _exchange([A, B], 401)
     WB = World(1)
@@ -151,8 +151,8 @@ def test_home_shared_and_rescue_deterministic():
     A, B = Net(0), Net(1)
     WA, WB = World(0), World(1)
     WA.home = np.array((10.0, 20.0))
-    for st, key, d, sz in WA.comm_out(0, None, "idle", False, [], None, []):
-        A.publish(st, key, d, sz, t=0)
+    for st, key, d in WA.comm_out(0, None, "idle", False, [], None, []):
+        A.publish(st, key, d, t=0)
     _exchange([A, B], 0)
     _exchange([A, B], 1)
     _drain(B, WB)
@@ -160,7 +160,7 @@ def test_home_shared_and_rescue_deterministic():
     W1, W2 = World(5), World(5)
     for w, order in ((W1, (3, 1, 2)), (W2, (2, 3, 1))):
         for o in order:
-            w.comm_in(Item(o, "etat", ("secours",), 1, (100.0 * o, 0.0), 0, 0, None))
+            w.comm_in(Item(o, "etat", ("secours",), 1, (100.0 * o, 0.0), 0, None))
     assert np.allclose(W1.rescue(None), W2.rescue(None)) and np.allclose(W1.rescue(None), (100.0, 0.0))
 
 
@@ -175,7 +175,7 @@ def _map(known_cols: int, size: int = 128):
 
 
 def _block_item(origin, key, open_t, n, ver, items=(), rev=1):
-    return Item(origin, "petit", ("bloc",) + tuple(key), rev, (open_t, n, ver, tuple(items)), 0, 0, None)
+    return Item(origin, "petit", ("bloc",) + tuple(key), rev, (open_t, n, ver, tuple(items)), 0, None)
 
 
 def test_block_rank_total_order():
@@ -202,7 +202,7 @@ def test_received_richer_block_not_overwritten_by_partial_local():
     # puis un vieux bloc (open_t = 0) reçu, même très renseigné, ne repasse pas devant
     sm.comm_in(_block_item(2, (0, 0), 0, 256, 7, [door], rev=2))
     assert sm._bmeta[(0, 0)][2] == 5
-    out = [d for _, key, d, _ in sm.comm_out(521) if tuple(key[1:]) == (0, 0)]
+    out = [d for _, key, d in sm.comm_out(521) if tuple(key[1:]) == (0, 0)]
     assert out and out[0][0] == 500                       # publié avec son open_t
 
 

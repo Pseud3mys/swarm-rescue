@@ -91,7 +91,7 @@ class EnchereBrain(EssaimBrain):
         data = ((None, None, 0.0, 0.0, 0.0) if task is None
                 else (task[0], task[1], float(task[2][0]), float(task[2][1]), float(score)))
         kind = None if task is None else task[0]
-        body.net.publish("etat", ("cerveau", "offre"), data, 40, t=t, ttl=self.lease_for(kind, score))
+        body.net.publish("etat", ("cerveau", "offre"), data, t=t, ttl=self.lease_for(kind, score))
         self._pubd = (val, t)
 
     def _close(self, body, t, pt) -> None:

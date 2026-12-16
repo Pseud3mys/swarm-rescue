@@ -172,11 +172,11 @@ class World:
         return a
 
     def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True) -> list:
-        """[(flux, clé, données, octets)] à publier ce pas."""
+        """[(flux, clé, données)] à publier ce pas."""
         out = []
         if t - self._last_drone >= DRONE_EVERY and pos is not None:
             self._last_drone = t
-            out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying), bool(gps_ok)), 25))
+            out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying), bool(gps_ok))))
         live = set()
         for q in tracks:
             if q.kind != WOUNDED or getattr(q, "id", None) is None:
@@ -189,41 +189,39 @@ class World:
                     and math.hypot(q.pos[0] - old[1], q.pos[1] - old[2]) < MOVE:
                 continue
             self._pub_w[q.id] = (t, float(q.pos[0]), float(q.pos[1]), st)
-            out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ()),
-                        24 + (8 if an else 0)))
+            out.append(("etat", ("blesse", q.id), (int(q.t), float(q.pos[0]), float(q.pos[1]), q.cat, st) + ((an,) if an else ())))
         for i in [i for i in self._pub_w if i not in live]:      # piste disparue (doublon fondu, fantôme, sauvé)
             if i in self._saved:                # sauvé (Hand efface la piste à la dépose) : « sauve » publié une fois,
                 if self._pub_w[i][3] != "sauve":    # avec son ancre ; l'annonce reste et absorbe les vieilles annonces
                     ts, p, c, an = self._saved[i]   # « libre » / « perdu » de sa place d'origine
                     self._pub_w[i] = (t, p[0], p[1], "sauve")
-                    out.append(("etat", ("blesse", i), (ts, p[0], p[1], c, "sauve") + ((an,) if an else ()),
-                                24 + (8 if an else 0)))
+                    out.append(("etat", ("blesse", i), (ts, p[0], p[1], c, "sauve") + ((an,) if an else ())))
                 continue
             _, x, y, st0 = self._pub_w.pop(i)
-            out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie"), 24))
+            out.append(("etat", ("blesse", i), (t, x, y, "?", "oublie")))
         for key, d in self._pub_v:
-            out.append(("etat", ("vide", key), d, 20))
+            out.append(("etat", ("vide", key), d))
         self._pub_v = []
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
-            out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1])), 12))
+            out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1]))))
         for w in wrecks:
             key = (int(round(w[0] / 20)), int(round(w[1] / 20)))
             if key not in self._pub_wrecks:
                 self._pub_wrecks.add(key)
-                out.append(("etat", ("epave", key), (t, float(w[0]), float(w[1])), 16))
+                out.append(("etat", ("epave", key), (t, float(w[0]), float(w[1]))))
         if zones is not None:
             out += self._zones_out(zones)
         if self.home is not None and self._pub_home is None:
             self._pub_home = (float(self.home[0]), float(self.home[1]))
             self.homes_rx[self.me] = self._pub_home
-            out.append(("etat", ("home",), self._pub_home, 12))
+            out.append(("etat", ("home",), self._pub_home))
         return out
 
     def meta_out(self) -> list:
-        """[(flux, clé, données, octets, pas)] : frontières fermées et ouvertures en attente (horodatées : Item.t est
+        """[(flux, clé, données, pas)] : frontières fermées et ouvertures en attente (horodatées : Item.t est
         le pas du fait, pas celui de l'envoi)."""
-        out = [("etat", key, d, 12, t) for key, d, t in self._pub_c]
+        out = [("etat", key, d, t) for key, d, t in self._pub_c]
         self._pub_c = []
         return out
 
@@ -295,11 +293,11 @@ class World:
                 key = ("porte", kind, int(round(g[0])), int(round(g[1])), int(round(10 * g[2])))
                 if key not in self._pub_g:
                     self._pub_g.add(key)
-                    out.append(("etat", key, tuple(g), 20))
+                    out.append(("etat", key, tuple(g)))
         cur = tuple(sorted((o, *s) for o, s in z.suspects.items()))
         if cur != self._pub_s:
             self._pub_s = cur
-            out.append(("etat", ("soupcons",), [tuple(c) for c in cur], 8 + 28 * len(cur)))
+            out.append(("etat", ("soupcons",), [tuple(c) for c in cur]))
         return out
 
     # ------------------------------------------------------------------ lecture

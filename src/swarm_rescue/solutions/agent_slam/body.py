@@ -89,7 +89,7 @@ class Body:
         self.sem_ms: list = []
         self._pose = None
         self._sensed = None           # pas du dernier sense()
-        self.net = Net(me, budget=self.p.comm_budget)        # com de bas niveau (net.py)
+        self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
         self.zones.missing = self.world.mute                 # drones sans nouvelle : épave possible confirmée
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
@@ -260,12 +260,12 @@ class Body:
             self._n_open_seen = n_open
         self.world.note_openings(self.slam.openings)
         self.world.home = self.home
-        for st, key, data, size in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
+        for st, key, data, *_ in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,
                                                           self.rescue, wrecks, self.zones, gps_ok=gps_ok)):
-            net.publish(st, key, data, size, t=t)
-        for st, key, data, size, t_fact in self.world.meta_out():   # horodatés au pas du fait (patron P3)
-            net.publish(st, key, data, size, t=t_fact)
+            net.publish(st, key, data, t=t)
+        for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
+            net.publish(st, key, data, t=t_fact)
 
     def on_item(self, it) -> None:
         """Donnée reçue qui n'est pas de l'étage carte : mémoire partagée (étape 2), canal du cerveau."""
