@@ -4,7 +4,12 @@ Le capteur sémantique porte à 200 px, le lidar à 300. Tant qu'on n'est pas fi
 swarm), le groupe est CACHÉ de la carte et du recalage, mais ses points restent dans les sous-cartes : rien n'est perdu.
 Regardé à moins de CHECK sans que rien ne soit reconnu : c'est un mur (petit obstacle piège), il réapparaît.
 Reconnu comme corps : il reste caché tant qu'on le reconnaît ; revu de près sans rien reconnaître, il devient mur.
-Il n'y a pas de doute sur un groupe né à moins de CHECK, et un mur déjà affiché n'est jamais effacé par un rond.
+Il n'y a pas de doute sur un groupe né à moins de BORN_WALL, et un mur déjà affiché n'est jamais effacé par un rond.
+
+CHECK est la portée de la couche couverture (gridmap.COV_SEM_R) : ce que la couverture dit « vu au sémantique » (et
+que les frontières ne visitent plus) ne peut pas rester en doute pour toujours. apply() lit donc aussi la couverture
+autour de chaque doute : passé tout près (COV_BODY au pas même) ou vu SEEN fois à portée sémantique depuis sa
+naissance sans qu'aucun corps n'y soit reconnu, c'est un mur.
 """
 from __future__ import annotations
 
@@ -13,12 +18,16 @@ import math
 import cv2
 import numpy as np
 
+from .gridmap import COV_BODY, COV_SCALE, COV_SEM_R
+
 JUMP = 10.0             # px : saut de distance entre deux rayons voisins = deux objets
 SMALL = 36.0            # px : largeur maximale d'un corps
 BEHIND = 15.0           # px : isolé si le fond est au moins aussi loin derrière, des deux côtés
 RAD_MAX = 23.0          # px : rayon maximal du disque d'un groupe
-CHECK = 140.0           # px : à cette distance le sémantique (35 rayons) ne rate pas un corps
+CHECK = COV_SEM_R       # px : portée sémantique de la couverture (frontières) : un doute plus près se résout
+BORN_WALL = 120.0       # px : à cette distance le sémantique (35 rayons, ~10°) ne rate pas un corps (écart < 22 px)
 SEEN = 15               # pas où on le voit de près sans rien reconnaître : c'est un mur
+RING = 6.0              # px : couverture lue jusqu'à rad + RING du centre (la case de l'impact n'est jamais libre)
 
 DOUBT, BODY, WALL = 0, 1, 2
 
@@ -46,6 +55,10 @@ class IsolatedFilter:
         self.state = np.zeros(0, int)
         self.near = np.zeros(0, int)
         self.seen = np.zeros(0, int)            # dernier pas où le lidar a touché le groupe
+        self.born_t = np.zeros(0, int)          # pas de simulation à sa naissance (couverture : vues d'après)
+        self.sem_t = np.zeros(0, int)           # dernier cov_t compté autour de lui
+        self.sem_n = np.zeros(0, int)           # vues à portée sémantique (couverture) depuis sa naissance
+        self.sim_t = 0                          # dernier pas de simulation connu (apply)
         self.t = 0
         self.changed: list = []                 # disques (centre, rayon) à redessiner
         self.shown = None                       # cases noires du dernier dessin : un rond ne les efface pas
@@ -90,10 +103,14 @@ class IsolatedFilter:
             self.changed.append((c, rad))
             self.c = np.vstack((self.c, c))
             self.rad = np.append(self.rad, rad)
-            born = BODY if float(body[idx].mean()) > 0.5 else WALL if math.hypot(cx - px0, cy - py0) < CHECK else DOUBT
+            born = (BODY if float(body[idx].mean()) > 0.5
+                    else WALL if math.hypot(cx - px0, cy - py0) < BORN_WALL else DOUBT)
             self.state = np.append(self.state, born)
             self.near = np.append(self.near, 0)
             self.seen = np.append(self.seen, self.t)
+            self.born_t = np.append(self.born_t, self.sim_t + 1)    # cov_t vaut t + 1
+            self.sem_t = np.append(self.sem_t, self.sim_t + 1)
+            self.sem_n = np.append(self.sem_n, 0)
             self.cells.append(None)
         mask = np.zeros(len(r), bool)
         if not len(self.c):
@@ -133,9 +150,44 @@ class IsolatedFilter:
                 mask[hit_i] = on_h[keep_m].any(0)
         return mask
 
-    def apply(self, L, origin, res, lo_occ) -> list:
+    def promote(self, cov_cls, cov_t, origin, res, t) -> None:
+        """Doutes résolus par la couverture 6 px (gridmap, origine = celle de la carte) : COV_BODY vue à ce pas
+        autour du doute (le drone y est, à < 55 px) ou SEEN vues à portée sémantique depuis sa naissance -> mur."""
+        self.sim_t = int(t)
+        if cov_cls is None or not len(self.c):
+            return
+        tick = int(t) + 1
+        cres = res * COV_SCALE
+        W, H = cov_cls.shape
+        ox, oy = float(origin[0]), float(origin[1])
+        for i in np.flatnonzero(self.state == DOUBT):
+            cx, cy = float(self.c[i, 0]), float(self.c[i, 1])
+            rr = float(self.rad[i]) + RING
+            x0, x1 = max(int((cx - rr - ox) / cres), 0), min(int((cx + rr - ox) / cres) + 1, W)
+            y0, y1 = max(int((cy - rr - oy) / cres), 0), min(int((cy + rr - oy) / cres) + 1, H)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            gx = ox + (np.arange(x0, x1) + 0.5) * cres - cx
+            gy = oy + (np.arange(y0, y1) + 0.5) * cres - cy
+            disc = (gx * gx)[:, None] + (gy * gy)[None, :] <= rr * rr
+            cc = cov_cls[x0:x1, y0:y1][disc]
+            ct = cov_t[x0:x1, y0:y1][disc]
+            if not len(ct):
+                continue
+            tmax = int(ct.max())
+            if tmax > self.sem_t[i] and tmax > self.born_t[i]:
+                self.sem_t[i] = tmax
+                self.sem_n[i] += 1
+            if bool(((cc == COV_BODY) & (ct == tick)).any()) or self.sem_n[i] >= SEEN:
+                self.state[i] = WALL
+                self.changed.append((self.c[i].copy(), float(self.rad[i])))
+
+    def apply(self, L, origin, res, lo_occ, cov_cls=None, cov_t=None, t=None) -> list:
         """Cache de la carte les groupes en doute ou reconnus comme corps ; oublie ceux qui n'ont plus aucune case mur
-        (corps parti, vu à travers). -> boîtes de cases à redessiner."""
+        (corps parti, vu à travers). Avec la couverture (cov_cls, cov_t, pas t) : promeut d'abord les doutes qu'elle
+        résout (promote). -> boîtes de cases à redessiner."""
+        if t is not None:
+            self.promote(cov_cls, cov_t, origin, res, t)
         W, H = L.shape
         ox, oy = float(origin[0]), float(origin[1])
         inv_r = 1.0 / res
@@ -196,7 +248,8 @@ class IsolatedFilter:
         self.shown = L > lo_occ
         keep = full | (self.t - self.seen <= 10)
         if not keep.all():
-            self.c, self.rad, self.state, self.near, self.seen = (a[keep] for a in
-                                                                (self.c, self.rad, self.state, self.near, self.seen))
+            (self.c, self.rad, self.state, self.near, self.seen, self.born_t, self.sem_t,
+             self.sem_n) = (a[keep] for a in (self.c, self.rad, self.state, self.near, self.seen, self.born_t,
+                                               self.sem_t, self.sem_n))
             self.cells = [c for c, k in zip(self.cells, keep) if k]
         return out

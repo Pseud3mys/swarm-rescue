@@ -42,15 +42,14 @@ class SlamComm:
             C = self._correction(s)
             q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
             z = zlib.compress(q.tobytes(), 1)
-            cz = None
+            cov = None                                       # couche couverture : (cbox 6 px, octets) ou None
             if s.grid.cov_cls is not None:
-                CW, CH = s.grid.cov_cls.shape
-                cb0, cb1 = box[0] // 2, min((box[1] + 1) // 2, CW)
-                cb2, cb3 = box[2] // 2, min((box[3] + 1) // 2, CH)
-                if cb1 > cb0 and cb3 > cb2:
-                    cz = zlib.compress(np.ascontiguousarray(s.grid.cov_cls[cb0:cb1, cb2:cb3]).tobytes(), 1)
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, cz)
-            out.append(("carte", ("sub", s.id), data, len(z) + (len(cz) if cz is not None else 0) + 40))
+                cbox = _used_box(s.grid.cov_cls)
+                if cbox is not None:
+                    cb0, cb1, cb2, cb3 = cbox
+                    cov = (cbox, zlib.compress(np.ascontiguousarray(s.grid.cov_cls[cb0:cb1, cb2:cb3]).tobytes(), 1))
+            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, cov)
+            out.append(("carte", ("sub", s.id), data, len(z) + (len(cov[1]) + 16 if cov is not None else 0) + 40))
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
             self._last_pose_pub = t
@@ -71,19 +70,24 @@ class SlamComm:
         # La correction C d'une sous-carte arrive de deux flux (« carte » avec la sous-carte, « petit » seule) : on garde
         # la plus récente d'après le pas où son propriétaire l'a publiée (C_t). Les révisions ne se comparent pas d'un
         # flux à l'autre (un compteur par flux dans net.py) : les comparer faisait ignorer des corrections pour de bon.
+        # scan_t (pas de publication de la sous-carte, donc de ses scans) est gardé à part de C_t : une simple
+        # correction (« pose ») ne rajeunit pas la couverture (cov_t) de cette sous-carte.
         if it.key[0] == "sub":
             origin, box, z, C, tc, *rest = it.data
-            cz = rest[0] if rest and isinstance(rest[0], (bytes, bytearray)) else None
+            cov = rest[0] if rest else None
+            if isinstance(cov, (bytes, bytearray)):              # ancien format : octets seuls, boîte = box // 2
+                cov = ((box[0] // 2, (box[1] + 1) // 2, box[2] // 2, (box[3] + 1) // 2), cov)
             r = self.remote.get(k)
+            C_t = tc
             if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
-                C, tc = r["C"], r["C_t"]
-            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=tc,
-                                  cov_q=cz)
+                C, C_t = r["C"], r["C_t"]
+            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=C_t,
+                                  scan_t=tc, cov_q=cov)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
         elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, cov_q=None))
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, scan_t=-1, cov_q=None))
             if it.data[3] >= r["C_t"]:
                 r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
 
@@ -91,6 +95,10 @@ class SlamComm:
     def _index_offsets(self) -> None:
         """Décalage mesuré de chaque sous-carte recalée : (son repère local -> mon global) ∘ inverse(sa correction).
         Rangé par origine et par sid, pour les sous-cartes du même drone qui ne recouvrent rien chez moi."""
+        if not self.xreg:                                    # aucun recalage croisé : rien à ranger
+            self._xoff = {}
+            self._off_cache = {}
+            return
         by = {}
         for k, x in self.xreg.items():
             r = self.remote.get(k)
@@ -134,19 +142,27 @@ class SlamComm:
         repère global -> le mien, par le décalage de sa sous-carte la plus proche (offset_at). Sans sous-carte reçue
         de lui : inchangée."""
         x, y = float(xy[0]), float(xy[1])
+        if not self.xreg:                                    # sans recalage croisé, le décalage est nul : identité
+            return np.array((x, y))
         T = self.offset_at(origin, (x, y))
         c, s = math.cos(T[2]), math.sin(T[2])
         return np.array((T[0] + c * x - s * y, T[1] + s * x + c * y))
 
     def dir_to_mine(self, origin, v, at) -> np.ndarray:
         """Direction ou vitesse reçue (repère de `origin`, mesurée près de `at`) -> mon repère : tournée seulement."""
+        if not self.xreg:
+            return np.array((float(v[0]), float(v[1])))
         a = self.offset_at(origin, (float(at[0]), float(at[1])))[2]
         c, s = math.cos(a), math.sin(a)
         return np.array((c * v[0] - s * v[1], s * v[0] + c * v[1]))
 
     def offset_at(self, origin, pos):
         """Décalage (x, y, cap) du drone `origin` près de pos (son repère global -> le mien) : celui de sa sous-carte
-        reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones)."""
+        reçue la plus proche. Sert aux données de l'étage carte qui ne sont pas des sous-cartes (blocs, zones).
+        Sans aucun recalage croisé (xreg vide, cas par défaut xreg_per_step = 0), le décalage est nul pour tous :
+        remote_placement rend sa propre correction, compose(C, C⁻¹) = identité."""
+        if not self.xreg:
+            return np.zeros(3)
         if getattr(self, "_oc_n", -1) != self.remote_rev:    # centres des sous-cartes reçues, par origine
             self._oc_n = self.remote_rev
             self._off_cache = {}
@@ -345,17 +361,17 @@ class SlamComm:
         return np.ascontiguousarray(q, dtype=np.float32) * self.p.comm_q
 
     def _remote_cov(self, r):
-        cz = r.get("cov_q")
-        if cz is None:
+        """Couche couverture reçue : (tableau, cbox) ou (None, None)."""
+        cov = r.get("cov_q")
+        if cov is None:
             return None, None
-        b = r["box"]
-        cb0, cb1 = b[0] // 2, (b[1] + 1) // 2
-        cb2, cb3 = b[2] // 2, (b[3] + 1) // 2
+        cbox, cz = cov
+        cb0, cb1, cb2, cb3 = cbox
         arr = np.frombuffer(zlib.decompress(cz), np.uint8)
         w, h = cb1 - cb0, cb3 - cb2
         if arr.size != w * h:
             return None, None
-        return arr.reshape(w, h), (cb0, cb1, cb2, cb3)
+        return arr.reshape(w, h), tuple(cbox)
 
     def _remote_L(self, r):
         b = r["box"]
