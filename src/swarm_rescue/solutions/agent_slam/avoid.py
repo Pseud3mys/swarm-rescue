@@ -260,6 +260,13 @@ IDLE_NEAR, IDLE_NEAR_CARRY = 35.0, 58.0  # px : en deçà, on s'écarte même s'
 IDLE_CLOSE, IDLE_CLOSE_CARRY = 0.4, 0.3  # px/pas : vitesse vers moi au-delà de laquelle on s'écarte
 IDLE_V = 2.2                           # px/pas au plus
 OUT_ROOM = DRONE_R + 2.0               # px : place libre exigée aux points de recul de S (sortie, puis côté)
+# C. céder au porteur DE CÔTÉ (E ou S contre un porteur, moi à vide) : reculer dans l'axe le fait suivre par le porteur
+#    (convoi au pas, cas D3 de M02). Si la place le permet, je m'écarte hors de sa file (écart latéral >= FILE_W + 2 à
+#    sa ligne), d'abord à ma droite (lui serre à SA droite : l'autre côté), et j'attends là qu'il soit passé.
+SIDE_STEPS = (24.0, 30.0, 36.0, 42.0, 48.0)   # px : écarts latéraux essayés (le plus court qui sort de sa file)
+SIDE_V = 2.5                           # px/pas vers le point d'écart
+SIDE_T = 150                           # pas au plus (porteur lent : 3,6 px/pas, convoi possible)
+SIDE_TRACK = 40.0                      # px : le porteur suivi d'un pas à l'autre (piste la plus proche)
 
 
 def idle_push(pos, others, carried, v):
@@ -296,11 +303,11 @@ class TrafficController:
 
     def __init__(self):
         self.face = 0                     # pas bloqué de face (E)
-        self.yield_ = None                # (fin, direction) : je recule pour céder le passage (E)
+        self.yield_ = None                # E : dict(end, dir) recul ; ou C : dict(end, side, q, u) écart au porteur
         self.stuck = 0                    # pas de suite où je veux avancer (E, F)
         self.trail = []                   # mes positions, quand je veux avancer (JAM_WAIT derniers pas)
         self.heads = []                   # (pas, position) des drones vus venir vers moi (E)
-        self.jam_n = {"E": 0, "F": 0, "S": 0}     # déclenchements (mesure)
+        self.jam_n = {"E": 0, "F": 0, "S": 0, "C": 0}   # déclenchements (mesure) ; C : écart de côté au porteur
         self.lane = None                  # S en cours : dict(out, exit_, target, at, u, t0, seen)
         self.jam = None                   # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
         self.jam_cool = -10 ** 9          # pas avant lequel pas de nouveau recul (F)
@@ -329,6 +336,42 @@ class TrafficController:
             if nav.planner._mocc[ix, iy]:
                 return False
         return True
+
+    def side_spot(self, nav, u, q):
+        """C : point d'écart hors de la file du porteur en q (qui vient vers moi selon -u), ou None si pas la place."""
+        pos = nav.pos
+        r = _right(u)
+        for sgn in (r, -r):                                         # ma droite d'abord
+            for k in SIDE_STEPS:
+                cand = pos + k * sgn
+                if abs(float((cand - q) @ r)) < FILE_W + 2.0:
+                    continue
+                if self._spot_ok(nav, cand) and self._seg_ok(nav, pos, cand):
+                    return cand
+                break                                               # mur de ce côté : l'autre côté
+        return None
+
+    def _start_side(self, f, side, q, u) -> None:
+        self.yield_ = dict(end=f.t + SIDE_T, side=side, q=np.asarray(q, float).copy(), u=u.copy())
+        self.stuck, self.trail, self.face = 0, [], 0
+        self.jam_n["C"] += 1
+
+    def side_step(self, nav, f, others):
+        """C en cours : aller au point d'écart, y attendre que le porteur soit passé. None : fini."""
+        Y = self.yield_
+        best = None
+        for q, _ in others:                                         # le porteur suivi
+            q = np.asarray(q, float)
+            d = float(np.linalg.norm(q - Y["q"]))
+            if d < SIDE_TRACK and (best is None or d < best[0]):
+                best = (d, q)
+        if best is None or f.t >= Y["end"] or float((best[1] - nav.pos) @ Y["u"]) < -DRONE_SPAN:
+            self.yield_ = None                                      # perdu de vue, trop long, ou passé derrière moi
+            return None
+        Y["q"] = best[1]
+        d = Y["side"] - nav.pos
+        n = float(np.linalg.norm(d))
+        return d / n * min(SIDE_V, 0.3 * n) if n > 4.0 else np.zeros(2)
 
     def lane_points(self, nav, exit_, u):
         """Points de recul de S : sortie (au-delà de la bouche, dans l'axe) puis cible de côté. Sondés contre les murs
@@ -368,6 +411,11 @@ class TrafficController:
             go = False
         else:
             go = math.isfinite(mine) and float((q[0] - nav.pos[0]) + 0.37 * (q[1] - nav.pos[1])) > 0.0
+        if go and him and not f.carrying:                           # C : céder au porteur sur place si possible,
+            side = self.side_spot(nav, u, q)                        # plutôt que reculer devant lui jusqu'à la sortie
+            if side is not None:
+                self._start_side(f, side, q, u)
+                return
         if not go or exit_ is None:
             return
         out, target = self.lane_points(nav, exit_, u)
@@ -408,9 +456,13 @@ class TrafficController:
             v = self.lane_step(nav, f, others)
             if v is not None:
                 return v
+        if self.yield_ is not None and "side" in self.yield_:          # C en cours
+            v = self.side_step(nav, f, others)
+            if v is not None:
+                return v
         if self.yield_ is not None:                                     # E en cours
-            if f.t < self.yield_[0] and who is not None:
-                return self.yield_[1] * YIELD_V
+            if f.t < self.yield_["end"] and who is not None:
+                return self.yield_["dir"] * YIELD_V
             self.yield_ = None
         if self.jam is not None:                                        # F en cours : recul, puis attente
             if f.t < self.jam[0]:
@@ -436,13 +488,23 @@ class TrafficController:
                     v = self.lane_step(nav, f, others)
                     if v is not None:
                         return v
+                elif self.yield_ is not None:                           # C décidé (porteur en face) : idem
+                    v = self.side_step(nav, f, others)
+                    if v is not None:
+                        return v
         if face and self.face > FACE_WAIT:                              # E
             him = any(np.linalg.norm(c - who) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
             if must_yield(pos, u, who, nav.room, bool(f.carrying), him):
-                self.yield_, self.face = (f.t + YIELD_T, back_off(u)), 0
+                side = self.side_spot(nav, u, who) if him and not f.carrying else None
+                if side is not None:                                    # C : de côté, hors de sa file
+                    self._start_side(f, side, who, u)
+                    v = self.side_step(nav, f, others)
+                    if v is not None:
+                        return v
+                self.yield_, self.face = dict(end=f.t + YIELD_T, dir=back_off(u)), 0
                 self.stuck, self.trail = 0, []
                 self.jam_n["E"] += 1
-                return self.yield_[1] * YIELD_V
+                return self.yield_["dir"] * YIELD_V
         if self.jam_f and not face and stuck and f.t >= self.jam_cool:  # F
             near = sum(np.linalg.norm(np.asarray(q, float) - pos) < JAM_R           # proches ET arrêtés :
                        and np.linalg.norm(np.asarray(v, float)) < 0.3 for q, v in others)  # s'ils bougent, pas un tas
