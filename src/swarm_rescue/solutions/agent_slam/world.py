@@ -8,6 +8,8 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
                                                                        dernier pas où je l'ai vu (jamais le pas d'envoi) ;
                                                                        republiée si elle bouge de MOVE px, change de
                                                                        catégorie / tag, ou tous les WOUNDED_EVERY pas revue
+                                                                       None : retirée (ma piste n'existe plus : saisie,
+                                                                       annulée par un Absent, fondue dans un doublon)
   ("w_abs", gx, gy, dur) (x, y, r, kind)                               Absent : plus de blessé là au pas Item.t ; case de
                                                                        ABS_Q px ; dur = kind annule toutes les catégories
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
@@ -145,9 +147,13 @@ class World:
             t, x, y, kind, carrying, *rest = it.data
             self.drones[it.origin] = (t, *move(x, y), kind, carrying, bool(rest[0]) if rest else True)
         elif k == "w_pres":
+            src = (it.origin, it.key[1])
+            if it.data is None:                            # retirée par son auteur (piste saisie, annulée, fondue)
+                if self.wounded_rx.pop(src, None) is not None:
+                    self._wver += 1
+                return True
             x, y, cat, tag = it.data
             p = move(x, y)
-            src = (it.origin, it.key[1])
             if self.cancelled(int(it.t), p, cat):          # déjà annulé (Absent reçu avant lui) : rien à garder
                 if self.wounded_rx.pop(src, None) is not None:
                     self._wver += 1
@@ -206,6 +212,11 @@ class World:
         self._pub_a.append((key, (x, y, float(r), kind), int(t)))
         self._absent(self.me, int(t), (x, y), float(r), kind)
 
+    def taken(self, t, pos) -> None:
+        """Je viens de saisir un blessé en `pos` : Absent « taken » là (mon annonce sous le nom de sa piste est
+        retirée à part, _presents_out)."""
+        self.apply_absent(t, pos, R_TAKE, "taken")
+
     def cancelled(self, t_p, p, cat) -> bool:
         """Un Present (t_p, p, cat) est-il annulé par un Absent connu ? (cases voisines seulement)"""
         gx, gy = int(round(p[0] / ABS_Q)), int(round(p[1] / ABS_Q))
@@ -228,8 +239,11 @@ class World:
             return "pose"
         return "perdu" if q.lost else "libre"
 
-    def _presents_out(self, tracks) -> list:
-        """Mes Present à publier : (clé, données, pas vu)."""
+    def _presents_out(self, tracks, t) -> list:
+        """Mes Present à publier : (clé, données, pas vu). Une piste publiée qui disparaît (saisie, annulée par un
+        Absent, fondue dans un doublon) est retirée sous son nom (données None, LWW) : sans ça sa dernière annonce
+        resterait chez les autres là où ils l'ont placée à la réception ; or sans GPS, l'Absent spatial, converti
+        plus tard dans un repère qui a dérivé, peut tomber à plus de r px d'elle (F03 : fantôme 700 pas)."""
         out = []
         for q in tracks:
             if q.kind != WOUNDED or getattr(q, "id", None) is None:
@@ -247,8 +261,9 @@ class World:
             self._pub_w[q.id] = (tq, x, y, q.cat, tag)
             out.append((("w_pres", q.id), (x, y, q.cat, tag), tq))
         live = {q.id for q in tracks if q.kind == WOUNDED and getattr(q, "id", None) is not None}
-        for i in [i for i in self._pub_w if i not in live]:     # piste disparue : rien à dire (Absent ou doublon)
+        for i in [i for i in self._pub_w if i not in live]:     # piste disparue : annonce retirée
             del self._pub_w[i]
+            out.append((("w_pres", i), None, int(t)))
         return out
 
     def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True) -> list:
@@ -257,7 +272,7 @@ class World:
         if t - self._last_drone >= DRONE_EVERY and pos is not None:
             self._last_drone = t
             out.append(("etat", ("drone",), (t, float(pos[0]), float(pos[1]), str(kind), bool(carrying), bool(gps_ok))))
-        self._pub_pres = self._presents_out(tracks)      # horodatés au pas vu : meta_out
+        self._pub_pres = self._presents_out(tracks, t)      # horodatés au pas vu : meta_out
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
             out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1]))))

@@ -32,7 +32,7 @@ from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
 from .wallmap import LecteurCarte
-from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKE, R_TAKEN_SEEN, World, drop_cancelled
+from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from .zones import KILL_R, Zones
 
 SEM_EVERY = 40
@@ -316,7 +316,7 @@ class Body:
             if q is not None and q in tr.tracks:           # prise hors de la main)
                 tr.tracks.remove(q)
             at = self._pre_take if self._pre_take is not None else h.load()
-            self.world.apply_absent(f.t, at, R_TAKE, "taken")
+            self.world.taken(f.t, at)
             self._pre_take = None
             drop = self.plan_drop(h.track, pos) if self.plan_drop is not None and not h.no_post else None
             if drop is not None:                           # poser ailleurs (relais, message au mur)

@@ -247,3 +247,18 @@ def test_seen_carried_erases_only_a_close_track_and_reports_it():
     tr.update(50, (0.0, 0.0, 0.0), lidar, angles, sem, lambda P: np.zeros(len(P), bool))
     assert near not in tr.tracks and far in tr.tracks
     assert len(tr.taken_now) == 1 and tr.taken_now[0][0] == 10
+
+
+def test_taken_track_is_withdrawn_by_name_even_if_absent_lands_elsewhere():
+    """Sans GPS, le repère de l'auteur dérive : l'Absent spatial peut tomber loin de son Present reçu plus tôt. Le
+    Present est aussi retiré sous son nom (LWW) dès que la piste disparaît chez son auteur."""
+    A, B = Drone(0), Drone(1)
+    for t in range(0, 20):
+        A.see(9, (0.0, 0.0), t)
+        _step([A, B], t)
+    assert len(B.wounded(19)) == 1
+    A.tracks = []
+    A.world.apply_absent(20, (500.0, 500.0), R_TAKE, "taken")     # converti « ailleurs » : ne recouvre rien chez B
+    for t in range(20, 30):
+        _step([A, B], t)
+    assert B.wounded(29) == [] and (0, 9) not in B.world.wounded_rx
