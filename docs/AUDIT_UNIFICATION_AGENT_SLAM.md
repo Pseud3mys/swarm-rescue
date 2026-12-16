@@ -3,6 +3,7 @@
 > **Date** : 2026-12-14  
 > **Périmètre** : `src/swarm_rescue/solutions/agent_slam/` (~10 200 lignes, 40 fichiers) + historique Git des 20 derniers commits.  
 > **Statut** : Spécification de référence consolidée (recoupement complet des 6 sous-thèmes). Décrit pour chaque aspect **ce qui est voulu**, **ce qui est bugué/incohérent aujourd'hui**, **la mécanique cible unifiée**, et un **plan d'exécution incrémental testé unitairement (§ 10)**.
+> **Avancement (vérifié le 2026-12-16 sur `main` @ `a9b7a90`)** : les 7 étapes sont fusionnées dans `main`, l'étape 7 en partie. Ce qui reste, point par point : **§ 11**.
 
 ---
 
@@ -205,6 +206,7 @@ flowchart TB
 * **Intégration `COV_BODY` asymétrique** (`body.zones.body_visited`) :
   * Pour un `Suspect` : `since_t = 0` (si un drone vivant est déjà passé physiquement devant le point de coupure, ce n'est pas une KillZone).
   * Pour un `Wreck` non confirmé : `since_t = w.t_first` (une épave peut glisser sur une case traversée *avant* sa mort, mais pas si un drone vivant la traverse *après*).
+  * **Écarté le 2026-12-16 (décision d'Alexandre : `COV_BODY` sur les soupçons seulement).** Raison, en tête de `zones.py` : `cov_t` est le dernier pas *vu*, pas le pas de la traversée, donc `since_t = t_first` lèverait à tort une vraie épave regardée par un témoin.
 
 ---
 
@@ -330,6 +332,8 @@ flowchart TB
 > **Convention de tests** : créer un dossier dédié `tests/agent_slam/` exécutable en quelques secondes via `pytest tests/agent_slam/` (tests purement unitaires sur les classes Python), complété par les bancs existants (`perf/slam/zone_bench.py`, `hand_bench.py`, `route_bench.py`, `traffic_bench.py`, `swarm_bench.py`).
 
 ### Étape 1 — Fondations à risque quasi nul (constantes, `Pose` monde, fast-path `to_mine`, `alloc_hits`)
+> **État (vérifié le 2026-12-16)** : fait (`bfab593`, `162c7c9`). Points 1 à 4 dans le code, tests dans `test_foundations.py` (et `test_coverage_frontiers.py` pour l'identité sans `xreg` et la grille sans `hits`). Point 5 (`PoseEKF`) laissé de côté comme prévu. Résidus : `0.55` en dur dans `avoid.py` (c'est `ACC`), marges murs pas encore exprimées par rapport à `DRONE_R` / `SAFE_R`.
+
 * **Fichiers touchés** : `config.py`, `slam.py`, `slam_comm.py`, `gridmap.py`, `base.py`, `pilots.py`, `motion.py`.
 * **Modifications** :
   1. Centraliser les constantes physiques & géométriques (`DRAG`, `ACC`, `ACC_CARRY = 0.18`, `V_MAX`, `V_MAX_CARRY = 3.6`, `DRONE_R = 14.0`, `WOUNDED_R = 12.0`, `SAFE_R = 18.0`, `CARRIER_MATCH_R = 45.0`) dans `config.py` et aligner `pilots.py` / `route.py` / `base.py`.
@@ -344,6 +348,8 @@ flowchart TB
   * `Navigator.command()` garantit `|fwd| <= 1` et `|lat| <= 1` pour `pilotes`, `courbe` et `mpc`.
 
 ### Étape 2 — Fixes chirurgicaux Conduite, Route & Trafic (sans réécrire l'évitement)
+> **État (vérifié le 2026-12-16)** : fait (`bfab593`, règle C `b973093`). Le trafic B/E/F/S/C est sorti dans `avoid.TrafficController`. Tests dans `test_nav_fixes.py`. Pas de trace de passage de `route_bench.py` / `traffic_bench.py`. Écart à trancher : un recul E en cours s'arrête dès que l'autre drone n'est plus vu (S, F et C continuent).
+
 * **Fichiers touchés** : `pilots.py`, `motion.py`, `route.py`, `base.py`, `avoid.py`.
 * **Modifications** :
   1. `Rapide.want` (`pilots.py:495-496`) : passer `L.P[L.k+1:]` à `motion.follow` (fin du demi-tour à `< 40 px`).
@@ -358,6 +364,8 @@ flowchart TB
   * Non-régression : `perf/slam/route_bench.py` et `perf/slam/traffic_bench.py`.
 
 ### Étape 3 — Couverture native `cov_cls` propre + `IsolatedFilter` + `frontiers.py`
+> **État (vérifié le 2026-12-16)** : fait (`162c7c9`). Tests dans `test_coverage_frontiers.py`. Soupçon à vérifier en partie réelle : `IsolatedFilter.promote` ne tourne qu'à `render_map()` (environ tous les 5 pas), donc `SEEN = 15` compte des rendus et non des pas, et la condition `COV_BODY & cov_t == t + 1` demande une insertion au pas même du rendu (§ 11).
+
 * **Fichiers touchés** : `gridmap.py`, `submap.py`, `slam.py`, `slam_comm.py`, `isolated.py`, `frontiers.py`.
 * **Modifications** :
   1. `gridmap.py:134-163` : pooling 2×2 OR exact sur bornes alignées (suppression de `cv2.resize`) ; `COV_BODY`/`COV_SEM`/`COV_LIDAR` dérivés uniquement sur `p_cov == True` (zéro fuite mur fin).
@@ -371,6 +379,8 @@ flowchart TB
   * Frontière séparée d'une grande poche d'inconnu par un mur de 1 case (6 px) → taille de poche `pkt == 0` (zéro fuite topologique).
 
 ### Étape 4 — Socle comm unifié (`net.py`) + `openings` / `closed` / `home` / `zcell` + `SemanticMap` convergente
+> **État (vérifié le 2026-12-16)** : fait (`7a9ff12`, `9641c20`, `9417655` pour `zcell`). `body.py` n'a plus de `if/elif` de dispatch (`_wire_net`). Tests dans `test_comm_convergence.py`. Écarts à la table du § 3.2 : le cerveau passe par le gestionnaire par défaut et non `subscribe(priority=3)` ; `Slam` ne s'abonne pas à `opening` ; `soupcons` sans `ttl` (levé à la lecture par `PROV_LIFE`) ; `epave` publie aussi les points de capsule et pas la coupure ; clé `porte` en px arrondis ; `sub` / `pose` gardent `scan_t` / `C_t` dans les données (plus une valeur « taille » inutile).
+
 * **Fichiers touchés** : `net.py`, `body.py`, `slam_comm.py`, `world.py`, `semantic_comm.py`, `semantic.py`, `brains/enchere.py`.
 * **Modifications** :
   1. `net.py` : ajouter `t` et `ttl` sur `Item`, compaction `purge(t)` avec émission systématique de `ranges` même si `sent == []` (anti-`STALL`), et `subscribe(prefix, handler, ready, priority)` avec file coalescée.
@@ -383,6 +393,8 @@ flowchart TB
   * `SemanticMap` : un bloc reçu plus complet (`n=200`) n'est pas écrasé par un recalcul local partiel (`n=80`) ; une ouverture (`open_t=500`) bat l'ancien bloc (`open_t=0`) ; 1 000 allers-retours en NoComZone ne font pas croître le nombre de clés `zcell`.
 
 ### Étape 5 — Unification `zones.py` (élimination des zones orange en NoCom `M02`)
+> **État (vérifié le 2026-12-16)** : fait, adapté (`d672382`, `afd805f`, `b3df750`, `9417655`, `88f7ab9`). Tests dans `test_zones.py`. Écarts voulus : `Suspect` en `NamedTuple` ; lobe `[-35, 240] × [-80, 80]` ; `NOCOM_CONFIRM = 400` ; branche `NOCOM_PRUD` gardée mais sautée pour une épave dans la zone connue (`w.inside`) ; `COV_BODY` sur les soupçons seulement. Pas fait : réduction à ~15 constantes (34 aujourd'hui) et retrait de `near_gate` (plus appelé) ; `F03` pas rejoué avec `zone_bench.py`.
+
 * **Dépendances** : `COV_BODY` propre (Étape 3) et `("zcell", ...)` partagé (Étape 4).
 * **Fichiers touchés** : `zones.py`, `world.py`, `body.py`, `perf/slam/zone_bench.py`.
 * **Modifications** :
@@ -398,7 +410,7 @@ flowchart TB
   * Validation simulateur : `perf/slam/zone_bench.py` + `swarm_bench.py` sur `MapMedium02` et `MapFinal_2025_26_03`.
 
 ### Étape 6 — Modèle Blessés unifié (`Present` / `Absent`)
-> **Fait le 2026-12-16** (branche `claude/project-thread-4bpbao`) ; écarts voulus et validation : `docs/BUGS_OUVERTS.md`, § 1 A bis.
+> **Fait le 2026-12-16** (branche `claude/project-thread-4bpbao`, entièrement dans `main` via la fusion `fbd9bd6`, vérifié le 2026-12-16) ; écarts voulus et validation : `docs/BUGS_OUVERTS.md`, § 1 A bis.
 
 * **Dépendances** : `net.py` (`t`, `subscribe`, Étape 4).
 * **Fichiers touchés** : `tracks.py`, `world.py`, `body.py`, `handling.py`, `brains/enchere.py`.
@@ -413,7 +425,7 @@ flowchart TB
   * Dédoublonnage `< 20 px` : une piste `lost` plus ancienne ne supprime jamais une piste active fraîche.
 
 ### Étape 7 — Frontière `Hand` / `Body` / `EnchereBrain` + `EndOfGameBudget` unique
-* **État (2026-12-16, branche `claude/project-thread-c8q0i6`)** : fait en partie, adapté. Fait : `brains/common.py`
+* **État (2026-12-16, branche `claude/project-thread-c8q0i6`, fusionnée dans `main` par `fbd9bd6` ; revérifié sur `a9b7a90`)** : fait en partie, adapté. Fait : `brains/common.py`
   (`BrainBase` avec `suspend` / `on_hand_event`, `EndOfGameBudget` ticks + temps réel désactivable `SLAM_WALLTIME=1`,
   `StartSpread`) ; `EnchereBrain` n'hérite plus d'`EssaimBrain` ; LOCK rendu au même pas sur `cut` / `failed` / fin de
   main ; témoin via `brain.suspend` ; `Body.request_replan[_at]` (plus d'écriture de `nav._last_plan` dans `body.py`
@@ -433,3 +445,70 @@ flowchart TB
   * `EndOfGameBudget` : complémentarité exacte `must_go_home` / `fits_time`, test `use_walltime=False` (ticks seuls) vs `use_walltime=True` (déclenchement sur temps mur simulé).
   * Drone garé en `"home"` qui reçoit un nouveau `w_pres` ou `opening` → quitte immédiatement le parking.
   * Non-régression finale : `perf/slam/hand_bench.py` + `perf/slam/swarm_bench.py` sur `MapMedium02`, `MapFinal_2025_26_01..03` et `MapGrande01`.
+
+---
+
+## 11. Bilan au 2026-12-16 et reste à faire
+
+Vérifié sur `main` @ `a9b7a90`, en relisant le code étape par étape. La branche de l'étape 6
+(`claude/project-thread-4bpbao`) est entièrement dans `main` : aucun de ses commits ne manque. Tests
+`tests/agent_slam` : **81/81**. `MapMedium02` (zones NO_COM, NO_GPS, KILL, `--brain enchere --walltime 100000
+--steps 0`, sans shader ni GPU) rejoué à l'identique des chiffres de `docs/replays_2026-12-16_etapes6-7/` :
+graine 7 **95,51** (6/6, dernier sauvetage 1246, arrêt au pas 1865), graine 11 **94,80** (6/6, dernier 1574, arrêt au
+pas 2300). Les parties sont reproductibles.
+
+| Étape | État | Reste |
+|---|---|---|
+| 1 Fondations | Fait | `PoseEKF` allégé (reporté exprès) ; cosmétique (`0.55` dans `avoid.py`, marges en `DRONE_R`) |
+| 2 Conduite, route, trafic | Fait | Lancer `route_bench` / `traffic_bench` une fois ; trancher le recul E sans drone vu |
+| 3 Couverture, frontières | Fait | Vérifier en partie réelle la promotion des doutes (soupçon, ci-dessous) |
+| 4 Socle comm | Fait, quelques écarts à la table § 3.2 | Mineurs, ci-dessous |
+| 5 Zones | Fait, adapté | Constantes (34 → ~15), `near_gate` mort, orange possible en zone connue non couverte (soupçon) |
+| 6 Blessés Present / Absent | Fait | Rien dans le plan ; fantôme tant qu'un porteur est seul (limite radio) |
+| 7 Hand / Body / Brain | **En partie** | Point 1 (`Hand` propriétaire unique) presque entier, `brains/auction.py` |
+
+Le plan n'est donc **pas fini** : il reste le gros du point 1 de l'étape 7, puis du nettoyage. Ce qu'il faut faire,
+dans l'ordre conseillé :
+
+1. **Étape 7, `Hand` propriétaire unique** (le seul vrai morceau du plan qui manque).
+   - Déplacer de `body.py` vers `handling.py` : `line_clear`, `take_ok`, `CUT_N`, `PROG_T/PROG_D`, `NO_TAKE`,
+     `APPROACH_T` (qui doit remplacer `APPROACH_MAX = 900` de `handling.py` : un seul délai par phase),
+     `_drop_point`, `_drop_wait`, `DROP_STALL`, `_bad_drops`, `_drop_blocked`. Aujourd'hui `Body.act()`
+     (`body.py` ~l. 340-400) écrit encore `h.target`, `h.stand` et lit `h.t0`.
+   - `Hand.step(f, ...) -> (cmd, list[HandEvent])` à la place de la liste `Hand.events` que `Body` vide (seul
+     `drop_blocked` y passe aujourd'hui) ; y mettre `grasped`, `saved`, `posed`, `cut`, `failed`.
+   - `_is_saved_at_release` : aujourd'hui `fini` = « lâché à moins de 65/90 px de la cible » (`handling.py`
+     ~l. 205-209). Ajouter : aucun blessé libre vu au sémantique à moins de 45 px de `load()`, et `load()` à
+     moins de 50 px d'un point de `slam.rescue_pts`. Test du plan : lâcher à 60 px avec blessé revu → `failed`.
+   - `_on_target` : ne plus faire `m |= tr.on_wounded` (masque tous les blessés suivis), seulement les rayons du
+     blessé visé.
+   - `DriveIn.load` : `pilots.py` sait s'en servir (`AIM_PIVOT`) mais `base.py` ne le passe pas (seulement
+     `load_off`). Le passer depuis `Hand` via `nav.load`. Changement de conduite du porteur : à valider sur M02.
+   - `brains/auction.py` (`AuctionBase`) : `EnchereBrain` hérite directement de `BrainBase`. Soit extraire les
+     hooks d'enchère (`generate_tasks`, `execute_task`, `is_same_task`, `rekey_remote`, `lease_for`) pour les
+     futurs cerveaux, soit acter que `BrainBase` suffit. **Choix à faire par Alexandre.**
+2. **Doc et canaux (petits écarts de l'étape 4)** : à corriger ou à acter. `soupcons` avec `ttl` 600 ;
+   `epave` publiée seule avec sa coupure (le receveur dessine la capsule) ; cerveau abonné par
+   `subscribe(("cerveau",), priority=3)` ; retirer la valeur « taille » de `slam_comm.py` ; mettre à jour le format
+   des clés en tête de `world.py`.
+3. **Nettoyage du § 9** (sans risque, rien ne les lit) : `motion.SWEEP`, `posegraph.Node.bgps/bcmp`,
+   `config.sem_core_margin_cells`, `predict.update_landmark/update_heading`, `hand.target_rel` (et son écriture
+   dans `body._sense_wounded`), `zones.near_gate`. À garder : `isolated.segments` (secours quand il n'y a pas de
+   scan). À décider : `handling._choose_side` + option `pick` (utilisée seulement par `hand_bench.py` et
+   `video.py`), et `wallmap.py` / `wallmsg.py` / `handling_wall.py`.
+4. **Constantes de `zones.py`** : 34 aujourd'hui, cible ~15 (au moins les trois `NOCOM_PRUD*` et les seuils
+   `OBS` / `SEEN` redondants).
+5. **Bancs non rejoués** : `route_bench.py`, `traffic_bench.py`, `zone_bench.py` sur `MapFinal_2025_26_03`,
+   `MapBouchon01` après les étapes 6-7. Pas de multi-graines sur les grandes cartes.
+
+Soupçons relevés en relisant, non prouvés en partie (à vérifier dans une boîte noire avant de corriger) :
+- **Promotion des doutes lente** (`isolated.py`, certitude moyenne) : voir l'état de l'étape 3.
+- **Orange en zone sans radio connue mais pas encore parcourue** (`zones.py:_discs`, certitude moyenne) :
+  `w.inside` n'est vrai que dans le lobe (240 × 160) ou à moins de 30 px d'une cellule `zcell`. La zone de M02
+  (414 × 254) dépasse le lobe, donc un collègue arrêté dans une partie jamais parcourue reprend la branche
+  `NOCOM_PRUD`. Le test `test_zones.py` pré-remplit toute la zone et ne voit pas ce cas.
+- **Recul E abandonné** quand l'autre drone sort de la vue (`avoid.TrafficController.step`, certitude haute sur
+  le code, effet probablement faible).
+- **Dernière rangée de couverture** perdue si la grille globale a un côté impair (`slam.py`, effet mineur).
+
+Bugs de comportement encore ouverts (parties trop longues, témoin inutile) : `docs/BUGS_OUVERTS.md`, § 1 A et § 2.

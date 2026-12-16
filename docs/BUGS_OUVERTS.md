@@ -1,4 +1,8 @@
-# Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14)
+# Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14, revu le 2026-12-16 après les étapes 1 à 7)
+
+> Revu le 2026-12-16 sur `main` @ `a9b7a90` : tests `tests/agent_slam` 81/81, M02 graines 7 et 11 rejouées
+> (95,51 et 94,80, identiques à `docs/replays_2026-12-16_etapes6-7/`, boîtes noires relues). Ce qui reste du plan
+> d'unification : `docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 11. Ce qui reste en comportement : § 2 ci-dessous.
 
 État du socle `src/swarm_rescue/solutions/agent_slam/` après le passage en couche de couverture native (`cov_cls` + `cov_t` à 6 px sur `Grid`/`Submap`/`Slam`).
 
@@ -12,14 +16,22 @@
   `main`) : « vu immobile » comptait le temps hors de vue (rouges sur des drones vivants immobiles depuis 12 à 40 pas)
   -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (drones vivants coincés
   « home » 157 à 192 pas) ; un drone idle (ou garé sans but) sans radio repart vers son dernier point avec radio
-  (`Body._leave_nocom`). Tests : `tests/agent_slam/test_zones.py`. Reste : `zcell` partagé (étape 4) et `COV_BODY`
-  (après l'étape 3, choix d'Alexandre) ; soupçon orange qui dure quand le drone tu est entré par une porte que
+  (`Body._leave_nocom`). Tests : `tests/agent_slam/test_zones.py`. Fait depuis : `zcell` partagé (`9417655`) et `COV_BODY`
+  branché sur les soupçons seulement (`body_visited`, `since_t = 0` ; pas sur les épaves, décision du 2026-12-16,
+  `88f7ab9`). Reste : soupçon orange qui dure quand le drone tu est entré par une porte que
   l'observateur ne connaît pas encore (M02 graine 7, D7 au sud-ouest) ; porteur très lent dans la zone NoCom + NoGPS
   de M02 (graine 11, 800 pas pour sortir, aussi sur `main`).
 - **Validation complète sur `MapFinal_2025_26_03` (`NO_GPS_ZONE`)** : le correctif `ALIVE_NOGPS_R = 95 px` + vérification d'atteignabilité dans `_unexplained_mute` + condition `alert` pour les disques orange en zone comm a été validé par tests unitaires et sur `MapMedium02`, mais **pas encore rejoué en intégralité sur `F03`** (où 6 fausses épaves avaient piégé D2/D5 en salle sud-est sur `0c55c02`).
-- **Disques orange / rouges vs couche `cov_cls` (`COV_BODY`)** : un disque provisoire (orange) ou une suspicion dans une case déjà traversée physiquement par un drone vivant (`cov_cls == COV_BODY` et `cov_t` récent) pourrait être levé automatiquement via la nouvelle couche carte (à brancher proprement sans masquer une vraie `KillZone`).
+- ~~**Disques orange / rouges vs couche `cov_cls` (`COV_BODY`)**~~ : fait pour les soupçons (`Zones._body_ahead`, test
+  `test_zones.py`). Écarté pour les épaves (décision du 2026-12-16) : `cov_t` est le dernier pas vu, pas le pas de la
+  traversée, et lèverait à tort une vraie épave regardée par un témoin (en tête de `zones.py`).
+- **Orange possible en zone sans radio connue mais pas encore parcourue** (soupçon en relisant, certitude moyenne,
+  pas vu en partie) : `w.inside` n'est vrai que dans le lobe de 240 × 160 px derrière un passage ou près d'une cellule
+  `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
+  `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
+  noire M02 avant de changer le lobe.
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
-- **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). À analyser via `m02_cov.bb.jsonl.gz`.
+- **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). Toujours là sur `main` @ `a9b7a90` : voir § 2, point 1.
 
 ### A bis. Blessés (`tracks.py`, `world.py`, `body.py`, `handling.py`)
 - **2026-12-16 : étape 6 du plan d'unification faite** (`docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 4.3) : au sol un
@@ -77,6 +89,8 @@
   +700 pas). Corrigé par ce qui précède. Reste (hors étape 7) : un drone qui explore encore des frontières en zone sans
   radio alors que l'essaim a déjà tout vu (M02 graine 11, D7 de 1100 à 1700), puis rentre très lentement en zone sans
   GPS ni radio (400 pas pour 800 px). Rappel : le simulateur officiel ne s'arrête jamais en avance ; seul le banc le fait.
+- **Revérifié le 2026-12-16** (`main` @ `a9b7a90`, M02 graines 7 et 11) : santé rendue 90,0 % et 89,8 %, soit les 9
+  drones vivants comptés dans la zone de retour, aucun garé dehors. Les deux « reste » sont toujours là : § 2.
 
 ### G. Dépose bloquée contre le centre de secours — corrigé à l'étape 7 (2026-12-16)
 - `3ptknr` seul (b973093), M02 graine 7 : D6 a poussé son blessé contre le bout d'un mur collé au centre de secours de
@@ -86,3 +100,40 @@
   recule 18 pas ; `Body._drop_blocked` bannit la face et sa place 400 pas, efface les points de surface à moins de
   18 px, choisit une autre face (tout est réautorisé après 3 échecs sans autre face). Rejoué : 95,48, blocage levé
   en 39 pas.
+- **Revérifié le 2026-12-16** (`main` @ `a9b7a90`, M02 graine 7) : 95,51, 6/6, dernier sauvetage au pas 1246, aucun
+  `drop_blocked` dans la boîte noire (le blocage ne se produit même plus).
+
+### H. Bouchon « cas D3 » (porteur et drone à vide face à face) — corrigé (règle C, `b973093`)
+- Un drone à vide en E (face à face) ou S (couloir) contre un porteur s'écarte de côté hors de sa file au lieu de
+  reculer devant lui. Tests : `test_nav_fixes.py` (`test_yield_to_carrier_steps_aside_not_back`,
+  `test_lane_conflict_with_carrier_steps_aside_at_mouth`). Revérifié le 2026-12-16 sur M02 : graine 7, 0 E, 0 F, 7 S ;
+  graine 11, 2 E, 0 F, 6 S ; 0 choc entre drones (un seul choc, contre un mur). `MapBouchon01` (90,73 après la
+  fusion 1-5, aucune paire à moins de 30 px) n'a pas été rejoué après les étapes 6-7.
+
+## 2. Reste à faire en comportement (parties trop longues) — relevé le 2026-12-16
+
+Tout vu dans `MapMedium02` graine 11 (`main` @ `a9b7a90`, 94,80, 6/6, dernier sauvetage 1574). L'exploration réelle est
+à **100 % dès le pas 1000**, mais la partie ne s'arrête au banc qu'au pas **2300**. Aucun de ces trois points ne
+change le score officiel (le simulateur ne s'arrête jamais en avance, et le score compte le dernier sauvetage),
+sauf s'ils retardent un sauvetage ou exposent un drone. Les numéros de drone sont ceux de la boîte noire (0 à 9).
+
+1. **Un drone explore encore sans radio alors que tout est vu** (D0, de 1100 à 1700 ; même cas que `m02_cov` D3).
+   Dans la zone NoCom + NoGPS, il garde des frontières `(-439, -54)`, `(-403, -162)`, `(-475, 168)` que les autres ont
+   déjà vues : sans radio, il ne reçoit pas leurs sous-cartes. Piste : un drone sans radio depuis longtemps
+   abandonne une frontière au bout de N pas sans progrès ou quand la frontière est dans une partie que la sémantique
+   reçue avant la coupure donne vue (`cov_t`), et sort retrouver la radio (`_leave_nocom` existe déjà pour un drone
+   idle : l'étendre à « exploration sans progrès »). À confirmer avec Alexandre : est-ce que la règle doit rester
+   « explorer tant qu'il reste une frontière locale » en zone sans radio ?
+2. **Témoin inutile sur une épave déjà confirmée** (D0, de 1799 à 1950, 150 pas `WATCH_T` immobile en `(70, 167)`).
+   À la sortie de la zone, D0 voit le drone mort (vrai `(-63, 3)`) en `(-66, -4)` comme épave **non confirmée**, alors
+   que l'épave confirmée reçue est en `(-53, 28)`, à ~33 px, au-delà de `MATCH_R = 30` (dérive de pose sans GPS). Il
+   a donc deux épaves pour un seul mort et devient témoin de la seconde. Piste : avant de devenir témoin (et avant de
+   compter une épave nouvelle), rapprocher d'une épave confirmée à moins de ~60 px, ou élargir l'appariement quand le
+   drone est sans GPS ou vient de retrouver la radio.
+3. **Retour lent sans GPS ni radio** (D0, de 1950 à ~2100 pour rejoindre la zone, et en 1700-1800 de `(-340, -72)` à
+   la sortie) ; même cause pour le porteur lent de la graine 11 (D1 en `rescue` de < 1000 à ~1550). Piste : regarder
+   dans la boîte noire la vitesse commandée et les replanifications dans la zone NoGPS (pose dérivée → route
+   recalculée, ou pilote prudent sans GPS) avant de toucher à quoi que ce soit.
+
+Ce qu'il faut faire concrètement pour chaque point : un test unitaire qui reproduit la décision (frontière gardée
+sans radio ; deux épaves à 33 px ; vitesse en zone NoGPS), le correctif, puis M02 graines 7 et 11 avec la boîte noire.
