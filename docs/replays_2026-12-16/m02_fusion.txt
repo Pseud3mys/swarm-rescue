@@ -1,0 +1,22 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+vidéo de debug : /home/user/swarm-rescue/debug_export/slam/m02_fusion.mp4 (se remplit pendant la partie, lisible en route)
+pas   200 | explo  72.3 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  4.7 % pire  4.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   7.3 données max 227 | reçus 16898 |   7.7 ms/pas/drone (radio 0.52) | explore 5 idle 3 wounded 2
+pas   400 | explo  92.3 % | carte connue / essaim : moy  84 % pire  81 % | murs faux méd  4.5 % pire  5.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.9 données max 227 | reçus 26337 |   8.6 ms/pas/drone (radio 0.48) | explore 4 idle 4 wounded 1
+pas   600 | explo  97.4 % | carte connue / essaim : moy  83 % pire  76 % | murs faux méd  3.3 % pire  8.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 227 | reçus 30865 |   7.3 ms/pas/drone (radio 0.38) | explore 3 idle 5 wounded 1
+pas   800 | explo 100.0 % | carte connue / essaim : moy  96 % pire  83 % | murs faux méd  7.1 % pire  7.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.5 données max 236 | reçus 33995 |   6.8 ms/pas/drone (radio 0.29) | explore 3 idle 2 wounded 4
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  98 % pire  97 % | murs faux méd  6.5 % pire  6.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 347 | reçus 36474 |   7.2 ms/pas/drone (radio 0.33) | explore 2 idle 4 wounded 3
+pas  1200 | explo 100.0 % | carte connue / essaim : moy  99 % pire  97 % | murs faux méd  4.7 % pire  6.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.0 données max 347 | reçus 37633 |   6.6 ms/pas/drone (radio 0.24) | explore 2 fini 4 wounded 3
+pas  1400 | explo 100.0 % | carte connue / essaim : moy  99 % pire  97 % | murs faux méd  4.4 % pire  6.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 347 | reçus 40000 |   7.0 ms/pas/drone (radio 0.30) | fini 5 idle 1 wounded 3
+pas  1600 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  3.5 % pire  5.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 347 | reçus 42621 |   7.1 ms/pas/drone (radio 0.36) | fini 8 wounded 1
+pas  1800 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.9 % pire  4.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 619 | reçus 54032 |   9.5 ms/pas/drone (radio 0.54) | fini 9
+pas  2000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.9 % pire  4.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 619 | reçus 60880 |   9.3 ms/pas/drone (radio 0.52) | idle 9
+pas  2200 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.8 % pire  3.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.8 données max 619 | reçus 68104 |   9.6 ms/pas/drone (radio 0.55) | fini 9
+ARRET ANTICIPE pas 2230 : tous rentrés/sans mission
+pas  2230 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.8 % pire  3.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.8 données max 619 | reçus 69048 |   9.5 ms/pas/drone (radio 0.53) | fini 9
+vidéo de debug : 1114 images, 39 ms/pas de dessin
+bouchons : E (face à face, l'un recule) 1, F (tas, recul par l'arrière) 5, S (couloir à un drone, l'un ressort) 3
+SCORE OFFICIEL : 94.37 (sauvés 100.0%, explo 100.0%, santé rendue 89.2%, vitesse 65.2%, dernier sauvetage pas 1737)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 2230 pas en 348 s, sauvés 6/6, vie perdue 3, morts 1
+boîte noire : /home/user/swarm-rescue/debug_export/slam/m02_fusion.bb.jsonl

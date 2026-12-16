@@ -1,0 +1,16 @@
+Skipping antialiasing due missing hardware/driver support
+pas   200 | explo  72.7 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  3.6 % pire  3.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.0 données max 160 | reçus 13430 |   7.6 ms/pas/drone (radio 0.47) | explore 2 idle 4 wounded 3
+pas   400 | explo  74.5 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.2 % pire  0.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.7 données max 174 | reçus 23280 |   7.9 ms/pas/drone (radio 0.41) | explore 2 idle 6 wounded 1
+pas   600 | explo  91.4 % | carte connue / essaim : moy  87 % pire  82 % | murs faux méd  0.2 % pire  1.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.0 données max 174 | reçus 28529 |   6.7 ms/pas/drone (radio 0.34) | explore 4 idle 4 wounded 1
+pas   800 | explo 100.0 % | carte connue / essaim : moy  89 % pire  75 % | murs faux méd  1.1 % pire  1.6 % | reliés : sous-cartes reçues  92 % (pire  60 %) | paquet   4.6 données max 229 | reçus 30405 |   6.3 ms/pas/drone (radio 0.26) | explore 6 wounded 3
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  93 % pire  79 % | murs faux méd  1.1 % pire  3.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.3 données max 229 | reçus 31465 |   6.4 ms/pas/drone (radio 0.21) | explore 1 fini 4 wounded 4
+pas  1200 | explo 100.0 % | carte connue / essaim : moy  97 % pire  80 % | murs faux méd  0.7 % pire  0.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.4 données max 497 | reçus 34806 |   6.5 ms/pas/drone (radio 0.24) | explore 2 fini 2 idle 3 wounded 2
+pas  1400 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.7 % pire  0.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 651 | reçus 41816 |   7.6 ms/pas/drone (radio 0.39) | fini 9
+pas  1600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.8 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 651 | reçus 50580 |   8.9 ms/pas/drone (radio 0.49) | fini 9
+pas  1800 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.4 % pire  1.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 651 | reçus 58092 |   8.9 ms/pas/drone (radio 0.48) | fini 9
+ARRET ANTICIPE pas 1966 : tous rentrés/sans mission
+pas  1966 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.4 % pire  1.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 651 | reçus 63020 |   8.0 ms/pas/drone (radio 0.47) | fini 9
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 9
+SCORE OFFICIEL : 95.26 (sauvés 100.0%, explo 100.0%, santé rendue 89.8%, vitesse 73.1%, dernier sauvetage pas 1344)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 1966 pas en 212 s, sauvés 6/6, vie perdue 1, morts 1
+boîte noire : /home/user/swarm-rescue/debug_export/slam/merge2_s7.bb.jsonl
