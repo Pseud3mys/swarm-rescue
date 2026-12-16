@@ -49,6 +49,9 @@ class Frame:
     carrying: bool
     last_cmd: tuple                     # (avant, latéral, rotation) envoyée au pas précédent
     comm_ok: bool = True                # radio en marche (False : zone sans radio, ou drone détruit)
+    in_return: Optional[bool] = None    # dans la zone de retour (drone.is_inside_return_area, capteur officiel :
+                                        # exactement ce que compte le score de santé rendue) ; None : inconnu (bancs)
+    wall_s: Optional[float] = None      # temps réel écoulé depuis le début (drone.elapsed_walltime), None : inconnu
 
 
 class Slam(MapEvents, SlamComm):
