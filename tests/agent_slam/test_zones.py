@@ -246,3 +246,18 @@ def test_wreck_hysteresis_keeps_observation_under_jitter():
         jitter = 22.0 if t % 2 else 0.0                          # bruit < STILL_R : même épave, observation cumulée
         z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[track(100.0 + jitter, 0.0, t)])
     assert len(z.wrecks) == 1 and z.wrecks[0].obs >= 30
+
+
+def test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm():
+    """Un drone vivant coincé 300 pas dans la NoComZone n'est pas confirmé mort ; un mort l'est après NOCOM_CONFIRM."""
+    sem = FakeSem()
+    z = Zones(sem)
+    w = FakeWorld()
+    wire(z, w)
+    w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
+    for t in range(1, Z.NOCOM_CONFIRM + 30):
+        z.step(t, (-250.0, 100.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-330.0, 60.0, t)])
+        if t == 300:
+            assert not any(wr.confirmed for wr in z.wrecks)
+        assert not orange(z)
+    assert any(wr.confirmed for wr in z.wrecks)

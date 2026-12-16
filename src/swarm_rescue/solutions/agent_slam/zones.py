@@ -52,8 +52,9 @@ PRUD_MIN = 3            # pas : épave possible en alerte (soupçon / muet) : di
 NOCOM_PRUD = 20         # pas : immobile, muet, vu sans radio HORS NoComZone connue : prudence (freiner avant une KillZone)
 NOCOM_OBS_PRUD = 14     # pas réellement observés pour cette prudence
 NOCOM_PRUD_LIFE = 45    # pas : mémoire courte hors vue d'une épave possible sans alerte
-NOCOM_CONFIRM = 150     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent
-NOCOM_OBS_CONFIRM = 60  # pas réellement observés immobile avant ce rouge
+NOCOM_CONFIRM = 400     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent
+                        # (un mort ne bouge plus ; à 150, des drones vivants coincés dans la zone se confirmaient morts)
+NOCOM_OBS_CONFIRM = 160 # pas réellement observés immobile avant ce rouge
 PROV_LIFE = 600         # pas : un disque provisoire sans nouvelle tombe
 COMM_GRACE = 25         # pas après retour radio avant de se fier aux silences globaux (world.drones se rafraîchit)
 # --- soupçons

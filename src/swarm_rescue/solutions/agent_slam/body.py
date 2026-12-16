@@ -389,8 +389,23 @@ class Body:
             self.nav.replan(f.t, f.carrying)
             if self.brain is not None and self.brain.decide(self, f, pos):
                 return h.step(f)
+            self._leave_nocom(f, pos)
         fwd, lat = self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
+
+    def _leave_nocom(self, f: Frame, pos) -> None:
+        """Sans mission (idle, ou garé sans but) et sans radio : je ne reste pas dans une zone sans radio, où un
+        drone immobile et muet finit pris pour une épave (zones.py, NOCOM_CONFIRM). Je reviens à mon dernier point
+        avec radio : je viens de là, il est atteignable, et là-bas on m'entend."""
+        if f.comm_ok or f.carrying or self.hand.state in BUSY:
+            return
+        if self.kind != "idle" and not (self.kind == "home" and self.goal is None):
+            return
+        out = self.zones._ok["radio"]
+        if out is None or float(np.linalg.norm(pos - out)) < 20.0:
+            return
+        if self.set_mission("idle", out, 15.0):
+            self.events.append((f.t, "sortie sans radio", np.round(out).astype(int).tolist()))
 
     def _watch_zones(self, f: Frame, pos) -> None:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
