@@ -56,7 +56,7 @@ Plan écrit le 2026-12-11, décisions prises le même jour (fin du document).
 | `zones._wrecks` | tout drone immobile 40 pas = épave possible (drones en attente) | corrigé : preuve de vie (balise, position relayée) |
 | `semantic._window` | fenêtre sans mur : distance infinie, largeurs infinies | corrigé : bornée |
 
-| `config.comm_budget` | 4000 octets par paquet : un drone qui revenait avec sa carte mettait des dizaines de pas à la passer | corrigé : sans plafond |
+| `config.comm_budget` | 4000 octets par paquet : un drone qui revenait avec sa carte mettait des dizaines de pas à la passer | corrigé : sans plafond, puis champ supprimé (la radio n’a pas de budget) |
 | `map_events._hide_bodies` | cases noires sous un blessé laissées par une sous-carte reçue (blessé inconnu de moi) | corrigé : blessés de la mémoire partagée cachés aussi |
 | `map_events._hide_rescue` (retiré) | murs (190 cases noires de 3 px sur 262 connues, MapMedium02, 5 drones, 200 pas) sur le centre de secours : rayons hors des ±5,5° du sémantique, sous-cartes reçues | remplacé (2026-12-11) : comme l'agent swarm, le centre est gravé comme un mur dans la carte des drones (fermé : aucune frontière dedans) ; seule la vue de debug ne l'affiche pas (slam_view.py). Effacement, contour partagé par radio, obstacle de route et calque de frontières retirés |
 

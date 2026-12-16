@@ -96,8 +96,6 @@ class Params:
     comm_pose_px: float = 1.0          # correction publiée si elle a bougé de plus de ça...
     comm_pose_deg: float = 0.2         # ... ou tourné de plus de ça
     comm_w: float = 1.0                # poids d'une sous-carte reçue (1 = comme les miennes)
-    comm_budget: int = 10 ** 9         # octets par paquet : sans plafond, la radio du simulateur n'en a pas (docs/radio.md).
-    # À 4000, un drone qui revenait avec sa carte mettait des dizaines de pas à la passer ; tout part au premier contact
     # décalage par drone (4c.3) : recalage d'une sous-carte reçue sur une des miennes
     # COUPÉ (mesuré à 10 drones sur m02 : 2,9 -> 2,8 px d'erreur, jusqu'à 9 % de murs faux, 7-19 ms/pas) ; à
     # reprendre seulement pour des cartes sans GPS
