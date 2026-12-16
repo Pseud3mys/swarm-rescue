@@ -95,6 +95,8 @@ class Body:
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
         self.zones.alive = self.world.alive_at               # preuve de vie relayée (drone annoncé là)
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
+        self.zones.body_visited = self.slam.body_visited     # couverture COV_BODY (mienne + reçue) : soupçons levés
+        self.sem.cov = lambda: self.slam.cov_cls             # COV_BODY -> « hors zone » des étiquettes de région
         self._wire_net()
         self.comm_ms: list = []
         self._carrying = False
@@ -214,7 +216,7 @@ class Body:
         for k in ("drone", "blesse", "vide", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
-        for k in ("bloc", "in"):
+        for k in ("bloc", "zcell"):
             net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
         net.subscribe(("opening",), self._heard_opening, priority=2)
         net.subscribe(("vide",), lambda it: self._heard_taken(self.net.t, (it.origin, it.key[1])), priority=3)

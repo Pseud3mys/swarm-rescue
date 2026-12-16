@@ -221,3 +221,31 @@ def test_no_zone_channel_and_zone_gates_hook():
     sm.zone_gates = lambda kind: [(100.0, 50.0, 1.0, 0.0)] if kind == "radio" else []
     cl = sm._zone_clusters("radio")
     assert len(cl) == 1 and np.allclose(cl[0][0], (100.0, 50.0))
+
+
+def test_zcell_keys_are_bounded_and_received_cells_feed_the_other_drone():
+    """1 000 allers-retours dans la même zone sans radio : pas une clé zcell de plus ; les cellules publiées arrivent
+    chez l'autre (même repère) et le NoComModel les lit."""
+    from types import SimpleNamespace
+
+    from swarm_rescue.solutions.agent_slam.zones import Zones
+
+    a = SemanticMap(Params(), me=0, origin=(0.0, 0.0))
+    keys, out = set(), []
+    for t in range(2000):
+        x = 10.0 + 150.0 * abs(((t % 40) - 20) / 20.0)        # va-et-vient de 150 px
+        a.zone_inside("radio", (x, 60.0), True)
+        a.zone_inside("radio", (x + 500.0, 60.0), False)        # avec radio : rien
+        for st, key, data in a.comm_out(t):
+            if key[0] == "zcell":
+                keys.add(key)
+                out.append(SimpleNamespace(key=key, data=data, origin=0))
+    assert len(keys) == 1 and len(a.zcells("radio")) == 7
+    assert not any(k[0] == "in" for k in keys)
+    b = SemanticMap(Params(), me=1, origin=(0.0, 0.0))
+    for it in out:
+        b.comm_in(it)
+    assert b.zcells("radio") == a.zcells("radio")
+    z = Zones(b)
+    z.nocom.sync()
+    assert z.nocom.contains((85.0, 60.0)) and not z.nocom.contains((85.0, 300.0))

@@ -191,5 +191,4 @@ class Params:
     sem_tip_wall: float = 45.0         # px : longueur de mur droit regardée derrière un bout de mur
     sem_tip_max: float = 300.0         # px : prolongement maximal d'un bout de mur jusqu'au mur perpendiculaire
     sem_zone_merge: float = 30.0       # px : deux passages de bord de zone plus proches sont le même
-    sem_comm_in_batch: int = 8         # points « dans la zone / hors zone » envoyés par lots de ça (ou tous les 100 pas)
     sem_zone_door: float = 25.0        # px : un bord de zone à moins de ça d'une porte est cette porte

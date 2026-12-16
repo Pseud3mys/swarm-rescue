@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from swarm_rescue.solutions.agent_slam import zones as Z
+from swarm_rescue.solutions.agent_slam.semantic_comm import zcell_of
 from swarm_rescue.solutions.agent_slam.zones import Zones
 
 
@@ -15,16 +16,21 @@ def track(x, y, t):
 
 
 class FakeSem:
-    """La part de SemanticMap que Zones lit : points « dans la zone » (les miens et ceux reçus)."""
+    """La part de SemanticMap que Zones lit : cellules « sans signal » (canal zcell : les miennes et celles reçues)."""
 
     def __init__(self):
-        self._inside = {"radio": [], "gps": []}
+        self._zc = {"radio": set(), "gps": set()}
 
     def zone_inside(self, kind, pos, inside):
-        pts = self._inside[kind]
-        q = np.asarray(pos, float)[:2]
-        if not pts or np.hypot(*(pts[-1][0] - q)) > 20.0 or pts[-1][1] != inside:
-            pts.append((q, inside))
+        if inside:
+            self._zc[kind].add(zcell_of(pos))
+
+    def zcells(self, kind):
+        return self._zc[kind]
+
+    def add_in(self, x, y, kind="radio"):
+        """Cellule reçue d'un autre drone."""
+        self._zc[kind].add(zcell_of((x, y)))
 
     def zone_cross(self, *a):
         pass
@@ -76,7 +82,7 @@ def test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc():
     # zone vraie : x [-539, -125], y [-32, 222]. Un collègue y est déjà passé : ses points « sans radio » reçus.
     for x in range(-140, -520, -20):
         for y in (0.0, 100.0, 200.0):
-            sem._inside["radio"].append((np.array((float(x), y)), True))
+            sem.add_in(float(x), y)
     stops = {1: (-300.0, 10.0), 2: (-450.0, 190.0), 3: (-200.0, 150.0)}
     for t in range(1, 200):
         me = (-250.0 - (t % 50), 100.0)
@@ -104,8 +110,8 @@ def test_the_nocom_model_learns_from_inside_points():
     sem = FakeSem()
     z = Zones(sem)
     assert not z.nocom.contains((500.0, 500.0))
-    sem._inside["radio"].append((np.array((500.0, 500.0)), True))
-    sem._inside["radio"].append((np.array((900.0, 900.0)), False))   # avec radio : rien
+    sem.add_in(500.0, 500.0)
+    sem.zone_inside("radio", (900.0, 900.0), False)                # avec radio : rien
     z.nocom.sync()
     assert z.nocom.contains((510.0, 505.0))
     assert not z.nocom.contains((900.0, 900.0))
@@ -191,7 +197,7 @@ def test_a_drone_entering_far_from_the_known_gate_is_explained_by_shared_inside_
     assert 1 in z.suspects                                      # rien ne dit que la zone va jusque-là
     sem2 = FakeSem()
     for x in range(10, 200, 20):
-        sem2._inside["radio"].append((np.array((float(x), 110.0)), True))
+        sem2.add_in(float(x), 110.0)
     z2 = Zones(sem2)
     w2 = FakeWorld()
     wire(z2, w2)
@@ -275,3 +281,19 @@ def test_stillness_restarts_after_the_drone_was_out_of_sight():
         z.step(t, (-300.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[track(100.0, 0.0, t)])
     assert len(z.wrecks) == 1 and z.wrecks[0].t_first >= 140
     assert not any(wr.confirmed for wr in z.wrecks)
+
+
+def test_a_suspect_is_lifted_when_a_drone_body_already_crossed_the_point_ahead():
+    """COV_BODY (since_t = 0) : un corps de drone est passé au point devant la coupure, là n'est pas une KillZone.
+    Ailleurs (corps passé seulement derrière, là où le muet marchait), le soupçon reste."""
+    def run(visited):
+        z = Zones(FakeSem())
+        wire(z, FakeWorld())
+        z.body_visited = lambda xy, since: visited(xy) and since == 0
+        for t in range(1, 12):
+            if t <= 5:
+                z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0))
+            z.step(t, (-100.0, 0.0), comm_ok=True, gps_ok=True)
+        return z
+    assert 1 in run(lambda xy: xy[0] < 50.0).suspects            # corps passés jusqu'au point de coupure + 25 px
+    assert 1 not in run(lambda xy: True).suspects                # corps déjà passé devant : levé

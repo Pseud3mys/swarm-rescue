@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .config import Params
-from .gridmap import COV_SCALE, COV_SEM, Grid, mask_bodies, mask_rescue
+from .gridmap import COV_BODY, COV_SCALE, COV_SEM, Grid, mask_bodies, mask_rescue
 from .isolated import IsolatedFilter
 from .posegraph import PoseGraph, compose, inverse, relative, wrap
 from .predict import PoseEKF, PX, PY, TH, VX, VY
@@ -499,6 +499,18 @@ class Slam(MapEvents, SlamComm):
             if cbox is None:                                  # sous-carte à moi : boîte de sa couverture actuelle
                 cbox = _used_box(src_c)
             self._cov_src[key] = (args, self._plaque_cov(src_c, src_t, origin, C, cbox, t_stamp, cropped))
+
+    def body_visited(self, xy, since_t: int = 0) -> bool:
+        """Un corps de drone (moi ou une sous-carte reçue) a traversé la case couverture 6 px qui contient xy.
+        since_t > 0 : et cette case a été vue depuis (cov_t est le dernier pas vu à portée sémantique OU traversé,
+        pas le pas de la traversée : borne lâche)."""
+        r = self.p.res * COV_SCALE
+        i = int((float(xy[0]) - float(self.grid.origin[0])) // r)
+        j = int((float(xy[1]) - float(self.grid.origin[1])) // r)
+        W, H = self.cov_cls.shape
+        if not (0 <= i < W and 0 <= j < H) or self.cov_cls[i, j] != COV_BODY:
+            return False
+        return since_t <= 0 or int(self.cov_t[i, j]) > since_t
 
     def _plaque_cov(self, cov_cls, cov_t, origin_s, C, cbox, t_stamp: int = 0, cropped: bool = False):
         """Fusionne (par maximum) la couche couverture 6 px d'une sous-carte (classe + dernier pas) dans la globale ;

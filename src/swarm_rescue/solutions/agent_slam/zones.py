@@ -1,14 +1,16 @@
 """Zones spéciales d'un drone seul, prêtes pour une couche radio (reprise compacte de swarm/brain_zones.py).
 
-Unifié selon docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 5 (étape 5, adaptée : sans la couche `zcell` partagée ni le
-`COV_BODY` propre des étapes 3 et 4, qui viendront s'y brancher). Trois structures séparées :
+Unifié selon docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 5 (étape 5, branchée sur le canal `zcell` de l'étape 4 et sur
+la couche `COV_BODY` de l'étape 3). Trois structures séparées :
   - `NoComModel` : où est la zone sans radio connue. Remplace `near_gate` / `near_entry` : lobe derrière chaque
-    passage connu (le mien ou reçu) + cellules de 24 px où un drone (moi ou un autre, points « dans la zone » de la
+    passage connu (le mien ou reçu) + cellules de 24 px où un drone (moi ou un autre : canal « zcell » de la
     sémantique) a été sans radio. `contains(xy, marge)`, `heading_into(xy, u)` (point ou sa lancée sur 75 px),
     `known_entry(xy, u)` (décide le rebond `nocom_bounce`) ;
   - `Suspect` (pilier 1) : un voisin proche qui se tait d'un coup alors que MA radio marche, hors zone sans radio
     connue (ni lui ni sa lancée) -> disque provisoire juste devant son dernier point ; levé par une nouvelle de lui,
-    une preuve de vie devant (rayon élargi sans GPS), une entrée sans radio apprise depuis, une épave qui l'explique ;
+    une preuve de vie devant (rayon élargi sans GPS), un corps de drone déjà passé au point devant (COV_BODY,
+    crochet body_visited : une KillZone tue tout corps qui y entre), une entrée sans radio apprise depuis, une épave
+    qui l'explique ;
   - `Wreck` (pilier 2) : une piste de DRONE immobile que rien n'explique. Seule l'épave physique est gardée : les
     capsules de glissade (coupure -> épave) sont dessinées à la volée dans `_discs`, jamais stockées.
 
@@ -38,6 +40,8 @@ from dataclasses import dataclass
 from typing import NamedTuple, Optional
 
 import numpy as np
+
+from .semantic_comm import ZCELL
 
 KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
 AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier point
@@ -74,7 +78,6 @@ WRECK_CLUSTER = 110.0   # px : épaves confirmées plus proches (de proche en pr
 NOCOM_BACK = 35.0       # px : le lobe commence ça avant le passage (dernière position avec radio)
 NOCOM_DEPTH = 240.0     # px : profondeur du lobe derrière une entrée sans radio connue (dans son axe)
 NOCOM_LAT = 80.0        # px : demi-largeur du lobe (ne pas avaler un couloir ou une zone mortelle voisine)
-ZCELL = 24.0            # px : cellule « un drone a été sans radio ici »
 ZCELL_R = 30.0          # px : une cellule couvre jusque-là autour de son centre (M02 : KillZone à 20 px du bord)
 MERGE = 30.0            # px : deux passages plus proches, tournés pareil = le même
 HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY pas x vitesse de croisière)
@@ -115,21 +118,20 @@ class NoComModel:
     def __init__(self, zones: "Zones"):
         self.z = zones
         self.cells: set = set()
-        self._n = 0                                     # points « dans la zone » de la sémantique déjà lus
+        self._n = 0                                     # cellules de la sémantique déjà lues
 
     def add_inside(self, xy) -> None:
         self.cells.add((int(math.floor(xy[0] / ZCELL)), int(math.floor(xy[1] / ZCELL))))
 
     def sync(self) -> None:
-        """Lit les nouveaux points « sans radio » de la sémantique (les miens et ceux reçus)."""
+        """Lit les cellules « sans radio » de la sémantique (canal zcell : les miennes et celles reçues). Elles ne
+        font que grandir : relues seulement quand leur nombre change."""
         sem = self.z.sem
-        pts = getattr(sem, "_inside", {}).get("radio") if sem is not None else None
-        if not pts:
+        src = sem.zcells("radio") if sem is not None else None
+        if not src or len(src) == self._n:
             return
-        for q, ins in pts[self._n:]:
-            if ins:
-                self.add_inside(q)
-        self._n = len(pts)
+        self.cells |= src
+        self._n = len(src)
 
     def _in_lobe(self, xy, margin, back=NOCOM_BACK) -> bool:
         for g in self.z.known("radio"):
@@ -197,6 +199,7 @@ class Zones:
         self.news = None                               # crochet : origine -> pas de sa dernière nouvelle (relayée)
         self.alive = None                              # crochet : (x, y, r, depuis, r_sans_gps) -> un drone annoncé là
         self.remote = None                             # crochet : World (gates(kind), suspects_rx, me) ; None sans partage
+        self.body_visited = None                       # crochet : (xy, since_t) -> un corps de drone est passé là (COV_BODY)
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
@@ -542,7 +545,13 @@ class Zones:
     def _resolved(self, s, t, o) -> bool:
         return (t - s.t > PROV_LIFE or (self.news is not None and self.news(o) > s.t)
                 or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
-                or self._has_confirmed_on(s))
+                or self._body_ahead(s) or self._has_confirmed_on(s))
+
+    def _body_ahead(self, s) -> bool:
+        """Un corps de drone (vivant ensuite : une KillZone tue à l'entrée) est déjà passé au point devant le soupçon,
+        à n'importe quel pas (since_t = 0) : là n'est pas une KillZone. Le muet lui-même n'y est pas arrivé avant de
+        se taire (AHEAD > COV_BODY_R + sa marche entre deux envois de carte)."""
+        return self.body_visited is not None and bool(self.body_visited(Suspect(*s).ahead(), 0))
 
     def _refresh_suspects(self, t) -> None:
         for o, s in list(self.suspects.items()):

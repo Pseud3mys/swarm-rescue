@@ -29,7 +29,8 @@ from scipy import ndimage
 from skimage.morphology import skeletonize
 
 from .config import Params
-from .semantic_comm import SemanticComm, ZONE_KINDS, block_rank
+from .gridmap import COV_BODY
+from .semantic_comm import SemanticComm, ZCELL, ZONE_KINDS, block_rank
 from .semantic_cuts import Cuts, _cut_len, _pos_key, _seg_dist, _side_label, _virtual_cut
 
 
@@ -71,7 +72,8 @@ class SemanticMap(SemanticComm, Cuts):
         self._next_rid = 0
         self._next_pid = 0
         self._events: Dict[str, list] = {k: [] for k in ZONE_KINDS}   # (milieu, direction vers l'intérieur)
-        self._inside: Dict[str, list] = {k: [] for k in ZONE_KINDS}   # (position, dans la zone ?) espacées
+        self._zcell: Dict[str, set] = {k: set() for k in ZONE_KINDS}  # cellules ZCELL sans signal (miennes + reçues)
+        self.cov = None                              # crochet : () -> couche couverture 6 px (Slam.cov_cls, grille de rid)
         self.res = params.res * params.sem_pool                       # px par case de `rid`
         self.tsec: Dict[str, float] = {}
         self.stats: Dict[str, int] = {}
@@ -81,15 +83,16 @@ class SemanticMap(SemanticComm, Cuts):
         self.t_update = -10 ** 9
         # com (étape 4c.4) : par bloc, (open_t, cases connues, auteur, version) de la description gardée (ordre total
         # block_rank, appliqué pareil à la réception et au recalcul local) ; blocs décrits par moi à publier ; mes
-        # propres bords de zone et points « dans la zone » (les reçus vont dans _inside)
+        # propres bords de zone et cellules « sans signal » (par bloc publié ; les reçues vont seulement dans _zcell)
         self._bmeta: Dict[tuple, tuple] = {}
         self._open_t: Dict[tuple, int] = {}          # bloc -> pas de la dernière ouverture (mur disparu) connue
         self._force: set = set()                     # blocs à redécrire au prochain calcul (ouverture)
         self._ver = 0                                # compteur de mes descriptions
         self._to_pub: set = set()
         self._own_ev: Dict[str, list] = {k: [] for k in ZONE_KINDS}
-        self._own_in: Dict[str, list] = {k: [] for k in ZONE_KINDS}
-        self._pub_n: Dict[tuple, int] = {}
+        self._own_zc: Dict[str, dict] = {k: {} for k in ZONE_KINDS}   # bloc -> {cellule}
+        self._zc_dirty: Dict[str, set] = {k: set() for k in ZONE_KINDS}
+        self._zc_pub_t = -10 ** 9
 
     # ------------------------------------------------------------------ calcul
     def _lap(self, name, t0):
@@ -319,14 +322,16 @@ class SemanticMap(SemanticComm, Cuts):
                 regions[int(new_ids[a])] = Region(int(new_ids[a]), "couloir" if corr else "piece", ar,
                                                   origin + (np.asarray(cen[k], float) + 0.5) * r, w,
                                                   bool(unk[a] > 5))
+        body = self._body_zcells(rid, origin, r)          # région -> nombre de cellules ZCELL traversées (COV_BODY)
         for zk in ZONE_KINDS:
-            cnt: Dict[int, list] = {}
-            for q, ins in self._inside[zk]:
-                c = ((q - origin) / r).astype(int)
+            n_in: Dict[int, int] = {}
+            for gx, gy in self._zcell[zk]:
+                c = (int(((gx + 0.5) * ZCELL - origin[0]) // r), int(((gy + 0.5) * ZCELL - origin[1]) // r))
                 if 0 <= c[0] < rid.shape[0] and 0 <= c[1] < rid.shape[1] and rid[c[0], c[1]] >= 0:
-                    cnt.setdefault(int(rid[c[0], c[1]]), [0, 0])[int(ins)] += 1
-            for k, (n_out, n_in) in cnt.items():
-                if n_in >= 2 and n_in > n_out and k in regions:
+                    k = int(rid[c[0], c[1]])
+                    n_in[k] = n_in.get(k, 0) + 1
+            for k, ni in n_in.items():                    # hors zone : traversé moins dans la zone (sans plancher < 0)
+                if ni >= 2 and ni > max(body.get(k, 0) - ni, 0) and k in regions:
                     regions[k].tags.add(f"sans_{zk}")
 
         # passages
@@ -443,6 +448,21 @@ class SemanticMap(SemanticComm, Cuts):
                     self._force.add((bx, by))
 
     # ------------------------------------------------------------------ identifiants
+    def _body_zcells(self, rid, origin, r) -> Dict[int, int]:
+        """Par région, cellules ZCELL où un corps de drone est passé (cov_cls == COV_BODY, mien ou reçu) : le
+        « traversé » d'où se déduit le « hors zone » (n_out = n_body - n_in). Sans crochet (bancs) : rien."""
+        cov = self.cov() if self.cov is not None else None
+        if cov is None or cov.shape != rid.shape:
+            return {}
+        ix, iy = np.nonzero((cov == COV_BODY) & (rid >= 0))
+        if not len(ix):
+            return {}
+        gx = np.floor((origin[0] + (ix + 0.5) * r) / ZCELL).astype(np.int64)
+        gy = np.floor((origin[1] + (iy + 0.5) * r) / ZCELL).astype(np.int64)
+        u = np.unique(np.stack((rid[ix, iy].astype(np.int64), gx, gy), 1), axis=0)
+        ks, n = np.unique(u[:, 0], return_counts=True)
+        return {int(k): int(c) for k, c in zip(ks, n)}
+
     def _inherit_regions(self, lab, real, origin):
         n = len(real)
         ids = np.full(n, -1, np.int64)

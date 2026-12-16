@@ -11,7 +11,13 @@ la même, quel que soit l'ordre d'arrivée.
   - origine : à égalité, le plus petit identifiant ; ver : à égalité, la plus récente du même auteur.
 
 Bords de zone : lus dans zones.py (crochet zone_gates = Zones.known : les miens et ceux reçus par world.py) ; plus de
-canal « zone » à part (doublon de world « porte »)."""
+canal « zone » à part (doublon de world « porte »).
+
+Cellules « sans signal » (flux « petit », clé ("zcell", kind, bx, by), données tuple[(gx, gy)]) : cases de ZCELL px où
+un drone a été sans le signal `kind` (dans la zone), groupées par bloc de ZCELL_BLOCK x ZCELL_BLOCK cases. Patron P2 :
+pas de ttl, la clé est remplacée quand mon bloc grandit ; le nombre de clés est borné par la surface (1 000 allers-
+retours dans la même zone ne créent pas de clé). Remplace l'ancien ("in", kind, k0) (journal sans fin de points
+« dans / hors zone ») ; le « hors zone » se déduit de la couverture COV_BODY (semantic.py, étiquettes de région)."""
 from __future__ import annotations
 
 import math
@@ -19,6 +25,14 @@ import math
 import numpy as np
 
 ZONE_KINDS = ("radio", "gps")
+ZCELL = 24.0            # px : cellule « un drone a été sans le signal ici » (partagée ; zones.NoComModel la lit)
+ZCELL_BLOCK = 8         # cellules par côté d'un bloc publié (192 px)
+ZCELL_EVERY = 10        # pas : mes blocs qui ont grandi sont republiés au plus ça
+
+
+def zcell_of(xy) -> tuple:
+    """Cellule ZCELL px (repère du drone) qui contient le point xy."""
+    return int(math.floor(float(xy[0]) / ZCELL)), int(math.floor(float(xy[1]) / ZCELL))
 
 
 def block_rank(meta) -> tuple:
@@ -40,19 +54,27 @@ class SemanticComm:
         self._own_ev[kind].append(self._events[kind][-1])
 
     def zone_inside(self, kind: str, pos, inside: bool) -> None:
-        """Position du drone et état du signal (coupé = dans la zone), gardée tous les 20 px."""
-        pts = self._own_in[kind]
-        q = np.asarray(pos, float)[:2]
-        if not pts or np.hypot(*(pts[-1][0] - q)) > 20.0 or pts[-1][1] != inside:
-            pts.append((q, inside))
-            self._inside[kind].append((q, inside))
+        """Position du drone et état du signal (coupé = dans la zone) : sa cellule ZCELL gardée si le signal manque."""
+        if not inside:
+            return
+        c = zcell_of(pos)
+        if c in self._zcell[kind]:
+            return
+        self._zcell[kind].add(c)
+        blk = (c[0] // ZCELL_BLOCK, c[1] // ZCELL_BLOCK)
+        self._own_zc[kind].setdefault(blk, set()).add(c)
+        self._zc_dirty[kind].add(blk)
+
+    def zcells(self, kind: str) -> set:
+        """Cellules ZCELL (mon repère) sans le signal `kind` : les miennes et celles reçues. N'est que grandi."""
+        return self._zcell[kind]
 
     # ------------------------------------------------------------------ com de l'étage carte (étape 4c.4)
     def comm_out(self, t: int) -> list:
         """Ce que la sémantique publie [(flux, clé, données)], tout dans le flux « petit » :
           - chaque bloc que j'ai décrit depuis la dernière fois (open_t, cases connues, version), sauf si j'en garde
             une description reçue qui la bat (block_rank) ;
-          - mes points « dans la zone / hors zone », par lots."""
+          - mes blocs de cellules « sans signal » qui ont grandi (au plus tous les ZCELL_EVERY pas)."""
         out = []
         for key in sorted(self._to_pub):
             meta = self._bmeta.get(key)
@@ -62,16 +84,16 @@ class SemanticComm:
                           for it in self.export_block(key, self.origin if self.origin is not None else (0.0, 0.0)))
             out.append(("petit", ("bloc",) + tuple(key), (meta[0], meta[1], meta[3], items)))
         self._to_pub.clear()
-        for kind in ZONE_KINDS:
-            ins, k0 = self._own_in[kind], self._pub_n.get(("in", kind), 0)
-            if len(ins) - k0 >= self.p.sem_comm_in_batch or (len(ins) > k0 and t % 100 == 0):
-                pts = tuple((float(q[0]), float(q[1]), bool(b)) for q, b in ins[k0:])
-                out.append(("petit", ("in", kind, k0), pts))
-                self._pub_n[("in", kind)] = len(ins)
+        if t - self._zc_pub_t >= ZCELL_EVERY:
+            for kind in ZONE_KINDS:
+                for blk in sorted(self._zc_dirty[kind]):
+                    out.append(("petit", ("zcell", kind) + blk, tuple(sorted(self._own_zc[kind][blk]))))
+                self._zc_dirty[kind].clear()
+            self._zc_pub_t = t
         return out
 
     def comm_in(self, it, fr=None) -> None:
-        """Donnée reçue (net.Item) : bloc ou points de zone d'un autre drone. fr : la conversion commune des positions
+        """Donnée reçue (net.Item) : bloc ou cellules « sans signal » d'un autre drone. fr : la conversion commune des positions
         reçues (Slam.to_mine) ; absente : aucune."""
         kind = it.key[0]
 
@@ -94,8 +116,10 @@ class SemanticComm:
             self._bmeta[key] = meta
             self._to_pub.discard(key)
             self._force.discard(key)
-        elif kind == "in":
-            self._inside[it.key[1]].extend((move((x, y)), b) for x, y, b in it.data)
+        elif kind == "zcell":
+            zk = it.key[1]
+            if zk in self._zcell:                            # centres des cellules de l'autre -> mon repère
+                self._zcell[zk].update(zcell_of(move(((gx + 0.5) * ZCELL, (gy + 0.5) * ZCELL))) for gx, gy in it.data)
 
     # ------------------------------------------------------------------ échange par blocs (radio, plus tard)
     def export_block(self, key, origin):
