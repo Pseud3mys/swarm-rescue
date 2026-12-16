@@ -112,7 +112,7 @@ class LecteurCarte:
 
     def step(self, tracks, t, G, lo_occ, pos) -> None:
         for q in tracks:
-            if q.kind != 1 or q.lost or getattr(q, "held", False) or getattr(q, "saved", False):
+            if q.kind != 1 or q.lost:
                 continue
             if t - getattr(q, "read_t", -self.EVERY) < self.EVERY or q.cat == "mobile":
                 continue

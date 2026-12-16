@@ -21,6 +21,27 @@
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
 - **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). À analyser via `m02_cov.bb.jsonl.gz`.
 
+### A bis. Blessés (`tracks.py`, `world.py`, `body.py`, `handling.py`)
+- **2026-12-16 : étape 6 du plan d'unification faite** (`docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 4.3) : au sol un
+  blessé est `Present` (`("w_pres", id)`, `Item.t` = pas vu, pistes confirmées `n >= KEEP_N` ou posées : `tag`) ou
+  `Absent` (`("w_abs", gx, gy, dur)`, `taken` / `empty_far` / `empty_site`) ; porté, il n'est plus une piste (Hand le
+  garde, le remet au sol à la pose avec `tag = "relais" / "mur"`, ou sans tag s'il tombe). Supprimés : états
+  `libre/tenu/pris/pose/sauve/oublie`, canal `vide`, `_an`, `_saved`, `_free_pos`, `posed_at`, `held/saved/posed`.
+  Un seul point d'entrée `World._absent` (miens + reçus) : Present annulés purgés, mes pistes retirées
+  (`Body._on_absent`, remplace `_heard_taken`). `world.wounded(tracks, t)` pur et en cache. Écarts au plan, voulus :
+  annulation stricte `t_p < t_a` (un blessé vu au pas même de l'Absent est un voisin) ; rayons `taken` 40 px (= GATE de
+  fusion), `taken` vu chez un autre 25 px, `empty_far` 30 px, `empty_site` 50 px ; l'effacement « vu porté » garde la
+  piste la plus proche à < 35 px qui n'a pas été revue libre ce pas (pas seulement les perdues : à la saisie, la piste
+  de l'observateur est encore active) ; une piste publiée qui disparaît chez son auteur (saisie, annulée, fondue) est
+  aussi retirée sous sa clé (`w_pres` -> None) : sans GPS, l'Absent spatial converti dans un repère qui a dérivé peut
+  tomber loin du Present reçu plus tôt. En plus : une piste de blessé n'est plus recalée au lidar sur l'amas d'un drone
+  reconnu ce pas (M02 graine 11 : la piste glissait sur le porteur et republiait le blessé après sa saisie).
+  Tests : `tests/agent_slam/test_wounded_model.py`. Validation M02 5 graines : voir `docs/replays_2026-12-16/README.md`.
+- **Fantôme qui dure tant que le porteur est seul** (M02 graine 7) : un porteur sans voisin radio garde son Absent
+  « taken » ; un Present relayé avant (par un drone passé près de lui) circule seul jusqu'à son retour (~300 pas) ->
+  une visée imaginaire. Même cas sur F03 graine 7 (porteur seul 900 pas, 5 drones visent le blessé déjà pris en fin
+  de partie). Limite radio, pas du modèle.
+
 ### B. Exploration & couverture (`gridmap.py`, `slam.py`, `frontiers.py`, `isolated.py`)
 - **Simplification de `isolated.py` et `wall_seen` grâce à `cov_cls` / `cov_t`** : la couche native (`0=non vu`, `1=lidar`, `2=sémantique <= 185 px`, `3=corps traversé <= 24 px`, + `cov_t` dernier pas) est désormais calculée dans `Grid.insert`, transmise avec chaque sous-carte (`SlamComm`) et fusionnée dans `Slam.render_map`. Prochaines intégrations possibles :
   - ré-exploration périodique des portes susceptibles de s'ouvrir en s'appuyant sur `t - cov_t` (à la place de `wall_seen`) ;

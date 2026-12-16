@@ -155,24 +155,28 @@ class SlamDebugView(SwarmDebugView):
     @staticmethod
     def _stale(w, newest) -> bool:
         """Un drone n'a pas reçu la mise à jour : une source de sa croyance a une version plus récente ailleurs
-        qui dit autre chose (plus là, pas libre ou ailleurs)."""
+        qui la met ailleurs, ou n'existe plus nulle part (annulée par un Absent, ou piste portée)."""
+        if not newest:
+            return False
         for k in w.sources:
-            n = newest.get(k)
-            if n is not None and n[0] > w.t and (n[3] in ("oublie", "sauve", "tenu", "pris", "pose")
-                                                 or math.hypot(n[1] - w.pos[0], n[2] - w.pos[1]) > 60.0):
+            n = newest.get(k, False)
+            if n is False:
+                return True
+            if n is not None and n[0] > w.t and math.hypot(n[1] - w.pos[0], n[2] - w.pos[1]) > 60.0:
                 return True
         return False
 
     @staticmethod
     def _newest(drones) -> dict:
-        """Source (origine, id) -> (pas, x, y, état) le plus récent connu d'un drone vivant (vue : on a le droit)."""
+        """Source (origine, id) -> (pas, x, y, état) le plus récent connu d'un drone vivant (vue : on a le droit) ;
+        une source absente de tous (annulée partout, piste portée) n'y est pas."""
         from swarm_rescue.solutions.agent_slam.tracks import WOUNDED
         out = {}
         for d in drones:
             w = d._brain.world
             for k, v in w.wounded_rx.items():
                 if k not in out or v[0] > out[k][0]:
-                    out[k] = (v[0], v[1], v[2], v[4])
+                    out[k] = (v[0], v[1], v[2], "pose" if v[4] else "libre")
             for q in d._brain.slam.tracker.tracks:
                 if q.kind == WOUNDED and getattr(q, "id", None) is not None:
                     k = (w.me, q.id)
@@ -195,8 +199,6 @@ class SlamDebugView(SwarmDebugView):
                             "pen": pg.mkPen(None)})
                 continue
             kept.append(w.pos)
-            if w.state in ("sauve", "oublie"):
-                continue
             col, sym = {"pose": (W_POSED, "s"), "tenu": (W_HELD, "o"), "pris": (W_HELD, "o"),
                         "perdu": ((170, 170, 170), "o")}.get(w.state, (W_MOBILE, "t") if w.cat == MOBILE else (W_FREE, "o"))
             out.append({"pos": np.array(w.pos), "brush": self._brush(col), "symbol": sym})

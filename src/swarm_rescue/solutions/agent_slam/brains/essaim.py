@@ -171,9 +171,7 @@ class EssaimBrain:
         holding = self.wtarget is not None and body.kind == "wounded"
         best = None
         for w in body.world.wounded(body.slam.tracker.tracks):
-            if w.state not in ("libre", "perdu") or body.banned(w.pos, t):
-                continue
-            if w.mine is not None and getattr(w.mine, "held", False):
+            if body.banned(w.pos, t):                        # au sol (Present non annulés), relais compris
                 continue
             cost = body.nav.cost_to(w.pos)
             if cost is None:

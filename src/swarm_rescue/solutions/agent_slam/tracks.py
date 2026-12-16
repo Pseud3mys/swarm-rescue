@@ -16,9 +16,14 @@ position et la trajectoire vue (`path`), pour le signaler aux autres. Revu près
 Un drone fixe (garé, ou épave) perdu de vue est gardé aussi, et ses points restent retirés : un drone n'est pas un mur.
 Il est oublié quand sa place est vue vide.
 
-Blessé vu porté (le sémantique le marque, `grasped`) : ignoré, il fait partie de son porteur. Sa piste libre d'avant
-(la plus proche à moins de TAKEN_GATE) est effacée : pas de trace qui reste derrière (world.py publie alors « oublie »).
-Chaque piste a un identifiant stable (`id`) : la mémoire partagée (world.py) la publie sous ce nom.
+Blessé vu porté (le sémantique le marque, `grasped`) : ignoré, il fait partie de son porteur. Sa piste d'avant (la
+plus proche, à moins de TAKEN_GATE, pas revue libre ce pas) est effacée et notée dans `taken_now` : l'agent en fait un
+Absent « taken » (world.py). Un blessé que JE porte n'est plus une piste : Hand le garde hors de `tracks` (body.py le
+retire à la saisie) et le remet à la pose (étiquette `tag`).
+Chaque piste a un identifiant stable (`id`) : la mémoire partagée (world.py) la publie sous ce nom (Present).
+
+Doublons (< 20 px) : la piste gardée est la plus sûre, dans l'ordre (vue maintenant, vue le plus récemment, le plus de
+mesures) ; elle prend la catégorie la plus prudente des deux (mobile > fixe > ?).
 """
 from __future__ import annotations
 
@@ -43,10 +48,27 @@ MOVED = 28.0            # px : drone s'est éloigné d'autant de sa première po
 STILL_T, STILL_R = 60, 14.0             # drone suivi aussi longtemps sans s'écarter de plus : fixe
 W_MOVED = 12.0          # px : blessé mobile (~1 px/pas) s'écarte vite de son point initial (bruit lidar ~2-4 px)
 W_STILL_T, W_STILL_N, W_STILL_R = 16, 8, 7.0    # blessé vu au passage sans pause : classé fixe dès 16 pas / 8 mesures
-TAKEN_GATE = 80.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
+TAKEN_GATE = 35.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
 MINE_R = 50.0           # px : blessé porté si près de moi, quand je porte : le mien (rien à effacer)
 FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça derrière le plus proche (sa face)
 LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
+EMPTY_MARGIN = 25.0     # px : place vue vide si les rayons qui la visent vont au moins autant plus loin
+CAT_RANK = {UNKNOWN: 0, FIXED: 1, MOBILE: 2}    # fusion : la catégorie la plus prudente l'emporte
+
+
+def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN) -> bool:
+    """Place `target` vue vide au lidar depuis `pos` : TOUS les rayons du cône que couvrirait un corps là
+    (±max(atan2(10, d), 0.04) rad) vont au-delà de d + margin. r0 : portées (inf -> grand), a_abs : angles absolus.
+    Un seul rayon (l'ancien test) passait entre deux corps ou à côté d'un corps décalé de quelques px."""
+    dx, dy = float(target[0]) - float(pos[0]), float(target[1]) - float(pos[1])
+    d = math.hypot(dx, dy)
+    b = math.atan2(dy, dx)
+    da = np.abs((a_abs - b + math.pi) % (2.0 * math.pi) - math.pi)
+    half = max(math.atan2(10.0, max(d, 1e-6)), 0.04)
+    m = da < half
+    if not m.any():
+        m = da <= float(da.min())
+    return bool((r0[m] > d + margin).all())
 
 
 def _n(v) -> float:
@@ -70,6 +92,7 @@ class Track:
         self.path = [self.pos.copy()]   # positions vues
         self.id = None                  # identifiant stable (Tracker._new)
         self.t_sem = t                  # dernier pas reconnu par le sémantique (pas un simple groupe lidar)
+        self.tag = None                 # blessé posé par moi : "relais" | "mur" (métadonnée publiée, world.py)
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -140,6 +163,7 @@ class Tracker:
         self.tracks: list = []
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
         self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py)
+        self.taken_now: list = []       # [(pas vu, position, catégorie)] : mes pistes effacées ce pas, blessé vu porté
         self._next_id = 0
         self._last_scan = None
 
@@ -214,6 +238,7 @@ class Tracker:
         # ---- détections reconnues
         used, drop = set(), []
         self.carried_now = []
+        self.taken_now = []
         dets = sorted(sem, key=lambda e: e[3] > 0.5) if (sem is not None and len(sem)) else ()
         two_pi = 2.0 * math.pi
         for row in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
@@ -238,13 +263,15 @@ class Tracker:
                     self.carried_now.append(z.copy())
                     best_d, best_i = 1e9, -1
                     for i, q in enumerate(self.tracks):
-                        if q.kind == WOUNDED and i not in used and not getattr(q, "held", False):
+                        if q.kind == WOUNDED and i not in used:
                             dq = math.hypot(float(q.pos[0]) - zx, float(q.pos[1]) - zy)
                             if dq < best_d:
                                 best_d, best_i = dq, i
                     if best_d < TAKEN_GATE:
-                        drop.append(self.tracks[best_i])
+                        q = self.tracks[best_i]
+                        drop.append(q)
                         used.add(best_i)
+                        self.taken_now.append((int(q.t), q.pos.copy(), q.cat))
                 continue
             best_d, best_i = 1e9, -1
             for i, q in enumerate(self.tracks):
@@ -272,15 +299,20 @@ class Tracker:
                 q_new.t_sem = t     # vu par le sémantique (reconnu) ce pas
 
         # ---- pistes non reconnues ce pas : un petit groupe à leur place les recale (portage au-delà de 200 px)
+        drones_now = [(float(q.pos[0]), float(q.pos[1])) for i, q in enumerate(self.tracks)
+                      if i in used and q.kind == DRONE and q.t == t]
         for i, q in enumerate(self.tracks):
             if i in used or q.lost:
                 continue
-            if t - q.t_sem > LIDAR_ONLY_T[q.kind] and not getattr(q, "held", False):   # suivi au lidar seul : un temps
+            if t - q.t_sem > LIDAR_ONLY_T[q.kind]:  # suivi au lidar seul : un temps
                 continue                            # après le sémantique, sinon un amas immobile le nourrit sans fin
             p = q.at(t)
             qx, qy = float(p[0]), float(p[1])
             best_d, best_c = 1e9, None
             for _, c in small:
+                if q.kind == WOUNDED and any(math.hypot(float(c[0]) - dx, float(c[1]) - dy) < ON_BODY
+                                             for dx, dy in drones_now):
+                    continue                        # amas = un drone reconnu ce pas (son porteur) : pas le blessé
                 dc = math.hypot(float(c[0]) - qx, float(c[1]) - qy)
                 if dc < best_d:
                     best_d, best_c = dc, c
@@ -289,22 +321,18 @@ class Tracker:
                 continue
             d = math.hypot(qx - px0, qy - py0)
             if d < 180.0:                       # sa place est-elle vue vide ? (le lidar va nettement plus loin)
-                b = math.atan2(qy - py0, qx - px0)
-                i_ray = int(np.argmin(np.abs((a - b + math.pi) % two_pi - math.pi)))
-                q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
+                q.empty = q.empty + 1 if lidar_sees_empty(r0, a, pos, (qx, qy)) else 0
         for q in self.tracks:                   # drone fixe perdu de vue : sa place vide -> parti
             if q.lost and q.kind == DRONE:
                 qx, qy = float(q.pos[0]), float(q.pos[1])
-                d = math.hypot(qx - px0, qy - py0)
-                if d < 180.0:
-                    b = math.atan2(qy - py0, qx - px0)
-                    i_ray = int(np.argmin(np.abs((a - b + math.pi) % two_pi - math.pi)))
-                    q.empty = q.empty + 1 if r0[i_ray] > d + 25.0 else 0
+                if math.hypot(qx - px0, qy - py0) < 180.0:
+                    q.empty = q.empty + 1 if lidar_sees_empty(r0, a, pos, (qx, qy)) else 0
         if drop:
             drop_ids = {id(o) for o in drop}
             self.tracks = [q for q in self.tracks if id(q) not in drop_ids]
         keep = []
         keep_pts = []
+        self.tracks.sort(key=lambda q: (q.lost, -q.t, -q.n))     # doublons : la plus sûre d'abord (gardée)
         for q in self.tracks:                   # fantômes et doublons
             if not q.lost and (q.empty > EMPTY[q.cat] or t - q.t > (600 if q.cat == FIXED else 150)):
                 if q.n < KEEP_N or (q.kind == DRONE and q.cat != FIXED):   # drone qui bouge, détection fugace
@@ -321,6 +349,10 @@ class Tracker:
             for o, ox, oy in keep_pts:
                 if o.kind == q.kind and (ox - qx) ** 2 + (oy - qy) ** 2 < 400.0:
                     dup = True
+                    if o.kind == WOUNDED and CAT_RANK[q.cat] > CAT_RANK[o.cat]:
+                        o.cat = q.cat           # le doublon fondu était plus prudent (mobile) : gardé
+                    if o.tag is None and q.tag is not None:
+                        o.tag = q.tag
                     break
             if dup:
                 continue
