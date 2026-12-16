@@ -5,6 +5,17 @@
 ## 1. Bugs ouverts / points à surveiller
 
 ### A. Zones spéciales (`zones.py`, `world.py`)
+- **2026-12-16 : étape 5 du plan d'unification faite, adaptée** (`docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 5) : `NoComModel`
+  (lobe derrière les passages + cellules 24 px « sans radio » lues dans la sémantique), `Suspect` / `Wreck`, capsules
+  hors de `wrecks`, plus d'orange en NoComZone connue, plus d'effacement d'épave près d'une entrée, `ALIVE_NOGPS_R`
+  dans `alive_ahead`, hystérésis 30/25, silence jugé une fois. En plus, vus dans les journaux M02 graine 11 (déjà sur
+  `main`) : « vu immobile » comptait le temps hors de vue (rouges sur des drones vivants immobiles depuis 12 à 40 pas)
+  -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (drones vivants coincés
+  « home » 157 à 192 pas) ; un drone idle (ou garé sans but) sans radio repart vers son dernier point avec radio
+  (`Body._leave_nocom`). Tests : `tests/agent_slam/test_zones.py`. Reste : `zcell` partagé (étape 4) et `COV_BODY`
+  (après l'étape 3, choix d'Alexandre) ; soupçon orange qui dure quand le drone tu est entré par une porte que
+  l'observateur ne connaît pas encore (M02 graine 7, D7 au sud-ouest) ; porteur très lent dans la zone NoCom + NoGPS
+  de M02 (graine 11, 800 pas pour sortir, aussi sur `main`).
 - **Validation complète sur `MapFinal_2025_26_03` (`NO_GPS_ZONE`)** : le correctif `ALIVE_NOGPS_R = 95 px` + vérification d'atteignabilité dans `_unexplained_mute` + condition `alert` pour les disques orange en zone comm a été validé par tests unitaires et sur `MapMedium02`, mais **pas encore rejoué en intégralité sur `F03`** (où 6 fausses épaves avaient piégé D2/D5 en salle sud-est sur `0c55c02`).
 - **Disques orange / rouges vs couche `cov_cls` (`COV_BODY`)** : un disque provisoire (orange) ou une suspicion dans une case déjà traversée physiquement par un drone vivant (`cov_cls == COV_BODY` et `cov_t` récent) pourrait être levé automatiquement via la nouvelle couche carte (à brancher proprement sans masquer une vraie `KillZone`).
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.

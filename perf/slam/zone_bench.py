@@ -116,7 +116,7 @@ def main():
         print(f"  victime : {'absente' if v is None else f'morte {v.is_dead}, en {np.round(v.true_position()).astype(int).tolist()}'} ; "
               f"disques {[(round(x), round(y), round(r), c) for x, y, r, c in b.zones.discs]} ; témoin en "
               f"{np.round(drone.true_position()).astype(int).tolist()}")
-    print(f"  épaves possibles : {[(np.round(w[2]).astype(int).tolist(), w[1] - w[0], w[3]) for w in b.zones.wrecks]}")
+    print(f"  épaves possibles : {[(np.round(w.pos).astype(int).tolist(), w.t_last - w.t_first, w.confirmed) for w in b.zones.wrecks]}")
     print(f"  journal zones : {b.zones.log[:12]}")
     sem = b.sem
     ev = {k: len(sem._own_ev[k]) for k in ("radio", "gps")}
