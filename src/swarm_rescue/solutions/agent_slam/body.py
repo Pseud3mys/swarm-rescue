@@ -60,10 +60,8 @@ PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zon
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
 PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
 PARK_NEAR = 40.0        # px : approche finale directe de la place (sans route)
-PARK_OCC = 14.0         # px : place tenue par un drone posé dessus
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
-PARK_DEEP = 400.0       # px : au-delà, une place n'est pas « plus au fond »
 PARK_STALL = 80         # pas sans 10 px d'avance vers ma place -> la place libre la plus proche
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
 DROP_BAN = 400          # pas : une face de dépose bloquée est mise de côté autant
@@ -735,10 +733,11 @@ class Body:
           exactement ce que compte le score) ; une fois garé, la place est gardée (hystérésis PARK_KEEP) : plus de
           ré-affectation qui fait bouger des drones déjà garés (la partie ne finissait pas : chaque reprise de place
           relançait un but de 5 pas, BUGS_OUVERTS F) ;
-        - places tenues par un drone posé dessus (à moins de PARK_OCC px) retirées ; les autres places sont affectées
-          1-à-1 (linear_sum_assignment, même calcul chez tous) aux drones qui rentrent, les places du FOND d'abord (les
-          plus loin de qui arrive) : une rangée garée à l'entrée fermait le passage (M02 graine 7 : D3 coincé 500 pas) ;
-          sans avance PARK_STALL pas, la place libre la plus proche ;
+        - affectation globale 1-à-1 (linear_sum_assignment, même calcul chez tous) des drones qui rentrent ou sont
+          garés, coût légèrement convexe (d**1.15) : quand un nouveau drone arrive, les garés se décalent d'une place
+          vers le fond au lieu de le laisser les croiser ; léger biais vers le fond (loin du centre de secours) ;
+        - sans 10 px d'avance en PARK_STALL pas (passage fermé par des garés) : garé où je suis si je suis déjà dans
+          la zone de retour ;
         - à moins de PARK_NEAR px de la place : approche finale directe (Body._park_drive), sans route : le but de route
           s'arrêtait à 25 px ;
         - sur sa place mais hors zone PARK_OUT_N pas : la place est rentrée vers le centre (_spot_nudge)."""
@@ -749,13 +748,6 @@ class Body:
             return self.set_mission("home", self.home, 120.0)
         t_now = self.hand._t
         inside = self._in_return
-        spot = self._park_spot
-        if self.parked and spot is not None:
-            if float(np.linalg.norm(pos - spot)) < PARK_KEEP and inside is not False:
-                self.kind = "home"
-                self.nav.clear_goal()
-                return True
-            self.parked = False
         base = self._home_spots()
         spots = [self._nudged(b) for b in base]
         S = np.asarray(spots, float)
@@ -764,31 +756,29 @@ class Body:
         ids = sorted(group)
         P = np.asarray([group[o] for o in ids], float)
         D = np.linalg.norm(P[:, None, :] - S[None, :, :], axis=2)
-        occ_by = {}                                        # place -> drone posé dessus (le plus proche)
-        for j in range(len(spots)):
-            i = int(np.argmin(D[:, j]))
-            if D[i, j] < PARK_OCC:
-                occ_by[j] = ids[i]
-        row = ids.index(self.me)
-        mine = [j for j, o in occ_by.items() if o == self.me]
-        sj = None
-        if mine:
-            sj = mine[0]
-        else:
-            free_s = [j for j in range(len(spots)) if j not in occ_by]
-            free_d = [i for i, o in enumerate(ids) if o not in occ_by.values()]
-            if free_s and row in free_d:
-                Dm = D[np.ix_(free_d, free_s)]
-                if self._park_stuck:                       # bloqué derrière des drones garés : la place libre la plus
-                    C = Dm.copy()                          # proche de moi (affectation des autres inchangée chez eux)
-                else:                                      # les places du fond d'abord (les plus loin de qui arrive) :
-                    C = -np.minimum(Dm, PARK_DEEP)         # les premiers garés ne ferment pas le passage aux suivants
-                C = C + 1e-3 * np.asarray(free_s, float)[None, :]     # départage déterministe identique chez tous
-                ri, ci = linear_sum_assignment(C)
-                hit = np.flatnonzero(ri == free_d.index(row))
-                if len(hit):
-                    sj = free_s[int(ci[hit[0]])]
+        C = np.power(D, 1.15)                              # convexe : se décaler d'1 place coûte moins cher que se croiser
+        if self.rescue is not None:
+            back = np.minimum(np.linalg.norm(S - self.rescue, axis=1), 240.0)
+            C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
+        C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
+        ri, ci = linear_sum_assignment(C)
+        hit = np.flatnonzero(ri == ids.index(self.me))
+        sj = int(ci[hit[0]]) if len(hit) else None
         spot = spots[sj] if sj is not None else np.asarray(self.home, float)
+        old = self._park_spot
+        if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck) \
+                and float(np.linalg.norm(pos - old)) < PARK_KEEP and inside is not False:
+            self.kind = "home"                             # garé, même place : je n'y touche plus (hystérésis)
+            self.nav.clear_goal()
+            return True
+        self.parked = False
+        if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
+            spot = pos.copy()
+        elif self._park_stuck:                             # bloqué dehors : droit vers le centre des places, les garés
+            u = home_c - pos                               # s'écartent (_park_drive)
+            n = float(np.linalg.norm(u))
+            if n > 1.0:
+                spot = pos + u / n * min(n, PARK_NEAR - 5.0)
         if self._park_spot is None or float(np.linalg.norm(self._park_spot - spot)) > 10.0:
             self._park_prog = None                         # nouvelle place : progrès remis à zéro
         self._park_spot = spot
@@ -815,7 +805,6 @@ class Body:
                 if not self.parked:
                     self.events.append((t_now, "garé", np.round(pos).astype(int).tolist()))
                 self.parked = True
-                self._park_stuck = False
         if d < PARK_NEAR:                                  # approche finale directe (_park_drive), pas de route
             self.kind = "home"
             self.nav.clear_goal()
@@ -838,6 +827,11 @@ class Body:
         e = spot - pos
         n = float(np.linalg.norm(e))
         if n < PARK_HOLD and (self.parked or n < 3.0):
+            return None
+        if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
+                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
+                and float(np.linalg.norm(q.vel)) > 0.5
+                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
             return None
         want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
         return self.nav.command(f, want=want)
