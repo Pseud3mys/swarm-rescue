@@ -32,7 +32,7 @@ pas de surcoût sur les places.
    - rester ne coûte rien, bouger coûte 30 + la distance : peu de drones bougent, chacun peu. Si la place d'à côté
      est prise, son occupant se décale d'une place (déplacements parallèles) au lieu d'être traversé ;
    - interdit : rester dans un couloir, traverser une route (on reste de son côté), un point ou un trajet tout droit
-     qui touche un mur ou un drone qui reste, un point à moins de 80 px du centre de secours. Sortir de la boîte des
+     qui touche un mur ou un drone qui reste. Sortir de la boîte des
      places de départ coûte 40 de plus ;
    - le drone va à son point tout droit à 2,5 px/pas au plus, et y reste tant qu'une route passe à moins de 94 px
      de sa place. 10 pas après, il revient à sa place, tout droit, par le même chemin.

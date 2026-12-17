@@ -69,18 +69,18 @@ def _check_layout(P, plan, routes, movable=None):
 def test_yield_plan_clears_the_corridor_in_a_full_parking():
     P = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0, 135.0))      # 12 garés, places pleines
     route = [(-200.0, 60.0), (300.0, 60.0)]                      # passe entre y = 45 et y = 90
-    plan = R.yield_plan(P, np.ones(len(P), bool), [route], R.spot_lattice(P))
+    plan = R.yield_plan(P, np.ones(len(P), bool), [route], R.spot_lattice(P.mean(axis=0), P))
     _check_layout(P, plan, [route])
     assert all(np.linalg.norm(plan[i] - P[i]) <= 95.0 for i in plan)          # au plus deux places
 
 
 def test_yield_plan_moves_nobody_when_nobody_blocks_and_few_otherwise():
     P = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0))
-    assert R.yield_plan(P, np.ones(len(P), bool), [[(-200.0, 300.0), (300.0, 300.0)]], R.spot_lattice(P)) == {}
+    assert R.yield_plan(P, np.ones(len(P), bool), [[(-200.0, 300.0), (300.0, 300.0)]], R.spot_lattice(P.mean(axis=0), P)) == {}
     P = np.array(((0.0, 0.0), (0.0, 90.0), (90.0, 0.0)))        # places libres autour : seul le gênant bouge
     S = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0))
     route = [(-200.0, 95.0), (300.0, 95.0)]
-    plan = R.yield_plan(P, np.ones(3, bool), [route], R.spot_lattice(S))
+    plan = R.yield_plan(P, np.ones(3, bool), [route], R.spot_lattice(S.mean(axis=0), S))
     assert set(plan) == {1}
     _check_layout(P, plan, [route])
 
@@ -89,25 +89,27 @@ def test_yield_plan_respects_walls():
     P = np.array(((0.0, 0.0),))
     S = _grid((0.0, 45.0), (0.0, 45.0))
     route = [(-200.0, 0.0), (200.0, 0.0)]
-    plan = R.yield_plan(P, [True], [route], R.spot_lattice(S), free=lambda q: q[1] <= 0.0)
+    plan = R.yield_plan(P, [True], [route], R.spot_lattice(S.mean(axis=0), P), free=lambda q: q[1] <= 0.0)
     assert plan and plan[0][1] < 0.0
-    assert R.yield_plan(P, [True], [route], R.spot_lattice(S), free=lambda q: False) == {}   # nulle part : reste
-    assert R.yield_plan(P, [False], [route], R.spot_lattice(S)) == {}                         # pas un garé : rien
+    assert R.yield_plan(P, [True], [route], R.spot_lattice(S.mean(axis=0), P), free=lambda q: False) == {}   # nulle part : reste
+    assert R.yield_plan(P, [False], [route], R.spot_lattice(S.mean(axis=0), S)) == {}                         # pas un garé : rien
 
 
-def test_yield_plan_is_the_same_for_slightly_different_views():
+def test_yield_plan_same_movers_for_slightly_different_views():
     S = _grid((0.0, 45.0), (0.0, 45.0, 90.0))
     route = [(-100.0, 40.0), (200.0, 40.0)]
-    a = R.yield_plan(S, np.ones(len(S), bool), [route], R.spot_lattice(S))
-    b = R.yield_plan(S + 1.5, np.ones(len(S), bool), [route], R.spot_lattice(S))
-    assert a.keys() == b.keys() and all(np.allclose(a[k], b[k]) for k in a)
+    anchor = S.mean(axis=0)
+    a = R.yield_plan(S, np.ones(len(S), bool), [route], R.spot_lattice(anchor, S))
+    b = R.yield_plan(S + 1.5, np.ones(len(S), bool), [route], R.spot_lattice(anchor, S + 1.5))
+    assert a.keys() == b.keys()                                  # les mêmes drones bougent
+    assert all(np.linalg.norm(a[k] - b[k]) < 2 * R.YIELD_GRID for k in a)
 
 
-def test_spot_lattice_extends_the_parking_grid():
-    S = _grid((0.0, 45.0, 90.0), (10.0, 55.0))
-    L = R.spot_lattice(S, far=90.0)
-    assert any(np.allclose(q, (-90.0, 10.0)) for q in L) and any(np.allclose(q, (90.0, 145.0)) for q in L)
-    assert all(any(np.allclose(q, s) for q in L) for s in S)
+def test_spot_lattice_covers_the_drones_and_is_anchored():
+    P = _grid((0.0, 45.0, 90.0), (10.0, 55.0))
+    L = R.spot_lattice((5.0, 5.0), P, far=60.0)
+    assert (L.min(axis=0) <= P.min(axis=0) - 60.0 + R.YIELD_GRID).all() and (L.max(axis=0) >= P.max(axis=0) + 60.0 - R.YIELD_GRID).all()
+    assert np.allclose((L[0] - (5.0, 5.0)) % R.YIELD_GRID, 0.0) or np.allclose(((L[0] - (5.0, 5.0)) % R.YIELD_GRID), R.YIELD_GRID)
 
 
 # ---------------------------------------------------------------------------------------------- go_home : places

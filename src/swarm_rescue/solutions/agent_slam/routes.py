@@ -28,11 +28,12 @@ ROUTE_EVERY = 8          # pas entre deux annonces de route d'un porteur
 ROUTE_LEN = 520.0        # px : longueur de route annoncée (devant le porteur)
 ROUTE_STEP = 40.0        # px : un point de route tous les ça
 ROUTE_TTL = 40           # pas : une annonce non renouvelée est périmée
-CLEAR_W = 44.0           # px : un drone arrêté à moins de ça d'une route gêne (porteur + blessé ~ 30 px de demi-largeur,
-                         #      + mon corps 14 px)
+CLEAR_W = 36.0           # px : un drone arrêté à moins de ça d'une route gêne (mon corps 14 px + le sien 14 px + marge ;
+                         #      le blessé est DEVANT le porteur, sur la route)
 YIELD_AHEAD = 260.0      # px : seulement la partie de route à moins de ça devant le porteur (~ 70 pas à 4 px/pas)
 YIELD_STEP = 45.0        # px : pas de la grille des points d'écart si les places ne sont pas une grille régulière
 YIELD_FAR = 140.0        # px : écart au plus
+YIELD_GRID = 36.0        # px : pas de la grille des points d'écart (plus que DRONE_GAP : deux points voisins coexistent)
 MOVE_COST = 30.0         # px : coût fixe d'un drone qui bouge (bouger peu de monde)
 DRONE_GAP = 34.0         # px : point d'écart / trajet à au moins ça d'un drone qui ne bouge pas
 OUT_COST = 40.0          # px de coût en plus pour un point d'écart hors de la boîte de la zone de retour
@@ -122,23 +123,15 @@ def blocking(P, routes, clear=CLEAR_W, ahead=YIELD_AHEAD) -> np.ndarray:
     return out
 
 
-def spot_lattice(S, far=YIELD_FAR, step=YIELD_STEP) -> np.ndarray:
-    """Points possibles d'écart : la grille des places de parking `S` (mêmes colonnes, mêmes lignes) prolongée de `far`
-    px de chaque côté, au même pas. Places irrégulières (complétées par des places de départ) : grille de pas `step`
-    calée sur la première place."""
-    S = np.asarray(S, float).reshape(-1, 2)
-    axes = []
-    for k in (0, 1):
-        v = np.unique(np.round(S[:, k], 1))
-        d = np.diff(v)
-        if len(v) >= 2 and d.min() > 20.0 and d.max() - d.min() < 3.0 and len(v) * len(np.unique(np.round(S[:, 1 - k], 1))) == len(S):
-            st = float(d.mean())
-        else:
-            v, st = np.array([S[0, k]]), step
-        n = int(math.ceil(far / st))
-        axes.append(np.concatenate((v[0] - st * np.arange(n, 0, -1), v, v[-1] + st * np.arange(1, n + 1))))
-    gx, gy = np.meshgrid(axes[0], axes[1], indexing="ij")
-    return np.stack([gx.ravel(), gy.ravel()], axis=1)
+def spot_lattice(anchor, P, far=YIELD_FAR, step=YIELD_GRID) -> np.ndarray:
+    """Points possibles d'écart : grille de pas `step` px calée sur `anchor` (la même chez tous : le centre des places),
+    couvrant les drones `P` à `far` px près. Les points sans mur, hors couloir, etc. sont triés par `yield_plan`."""
+    P = np.asarray(P, float).reshape(-1, 2)
+    a = np.asarray(anchor, float)
+    i0 = np.floor((P.min(axis=0) - far - a) / step).astype(int)
+    i1 = np.ceil((P.max(axis=0) + far - a) / step).astype(int)
+    gx, gy = np.meshgrid(np.arange(i0[0], i1[0] + 1), np.arange(i0[1], i1[1] + 1), indexing="ij")
+    return a + step * np.stack([gx.ravel(), gy.ravel()], axis=1).astype(float)
 
 
 def yield_plan(P, movable, routes, lattice, free=None, box=None, clear=CLEAR_W, ahead=YIELD_AHEAD,
@@ -146,14 +139,14 @@ def yield_plan(P, movable, routes, lattice, free=None, box=None, clear=CLEAR_W, 
     """Plan commun d'écart : {indice dans P : point (2,)} pour les drones qui doivent bouger (les autres : absents).
 
     P : positions (n, 2) des drones arrêtés autour de la base ; movable : masque de ceux qui peuvent bouger (garés,
-    idle) ; lattice : points possibles (`spot_lattice`, les places et leur prolongement) ; free(q) -> bool : point sans
+    idle) ; lattice : points possibles (`spot_lattice`) ; free(q) -> bool : point sans
     mur ; box : (min, max) de la zone de retour (en sortir coûte OUT_COST).
 
     Affectation 1-à-1 de TOUS les drones mobiles à un point (le leur, rester, ne coûte rien) : un gênant (`blocking`)
     ne peut pas rester ; un point de la grille est hors de tout couloir et loin des immobiles. Coût d'un déplacement :
     MOVE_COST + distance (+ un peu de carré) : peu de drones bougent, chacun peu, et si une place à côté est prise, son
     occupant se décale d'une place plutôt que d'être traversé (trajet tout droit vérifié : ni mur, ni drone qui reste).
-    Côté : personne ne traverse une route. Un gênant sans point possible reste (absent du résultat)."""
+    Personne ne se rapproche d'une route en chemin (on s'éloigne, on ne la traverse pas). Un gênant sans point possible reste (absent du résultat)."""
     P = np.asarray(P, float).reshape(-1, 2)
     mv = np.flatnonzero(np.asarray(movable, bool).reshape(-1))
     if not routes or not len(mv):
@@ -166,29 +159,37 @@ def yield_plan(P, movable, routes, lattice, free=None, box=None, clear=CLEAR_W, 
     lo = P[mv].min(axis=0) - far
     hi = P[mv].max(axis=0) + far
     L = L[np.all((L >= lo) & (L <= hi), axis=1)]
-    off = [i for i in mv if not len(L) or float(np.linalg.norm(L - P[i], axis=1).min()) > 8.0]
-    if off:                                              # drones hors grille : leur point est le leur, la grille s'écarte
-        L = L[np.linalg.norm(L[:, None, :] - P[off][None, :, :], axis=2).min(axis=1) >= DRONE_GAP] if len(L) else L
-    G = np.concatenate((L, P[off])) if off else L
-    keep = np.ones(len(G), bool)
+    # chaque drone mobile a SON point (rester) ; la grille s'écarte de ces points (jamais deux drones à moins de DRONE_GAP)
+    L = L[np.linalg.norm(L[:, None, :] - P[mv][None, :, :], axis=2).min(axis=1) >= DRONE_GAP] if len(L) else L
+    keep = np.ones(len(L), bool)                         # points de la grille : hors couloirs, loin des immobiles, sans mur
     for R in routes:
-        keep &= _project(G, R)[0] >= clear + 4.0
-    if len(fixed):
-        keep &= np.linalg.norm(G[:, None, :] - P[fixed][None, :, :], axis=2).min(axis=1) >= DRONE_GAP
-    if free is not None:
-        keep &= np.array([bool(free(q)) for q in G], bool)
-    G = G[keep]
-    if len(G) < len(mv):
-        return {}
+        if len(L):
+            keep &= _project(L, R)[0] >= clear + 2.0
+    if len(fixed) and len(L):
+        keep &= np.linalg.norm(L[:, None, :] - P[fixed][None, :, :], axis=2).min(axis=1) >= DRONE_GAP
+    if free is not None and len(L):
+        keep &= np.array([bool(free(q)) for q in L], bool)
+    G = np.concatenate((L[keep], P[mv]))                 # + le point de chacun (rester)
     B = P[mv]
     D = np.linalg.norm(B[:, None, :] - G[None, :, :], axis=2)
     stay = D < 8.0
     C = np.where(stay, 0.0, MOVE_COST + D + 0.003 * D * D)
     bad = (D > far) | (blk[mv][:, None] & stay)
-    for R in routes:                                     # même côté de la route (on ne traverse pas devant le porteur)
-        db, _, sb = _project(B, R)
-        _, _, sg = _project(G, R)
-        bad |= (sb[:, None] * sg[None, :] < 0) & (db[:, None] > 6.0) & (db[:, None] < clear + 60.0)
+    n0 = len(G) - len(mv)                                # colonnes n0.. : le point de chaque drone mobile
+    for R in routes:                                     # le point d'un autre, s'il est dans un couloir : pas pour moi
+        inside = _project(P[mv], R)[0] < clear
+        for m in np.flatnonzero(inside):
+            bad[np.arange(len(mv)) != m, n0 + m] = True
+    for R in routes:                                     # on s'éloigne de la route (jamais en la traversant)
+        db = _project(B, R)[0]
+        for k in range(len(B)):
+            if db[k] > clear + 40.0:
+                continue
+            for j in np.flatnonzero(~bad[k]):
+                n = max(2, int(D[k, j] // 8.0) + 1)
+                seg = B[k] + (G[j] - B[k]) * np.linspace(0.0, 1.0, n)[:, None]
+                if _project(seg, R)[0].min() < db[k] - 3.0:
+                    bad[k, j] = True
     if box is not None:
         bl, bh = np.asarray(box[0], float), np.asarray(box[1], float)
         C = C + OUT_COST * (~np.all((G >= bl) & (G <= bh), axis=1))[None, :] * ~stay

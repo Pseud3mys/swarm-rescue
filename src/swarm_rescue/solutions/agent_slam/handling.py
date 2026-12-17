@@ -703,13 +703,22 @@ class Hand(WallDrop):
         t_now = self._t
         self._bad_drops = [(b, u) for b, u in self._bad_drops if u > t_now]
         bad = [b for b, _ in self._bad_drops]
-        crowd = [np.asarray(tr.at(t_now), float) for tr in self.nav.slam.tracker.tracks
-                 if tr.kind == DRONE and not tr.lost and t_now - tr.t <= 5
-                 and math.hypot(tr.pos[0] - rescue[0], tr.pos[1] - rescue[1]) < DROP_NEAR + 80.0]
-        for _, (tl, p, _, _, *_) in self._neigh.items():
-            if t_now - tl <= 10 and math.hypot(p[0] - rescue[0], p[1] - rescue[1]) < DROP_NEAR + 80.0:
-                if not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
-                    crowd.append(p)
+        # la foule : les drones qui vont ou sont en dépose (porteurs, ou en mouvement). Un drone garé / arrêté sans blessé
+        # n'en fait pas partie : il s'écarte devant la route annoncée (routes.py) ; le compter écartait les porteurs des
+        # faces proches du centre, là où sont les places de parking (MapDepose01).
+        near_c = DROP_NEAR + 80.0
+        carry = {}
+        for o, (tl, p, v, _, c, *_) in self._neigh.items():
+            if t_now - tl <= 10 and math.hypot(p[0] - rescue[0], p[1] - rescue[1]) < near_c:
+                carry[o] = (np.asarray(p, float), bool(c) or float(np.linalg.norm(v)) > 0.5)
+        crowd = [p for p, active in carry.values() if active]
+        for tr in self.nav.slam.tracker.tracks:
+            if tr.kind != DRONE or tr.lost or t_now - tr.t > 5 or float(np.linalg.norm(tr.vel)) <= 0.5:
+                continue
+            p = np.asarray(tr.at(t_now), float)
+            if math.hypot(p[0] - rescue[0], p[1] - rescue[1]) < near_c \
+                    and not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
+                crowd.append(p)
         crowd_arr = np.asarray(crowd, float) if crowd else None
         best = None
         k = int(STAND_R / CELL) + 1

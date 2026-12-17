@@ -57,7 +57,6 @@ YIELD_HOLD = 10         # pas sans gêne avant de revenir à ma place (une annon
 YIELD_NEAR = 200.0      # px du centre des places : au-delà, pas d'écart (base seulement)
 YIELD_KEEP = 50.0       # px : écarté, je reste dehors tant qu'une route passe à moins de CLEAR_W + ça de ma place
                         #      (un drone décalé d'une place pour faire de la place à un gênant)
-YIELD_RESCUE = 80.0     # px : pas de point d'écart si près du centre de secours (place des porteurs)
 PARK_TOLD_TTL = 30      # pas : place annoncée par un drone écarté (les autres comptent sa place, pas sa position)
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
@@ -725,14 +724,13 @@ class Body:
 
     # ------------------------------------------------------------------ laisser passer un porteur (base)
     def _free_pt(self, q) -> bool:
-        """Point sans mur pour mon corps (carte des murs fixes de la route), et pas devant le centre de secours (là où
-        les porteurs déposent)."""
-        if self.rescue is not None and math.hypot(q[0] - self.rescue[0], q[1] - self.rescue[1]) < YIELD_RESCUE:
-            return False
+        """Point sans mur pour mon corps (carte des murs fixes de la route). Pas de marge autour du centre de secours :
+        une marge de 80 px suffisait à ne laisser aucun point dans le couloir de MapDepose01. Les points de dépose
+        des porteurs sont protégés par leur route annoncée (couloir)."""
         pl = self.nav.planner
         ix, iy = pl.cell((float(q[0]), float(q[1])))
         W, H = pl._mocc.shape
-        return 0 <= ix < W and 0 <= iy < H and not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 3.0
+        return 0 <= ix < W and 0 <= iy < H and not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 2.0
 
     def _end_yield(self, t, why: str) -> None:
         if self._yield is None:
@@ -785,7 +783,7 @@ class Body:
         P = np.asarray([group[o] for o in ids], float)
         if not blocking(P, routes).any():
             return
-        plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(S), free=self._free_pt,
+        plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(home_c, P), free=self._free_pt,
                           box=self._return_box())
         q = plan.get(ids.index(self.me))
         if q is None:
