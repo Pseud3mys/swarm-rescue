@@ -163,8 +163,11 @@ def png(ds, truth, p, path):
         col = (0, 0, 255) if gid == g.root else ((0, 140, 255) if nd.open else (0, 0, 0))
         cv2.circle(C, c, 7, col, -1)
         cv2.putText(C, f"{gid[0]}.{gid[1]}", (c[0] + 8, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+    bp = sm.base() if sm.base is not None else None
+    if bp is not None:
+        cv2.drawMarker(C, tuple(int(v) * S for v in to_px(bp, sm.origin, sm.res)), (255, 0, 255), cv2.MARKER_STAR, 22, 3)
     A = cv2.resize(A, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
     B = cv2.resize(B, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
-    for im, txt in ((A, "reference (vraie carte)"), (B, "drone 0 : mes regions"), (C, "fusion + graphe (rouge : base, orange : ouverte)")):
+    for im, txt in ((A, "reference (vraie carte)"), (B, "drone 0 : mes regions"), (C, "fusion + graphe (etoile : base, rouge : sa region)")):
         cv2.putText(im, txt, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
     cv2.imwrite(path, np.hstack([A, B, C]))

@@ -81,7 +81,7 @@ class Body:
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
-        self.sem.base = lambda: self.home                    # base : racine du graphe des régions
+        self.sem.base = self._base_point                     # base : racine du graphe des régions
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
         self.sem.zone_gates = self.zones.known               # bords de zone : ceux de zones.py (miens + reçus)
         self.sem_ms: list = []
@@ -231,6 +231,19 @@ class Body:
         """Ouverture vue par un autre : les blocs sémantiques touchés seront redécrits (ordre (open_t, ...))."""
         x, y, _ = it.data
         self.sem.note_opening(int(it.t), self.slam.to_mine(it.origin, (x, y)))
+
+    def _base_point(self):
+        """Point de départ du graphe des régions : entre le centre de secours (dès qu'il est vu, par n'importe quel
+        drone) et le centre de la zone de retour (les places de départ de tous) ; à défaut, ma place de départ."""
+        pts = []
+        if self.rescue is not None:
+            pts.append(np.asarray(self.rescue, float)[:2])
+        box = self._return_box()
+        if box is not None:
+            pts.append((box[0] + box[1])[:2] / 2.0)
+        if pts:
+            return np.mean(pts, axis=0)
+        return None if self.home is None else np.asarray(self.home, float)[:2]
 
     def _return_box(self):
         """Boîte (min, max) des places de départ = la zone de retour (routes.py) ; None tant qu'on n'en connaît pas."""
