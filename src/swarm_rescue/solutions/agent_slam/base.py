@@ -268,8 +268,8 @@ class Navigator:
             elif self.follow and not self.gap and others:        # Q « file »
                 v, tc.who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d], f.t)
                 rule = "Q" if tc.who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
-            if others and self.avoid:
-                obst = others
+            if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
+                obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
                 if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge
                     for c in self.slam.tracker.carried_now:      # avec son porteur (piste de drone la plus proche)
                         c = np.asarray(c, float)
