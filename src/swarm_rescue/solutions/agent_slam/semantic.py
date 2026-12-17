@@ -31,6 +31,7 @@ from skimage.morphology import skeletonize
 from .config import Params
 from .gridmap import COV_BODY
 from .semantic_comm import SemanticComm, ZCELL, ZONE_KINDS, block_rank
+from .semantic_regions import RegionShare
 from .semantic_cuts import Cuts, _cut_len, _pos_key, _seg_dist, _side_label, _virtual_cut
 
 
@@ -57,9 +58,10 @@ class Region:
     width: float                       # px : largeur typique (2 x distance au mur médiane sur le squelette)
     open: bool                         # touche l'inconnu : à explorer
     tags: set = field(default_factory=set)   # sans_radio, sans_gps
+    known: float = 0.0                 # cases 6 px de libre vues : « le plus renseigné gagne » à la fusion (semantic_regions.py)
 
 
-class SemanticMap(SemanticComm, Cuts):
+class SemanticMap(SemanticComm, Cuts, RegionShare):
     def __init__(self, params: Params, me: int = 0, origin=None):
         self.p = params
         self.me = me
@@ -93,6 +95,7 @@ class SemanticMap(SemanticComm, Cuts):
         self._own_zc: Dict[str, dict] = {k: {} for k in ZONE_KINDS}   # bloc -> {cellule}
         self._zc_dirty: Dict[str, set] = {k: set() for k in ZONE_KINDS}
         self._zc_pub_t = -10 ** 9
+        self._share_init()                           # régions partagées et fusionnées, graphe (semantic_regions.py)
 
     # ------------------------------------------------------------------ calcul
     def _lap(self, name, t0):
@@ -321,7 +324,7 @@ class SemanticMap(SemanticComm, Cuts):
                 corr = ar / max(w * w, 1.0) >= p.sem_corr_elong and cvv < p.sem_corr_cv
                 regions[int(new_ids[a])] = Region(int(new_ids[a]), "couloir" if corr else "piece", ar,
                                                   origin + (np.asarray(cen[k], float) + 0.5) * r, w,
-                                                  bool(unk[a] > 5))
+                                                  bool(unk[a] > 5), known=float(known_free[a]))
         body = self._body_zcells(rid, origin, r)          # région -> nombre de cellules ZCELL traversées (COV_BODY)
         for zk in ZONE_KINDS:
             n_in: Dict[int, int] = {}
@@ -356,7 +359,9 @@ class SemanticMap(SemanticComm, Cuts):
                                     cd["kind"], (r1, r2), tags))
         self._inherit_passages(passages)
         self.passages, self.regions, self.rid, self.origin, self.D = passages, regions, rid, origin, D
-        self._lap("description", t0)
+        t0 = self._lap("description", t0)
+        self._after_update(t)
+        self._lap("fusion", t0)
 
     def _window(self, L, core, win, describe=True, cand=None):
         """Refait squelette, points critiques et bouts de mur dans la fenêtre `win` (cases f) ; garde le résultat

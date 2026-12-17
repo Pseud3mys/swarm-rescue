@@ -194,7 +194,7 @@ def test_received_richer_block_not_overwritten_by_partial_local():
     sm.update(_map(20), (0.0, 0.0), 10)                  # recalcul local, bloc (0, 0) à moitié connu (n < 200)
     assert sm._bmeta[(0, 0)][2] == 1                     # la description reçue reste
     assert [c["id"] for c in sm._blocks[(0, 0)]] == [77]
-    assert all(key[0] == "bloc" and tuple(key[1:]) != (0, 0) for _, key, *_ in sm.comm_out(11))
+    assert all(tuple(key[1:]) != (0, 0) for _, key, *_ in sm.comm_out(11) if key[0] == "bloc")
     # une ouverture plus récente dans le bloc : ma redescription (open_t = 500) bat l'ancienne
     sm.note_opening(500, (40.0, 40.0))
     sm.update(_map(20), (0.0, 0.0), 520)

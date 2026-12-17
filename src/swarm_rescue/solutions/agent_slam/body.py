@@ -81,6 +81,7 @@ class Body:
         self.reader = LecteurCarte()  # noms des blessés collés vus (track.msg)
         self.read_walls = False       # lecteur actif (coût : ~3 scans virtuels par lecture)
         self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
+        self.sem.base = lambda: self.home                    # base : racine du graphe des régions
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
         self.sem.zone_gates = self.zones.known               # bords de zone : ceux de zones.py (miens + reçus)
         self.sem_ms: list = []
@@ -220,7 +221,7 @@ class Body:
         for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
-        for k in ("bloc", "zcell"):
+        for k in ("bloc", "zcell", "reg"):
             net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
         net.subscribe(("opening",), self._heard_opening, priority=2)
         net.subscribe(("route",), self._heard_route, priority=2)

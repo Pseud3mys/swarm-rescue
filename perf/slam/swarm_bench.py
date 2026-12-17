@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
     ap.add_argument("--every", type=int, default=200)
+    ap.add_argument("--regions", action="store_true", help="mesure des régions partagées et fusionnées (regions_bench.py)")
     ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel de la carte (s) ; 0 : celle de la carte")
     ap.add_argument("--video", help="vidéo du simulateur (.mp4, lisible à la fin seulement) ; nom seul : debug_export/slam/")
     ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
@@ -149,6 +150,11 @@ def main():
         row += " | " + " ".join(f"{k} {v}" for k, v in sorted(states.items()))
         print(row, flush=True)
         R["rows"].append(row)
+        if a.regions:
+            import regions_bench
+            r = regions_bench.row(ds, find, R["truth"], p, R["t"])
+            print(r, flush=True)
+            R["rows"].append(r)
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
     off_steps, off_wall = the_map._max_timestep_limit, the_map._max_walltime_limit

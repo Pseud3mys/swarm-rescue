@@ -90,7 +90,7 @@ class SemanticComm:
                     out.append(("petit", ("zcell", kind) + blk, tuple(sorted(self._own_zc[kind][blk]))))
                 self._zc_dirty[kind].clear()
             self._zc_pub_t = t
-        return out
+        return out + self.reg_out(t)
 
     def comm_in(self, it, fr=None) -> None:
         """Donnée reçue (net.Item) : bloc ou cellules « sans signal » d'un autre drone. fr : la conversion commune des positions
@@ -116,6 +116,8 @@ class SemanticComm:
             self._bmeta[key] = meta
             self._to_pub.discard(key)
             self._force.discard(key)
+        elif kind == "reg":
+            self.reg_in(it, move)
         elif kind == "zcell":
             zk = it.key[1]
             if zk in self._zcell:                            # centres des cellules de l'autre -> mon repère
