@@ -80,7 +80,8 @@ def main():
                 ds = live()
                 all_idle = bool(ds) and all(getattr(d._brain.brain, "state", d._brain.kind) in IDLE
                                             and not getattr(d._brain, "_carrying", False) for d in ds)
-                all_parked = all_idle and all(d._brain.nav.goal is None for d in ds)
+                all_parked = all_idle and all(d._brain.nav.goal is None and getattr(d._brain, "_yield", None) is None
+                                                 and getattr(d._brain, "_yield_back", None) is None for d in ds)
                 R["idle"] = R["idle"] + 1 if all_parked else 0
                 R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle else 0
                 if a.idle_stop and (R["idle"] >= a.idle_stop or R["idle_any"] >= a.idle_stop + 500) \
