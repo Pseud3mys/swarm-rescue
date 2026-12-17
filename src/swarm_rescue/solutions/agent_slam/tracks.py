@@ -75,6 +75,9 @@ def _n(v) -> float:
     return math.hypot(v[0], v[1])
 
 
+HEADING_V = 0.8         # px/pas : au-delà, le sens de marche d'une piste est retenu (Track.heading)
+
+
 class Track:
     def __init__(self, kind, pos, t):
         self.kind = kind
@@ -92,6 +95,8 @@ class Track:
         self.id = None                  # identifiant stable (Tracker._new)
         self.t_sem = t                  # dernier pas reconnu par le sémantique (pas un simple groupe lidar)
         self.tag = None                 # blessé posé par moi : "relais" | "mur" (métadonnée publiée, world.py)
+        self.heading = None             # dernier sens de marche franc (vecteur unité), gardé à l'arrêt (avoid.follow_file)
+        self.heading_t = -10 ** 9       # pas où ce sens a été vu
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -151,6 +156,9 @@ class Track:
                     self.since = t
                 elif t - self.since > STILL_T and self.n > 20:
                     self.cat = FIXED
+        sp = float(_n(self.vel))
+        if sp > HEADING_V:                  # il roule franchement : son sens est retenu (pour quand il s'arrête)
+            self.heading, self.heading_t = self.vel / sp, t
         if self.cat == FIXED:
             self.vel[:] = 0.0
         elif self.cat == MOBILE and self.kind == WOUNDED and n > 0.15:

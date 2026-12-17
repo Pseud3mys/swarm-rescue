@@ -114,6 +114,45 @@ def keep_gap(pos, want, drones, room=None):
     return (want if lim >= sp else u * lim), who, head
 
 
+# Q. « file » (active par défaut, remplace B) : je suis un drone qui va DANS MON SENS, devant moi dans ma file
+#    (écart latéral < FILE_W, devant à moins de LOOK) : je ne vais pas plus vite que lui plus de quoi garder un écart d'un
+#    drone (GAP) ; arrêté, je m'arrête derrière lui (file d'attente). « Dans mon sens » : sa vitesse vue, ou s'il est arrêté
+#    son dernier sens de marche franc (Track.heading, gardé HEADING_MEM pas), fait moins de 60° avec ma marche. Un drone
+#    qui vient en face, arrêté de face ou de sens inconnu ne me freine PAS ici : glisser à droite (give_way) et le filtre de
+#    sécurité s'en chargent. C'est la différence avec B, qui freinait aussi devant un drone arrêté ou de face (porteurs
+#    retenus à 0-1,5 px/pas devant un drone lent ou un drone qui l'attend sur le côté, F02 2026-12-17).
+SAME_COS = 0.5          # cos 60°
+HEADING_MEM = 300       # pas : un sens de marche retenu sert encore ce temps après l'arrêt
+
+
+def follow_file(pos, want, drones, t=0):
+    """Q. drones : [(position, vitesse, sens retenu ou None, pas du sens)]. -> (want modifié, position du drone suivi ou None)."""
+    sp = float(np.linalg.norm(want))
+    if sp < 0.3 or not drones:
+        return want, None
+    u = want / sp
+    r = _right(u)
+    lim, who = sp, None
+    for q, v, h, ht in drones:
+        d = np.asarray(q, float) - pos
+        ahead, lat = float(d @ u), abs(float(d @ r))
+        if ahead <= 0.0 or ahead > LOOK or lat >= FILE_W:
+            continue
+        v = np.asarray(v, float)
+        vn = float(np.linalg.norm(v))
+        if vn > 0.3:
+            same = float(v @ u) > SAME_COS * vn
+        else:
+            same = h is not None and t - ht <= HEADING_MEM and float(np.asarray(h, float) @ u) > SAME_COS
+        if not same:
+            continue
+        va = max(float(v @ u), 0.0)
+        l_ = max(va + K_GAP * (ahead - BODIES - GAP), 0.0)
+        if l_ < lim:
+            lim, who = l_, np.asarray(q, float)
+    return (want if lim >= sp else u * lim), who
+
+
 # E. face à face bloqué plus de FACE_WAIT pas (passage d'une file) : UN des deux cède. Face à face = le bloqueur est
 #    venu vers moi (vitesse vers moi > 0,3 px/pas) il y a moins de FACE_MEM pas, à moins de FACE_MOVED px d'où il est ;
 #    un drone arrêté qui va dans mon sens n'est pas un face à face (F s'en charge), même règle chez les deux, sans

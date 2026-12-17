@@ -20,7 +20,7 @@ Ici on mesure le temps perdu, sur la vérité de la boîte noire :
   son sens de marche d'avant le bouchon (± 60°). A -> B et B -> A : face à face. Bloqueur qui ne veut pas bouger : arrêté
   (idle, garé, saisie) ;
 - cause, pas par pas, d'après `tr` : règle de trafic en cours (S couloir, C écart au porteur, E face à face, F tas,
-  B ne pas coller : vitesse voulue ramenée sous 1 px/pas par keep_gap), « sécurité » (le filtre lidar coupe plus de la
+  B ancienne règle « ne pas coller », Q « file », G glisser à droite : vitesse voulue ramenée sous 1 px/pas), « sécurité » (le filtre lidar coupe plus de la
   moitié de la commande), « poussée » (commande de plus de 0,3 gardée, le drone n'avance pas : il pousse un drone, un
   blessé porté à moins de 5 px du contact), « cale » (même chose sans drone ni blessé au contact : mur, ou commande trop
   faible pour avancer), « tremble » (il bouge, plus de 1,5 px/pas de chemin, mais revient sur ses pas), « freiné » (le pilote lui-même commande peu : virage, fin de route).
@@ -272,7 +272,7 @@ def cause_of(t, v, path_v=0.0, touching=False):
     if t[4] in ("S", "C", "E", "F"):
         return t[4]                                          # manœuvre de trafic en cours
     if t[1] is not None and t[1] < 1.0:
-        return "B"                                           # vitesse coupée par keep_gap (ne pas coller)
+        return t[4] if t[4] in ("B", "Q", "G") else "trafic"   # vitesse coupée : B ou Q (file), G (glisser à droite)
     if t[2] is not None and t[3] is not None and t[2] > 0.2 and t[3] < 0.5 * t[2]:
         return "sécurité"                                    # filtre lidar
     if path_v > max(1.5, 2.5 * v):

@@ -38,3 +38,30 @@ def test_face_to_face_with_carrier_is_a_jam(tmp_path):
     assert R["c_dw"] > 0                                     # D1 contre le blessé porté de D0 : contact sans pv
     assert e["cause_c"]["B"] > 0                             # le porteur est retenu par la règle B
     assert e["cause_e"]["poussée"] > 0                       # D1 commande plein, au contact, n'avance pas
+
+
+# ---------------------------------------------------------------------------------- règle Q « file » (avoid.follow_file)
+import numpy as np  # noqa: E402
+
+from swarm_rescue.solutions.agent_slam.avoid import follow_file  # noqa: E402
+
+
+def test_file_follows_a_slow_drone_going_my_way():
+    want = np.array((3.0, 0.0))
+    out, who = follow_file(np.zeros(2), want, [((50.0, 0.0), (0.5, 0.0), None, -10 ** 9)], t=100)
+    assert who is not None and np.linalg.norm(out) < 1.0
+
+
+def test_file_ignores_head_on_and_unknown_stopped():
+    want = np.array((3.0, 0.0))
+    for v, h in (((-2.0, 0.0), None), ((0.0, 0.0), None), ((0.0, 0.0), (-1.0, 0.0))):
+        out, who = follow_file(np.zeros(2), want, [((40.0, 0.0), v, h, 90)], t=100)
+        assert who is None and np.allclose(out, want)
+
+
+def test_file_queues_behind_a_stopped_drone_that_was_going_my_way():
+    want = np.array((3.0, 0.0))
+    out, who = follow_file(np.zeros(2), want, [((40.0, 0.0), (0.0, 0.0), (1.0, 0.0), 90)], t=100)
+    assert who is not None and np.linalg.norm(out) < 0.1
+    out, who = follow_file(np.zeros(2), want, [((40.0, 0.0), (0.0, 0.0), (1.0, 0.0), 90)], t=1000)   # trop vieux
+    assert who is None

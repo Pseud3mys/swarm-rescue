@@ -18,7 +18,7 @@ from .config import DRONE_R, Params
 from . import curve
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
-from .avoid import TrafficController, give_way, idle_push
+from .avoid import TrafficController, follow_file, give_way, idle_push
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
 from .slam import Frame, Slam
@@ -31,6 +31,9 @@ MODES = {
     "decouverte": dict(v_cap=None, stop_before_unseen=True, drone_margin=0.0),   # inconnu, sûr d'être seul
     "prudent": dict(v_cap=6.0, stop_before_unseen=True, drone_margin=12.0),  # inconnu, ou autres drones possibles
 }
+
+
+GAP_MIN_R = 100.0                         # px : voisins comptés pour SLAM_GAP_MIN
 
 
 class Navigator:
@@ -54,8 +57,16 @@ class Navigator:
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
         self.mode = "libre"
-        self.avoid = False                # céder le passage aux autres drones (avoid.py), contrôleur « ancien »
-        self.gap = True                   # bouchons : ne pas coller, céder, défaire un tas (avoid.py B E F), « ancien »
+        # Trafic entre drones (avoid.py). Par défaut (2026-12-17) : Q « file » (ne pas coller un drone qui va dans mon
+        # sens) + glisser à droite (give_way) qui voit aussi les blessés portés par les autres + poussée au repos.
+        # Les anciennes règles B E F S C (TrafficController) sont gardées mais coupées : SLAM_GAP=1 les rallume (B
+        # remplace alors Q), SLAM_GAP_MIN=N les limite aux cas à N voisins ou plus.
+        self.avoid = os.environ.get("SLAM_AVOID", "1") != "0"   # glisser à droite (avoid.give_way) ; SLAM_AVOID=0 : coupé
+        self.gap = os.environ.get("SLAM_GAP", "0") == "1"       # anciennes règles B E F S C ; SLAM_GAP=1 : rallumées
+        self.follow = os.environ.get("SLAM_FILE", "1") != "0"   # Q « file » ; SLAM_FILE=0 : coupée
+        self.gap_min = int(os.environ.get("SLAM_GAP_MIN", "0"))  # avec SLAM_GAP=1 : seulement avec au moins N autres
+                                                                 # drones à moins de GAP_MIN_R px (0 : toujours)
+        self.gw_carried = os.environ.get("SLAM_GW_CARRIED", "1") != "0"   # give_way voit les blessés portés
         self.traffic = TrafficController()   # bouchons B E F S et leur état (avoid.py)
         self.calm = False                 # départ (cerveau) : pas de E / F
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
@@ -238,9 +249,10 @@ class Navigator:
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
-        if self.avoid or self.gap:                               # couche par défaut : les autres drones
-            others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
-                      if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+        if self.avoid or self.gap or self.follow:                # couche par défaut : les autres drones
+            seen_d = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+            others = [(q.at(f.t), q.vel) for q in seen_d]
+            self.traffic.who = None
             resting = self.path is None and want is None and not f.carrying
             tc = self.traffic
             if resting:                                          # garé / idle : plus de recul ni d'attente en cours,
@@ -248,11 +260,28 @@ class Navigator:
                 if others and float(np.linalg.norm(v)) < 0.3:
                     v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
                     rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
-            elif self.gap and (others or tc.active):            # un recul en cours continue même sans drone vu
+            elif self.gap and (others or tc.active) and (
+                    tc.active or not self.gap_min or sum(float(np.linalg.norm(q - self.pos)) < GAP_MIN_R
+                                                         for q, _ in others) >= self.gap_min):
                 v = tc.step(self, f, v, others, has_goal=self.path is not None or want is not None)
                 rule = tc.rule_now()
+            elif self.follow and not self.gap and others:        # Q « file »
+                v, tc.who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d], f.t)
+                rule = "Q" if tc.who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
             if others and self.avoid:
-                v = give_way(self.pos, vel, v, others, self.room)
+                obst = others
+                if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge
+                    for c in self.slam.tracker.carried_now:      # avec son porteur (piste de drone la plus proche)
+                        c = np.asarray(c, float)
+                        if float(np.linalg.norm(c - self.pos)) < 30.0 and f.carrying:
+                            continue                             # le mien
+                        near = min(others, key=lambda o: float(np.linalg.norm(o[0] - c)))
+                        if float(np.linalg.norm(near[0] - c)) < 45.0:
+                            obst = obst + [(c, near[1])]
+                v0 = v
+                v = give_way(self.pos, vel, v, obst, self.room)
+                if not rule and float(np.linalg.norm(v - v0)) > 0.3:
+                    rule = "G"
         u0 = push_default(v, vel, f.carrying)                   # poussée et sécurité du défaut, pour tous
         u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
