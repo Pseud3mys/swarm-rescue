@@ -68,7 +68,8 @@ def test_graph_from_base_uses_straight_line_weights_and_hops():
     for e in g.edges:
         d = np.hypot(*(g.nodes[e.a].center - e.pos)) + np.hypot(*(g.nodes[e.b].center - e.pos))
         assert abs(e.w - float(d)) < 1e-6
-    assert abs(g.dist[far] - sum(e.w for e in g.edges)) < 1e-6      # ici les passages sont en série
+    assert abs(g.dist[far] - g.dist[g.root] - sum(e.w for e in g.edges)) < 1e-6
+    assert abs(g.dist[g.root] - float(np.hypot(*(g.base - g.nodes[g.root].center)))) < 1e-6      # ici les passages sont en série
 
 
 def test_region_is_not_a_tree_when_a_room_has_two_entries():

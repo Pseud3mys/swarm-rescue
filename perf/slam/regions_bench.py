@@ -160,14 +160,14 @@ def png(ds, truth, p, path):
         cv2.polylines(C, [np.array([to_px(a, sm.origin, sm.res), q, to_px(b, sm.origin, sm.res)]) * S], False, (0, 0, 0), 2)
     for gid, nd in g.nodes.items():
         c = tuple(int(v) * S for v in to_px(nd.center, sm.origin, sm.res))
-        col = (0, 0, 255) if gid == g.root else ((0, 140, 255) if nd.open else (0, 0, 0))
-        cv2.circle(C, c, 7, col, -1)
+        cv2.circle(C, c, 7, (0, 140, 255) if nd.open else (0, 0, 0), -1)
         cv2.putText(C, f"{gid[0]}.{gid[1]}", (c[0] + 8, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
-    bp = sm.base() if sm.base is not None else None
-    if bp is not None:
-        cv2.drawMarker(C, tuple(int(v) * S for v in to_px(bp, sm.origin, sm.res)), (255, 0, 255), cv2.MARKER_STAR, 22, 3)
+    if g.base is not None and g.root is not None:       # la racine : le point de base, relié au centre de sa région
+        bq = tuple(int(v) * S for v in to_px(g.base, sm.origin, sm.res))
+        cv2.line(C, bq, tuple(int(v) * S for v in to_px(g.nodes[g.root].center, sm.origin, sm.res)), (0, 0, 255), 3)
+        cv2.circle(C, bq, 11, (0, 0, 255), -1)
     A = cv2.resize(A, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
     B = cv2.resize(B, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
-    for im, txt in ((A, "reference (vraie carte)"), (B, "drone 0 : mes regions"), (C, "fusion + graphe (etoile : base, rouge : sa region)")):
+    for im, txt in ((A, "reference (vraie carte)"), (B, "drone 0 : mes regions"), (C, "fusion + graphe (rouge : base -> sa region)")):
         cv2.putText(im, txt, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
     cv2.imwrite(path, np.hstack([A, B, C]))

@@ -23,7 +23,8 @@ de l'espace libre coupé), mais leurs identifiants étaient locaux à chaque dro
 
   Graphe. Nœuds = régions fusionnées ; arêtes = passages (les miens et ceux que les voisines publiées décrivent) ;
   un passage = une arête (une pièce à deux entrées donne deux arêtes) ;
-  poids = distance à vol d'oiseau centre -> passage -> centre. Depuis la base : plus court chemin (Dijkstra), nombre de passages
+  poids = distance à vol d'oiseau centre -> passage -> centre. Depuis le point de base (entre centre de secours et zone de retour ; la racine est sa région, la distance part du
+  point lui-même) : plus court chemin (Dijkstra), nombre de passages
   traversés (largeur), chemin. Pas un arbre : une pièce à plusieurs entrées a plusieurs arêtes (`cycles`)."""
 from __future__ import annotations
 
@@ -72,8 +73,9 @@ class REdge:
 class RegionGraph:
     """Graphe non orienté des régions fusionnées ; root = région de la base."""
 
-    def __init__(self, nodes: Dict[Key, RNode], edges: List[REdge], root: Optional[Key]):
+    def __init__(self, nodes: Dict[Key, RNode], edges: List[REdge], root: Optional[Key], base=None):
         self.nodes, self.edges, self.root = nodes, edges, root
+        self.base = None if base is None else np.asarray(base, float)[:2]      # point de départ (secours / zone de retour)
         self.adj: Dict[Key, List[Tuple[Key, float]]] = {g: [] for g in nodes}
         for e in edges:
             self.adj[e.a].append((e.b, e.w))
@@ -82,12 +84,13 @@ class RegionGraph:
         self.hops: Dict[Key, int] = {}
         self.parent: Dict[Key, Optional[Key]] = {}
         if root is not None and root in nodes:
-            self._from_root(root)
+            d0 = 0.0 if self.base is None else float(np.hypot(*(self.base - nodes[root].center)))
+            self._from_root(root, d0)         # la distance part du POINT de base, pas du centre de sa région
         comps = self._components()
         self.cycles = len(edges) - len(nodes) + comps
 
-    def _from_root(self, root: Key) -> None:
-        dist, par, pq = {root: 0.0}, {root: None}, [(0.0, root)]
+    def _from_root(self, root: Key, d0: float = 0.0) -> None:
+        dist, par, pq = {root: d0}, {root: None}, [(d0, root)]
         while pq:
             d, g = heapq.heappop(pq)
             if d > dist.get(g, math.inf):
@@ -343,7 +346,8 @@ class RegionShare:
             for pid, pos, w in sorted(lst, key=lambda x: (x[0], x[1][0], x[1][1])):
                 d = float(np.hypot(*(nodes[a].center - pos)) + np.hypot(*(nodes[b].center - pos)))
                 out.append(REdge(a, b, d, int(pid), pos, w))
-        return RegionGraph(nodes, out, self._root(nodes))
+        base = self.base() if self.base is not None else None
+        return RegionGraph(nodes, out, self._root(nodes), base)
 
     def _root(self, nodes) -> Optional[Key]:
         """Région de la base : celle qui la contient dans mes régions, sinon la plus proche (< 200 px)."""
