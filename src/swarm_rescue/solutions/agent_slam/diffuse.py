@@ -50,7 +50,7 @@ LOBE_MAX = 120.0         # px : lobe d'une entrée connue sans cellule vécue de
 NOCOM_SAFE_ERODE = 3     # cases : COV_BODY rétrécie -> centre d'un drone passé AVEC la radio (hors cellules sans radio)
 GATE_HALF = 110.0        # px : demi-ligne d'une entrée, arrêtée au premier mur
 GATE_GROUP = 60.0        # px : points d'entrée / sortie plus proches (même sens) = la même ouverture
-GATE_THR = 24.0          # px : seuil absolu : la ligne passe à moins de ça de chaque point de son ouverture
+GATE_THR = 12.0          # px : seuil absolu : la ligne passe à moins de ça de chaque point de son ouverture
 GATE_SHIFT = 6.0         # px : pas du décalage latéral essayé (-seuil .. +seuil) pour trouver le mur le plus proche
 SEED_MARGIN = 6.0        # px : un départ de diffusion est à au moins ça du bon côté d'une ligne d'entrée voisine
 GATE_PERP = 0.5          # poids de l'écart à la perpendiculaire (sens de marche) : score = longueur x (1 + poids x |cos|)
