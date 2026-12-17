@@ -31,7 +31,7 @@ from .handling import BUSY, Hand
 from .missions import IDLE, RETURN
 from .motion import BODY
 from .net import Beacon, Net
-from .routes import ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, route_points
+from .routes import CLEAR_W, ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, blocking, route_points, spot_lattice, yield_plan
 from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
@@ -51,8 +51,14 @@ PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zon
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
 PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
 PARK_NEAR = 40.0        # px : approche finale directe de la place (sans route)
-PARK_SHIFT = 150.0      # px : un garé déplacé (laisser passer un porteur) va tout droit, doucement, jusqu'à cette distance
-SHIFT_V = 2.0           # px/pas au plus pour ce déplacement (le contact coûte 1 pv, quelle que soit la vitesse)
+YIELD_EVERY = 4         # pas entre deux examens de l'écart devant un porteur (routes.yield_plan)
+YIELD_V = 2.5           # px/pas au plus pour s'écarter / revenir (le contact coûte 1 pv, quelle que soit la vitesse)
+YIELD_HOLD = 10         # pas sans gêne avant de revenir à ma place (une annonce manquée ne fait pas d'aller-retour)
+YIELD_NEAR = 200.0      # px du centre des places : au-delà, pas d'écart (base seulement)
+YIELD_KEEP = 50.0       # px : écarté, je reste dehors tant qu'une route passe à moins de CLEAR_W + ça de ma place
+                        #      (un drone décalé d'une place pour faire de la place à un gênant)
+YIELD_RESCUE = 80.0     # px : pas de point d'écart si près du centre de secours (place des porteurs)
+PARK_TOLD_TTL = 30      # pas : place annoncée par un drone écarté (les autres comptent sa place, pas sa position)
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
 PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
@@ -108,10 +114,15 @@ class Body:
         self._park_stuck = False                                      # plus d'avance près des places : repli
         self._park_t = -10 ** 9                                       # pas du dernier go_home
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
-        self.routes = DeliveryRoutes()                                # routes de porteurs entendues, couloir appris (routes.py)
+        self.routes = DeliveryRoutes()                                # routes de porteurs entendues (routes.py)
         self._route_pub = -10 ** 9                                    # pas de ma dernière annonce de route (porteur)
         self._route_on = False                                        # j'ai une route annoncée en cours
-        self._shift = False                                           # garé, déplacé pour laisser passer : va doucement
+        self._yield = None                                            # point d'écart (laisser passer un porteur)
+        self._yield_home = None                                       # où revenir après l'écart (ma place, ou là où j'étais)
+        self._yield_ok_t = -10 ** 9                                   # dernier pas où l'écart était encore nécessaire
+        self._yield_pub = -10 ** 9                                    # pas de ma dernière annonce « ma place » (écarté)
+        self._park_told: dict = {}                                    # drone écarté -> (pas, sa place dans mon repère)
+        self._yield_back = None                                       # écart fini : point où je reviens (tout droit)
 
     @property
     def goal(self):
@@ -224,12 +235,21 @@ class Body:
             net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
         net.subscribe(("opening",), self._heard_opening, priority=2)
         net.subscribe(("route",), self._heard_route, priority=2)
+        net.subscribe(("park",), self._heard_park, priority=2)
         net.default_handler = self.on_item
 
     def _heard_opening(self, it) -> None:
         """Ouverture vue par un autre : les blocs sémantiques touchés seront redécrits (ordre (open_t, ...))."""
         x, y, _ = it.data
         self.sem.note_opening(int(it.t), self.slam.to_mine(it.origin, (x, y)))
+
+    def _heard_park(self, it) -> None:
+        """Drone écarté pour un porteur : sa place (il y revient). None : revenu."""
+        if it.data is None:
+            self._park_told.pop(it.origin, None)
+            return
+        p = self.slam.to_mine(it.origin, it.data)
+        self._park_told[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))))
 
     def _return_box(self):
         """Boîte (min, max) des places de départ = la zone de retour (routes.py) ; None tant qu'on n'en connaît pas."""
@@ -245,11 +265,11 @@ class Body:
             return
         _, pts = it.data
         mine = [tuple(float(v) for v in self.slam.to_mine(it.origin, p)) for p in pts]
-        self.routes.hear(it.origin, int(it.t), mine, self._return_box())
+        self.routes.hear(it.origin, int(it.t), mine)
 
     def _announce_route(self, t, pos) -> None:
         """Porteur : début de ma route, tous les ROUTE_EVERY pas (routes.py). Quand je ne porte plus : une annonce vide.
-        Elle ne sert, chez les autres, qu'aux garés de la zone de retour (go_home)."""
+        Elle ne sert, chez les autres, qu'aux drones arrêtés à la base (_yield_check)."""
         if self._carrying:
             if t - self._route_pub < ROUTE_EVERY:
                 return
@@ -260,7 +280,6 @@ class Body:
             if len(pts) < 2:
                 return
             self._route_pub, self._route_on = t, True
-            self.routes.learn(pts, self._return_box())
             self.net.publish("etat", ("route",), (t, tuple(pts)), t=t, ttl=ROUTE_TTL)
         elif self._route_on:
             self._route_on = False
@@ -367,7 +386,8 @@ class Body:
                 return self._hand_step(f, pos)
             self._leave_nocom(f, pos)
         if self.kind != RETURN:
-            self.parked = self._park_stuck = self._shift = False
+            self.parked = self._park_stuck = False
+        self._yield_check(f, pos)
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
@@ -556,9 +576,10 @@ class Body:
         off = self._spot_nudge.get(k)
         return np.asarray(s, float) if off is None else np.asarray(s, float) + off
 
-    def _home_group(self, t_now: int, pos, home_c) -> dict:
+    def _home_group(self, t_now: int, pos, home_c, told: bool = True) -> dict:
         """Drones en train de rentrer / garés près de la zone de retour (radio world.drones + balises zones.neigh).
-        Même vue chez tous les drones à portée radio : permet une affectation 1-à-1 sans doublon ni croisement."""
+        Même vue chez tous les drones à portée radio : permet une affectation 1-à-1 sans doublon ni croisement.
+        told : un drone écarté pour un porteur compte à sa place (annoncée, `_heard_park`), pas là où il attend."""
         group = {self.me: np.asarray(pos, float)}
         for o, dr in self.world.drones.items():
             if o == self.me or t_now - dr[0] > 60:
@@ -569,7 +590,8 @@ class Body:
                 p = np.asarray(nb[1], float)
             d_home = math.hypot(p[0] - home_c[0], p[1] - home_c[1])
             if dr[3] == RETURN or (dr[3] == IDLE and d_home < 180.0):
-                group[o] = p
+                pt = self._park_told.get(o)
+                group[o] = pt[1] if told and pt is not None and t_now - pt[0] <= PARK_TOLD_TTL else p
         return group
 
     def go_home(self) -> bool:
@@ -596,6 +618,10 @@ class Body:
         if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
             self._park_prog, self._park_stuck = None, False
         self._park_t = t_now
+        if self._yield is not None or self._yield_back is not None:   # écarté pour un porteur : ma place ne change
+            self.kind = RETURN                                       # pas, j'y reviens ensuite (_yield_check)
+            self.nav.clear_goal()
+            return True
         base = self._home_spots()
         spots = [self._nudged(b) for b in base]
         S = np.asarray(spots, float)
@@ -608,24 +634,20 @@ class Body:
         if self.rescue is not None:
             back = np.minimum(np.linalg.norm(S - self.rescue, axis=1), 240.0)
             C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
-        C = C + self.routes.penalty(S, t_now, positions=P, rescue=self.rescue, box=self._return_box(),
-                                    exclude=self.me)       # places sur la route d'un porteur / son couloir (routes.py)
         C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
         ri, ci = linear_sum_assignment(C)
         hit = np.flatnonzero(ri == ids.index(self.me))
         sj = int(ci[hit[0]]) if len(hit) else None
         spot = spots[sj] if sj is not None else np.asarray(self.home, float)
         old = self._park_spot
-        if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck) \
+        if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck
+                                                or self.routes.active(t_now, self.me)) \
                 and float(np.linalg.norm(pos - old)) < PARK_KEEP and inside is not False:
             self.kind = RETURN                             # garé, même place : je n'y touche plus (hystérésis)
             self.nav.clear_goal()
             return True
-        if self.parked and old is not None and not self._park_stuck:     # garé, et ma place change : un seul déplacement,
-            self._shift = True                                           # lent, puis je reste à la nouvelle place
-            on_route = any(float(np.min(np.linalg.norm(R - old, axis=1))) < 60.0
-                           for R in self.routes.active(t_now, self.me))
-            self.events.append((t_now, "écart porteur" if on_route else "garé déplacé", np.round(spot).astype(int).tolist()))
+        if self.parked and old is not None and not self._park_stuck:
+            self.events.append((t_now, "garé déplacé", np.round(spot).astype(int).tolist()))
         self.parked = False
         if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
             spot = pos.copy()
@@ -660,8 +682,7 @@ class Body:
                 if not self.parked:
                     self.events.append((t_now, "garé", np.round(pos).astype(int).tolist()))
                 self.parked = True
-                self._shift = False
-        if d < (PARK_SHIFT if self._shift else PARK_NEAR):  # approche finale directe (_park_drive), pas de route
+        if d < PARK_NEAR:                                  # approche finale directe (_park_drive), pas de route
             self.kind = RETURN
             self.nav.clear_goal()
             return True
@@ -677,21 +698,115 @@ class Body:
     def _park_drive(self, f, pos):
         """Garé ou en approche finale de sa place : (avant, latéral) vers la place, doucement ; None : rien à faire
         (garé sur place : le repos de la conduite laisse passer les autres). Plus de place : None."""
+        tgt = self._yield if self._yield is not None else self._yield_back
+        if tgt is not None and not f.carrying and self.goal is None and self.kind in (RETURN, IDLE):
+            e = tgt - pos                                  # écart pour un porteur, ou retour : tout droit, doucement
+            n = float(np.linalg.norm(e))
+            if self._yield is None and n < PARK_R - 3.0:
+                self._yield_back = None
+            elif n > 2.0:
+                return self.nav.command(f, want=e / n * min(YIELD_V, 0.12 * n + 0.3))
+            else:
+                return None
         spot = self._park_spot
         if self.kind != RETURN or self.goal is not None or spot is None or f.carrying:
             return None
         e = spot - pos
         n = float(np.linalg.norm(e))
-        near = PARK_SHIFT if self._shift else PARK_NEAR
-        if n < PARK_HOLD and (self.parked or n < 3.0) or n > near + 10.0:   # loin : la route (go_home)
+        if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
             return None
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
                 q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
                 and float(np.linalg.norm(q.vel)) > 0.5
                 and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
             return None
-        want = e / max(n, 1e-6) * min(SHIFT_V if self._shift else 2.0, 0.12 * n + 0.3)
+        want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
         return self.nav.command(f, want=want)
+
+    # ------------------------------------------------------------------ laisser passer un porteur (base)
+    def _free_pt(self, q) -> bool:
+        """Point sans mur pour mon corps (carte des murs fixes de la route), et pas devant le centre de secours (là où
+        les porteurs déposent)."""
+        if self.rescue is not None and math.hypot(q[0] - self.rescue[0], q[1] - self.rescue[1]) < YIELD_RESCUE:
+            return False
+        pl = self.nav.planner
+        ix, iy = pl.cell((float(q[0]), float(q[1])))
+        W, H = pl._mocc.shape
+        return 0 <= ix < W and 0 <= iy < H and not pl._mocc[ix, iy] and pl.clear[ix, iy] >= BODY + 3.0
+
+    def _end_yield(self, t, why: str) -> None:
+        if self._yield is None:
+            return
+        self._yield = None
+        self.events.append((t, why, None if self._yield_home is None else np.round(self._yield_home).astype(int).tolist()))
+        self._yield_back, self._yield_home = self._yield_home, None
+        self.net.publish("etat", ("park",), None, t=t, ttl=PARK_TOLD_TTL)
+
+    def _yield_check(self, f, pos) -> None:
+        """Arrêté à la base (garé, ou idle) et un porteur approche avec ma place dans son couloir : je m'écarte au
+        point que me donne le plan commun (routes.yield_plan : même calcul chez tous, chacun bouge le moins possible,
+        pas de croisement, pas de mur), puis je reviens à ma place quand il est passé. Ma place est annoncée pendant
+        l'écart (clé « park ») : les autres ne la prennent pas."""
+        t = f.t
+        stopped = (self.kind in (RETURN, IDLE) and not f.carrying and self.hand.state not in BUSY
+                   and (self.goal is None or self._yield is not None))
+        if not stopped:
+            if self._yield is not None:
+                self._end_yield(t, "écart abandonné")
+            self._yield_back = None if self.goal is not None or f.carrying else self._yield_back
+            return
+        if self._yield is not None and t - self._yield_pub >= ROUTE_EVERY and self._yield_home is not None:
+            self._yield_pub = t
+            h = self._yield_home
+            self.net.publish("etat", ("park",), (float(h[0]), float(h[1])), t=t, ttl=PARK_TOLD_TTL)
+        if t % YIELD_EVERY or not self._home_starts:
+            return
+        routes = self.routes.active(t, self.me)
+        y = self._yield
+        if not routes:
+            if y is not None and t - self._yield_ok_t > YIELD_HOLD:
+                self._end_yield(t, "retour place")
+            return
+        S = np.asarray([self._nudged(b) for b in self._home_spots()], float)
+        home_c = S.mean(axis=0)
+        if y is None and float(np.linalg.norm(pos - home_c)) > YIELD_NEAR:
+            return
+        if y is not None:                                  # écarté : j'y reste tant qu'une route passe près de ma place
+            if blocking([self._yield_home], routes, clear=CLEAR_W + YIELD_KEEP)[0]:
+                self._yield_ok_t = t
+                if not blocking([y], routes, ahead=1e9)[0]:
+                    return                                 # mon point d'écart reste hors de toute route : j'y reste
+            else:
+                if t - self._yield_ok_t > YIELD_HOLD:
+                    self._end_yield(t, "retour place")
+                return
+        group = self._home_group(t, pos, home_c, told=False)      # positions vraies : un écarté est là où il attend
+        ids = sorted(group)
+        P = np.asarray([group[o] for o in ids], float)
+        if not blocking(P, routes).any():
+            return
+        plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(S), free=self._free_pt,
+                          box=self._return_box())
+        q = plan.get(ids.index(self.me))
+        if q is None:
+            if y is None and blocking([pos], routes)[0] and not any(e[1] == "écart impossible" and t - e[0] < 100
+                                                                   for e in self.events[-5:]):
+                self.events.append((t, "écart impossible", np.round(pos).astype(int).tolist()))
+            return
+        if y is None:
+            if self._yield_back is not None:
+                home = self._yield_back
+            elif self.kind == RETURN and self._park_spot is not None \
+                    and float(np.linalg.norm(pos - self._park_spot)) < PARK_KEEP:
+                home = self._park_spot
+            else:
+                home = pos
+            self._yield_home = np.asarray(home, float).copy()
+            self._yield_back = None
+            self.events.append((t, "écart porteur", np.round(q).astype(int).tolist()))
+            self._yield_pub = -10 ** 9
+        self._yield = np.asarray(q, float)
+        self._yield_ok_t = t
 
     def set_mission(self, kind, target, radius=60.0, sight: bool = False) -> bool:
         if not self.nav.set_goal(target, radius, sight=sight):

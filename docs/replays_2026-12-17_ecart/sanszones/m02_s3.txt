@@ -1,0 +1,33 @@
+ALSA lib confmisc.c:855:(parse_card) cannot find card '0'
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) error evaluating strings
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) error evaluating name
+ALSA lib conf.c:5208:(_snd_config_evaluate) function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5731:(snd_config_expand) Evaluate error: No such file or directory
+ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM default
+Skipping antialiasing due missing hardware/driver support
+count_reachable v3 = 608340
+pas   200 | explo  77.6 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  2.2 % pire  2.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   8.2 données max 159 | reçus 18306 |   7.9 ms/pas/drone (radio 0.47) | explore 3 idle 5 wounded 2
+count_reachable v3 = 608340
+pas   400 | explo  98.4 % | carte connue / essaim : moy  94 % pire  83 % | murs faux méd  2.5 % pire  4.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.5 données max 177 | reçus 28060 |   7.0 ms/pas/drone (radio 0.37) | explore 5 idle 2 wounded 3
+count_reachable v3 = 608340
+pas   600 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  2.4 % pire  3.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.9 données max 341 | reçus 37968 |   7.0 ms/pas/drone (radio 0.39) | explore 1 home 4 idle 1 wounded 4
+count_reachable v3 = 608340
+pas   800 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  2.0 % pire  3.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.4 données max 341 | reçus 48965 |   8.2 ms/pas/drone (radio 0.43) | home 7 wounded 3
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 341 | reçus 63309 |   8.9 ms/pas/drone (radio 0.50) | explore 1 home 7 idle 2
+count_reachable v3 = 608340
+pas  1200 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.1 données max 341 | reçus 72660 |   7.6 ms/pas/drone (radio 0.43) | home 10
+count_reachable v3 = 608340
+pas  1400 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.6 données max 341 | reçus 81786 |   7.9 ms/pas/drone (radio 0.42) | home 10
+count_reachable v3 = 608340
+pas  1600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.2 données max 341 | reçus 90147 |   7.6 ms/pas/drone (radio 0.41) | home 10
+ARRET ANTICIPE pas 1733 : tous rentrés/sans mission
+count_reachable v3 = 608340
+pas  1733 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.0 données max 341 | reçus 95538 |   7.7 ms/pas/drone (radio 0.41) | home 10
+count_reachable v3 = 608340
+bouchons : E (face à face, l'un recule) 7, F (tas, recul par l'arrière) 8, S (couloir à un drone, l'un ressort) 1
+SCORE OFFICIEL : 98.01 (sauvés 100.0%, explo 100.0%, santé rendue 100.0%, vitesse 80.1%, dernier sauvetage pas 992)
+RESULTAT MapMedium02 sans zones, 10 drones, cerveau enchere : 1733 pas en 198 s, sauvés 6/6, vie perdue 0, morts 0
+boîte noire : /home/user/swarm-rescue/docs/replays_2026-12-17_ecart/m02_s3.bb.jsonl.bb.jsonl

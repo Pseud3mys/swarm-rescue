@@ -1,46 +1,49 @@
-# Laisser passer les porteurs à la base (routes annoncées, couloir de livraison)
+# Laisser passer les porteurs à la base (routes annoncées, écart dynamique des garés)
 
 Code : `src/swarm_rescue/solutions/agent_slam/routes.py`, branché dans `body.py` (`_announce_route`, `_heard_route`,
-`go_home`, `_park_drive`). Tests : `tests/agent_slam/test_routes.py`. Audit d'origine :
-`audits/audit_bouchons_etats_gris_2026-12-17.md`, § 3 (dans les fichiers du projet).
+`_heard_park`, `_yield_check`, `_park_drive`, `go_home`). Tests : `tests/agent_slam/test_routes.py`.
 
-**Portée volontairement limitée à la base.** La radio de route ne sert qu'aux garés de la zone de retour. Les
-bouchons ailleurs (couloirs, face à face) restent gérés sans radio par `avoid.py`.
+**Portée volontairement limitée à la base.** La radio de route ne sert qu'aux drones arrêtés près de la zone de retour
+(garés, ou idle). Les bouchons ailleurs (couloirs, face à face) restent gérés sans radio par `avoid.py`.
+
+## Historique
+
+La première version (branche l7qhz3, fusionnée sur main en `f4ae4f2`) mettait un surcoût sur les places de parking :
+places sur une route annoncée, couloir de livraison appris, et une bande a priori du centre de secours au milieu de la
+zone. Sur M02 cette bande couvrait 10 places sur 12, et le surcoût dépendait de l'état de chaque drone : les affectations
+divergeaient d'un drone à l'autre, un arrivant tardif était envoyé au fond et restait bloqué dehors (~2 points par partie).
+Audit : `audits/audit_4_branches_2026-12-17.md` (fichiers du projet). **Tout ça est retiré** : pas de couloir réservé,
+pas de surcoût sur les places.
 
 ## Ce qui est fait
 
-1. **Annonce.** Un porteur publie, tous les 8 pas, le début de sa route (520 px au plus, un point tous les 40 px) :
+1. **Places de parking d'origine.** `Body.go_home` est revenu à l'affectation d'avant l7qhz3 (globale 1-à-1, coût
+   `d**1.15`, léger biais vers le fond, la même chez tous). Les routes n'y entrent pas. Deux ajouts seulement :
+   - un garé garde sa place tant qu'une route est annoncée (pas de réaffectation pendant un passage) ;
+   - un drone écarté compte, chez les autres, à sa place (annoncée, clé `("park",)`), pas là où il attend : personne ne
+     la prend pendant qu'il est dehors.
+2. **Annonce.** Un porteur publie, tous les 8 pas, le début de sa route (520 px au plus, un point tous les 40 px) :
    flux `etat`, clé `("route",)`, durée de vie 40 pas. Une annonce vide (`None`) l'efface quand il ne porte plus.
-   Coût radio : une quinzaine de points par porteur, tous les 8 pas.
-2. **Écart unique.** Les places de parking restent l'affectation globale 1-à-1 de `Body.go_home` (même calcul chez tous).
-   On lui ajoute seulement un **surcoût par place** (`DeliveryRoutes.penalty`) : 1500 pour une place à moins de 52 px d'une
-   route annoncée. L'affectation minimise le déplacement total : seuls les garés dont la place est sur la route bougent,
-   chacun vers la place libre la plus proche, **et restent là** ensuite (sa place n'est plus sur aucune route, plus rien ne
-   le ramène : contrairement à `swarm/`, pas de retour, donc un seul déplacement). Déplacement tout droit, à 2 px/pas
-   au plus (`SHIFT_V`), jamais vers une place occupée (l'affectation est 1-à-1 et les places sont à 45 px).
-   Journal : événement `écart porteur` (place sur la route) ou `garé déplacé` (autre raison).
-3. **Couloir de livraison, sans radio.** Les routes entendues, aux abords de la zone de retour (boîte des places de départ
-   + 60 px), sont gardées en cases de 20 px : c'est le couloir où les porteurs passent vraiment. Il coûte 140 aux places
-   **neuves** (un drone déjà posé à moins de 20 px de sa place n'est pas déplacé pour ça : un déplacement pour rien).
-   Tant qu'aucune route n'a été entendue : bande a priori du centre de secours au milieu de la zone.
-
-Les places restent toutes dans la liste, identique chez tous : seul le coût diffère, une divergence entre deux drones ne
-produit donc jamais deux affectations incompatibles dues à des listes décalées.
-
-## Mesure (F02, graine 7, cerveau `enchere`, sans zones)
-
-| | pas « porteur ralenti, autre drone à moins de 70 px » aux abords de la zone | dernier sauvetage | pv perdus |
-|---|---:|---:|---:|
-| avant (`main` 28d8553) | 754 sur 3 310 pas porteur | 4981 | 0 |
-| après | 167 sur 2 373 pas porteur | 4455 | 0 |
-
-Les parties divergent vite (chaotique) : une seule graine, tendance seulement. M02 graines 7 et 11 : aucune perte de pv
-liée au parking (les 1-2 pv perdus le sont avant le pas 320, en exploration).
+3. **Écart dynamique, plan commun** (`routes.yield_plan`, appelé tous les 4 pas par `Body._yield_check`). Quand un
+   drone arrêté à la base est dans le couloir d'un porteur (à moins de 44 px de sa route, à moins de 260 px devant lui
+   le long de la route), tous les drones arrêtés près de la base calculent le même plan :
+   - affectation 1-à-1 de chaque drone arrêté à un point de la grille des places prolongée de 140 px
+     (`spot_lattice`) : deux drones ne visent jamais le même point ;
+   - rester ne coûte rien, bouger coûte 30 + la distance : peu de drones bougent, chacun peu. Si la place d'à côté
+     est prise, son occupant se décale d'une place (déplacements parallèles) au lieu d'être traversé ;
+   - interdit : rester dans un couloir, traverser une route (on reste de son côté), un point ou un trajet tout droit
+     qui touche un mur ou un drone qui reste, un point à moins de 80 px du centre de secours. Sortir de la boîte des
+     places de départ coûte 40 de plus ;
+   - le drone va à son point tout droit à 2,5 px/pas au plus, et y reste tant qu'une route passe à moins de 94 px
+     de sa place. 10 pas après, il revient à sa place, tout droit, par le même chemin.
+   Journal : `écart porteur`, `retour place`, `écart impossible` (gênant sans point possible : il reste),
+   `écart abandonné` (le cerveau lui a donné une tâche pendant l'écart).
+4. **Banc.** L'arrêt anticipé de `swarm_bench.py` ne compte plus comme garé un drone en écart ou en retour d'écart.
 
 ## Limites connues
 
-- Un même garé peut être déplacé plusieurs fois s'il y a plusieurs porteurs par des routes différentes (F02 : 3 fois pour
-  les plus touchés, 15 écarts pour 19 dépôts).
-- Le couloir appris n'est pas partagé par radio (chacun apprend ce qu'il entend) ; l'a priori est une simple bande.
-- Déplacement tout droit : on compte sur la sécurité lidar (`secure_default`) pour un mur ou un autre drone ; si le
-  garé n'avance plus (`PARK_STALL`), il reste là où il est (règle existante).
+- Le plan dépend des positions vues par chacun (radio jusqu'à 60 pas, balises 15) : deux vues un peu différentes donnent
+  en général le même plan (grille fixe, test `test_yield_plan_is_the_same_for_slightly_different_views`), mais pas
+  toujours. Chacun n'exécute que sa ligne ; la sécurité lidar reste là.
+- Plusieurs porteurs qui se suivent gardent les garés dehors tout le temps du passage (une route encore annoncée).
+- Seuls les porteurs sont annoncés : un drone qui repart de la base à vide passe par l'évitement ordinaire.

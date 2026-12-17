@@ -29,44 +29,96 @@ def test_dist_to_polyline():
     assert np.allclose(d, [10.0, 30.0, 10.0])
 
 
-def test_penalty_route_hits_only_spots_on_it_and_expires():
+def test_routes_expire_and_are_erased():
     dr = R.DeliveryRoutes()
-    S = np.array([(0.0, 0.0), (0.0, 90.0), (0.0, 180.0)])
-    dr.hear(3, 100, [(-100.0, 0.0), (100.0, 0.0)])         # passe sur la place 0
-    pen = dr.penalty(S, 110)
-    assert pen[0, 0] >= R.PEN_ROUTE and pen[0, 1] == 0.0 and pen[0, 2] == 0.0
-    assert dr.penalty(S, 100 + R.ROUTE_TTL + 1).max() == 0.0     # périmée : plus rien
-    assert dr.penalty(S, 110, exclude=3).max() == 0.0            # ma propre route ne me déplace pas
+    dr.hear(3, 100, [(-100.0, 0.0), (100.0, 0.0)])
+    assert len(dr.active(110)) == 1 and dr.active(110, exclude=3) == []
+    assert dr.active(100 + R.ROUTE_TTL + 1) == []                # périmée
     dr.hear(3, 120, [])                                          # livré : effacée
-    assert dr.penalty(S, 121).max() == 0.0
+    assert dr.active(121) == []
 
 
-def test_learned_corridor_spares_the_drone_already_on_it():
-    dr = R.DeliveryRoutes()
-    box = (np.array((0.0, 0.0)), np.array((200.0, 200.0)))
-    dr.hear(1, 0, [(300.0, 100.0), (100.0, 100.0)], box)         # couloir appris : y = 100
-    S = np.array(((100.0, 100.0), (100.0, 190.0)))
-    pen = dr.penalty(S, 500, positions=np.array(((100.0, 100.0), (150.0, 150.0))), box=box)
-    assert pen[0, 0] == 0.0                # déjà posé dessus : pas déplacé pour ça
-    assert pen[1, 0] == R.PEN_CORRIDOR     # un autre arrivant : évite
-    assert pen[:, 1].max() == 0.0
+def test_blocking_only_in_the_corridor_ahead_of_the_carrier():
+    route = [(0.0, 0.0), (400.0, 0.0)]                           # le porteur est en (0, 0) et va vers +x
+    P = [(100.0, 10.0), (100.0, 80.0), (350.0, 0.0), (-60.0, 0.0)]
+    assert R.blocking(P, [route]).tolist() == [True, False, False, False]   # loin devant (350) : pas encore
 
 
-def test_prior_band_when_nothing_heard():
-    dr = R.DeliveryRoutes()
-    box = (np.array((-600.0, 300.0)), np.array((-500.0, 500.0)))
-    S = np.array(((-600.0, 400.0), (-600.0, 300.0)))
-    pen = dr.penalty(S, 0, rescue=(-770.0, 400.0), box=box)
-    assert pen[0, 0] == R.PEN_CORRIDOR and pen[0, 1] == 0.0
+# ---------------------------------------------------------------------------------------------- plan d'écart
+def _grid(xs, ys):
+    return np.array([(x, y) for x in xs for y in ys], float)
 
 
-# ---------------------------------------------------------------------------------------------- go_home : un seul écart
+def _check_layout(P, plan, routes, movable=None):
+    final = np.array([plan.get(i, P[i]) for i in range(len(P))])
+    blk = R.blocking(P, routes)
+    if movable is not None:
+        blk &= np.asarray(movable, bool)
+    for i in np.flatnonzero(blk):                                # chaque gênant est sorti du couloir
+        assert i in plan and min(R.dist_to_polyline([plan[i]], r)[0] for r in routes) >= R.CLEAR_W
+    for i, q in plan.items():                                    # personne ne traverse une route
+        for r in routes:
+            _, _, s0 = R._project([P[i]], r)
+            _, _, s1 = R._project([q], r)
+            assert s0[0] * s1[0] >= 0
+    d = np.linalg.norm(final[:, None] - final[None], axis=2) + 1e3 * np.eye(len(P))
+    assert d.min() >= R.DRONE_GAP - 1e-6                         # jamais deux au même endroit
+    return final
+
+
+def test_yield_plan_clears_the_corridor_in_a_full_parking():
+    P = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0, 135.0))      # 12 garés, places pleines
+    route = [(-200.0, 60.0), (300.0, 60.0)]                      # passe entre y = 45 et y = 90
+    plan = R.yield_plan(P, np.ones(len(P), bool), [route], R.spot_lattice(P))
+    _check_layout(P, plan, [route])
+    assert all(np.linalg.norm(plan[i] - P[i]) <= 95.0 for i in plan)          # au plus deux places
+
+
+def test_yield_plan_moves_nobody_when_nobody_blocks_and_few_otherwise():
+    P = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0))
+    assert R.yield_plan(P, np.ones(len(P), bool), [[(-200.0, 300.0), (300.0, 300.0)]], R.spot_lattice(P)) == {}
+    P = np.array(((0.0, 0.0), (0.0, 90.0), (90.0, 0.0)))        # places libres autour : seul le gênant bouge
+    S = _grid((0.0, 45.0, 90.0), (0.0, 45.0, 90.0))
+    route = [(-200.0, 95.0), (300.0, 95.0)]
+    plan = R.yield_plan(P, np.ones(3, bool), [route], R.spot_lattice(S))
+    assert set(plan) == {1}
+    _check_layout(P, plan, [route])
+
+
+def test_yield_plan_respects_walls():
+    P = np.array(((0.0, 0.0),))
+    S = _grid((0.0, 45.0), (0.0, 45.0))
+    route = [(-200.0, 0.0), (200.0, 0.0)]
+    plan = R.yield_plan(P, [True], [route], R.spot_lattice(S), free=lambda q: q[1] <= 0.0)
+    assert plan and plan[0][1] < 0.0
+    assert R.yield_plan(P, [True], [route], R.spot_lattice(S), free=lambda q: False) == {}   # nulle part : reste
+    assert R.yield_plan(P, [False], [route], R.spot_lattice(S)) == {}                         # pas un garé : rien
+
+
+def test_yield_plan_is_the_same_for_slightly_different_views():
+    S = _grid((0.0, 45.0), (0.0, 45.0, 90.0))
+    route = [(-100.0, 40.0), (200.0, 40.0)]
+    a = R.yield_plan(S, np.ones(len(S), bool), [route], R.spot_lattice(S))
+    b = R.yield_plan(S + 1.5, np.ones(len(S), bool), [route], R.spot_lattice(S))
+    assert a.keys() == b.keys() and all(np.allclose(a[k], b[k]) for k in a)
+
+
+def test_spot_lattice_extends_the_parking_grid():
+    S = _grid((0.0, 45.0, 90.0), (10.0, 55.0))
+    L = R.spot_lattice(S, far=90.0)
+    assert any(np.allclose(q, (-90.0, 10.0)) for q in L) and any(np.allclose(q, (90.0, 145.0)) for q in L)
+    assert all(any(np.allclose(q, s) for q in L) for s in S)
+
+
+# ---------------------------------------------------------------------------------------------- go_home : places
 def _body_at(me, spots, positions, parked_spot_of):
     b = Body.__new__(Body)
     b.me, b.t = me, 1000
     b.home = np.array(positions[me], float)
     b.rescue = np.array((-300.0, 0.0))
-    b.kind, b.parked, b._shift = "home", True, False
+    b.kind, b.parked = "home", True
+    b._yield = b._yield_back = None
+    b._park_told = {}
     b._in_return, b._park_t, b._park_prog, b._park_stuck = True, 995, None, False
     b._park_spot = np.array(parked_spot_of, float)
     b._park_out, b._spot_nudge, b.events = 0, {}, []
@@ -80,27 +132,22 @@ def _body_at(me, spots, positions, parked_spot_of):
     return b
 
 
-def test_go_home_moves_only_the_parked_drone_on_the_carrier_route_and_only_once():
+def test_go_home_places_do_not_depend_on_carrier_routes():
     spots = [(x, y) for x in (0.0, 45.0, 90.0) for y in (0.0, 45.0, 90.0, 135.0, 180.0)]
-    occupied = [(0.0, 0.0), (0.0, 180.0), (90.0, 90.0), (45.0, 180.0)]            # 4 garés, 11 places libres
-    route = [(-200.0, 90.0), (300.0, 90.0)]                                       # un porteur passe en y = 90
-    moved = {}
+    occupied = [(0.0, 0.0), (0.0, 180.0), (90.0, 90.0), (45.0, 180.0)]
+    route = [(-200.0, 90.0), (300.0, 90.0)]
     for me, spot in enumerate(occupied):
         b = _body_at(me, spots, occupied, spot)
         b.routes.hear(9, 990, route)
         b.go_home()
-        moved[me] = float(np.linalg.norm(b._park_spot - np.array(spot)))
-    assert moved[2] > 30.0                                    # (90, 90) est sur la route : il se range
-    assert moved[0] < 10.0 and moved[1] < 10.0 and moved[3] < 10.0     # les autres ne bougent pas
-    # une fois : le porteur passé (annonce périmée), il reste à sa nouvelle place
-    b = _body_at(2, spots, occupied, (90.0, 90.0))
-    b.routes.hear(9, 990, route)
+        assert np.linalg.norm(b._park_spot - np.array(spot)) < 10.0      # garé : il garde sa place
+
+
+def test_go_home_counts_a_yielded_drone_at_its_place():
+    spots = [(0.0, 0.0), (45.0, 0.0)]
+    # le drone 1 s'est écarté vers (0, 30), sa place est (0, 0) ; le drone 0 arrive de (45, 40)
+    b = _body_at(0, spots, [(45.0, 40.0), (0.0, 30.0)], (45.0, 0.0))
+    b.parked, b._park_spot = False, None
+    b._park_told = {1: (995, np.array((0.0, 0.0)))}
     b.go_home()
-    new = b._park_spot.copy()
-    b.nav.pos = new.copy()
-    b._home_starts[2] = new.copy()
-    b.world.drones = {i: (999, *b._home_starts[i], "home", False) for i in (0, 1, 3)}
-    b.parked, b.t = True, 1100
-    b.routes.rx.clear()
-    b.go_home()
-    assert np.linalg.norm(b._park_spot - new) < 10.0
+    assert np.linalg.norm(b._park_spot - np.array((45.0, 0.0))) < 1.0
