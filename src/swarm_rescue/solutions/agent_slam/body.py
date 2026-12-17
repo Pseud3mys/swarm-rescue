@@ -37,7 +37,8 @@ from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
 from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
-from .zones import KILL_R, Zones
+from . import diffuse
+from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
@@ -72,6 +73,7 @@ class Body:
         self.p, self.slam = self.nav.p, self.nav.slam
         self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
         self.t = 0                        # pas courant (posé en tête de sense)
+        self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
@@ -427,8 +429,19 @@ class Body:
             G = self.slam.render_map()
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
-        self.nav.planner.set_zones([(x, y, r) for x, y, r, _ in z.discs]         # confirmées, prudence et soupçons
-                                   + [(x, y, KILL_R) for x, y in self.world.wrecks()])
+        discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
+                 + [(x, y, KILL_R) for x, y in self.world.wrecks()])
+        if diffuse.enabled():                         # zones diffusées (goutte d'eau, murs, passages sûrs) : diffuse.py
+            pl = self.nav.planner
+            if self.zfield is None:
+                self.zfield = diffuse.ZoneField(pl.origin, pl._zone.shape, self.me)
+            if self.zfield.update(f.t, discs, pl._mocc, self.slam.cov_cls, z.nocom.cells,
+                                  z.known("radio"), (NOCOM_DEPTH, NOCOM_LAT, NOCOM_BACK)):
+                pl.set_zone_mask(self.zfield.kill, discs)
+            if diffuse.nocom_enabled():
+                z.field = self.zfield
+        else:
+            self.nav.planner.set_zones(discs)
 
     def _see_rescue(self, f: Frame, pose, pos) -> None:
         if self.rescue is None and self.world.rescue_rx:              # vu par un autre (mémoire partagée)

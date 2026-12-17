@@ -161,6 +161,11 @@ class NoComModel:
     def contains(self, xy, margin: float = 0.0, strict: bool = False) -> bool:
         """Dans la zone connue, à `margin` px près. strict : sans la bande devant les passages (côté radio), pour
         juger une épave : une KillZone peut border la NoComZone."""
+        zf = self.z.field
+        if zf is not None:                             # zone en pixels (diffuse.py) : cellules vécues + lobes, coupée aux
+            if zf.near_nocom(xy, margin):              # murs, aux entrées / sorties connues et aux passages avec radio.
+                return True                            # Mes cellules d'à l'instant (la forme se recalcule par pas) :
+            return self._in_cells(xy, margin)
         return self._in_lobe(xy, margin, 0.0 if strict else NOCOM_BACK) or self._in_cells(xy, margin)
 
     def heading_into(self, xy, u=None, lookahead: float = HEAD_LOOK) -> bool:
@@ -195,6 +200,7 @@ class Zones:
         self._ok = {"radio": None, "gps": None}        # dernière position avec le signal
         self._hist = deque(maxlen=10)
         self.nocom = NoComModel(self)
+        self.field = None                              # diffuse.ZoneField (posé par body) : forme en pixels de la zone sans radio
         self.wrecks: list = []                         # [Wreck] : épaves physiques seulement
         self.suspects: dict = {}                       # origine -> Suspect (les miens)
         self.neigh: dict = {}                          # origine -> (t, pos, vel, distance à moi, carrying, gps_ok)
