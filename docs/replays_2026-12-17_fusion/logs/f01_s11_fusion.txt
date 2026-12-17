@@ -1,0 +1,16 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+vidéo de debug : /home/user/w/repo/debug_export/slam/f01_s11_fusion.mp4 (se remplit pendant la partie, lisible en route)
+pas  1000 | explo  84.6 % | carte connue / essaim : moy  77 % pire  56 % | murs faux méd  2.9 % pire  7.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 691 | reçus 33481 |   8.3 ms/pas/drone (radio 0.34) | explore 8 wounded 2
+pas  2000 | explo  94.5 % | carte connue / essaim : moy  88 % pire  73 % | murs faux méd  2.5 % pire  4.9 % | reliés : aucune paire | paquet   4.5 données max 1668 | reçus 53460 |   9.6 ms/pas/drone (radio 0.24) | explore 7 wounded 3
+pas  3000 | explo 100.0 % | carte connue / essaim : moy  99 % pire  94 % | murs faux méd  3.0 % pire  5.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.1 données max 2241 | reçus 98812 |  15.1 ms/pas/drone (radio 0.48) | explore 1 home 9
+pas  4000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.3 % pire  2.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 2845 | reçus 144088 |  18.0 ms/pas/drone (radio 0.54) | home 10
+ARRET ANTICIPE pas 4002 : tous rentrés/sans mission
+pas  4002 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.3 % pire  2.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 2845 | reçus 144223 |  18.0 ms/pas/drone (radio 0.54) | home 10
+vidéo de debug : 2000 images, 50 ms/pas de dessin
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 86.13 (sauvés 92.9%, explo 100.0%, santé rendue 98.5%, vitesse 0.0%, dernier sauvetage pas 2942)
+RESULTAT MapFinal_2025_26_01 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 4002 pas en 872 s, sauvés 13/14, vie perdue 6, morts 0
+boîte noire : /home/user/w/repo/debug_export/slam/f01_s11_fusion.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 5406 (porteurs 387), hors base 1624 en 7 épisodes (plus long 435 pas), contacts sans pv drone-drone 73 / drone-blessé porté 128

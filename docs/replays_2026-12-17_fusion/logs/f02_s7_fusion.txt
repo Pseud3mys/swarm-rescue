@@ -1,0 +1,17 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+vidéo de debug : /home/user/w/repo/debug_export/slam/f02_s7_fusion.mp4 (se remplit pendant la partie, lisible en route)
+pas  1000 | explo  50.5 % | carte connue / essaim : moy  99 % pire  93 % | murs faux méd  0.0 % pire  0.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.1 données max 440 | reçus 53779 |  11.5 ms/pas/drone (radio 0.78) | explore 4 temoin 1 wounded 4
+pas  2000 | explo  80.8 % | carte connue / essaim : moy  94 % pire  74 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.0 données max 691 | reçus 81376 |  11.1 ms/pas/drone (radio 0.59) | wounded 9
+pas  3000 | explo  97.7 % | carte connue / essaim : moy  90 % pire  86 % | murs faux méd  1.2 % pire  1.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 691 | reçus 110436 |  11.2 ms/pas/drone (radio 0.53) | explore 5 wounded 4
+pas  4000 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.6 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.6 données max 843 | reçus 139322 |  19.5 ms/pas/drone (radio 0.65) | home 7 wounded 2
+pas  5000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.6 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.3 données max 843 | reçus 180475 |  15.3 ms/pas/drone (radio 0.61) | explore 1 home 8
+ARRET ANTICIPE pas 5386 : tous rentrés/sans mission
+pas  5386 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.6 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 843 | reçus 194003 |  17.3 ms/pas/drone (radio 0.61) | home 9
+vidéo de debug : 2692 images, 105 ms/pas de dessin
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 85.45 (sauvés 95.0%, explo 100.0%, santé rendue 89.8%, vitesse 0.0%, dernier sauvetage pas 4908)
+RESULTAT MapFinal_2025_26_02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 5386 pas en 1538 s, sauvés 19/20, vie perdue 1, morts 1
+boîte noire : /home/user/w/repo/debug_export/slam/f02_s7_fusion.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 5408 (porteurs 719), hors base 2506 en 21 épisodes (plus long 334 pas), contacts sans pv drone-drone 48 / drone-blessé porté 272

@@ -1,0 +1,21 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+This plugin does not support propagateSizeHints()
+vidéo de debug : /home/user/w/repo/debug_export/slam/g01_s7_zones_fusion.mp4 (se remplit pendant la partie, lisible en route)
+pas  1000 | explo  48.4 % | carte connue / essaim : moy  56 % pire  46 % | murs faux méd  4.1 % pire  9.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.0 données max 617 | reçus 25359 |   8.2 ms/pas/drone (radio 0.31) | explore 3 wounded 6
+pas  2000 | explo  66.0 % | carte connue / essaim : moy  79 % pire  63 % | murs faux méd  5.8 % pire  7.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.9 données max 1211 | reçus 41271 |  11.6 ms/pas/drone (radio 0.30) | explore 3 wounded 5
+pas  3000 | explo  73.4 % | carte connue / essaim : moy  95 % pire  90 % | murs faux méd  5.4 % pire  6.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.9 données max 2836 | reçus 62586 |  15.0 ms/pas/drone (radio 0.42) | explore 5 wounded 3
+pas  4000 | explo  84.1 % | carte connue / essaim : moy  98 % pire  94 % | murs faux méd  4.4 % pire  4.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 2836 | reçus 91564 |  18.3 ms/pas/drone (radio 0.57) | explore 4 temoin 1 wounded 3
+pas  5000 | explo  88.7 % | carte connue / essaim : moy  96 % pire  94 % | murs faux méd  4.0 % pire  4.1 % | reliés : aucune paire | paquet   2.9 données max 2836 | reçus 92004 |  22.5 ms/pas/drone (radio 0.57) | explore 5 wounded 2
+pas  6000 | explo  95.5 % | carte connue / essaim : moy  97 % pire  93 % | murs faux méd  3.9 % pire  4.3 % | reliés : aucune paire | paquet   2.5 données max 2836 | reçus 67405 |  22.8 ms/pas/drone (radio 0.38) | wounded 5
+pas  7000 | explo  98.6 % | carte connue / essaim : moy  97 % pire  96 % | murs faux méd  4.3 % pire  4.4 % | reliés : aucune paire | paquet   2.4 données max 2836 | reçus 74257 |  24.1 ms/pas/drone (radio 0.45) | explore 2 wounded 3
+pas  8000 | explo 100.0 % | carte connue / essaim : moy  98 % pire  96 % | murs faux méd  4.4 % pire  4.6 % | reliés : aucune paire | paquet   2.3 données max 2836 | reçus 76953 |  25.5 ms/pas/drone (radio 0.45) | explore 2 home 1 wounded 2
+pas  9000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  4.5 % pire  4.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.2 données max 2836 | reçus 81245 |  28.6 ms/pas/drone (radio 0.56) | home 3 idle 1 temoin 1
+ARRET ANTICIPE pas 9729 : tous rentrés/sans mission
+pas  9729 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  4.4 % pire  4.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.1 données max 2836 | reçus 90535 |  36.2 ms/pas/drone (radio 0.67) | home 5
+vidéo de debug : 4864 images, 81 ms/pas de dessin
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 84.06 (sauvés 100.0%, explo 100.0%, santé rendue 49.7%, vitesse 41.2%, dernier sauvetage pas 8824)
+RESULTAT MapGrande01 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 9729 pas en 2579 s, sauvés 31/31, vie perdue 2, morts 5
+boîte noire : /home/user/w/repo/debug_export/slam/g01_s7_zones_fusion.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 376 (porteurs 80), hors base 232 en 6 épisodes (plus long 74 pas), contacts sans pv drone-drone 7 / drone-blessé porté 9
