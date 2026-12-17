@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .tracks import CAT_RANK, FIXED, GATE, KEEP_N, WOUNDED
+from .tracks import CAT_RANK, FIXED, GATE, KEEP_N, MOBILE, V_WOUNDED, WOUNDED
 
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
@@ -57,7 +57,10 @@ STALE = 60              # pas sans nouvelle d'un drone (direct ou relayé) : mue
 CLOSED_Q = 20.0         # px : case d'une frontière fermée ou d'une ouverture (clé de publication)
 OPEN_R = 120.0          # px : une ouverture plus récente rouvre les frontières fermées à moins de ça
 ABS_Q = 20.0            # px : case d'un Absent (clé de publication, index)
-R_TAKE = GATE           # px : rayon d'un Absent « taken » à ma saisie (toute annonce à moins de GATE est lui : fusion)
+R_TAKE = 1.5 * GATE     # px : rayon d'un Absent « taken » à ma saisie : toute annonce à moins de GATE est lui (fusion), plus
+                        # une marge : un blessé tenu par la pince est ~30 px de la piste d'avant (F02 : annonce d'un autre à
+                        # 40,3 px, ratée de 0,3 px, restée en fantôme 900 pas)
+MERGE_MAX = 100.0       # px : écart au plus entre deux annonces d'un même blessé mobile (il a marché V_WOUNDED x ecart de pas)
 R_TAKEN_SEEN = 25.0     # px : rayon d'un Absent « taken » vu (blessé porté par un autre, sur ma piste)
 R_EMPTY_FAR = 30.0      # px : rayon d'un Absent « empty_far » (place vue vide de loin, multi-rayons)
 R_EMPTY_SITE = 50.0     # px : rayon d'un Absent « empty_site » (visite sur place)
@@ -74,6 +77,16 @@ def cancels(t_p, p, cat, a) -> bool:
 def drop_cancelled(tracks, a) -> list:
     """Pistes de blessés (tracks.Track) que l'Absent a annule (même règle que pour les Present reçus)."""
     return [q for q in tracks if q.kind == WOUNDED and cancels(int(q.t), q.pos, q.cat, a)]
+
+
+def _merge_gate(g, t_old, cat) -> float:
+    """Écart au plus entre la position d'un groupe (la plus fraîche) et une annonce plus ancienne pour que ce soit le
+    même blessé : GATE ; deux annonces de blessé mobile (~1 px/pas) : plus large du chemin qu'il a pu faire entre les
+    deux (comme Tracker pour mes pistes perdues). Sans ça l'ancienne annonce d'un mobile qui a marché reste un fantôme
+    tant que personne ne la visite (F02 : 21 visées sur des places d'où le blessé était parti)."""
+    if g.cat != MOBILE or cat != MOBILE:
+        return GATE
+    return min(GATE + V_WOUNDED * max(g.t - t_old, 0), MERGE_MAX)
 
 
 @dataclass
@@ -376,7 +389,7 @@ class World:
         ent.sort(key=lambda e: (-e[1], e[0]))
         groups: list = []
         for src, tp, p, cat, tag, q in ent:
-            g = next((g for g in groups if math.hypot(g.pos[0] - p[0], g.pos[1] - p[1]) < GATE), None)
+            g = next((g for g in groups if math.hypot(g.pos[0] - p[0], g.pos[1] - p[1]) < _merge_gate(g, tp, cat)), None)
             if g is None:
                 groups.append(Wounded(np.array(p, float), tp, cat, [src], q, tag))
                 continue
