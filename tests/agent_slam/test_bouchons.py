@@ -65,3 +65,33 @@ def test_file_queues_behind_a_stopped_drone_that_was_going_my_way():
     assert who is not None and np.linalg.norm(out) < 0.1
     out, who = follow_file(np.zeros(2), want, [((40.0, 0.0), (0.0, 0.0), (1.0, 0.0), 90)], t=1000)   # trop vieux
     assert who is None
+
+
+def test_file_trusts_remembered_heading_when_leader_is_pushed_or_turning(monkeypatch):
+    import swarm_rescue.solutions.agent_slam.avoid as A
+    monkeypatch.setattr(A, "LEAD_V", 0.8)                 # essai SLAM_LEAD_V=0.8
+    """Porteur coincé qui tourne sur place (vitesse vue de travers, < 0,8) : on reste en file derrière lui."""
+    want = np.array((3.0, 0.0))
+    out, who = follow_file(np.zeros(2), want, [((40.0, 0.0), (0.0, 0.6), (1.0, 0.0), 90)], t=100)
+    assert who is not None and np.linalg.norm(out) < 0.5
+
+
+def test_give_way_does_not_overtake_in_a_one_drone_passage(monkeypatch):
+    import swarm_rescue.solutions.agent_slam.avoid as A
+    monkeypatch.setattr(A, "GW_NARROW", True)            # essai SLAM_GW_NARROW=1
+    from swarm_rescue.solutions.agent_slam.avoid import give_way
+    want = np.array((3.0, 0.0))
+    narrow = lambda p: 20.0                               # noqa: E731 : couloir à un drone partout
+    out = give_way(np.zeros(2), want, want, [((10.0, 5.0), (0.0, 0.0))], narrow)
+    assert abs(out[1]) < 0.5 and out[0] < 3.0           # pas d'écart de côté pour passer, freine
+
+
+def test_file_side_by_side_does_not_deadlock(monkeypatch):
+    import swarm_rescue.solutions.agent_slam.avoid as A
+    monkeypatch.setattr(A, "BEHIND_D", 12.0)             # essai SLAM_BEHIND_D=12
+    """Deux drones arrêtés côte à côte, même sens retenu : au plus un des deux attend l'autre."""
+    a, b = np.zeros(2), np.array((8.0, 20.0))
+    h = (1.0, 0.0)
+    _, wa = follow_file(a, np.array((3.0, 1.5)), [(b, (0.0, 0.0), h, 90)], t=100)
+    _, wb = follow_file(b, np.array((3.0, -1.5)), [(a, (0.0, 0.0), h, 90)], t=100)
+    assert wa is None or wb is None
