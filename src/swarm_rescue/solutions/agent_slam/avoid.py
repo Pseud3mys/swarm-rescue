@@ -23,6 +23,7 @@ CLEAR = 42.0            # px entre centres : en dessous, on se frôle
 NEAR = 160.0            # px : on ne regarde que les drones plus proches
 NARROW = 30.0           # px de place autour de soi (distance au mur) : passage étroit (couloir de 88 px : ~44)
 SIDE = 0.9              # part de la vitesse donnée au pas de côté
+GW_NARROW = os.environ.get("SLAM_GW_NARROW", "0") == "1"   # essai : pas de dépassement dans un passage à un drone
 
 
 def _right(u):
@@ -57,6 +58,10 @@ def give_way(pos, vel, want, drones, room=None):
                 along = max(float(vo @ u), 0.0)
                 if dist < 2.5 * CLEAR:
                     out = out - u * max(float(out @ u) - along, 0.0) * k
+                if GW_NARROW and my_room < NARROW:         # passage à un drone : pas de dépassement, je reste derrière
+                    continue
+            elif GW_NARROW and my_room < NARROW and ahead > -10.0:       # côte à côte dans un passage à un drone : je ne force pas
+                out = out - u * max(float(out @ u), 0.0) * k
             else:                                          # côte à côte : chacun s'écarte de l'autre, sans freiner
                 side = -1.0 if float(d @ _right(u)) > 0 else 1.0
                 out = out + _right(u) * side * SIDE * sp * k
@@ -123,6 +128,8 @@ def keep_gap(pos, want, drones, room=None):
 #    retenus à 0-1,5 px/pas devant un drone lent ou un drone qui l'attend sur le côté, F02 2026-12-17).
 SAME_COS = 0.5          # cos 60°
 HEADING_MEM = 300       # pas : un sens de marche retenu sert encore ce temps après l'arrêt
+BEHIND_D = float(os.environ.get("SLAM_BEHIND_D", "0"))    # px (essai, coupé par défaut ; 12 à l'essai) : je dois être au moins ça derrière lui, mesuré dans son sens
+LEAD_V = float(os.environ.get("SLAM_LEAD_V", "0.3"))       # px/pas ; essai 0.8 (porteur coincé qui tourne)
 
 
 def follow_file(pos, want, drones, t=0):
@@ -140,12 +147,17 @@ def follow_file(pos, want, drones, t=0):
             continue
         v = np.asarray(v, float)
         vn = float(np.linalg.norm(v))
-        if vn > 0.3:
-            same = float(v @ u) > SAME_COS * vn
+        known = h is not None and t - ht <= HEADING_MEM
+        if vn > LEAD_V or (vn > 0.3 and not known):
+            hd = v / vn
+        elif known:                                     # lent, arrêté, poussé ou qui tourne sur place : sa vitesse vue
+            hd = np.asarray(h, float)                   # est du bruit, son sens retenu dit où il va
         else:
-            same = h is not None and t - ht <= HEADING_MEM and float(np.asarray(h, float) @ u) > SAME_COS
-        if not same:
             continue
+        if float(hd @ u) <= SAME_COS:                   # pas dans mon sens
+            continue
+        if BEHIND_D > 0 and float(d @ hd) < BEHIND_D:                    # je ne suis pas derrière lui dans SON sens : côte à côte, on ne
+            continue                                    # s'attend pas l'un l'autre (sinon les deux s'arrêtent)
         va = max(float(v @ u), 0.0)
         l_ = max(va + K_GAP * (ahead - BODIES - GAP), 0.0)
         if l_ < lim:
