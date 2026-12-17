@@ -417,7 +417,8 @@ class Body:
             if self.zfield is None:
                 self.zfield = diffuse.ZoneField(pl.origin, pl._zone.shape, self.me)
             if self.zfield.update(f.t, discs, pl._mocc, self.slam.cov_cls, z.nocom.cells,
-                                  z.known("radio"), (NOCOM_DEPTH, NOCOM_LAT, NOCOM_BACK)):
+                                  z.known("radio"), (NOCOM_DEPTH, NOCOM_LAT, NOCOM_BACK),
+                                  [tuple(q.ends) for q in self.sem.passages if "entree_radio" in q.tags]):
                 pl.set_zone_mask(self.zfield.kill, discs)
             if diffuse.nocom_enabled():
                 z.field = self.zfield

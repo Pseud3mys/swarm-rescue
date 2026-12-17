@@ -44,8 +44,8 @@ CELL = 6.0
 KILL_SAFE_ERODE = 2      # cases : COV_BODY (rayon 24 px) rétrécie -> le centre d'un drone vivant est passé à ~12 px
 KILL_KEEP = 36.0         # px : autour d'un centre de rond, jamais rogné (trace du mort jusqu'à son dernier point)
 KILL_SEED_FREE = 20.0    # px : autour du centre, on part même à travers un mur (l'épave est peu à peu gravée en mur)
-NOCOM_R = 36.0           # px : diffusion autour des cellules sans radio (1,5 cellule : relie les trajectoires voisines
-                         # sans déborder de la zone : la cellule est exacte, le drone sait seul s'il capte)
+NOCOM_R = 60.0           # px : diffusion autour des cellules sans radio ; ce qui borne la zone, ce sont les murs et
+                         # les lignes d'entrée / sortie (passages topologiques « entree_radio », sinon ligne en travers du point)
 LOBE_MAX = 120.0         # px : lobe d'une entrée connue sans cellule vécue devant elle (forme provisoire)
 NOCOM_SAFE_ERODE = 3     # cases : COV_BODY rétrécie -> centre d'un drone passé AVEC la radio (hors cellules sans radio)
 GATE_HALF = 90.0         # px : demi-ligne d'une entrée, arrêtée au premier mur
@@ -87,6 +87,7 @@ class ZoneField:
         self.shape = tuple(shape6)
         self.kill = np.zeros(self.shape, bool)
         self.nocom = np.zeros(self.shape, bool)
+        self.cuts: list = []              # lignes topologiques d'entrée / sortie utilisées (affichage)
         self.kill_starts: list = []       # (x, y, r) : centres des ronds utilisés
         self._key = None
         self._t = -10 ** 9
@@ -111,9 +112,10 @@ class ZoneField:
         return b > 0
 
     # ------------------------------------------------------------------ calcul
-    def update(self, t, discs, mocc, cov_cls, zcells=(), gates=(), lobe=None) -> bool:
+    def update(self, t, discs, mocc, cov_cls, zcells=(), gates=(), lobe=None, cuts=()) -> bool:
         """discs : [(x, y, r)] ; mocc : murs 6 px (RoutePlanner._mocc) ; cov_cls : couverture 6 px (Slam.cov_cls) ;
-        zcells : cellules ZCELL sans radio ; gates : entrées (x, y, ux, uy) ; lobe : (profondeur, demi-largeur, recul).
+        zcells : cellules ZCELL sans radio ; gates : entrées (x, y, ux, uy) ; lobe : (profondeur, demi-largeur, recul) ;
+        cuts : lignes topologiques d'entrée / sortie [(p1, p2)] (passages de la carte sémantique tagués entree_radio).
         Recalcule si les ronds ont changé, sinon un pas sur EVERY (décalé de `phase`) ; renvoie True si recalculé."""
         key = tuple(sorted((round(x), round(y), round(r)) for x, y, r in discs))
         if key == self._key and (t % EVERY != self.phase or t == self._t):
@@ -124,6 +126,7 @@ class ZoneField:
         walls = self._walls(mocc)
         self.kill_starts = list(key)
         self.kill = self._kill(key, walls, cov_cls)
+        self.cuts = [(tuple(map(float, a[:2])), tuple(map(float, b[:2]))) for a, b in cuts]
         self.nocom = self._nocom(set(zcells), list(gates), walls, cov_cls, lobe)
         self.ms = 1e3 * (time.perf_counter() - t0)
         return True
@@ -171,6 +174,15 @@ class ZoneField:
             cv2.line(img, ends[0], ends[1], 1, thickness=2)
         return img.T > 0
 
+    def _cut_lines(self) -> np.ndarray:
+        """Lignes topologiques d'entrée / sortie (carte sémantique), 8-connexes : la diffusion 4 voisins ne les passe pas."""
+        img = np.zeros((self.shape[1], self.shape[0]), np.uint8)
+        for a, b in self.cuts:
+            i0, j0 = self.cell(*a)
+            i1, j1 = self.cell(*b)
+            cv2.line(img, (i0, j0), (i1, j1), 1, thickness=1)
+        return img.T > 0
+
     def _nocom(self, zcells, gates, walls, cov_cls, lobe) -> np.ndarray:
         out = np.zeros(self.shape, bool)
         if not zcells and not gates:
@@ -183,7 +195,7 @@ class ZoneField:
             if -k < i < W and -k < j < H:
                 seed[max(i, 0):max(i + k, 0), max(j, 0):max(j + k, 0)] = True
         radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~seed
-        block = walls | radio_ok | self._gate_lines(gates, walls)
+        block = walls | radio_ok | self._gate_lines(gates, walls) | self._cut_lines()
         near_seed = np.zeros(self.shape, bool)
         if seed.any():
             near = cv2.distanceTransform((~seed).view(np.uint8), cv2.DIST_L2, 5) * CELL <= NOCOM_R

@@ -90,7 +90,7 @@ class SlamDebugView(SwarmDebugView):
                 f"{dot((170, 170, 170))} perdu de vue ; {dot(RESCUE, '&#9632;')} centre de secours")
         carte = ("<span style='background:rgb(240,170,170)'>&nbsp;vrai mur que personne n'a posé&nbsp;</span> ; "
                  "&#9633; passage (coupe en pointillés) ; "
-                 f"{dot((230, 190, 0))}&#8212; entrée sans radio / GPS ; {dot((255, 120, 0), '&#8212;')} soupçon ; "
+                 f"{dot((230, 190, 0))}&#8212; entrée sans radio / GPS ; {dot((160, 90, 0), '&#9644;')} ligne topologique d'entrée / sortie sans radio (borne la diffusion) ; {dot((255, 120, 0), '&#8212;')} soupçon ; "
                  "cercle rouge : zone mortelle (orange : possible) ; "
                  "<span style='background:rgb(240,150,150)'>&nbsp;zone mortelle diffusée&nbsp;</span> "
                  "<span style='background:rgb(245,225,140)'>&nbsp;zone sans radio diffusée&nbsp;</span> ; "
@@ -146,6 +146,9 @@ class SlamDebugView(SwarmDebugView):
                                      pen=pg.mkPen(col, width=2, style=QtCore.Qt.PenStyle.DashLine))
             it.setZValue(6)
             self._big.truez.append(it)
+        # lignes topologiques d'entrée / sortie sans radio (passages entree_radio) : ce qui borne la diffusion
+        self._big.cutlines = self._big.plot.plot([], [], connect="pairs", pen=pg.mkPen((160, 90, 0), width=4))
+        self._big.cutlines.setZValue(7)
         self._big.kills = self._big.plot.plot([], [], connect="finite", pen=pg.mkPen((220, 0, 0), width=2.5))
         self._big.maybe = self._big.plot.plot([], [], connect="finite",
                                               pen=pg.mkPen((255, 140, 0), width=2, style=QtCore.Qt.PenStyle.DashLine))
@@ -398,6 +401,12 @@ class SlamDebugView(SwarmDebugView):
             zn = zf.nocom.copy() if zn is None else (zn | zf.nocom)
         if zk is not None and zk.shape == big.zimg.image.shape[:2]:
             big.zimg.setImage(self._zone_rgba(zk, zn), autoLevels=False)
+        cl = {}
+        for d in live:
+            zf = getattr(d._brain, "zfield", None)
+            for a, b in (zf.cuts if zf is not None else ()):
+                cl[(round(a[0] / 6), round(a[1] / 6), round(b[0] / 6), round(b[1] / 6))] = (a, b)
+        big.cutlines.setData([q[i][0] for q in cl.values() for i in (0, 1)], [q[i][1] for q in cl.values() for i in (0, 1)])
         big.kills.setData(*_circles(kills.values()))
         big.maybe.setData(*_circles(maybe.values()))
         sem = max((d._brain.sem for d in live), key=lambda s: len(s.passages), default=None)
