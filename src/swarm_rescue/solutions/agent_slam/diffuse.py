@@ -52,6 +52,7 @@ GATE_HALF = 110.0        # px : demi-ligne d'une entrée, arrêtée au premier m
 GATE_GROUP = 60.0        # px : points d'entrée / sortie plus proches (même sens) = la même ouverture
 GATE_THR = 24.0          # px : seuil absolu : la ligne passe à moins de ça de chaque point de son ouverture
 GATE_SHIFT = 6.0         # px : pas du décalage latéral essayé (-seuil .. +seuil) pour trouver le mur le plus proche
+SEED_MARGIN = 6.0        # px : un départ de diffusion est à au moins ça du bon côté d'une ligne d'entrée voisine
 GATE_PERP = 0.5          # poids de l'écart à la perpendiculaire (sens de marche) : score = longueur x (1 + poids x |cos|)
 EVERY = 10               # pas entre deux recalculs (tout de suite si les ronds changent)
 
@@ -217,33 +218,49 @@ class ZoneField:
         """Ligne de chaque ouverture (gate_cut), 8-connexe : la diffusion 4 voisins ne la passe pas."""
         img = np.zeros((self.shape[1], self.shape[0]), np.uint8)       # (lignes = y, colonnes = x) pour cv2
         self.cuts = []
+        self._lines = []                                  # (a, b, centre des points, sens vers l'intérieur)
         for P, u in self._gate_groups(gates):
             ab = self.gate_cut(P, u, walls)
             if ab is None:
                 continue
             self.cuts.append((tuple(ab[0]), tuple(ab[1])))
+            self._lines.append((np.asarray(ab[0], float), np.asarray(ab[1], float), P.mean(0), u))
             cv2.line(img, self.cell(*ab[0]), self.cell(*ab[1]), 1, thickness=1)
         return img.T > 0
+
+    def inside_ok(self, pt) -> bool:
+        """pt est du bon côté (intérieur, de SEED_MARGIN px au moins) de chaque ligne d'entrée voisine (à moins de
+        2 x SEED_MARGIN + 30 px de son segment) : un départ de diffusion ne doit jamais tomber derrière la ligne."""
+        pt = np.asarray(pt, float)
+        for a, b, c, u in self._lines:
+            ab = b - a
+            t = float(np.clip((pt - a) @ ab / max(float(ab @ ab), 1e-9), 0.0, 1.0))
+            if float(np.hypot(*(pt - (a + t * ab)))) < 2 * SEED_MARGIN + 30.0 and float((pt - c) @ u) < SEED_MARGIN:
+                return False
+        return True
 
     def _nocom(self, zcells, gates, walls, cov_cls, lobe) -> np.ndarray:
         out = np.zeros(self.shape, bool)
         if not zcells and not gates:
             return out
         W, H = self.shape
-        k = int(ZCELL / CELL)
+        lines = self._gate_lines(gates, walls)
+        # départs : UN pixel par cellule vécue (son centre), jamais la cellule entière (24 px : elle chevauche une ligne
+        # et tout ce qui dépasse partait de l'autre côté) ; centre derrière une ligne d'entrée voisine : écarté
         seed = np.zeros(self.shape, bool)
         for gx, gy in zcells:
-            i, j = self.cell(gx * ZCELL, gy * ZCELL)
-            if -k < i < W and -k < j < H:
-                seed[max(i, 0):max(i + k, 0), max(j, 0):max(j + k, 0)] = True
-        radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~seed
-        block = walls | radio_ok | self._gate_lines(gates, walls)
+            ctr = ((gx + 0.5) * ZCELL, (gy + 0.5) * ZCELL)
+            i, j = self.cell(*ctr)
+            if 0 <= i < W and 0 <= j < H and self.inside_ok(ctr):
+                seed[i, j] = True
+        radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~cv2.dilate(seed.view(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
+        block = walls | radio_ok | lines
         near_seed = np.zeros(self.shape, bool)
         if seed.any():
             near = cv2.distanceTransform((~seed).view(np.uint8), cv2.DIST_L2, 5) * CELL <= NOCOM_R
             n = int(NOCOM_R / CELL)
             near_seed = near
-            out |= flood(seed, near & ~block, 2 * n) | seed
+            out |= flood(seed, near & ~block, 2 * n)
         if lobe is not None and gates:
             depth, lat, back = lobe
             depth = min(depth, LOBE_MAX)
@@ -262,7 +279,10 @@ class ZoneField:
                 side = np.abs(-dx * uy + dy * ux)
                 inlobe = (along > 0.0) & (along <= depth) & (side <= lat)
                 s = np.zeros(inlobe.shape, bool)
-                si, sj = self.cell(px + 2 * CELL * ux, py + 2 * CELL * uy)
+                for a in (2 * CELL, 3 * CELL, 4 * CELL, 5 * CELL, 6 * CELL):       # départ du lobe : du bon côté des lignes
+                    if self.inside_ok((px + a * ux, py + a * uy)):
+                        break
+                si, sj = self.cell(px + a * ux, py + a * uy)
                 if x0 <= si < x1 and y0 <= sj < y1:
                     s[si - x0, sj - y0] = True
                 # une zone déjà vécue (cellules) devant l'entrée fait foi : le lobe n'ajoute que ce qui l'avoisine

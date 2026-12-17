@@ -54,3 +54,15 @@ def test_gate_cut_is_short_and_goes_through_points():
     a, b = zf.gate_cut(P, u, walls)
     assert abs(a[0] - b[0]) < 30 and abs(a[1] - b[1]) > 100   # courte (~144 px), en travers, pas le long   # courte, en travers du couloir (pas le long)
     assert min(abs(a[0] - 240), abs(b[0] - 240)) < 30
+
+
+def test_nocom_never_crosses_the_entry_line_even_from_a_straddling_cell():
+    zf, walls, cov = _field()
+    walls[:, _c(150):_c(156)] = True                 # couloir horizontal entre y = 156 et y = 300
+    walls[:, _c(300):_c(306)] = True
+    gate = (240.0, 228.0, 1.0, 0.0)                  # entrée vers +x : la ligne est en travers, vers x = 240
+    zcells = {(10, 9), (11, 9), (14, 9)}             # (10, 9) : cellule x 240-264 (à cheval sur la ligne), 11 et 14 dedans
+    zf.update(0, [], walls, cov, zcells, [gate])
+    for x in range(100, 232, 6):                     # tout le côté radio reste hors zone
+        assert not zf.in_nocom((x, 228)), x
+    assert zf.in_nocom((290, 228))
