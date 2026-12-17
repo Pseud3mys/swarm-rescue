@@ -312,6 +312,18 @@ class TrafficController:
         self.jam = None                   # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
         self.jam_cool = -10 ** 9          # pas avant lequel pas de nouveau recul (F)
         self.jam_f = os.environ.get("SLAM_JAM_F", "1") != "0"      # règle F (SLAM_JAM_F=0 : coupée)
+        self.who = None                   # mesure : bloqueur vu par B ce pas (position) ; self.b_lim : B a freiné
+        self.b_lim = False
+
+    def rule_now(self) -> str:
+        """Mesure (boîte noire) : la règle qui commande ce pas. S, C (écart au porteur), E, F, B (freiné par keep_gap)."""
+        if self.lane is not None:
+            return "S"
+        if self.yield_ is not None:
+            return "C" if "side" in self.yield_ else "E"
+        if self.jam is not None:
+            return "F"
+        return "B" if self.b_lim else ""
 
     @property
     def active(self) -> bool:
@@ -448,6 +460,8 @@ class TrafficController:
         sp = float(np.linalg.norm(want))
         u = want / sp if sp > 0.3 else None
         out, who, head = keep_gap(pos, want, others, nav.room)
+        self.who = who
+        self.b_lim = sp > 0.3 and float(np.linalg.norm(out)) < 0.8 * sp
         if head:
             self.heads.append((f.t, who.copy()))
         self.heads = [(t, q) for t, q in self.heads if f.t - t <= FACE_MEM]

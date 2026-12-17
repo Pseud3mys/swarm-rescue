@@ -7,12 +7,14 @@
     python perf/slam/bb.py morts    PARTIE            zone mortelle : morts, coupures, témoins, épaves confirmées
     python perf/slam/bb.py fantomes PARTIE            blessés imaginaires : cible « blessé » sans vrai blessé libre
     python perf/slam/bb.py video    PARTIE [--t0 --t1 --every 2]   vidéo refaite (vérité + ce que fait chaque drone)
+    python perf/slam/bouchons.py    PARTIE            bouchons : temps perdu, où, qui bloque qui, pourquoi (règle B, C…)
 
 PARTIE : chemin du .bb.jsonl, ou nom seul (debug_export/slam/NOM.bb.jsonl).
 
 Contenu, une ligne par pas (après tous les drones) :
   t ; dr : [id, x, y, cap, mort, pv, porte] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
   ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
+        tr (bouchons : |v pilote|, |v après trafic|, |cmd|, |cmd après sécurité|, règle S/C/E/F/B/P, bloqueur vu),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
 Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).
@@ -106,6 +108,11 @@ class BlackBox:
                 task=_r(getattr(br, "task", None)), cmd=_r(getattr(d, "_cmd_bb", None), 2),
                 radio=bool(z._prev["radio"]), gps=bool(z._prev["gps"]),
                 ms=_r(d.ms[-1]) if getattr(d, "ms", None) else None)
+            tr = getattr(b.nav, "tr_dbg", None)              # trace des bouchons (base.Navigator._command_pilots)
+            if tr is not None:
+                row["tr"] = [_r(tr[0], 2), _r(tr[1], 2), _r(tr[2], 2), _r(tr[3], 2), tr[4],
+                             _r(tr[5]) if tr[5] is not None else None]
+                b.nav.tr_dbg = None                          # pas de commande ce pas (saisie, dépose…) : pas de trace
             if len(b.events) > ne:
                 row["ev"] = _r(b.events[ne:])
             if len(z.log) > nz:

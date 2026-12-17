@@ -50,6 +50,7 @@ class Navigator:
         self.fast = False                 # « aller vite » : grands trajets en zone connue (sprint)
         self.pilot = None                 # nom du pilote du dernier pas
         self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
+        self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
         self.mode = "libre"
@@ -236,6 +237,7 @@ class Navigator:
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
+        v_pilot, rule = np.array(v, float), ""
         if self.avoid or self.gap:                               # couche par défaut : les autres drones
             others = [(q.at(f.t), q.vel) for q in self.slam.tracker.tracks
                       if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
@@ -245,12 +247,18 @@ class Navigator:
                 tc.clear_active()                                # s'écarter doucement si un autre passe
                 if others and float(np.linalg.norm(v)) < 0.3:
                     v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
+                    rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
             elif self.gap and (others or tc.active):            # un recul en cours continue même sans drone vu
                 v = tc.step(self, f, v, others, has_goal=self.path is not None or want is not None)
+                rule = tc.rule_now()
             if others and self.avoid:
                 v = give_way(self.pos, vel, v, others, self.room)
         u0 = push_default(v, vel, f.carrying)                   # poussée et sécurité du défaut, pour tous
         u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
+        # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
+        # après les règles de trafic, commande avant / après le filtre de sécurité, règle, bloqueur vu (B / E)
+        self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), float(np.linalg.norm(u0)),
+                       float(np.linalg.norm(u)), rule, getattr(self.traffic, "who", None))
         if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
             print("PDBG", f.t, name, self.mode, "pos", np.round(self.pos).astype(int), "vel", np.round(vel, 2),
                   "want", None if want is None else np.round(want, 2), "path", None if self.path is None else

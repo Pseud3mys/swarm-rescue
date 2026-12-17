@@ -231,6 +231,15 @@ def main():
                        score=round(sc, 2), explo=round(explo_pct, 1), sante_rendue=round(health_ret, 1),
                        vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"],
                        bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
+        try:                                             # temps perdu en bouchons (les chocs ne les voient pas)
+            import bouchons
+            B = bouchons.analyse(bb.path)
+            far = [e for e in B["episodes"] if e["len"] >= B["min_len"] and not e["base"]]
+            print(f"BOUCHONS (bouchons.py) : pas-drone en bouchon {B['jam']} (porteurs {B['jam_carry']}), hors base "
+                  f"{sum(e['steps'] for e in far)} en {len(far)} épisodes (plus long {max((e['len'] for e in far), default=0)} pas), "
+                  f"contacts sans pv drone-drone {B['c_dd']} / drone-blessé porté {B['c_dw']}", flush=True)
+        except Exception as e:
+            print(f"bouchons.py : {e}")
 
 
 if __name__ == "__main__":
