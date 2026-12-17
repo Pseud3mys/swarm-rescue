@@ -53,6 +53,16 @@
   « taken » ; un Present relayé avant (par un drone passé près de lui) circule seul jusqu'à son retour (~300 pas) ->
   une visée imaginaire. Même cas sur F03 graine 7 (porteur seul 900 pas, 5 drones visent le blessé déjà pris en fin
   de partie). Limite radio, pas du modèle.
+  **Visées fantômes, analyse du 17/12 (F02, 21 sur une partie) : l'approche finale n'est pas en cause**, les annonces
+  sont à jour mais de trois sortes. (1) Le blessé MOBILE (~1 px/pas) vu il y a 300 à 1800 pas : sa place est une rumeur,
+  et chaque drone sans mission y allait (priorité W_PRIO pleine, souvent dans le couloir des porteurs) ; corrigé :
+  `EnchereBrain.priority`, la priorité décroît de `STALE_FROM` = 150 à `STALE_TO` = 500 pas après la dernière vue.
+  (2) L'ancienne annonce d'un mobile qui a marché restait à côté de la fraîche (fusion à GATE = 40 px seulement) ;
+  corrigé : `world._merge_gate`, deux annonces de mobile fusionnent jusqu'à 40 + 1 px x écart de pas (au plus 100) ;
+  lecture seule, rien n'est perdu : si le blessé frais est saisi, l'autre revient seul. (3) Absent « taken » raté de
+  0,3 px (annonce d'un autre à 40,3 px, R_TAKE = 40) ; corrigé : R_TAKE = 1,5 x GATE. Reste : l'Absent d'un porteur qui
+  repart loin n'arrive aux autres que 250 à 550 pas plus tard (radio par rencontres), soit la limite ci-dessus.
+  Mesure F02 graine 7 : visées imaginaires 24 -> 15, 2 210 -> 1 680 pas x drone.
 
 ### B. Exploration & couverture (`gridmap.py`, `slam.py`, `frontiers.py`, `isolated.py`)
 - **Simplification de `isolated.py` et `wall_seen` grâce à `cov_cls` / `cov_t`** : la couche native (`0=non vu`, `1=lidar`, `2=sémantique <= 185 px`, `3=corps traversé <= 24 px`, + `cov_t` dernier pas) est désormais calculée dans `Grid.insert`, transmise avec chaque sous-carte (`SlamComm`) et fusionnée dans `Slam.render_map`. Prochaines intégrations possibles :

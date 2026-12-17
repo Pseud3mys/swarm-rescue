@@ -274,3 +274,55 @@ def test_carrier_sees_other_carrier_load_even_close():
     tr.update(50, (0.0, 0.0, 0.0), lidar, angles, sem, lambda P: np.zeros(len(P), bool), True)
     assert len(tr.carried_now) == 1
     assert np.linalg.norm(tr.carried_now[0] - 30.0 * np.array((math.cos(0.3), math.sin(0.3)))) < 12.0
+
+
+# ---------------------------------------------------------------------- visées fantômes (F02 : 21 sur une partie)
+def test_mobile_marche_son_ancienne_annonce_tombe_dans_la_fraiche():
+    """Un mobile (~1 px/pas) vu en A au pas 100 par D1, puis en B (80 px plus loin) au pas 200 par D2 : même blessé."""
+    A, B, C = Drone(1), Drone(2), Drone(3)
+    A.see(1, (0.0, 0.0), 100, cat=MOBILE)
+    B.see(1, (80.0, 0.0), 200, cat=MOBILE)
+    for t in (100, 200, 201):
+        _step([A, B, C], t)
+    ws = C.wounded(202)
+    assert len(ws) == 1 and np.allclose(ws[0].pos, (80.0, 0.0)) and ws[0].t == 200
+
+
+def test_fixe_deux_annonces_a_80_px_restent_deux_blessés():
+    A, B, C = Drone(1), Drone(2), Drone(3)
+    A.see(1, (0.0, 0.0), 100, cat=FIXED)
+    B.see(1, (80.0, 0.0), 200, cat=FIXED)
+    for t in (100, 200, 201):
+        _step([A, B, C], t)
+    assert len(C.wounded(202)) == 2
+
+
+def test_mobile_trop_loin_pour_avoir_marche_reste_un_autre():
+    A, B, C = Drone(1), Drone(2), Drone(3)
+    A.see(1, (0.0, 0.0), 190, cat=MOBILE)           # 10 pas : 50 px au plus, pas 90
+    B.see(1, (90.0, 0.0), 200, cat=MOBILE)
+    for t in (190, 200, 201):
+        _step([A, B, C], t)
+    assert len(C.wounded(202)) == 2
+
+
+def test_taken_couvre_l_annonce_d_un_autre_a_40_px():
+    """F02 : annonce d'un autre à 40,3 px de l'endroit de la saisie, ratée par R_TAKE = 40 : fantôme 900 pas."""
+    A, B = Drone(1), Drone(2)
+    B.see(7, (15.5, 37.2), 100, cat=FIXED)
+    _step([A, B], 100)
+    A.world.taken(200, (0.0, 0.0))
+    _step([A, B], 200)
+    _step([A, B], 201)
+    assert A.wounded(202) == [] and B.wounded(202) == []
+
+
+def test_priorite_mobile_decroit_avec_l_age():
+    from swarm_rescue.solutions.agent_slam.brains.enchere import STALE_FROM, STALE_TO, W_PRIO, EnchereBrain
+    from swarm_rescue.solutions.agent_slam.world import Wounded
+    w = lambda cat, t: Wounded(np.zeros(2), t, cat)
+    assert EnchereBrain.priority(w(MOBILE, 1000), 1000) == W_PRIO
+    assert EnchereBrain.priority(w(MOBILE, 1000), 1000 + STALE_FROM) == W_PRIO
+    assert 0 < EnchereBrain.priority(w(MOBILE, 1000), 1000 + (STALE_FROM + STALE_TO) // 2) < W_PRIO
+    assert EnchereBrain.priority(w(MOBILE, 1000), 1000 + STALE_TO) == 0.0
+    assert EnchereBrain.priority(w(FIXED, 0), 5000) == W_PRIO
