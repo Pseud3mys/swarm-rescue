@@ -74,6 +74,18 @@ DROP_PURGE = 18.0       # px : points de surface effacés autour d'une face bloq
 DROP_RETRY = 3          # faces bloquées de suite sans autre face : tout est réautorisé
 SAVE_PT_R = 50.0        # px : lâché à moins de ça d'un point de surface du centre : livré...
 SAVE_SEEN_R = 45.0      # ... sauf si un blessé libre nouveau est vu à moins de ça de la charge (tombé devant)
+# Décoincement du porteur (repris de solutions/swarm, brain_motion._start_recovery) : en portant sur la route (pas à
+# la dépose, qui a sa propre règle), si je veux avancer et que j'ai fait moins de UNSTICK_D px en UNSTICK_T pas, et que
+# je ne suis pas dans un bouchon (aucun autre drone vu à moins de UNSTICK_FREE px : sinon c'est au trafic de régler),
+# le pilote est coupé UNSTICK_N pas : je m'éloigne de l'obstacle le plus proche (lidar), dévié de ±40°, en tournant
+# d'au plus ±UNSTICK_TURN (sens alterné à chaque essai : un blessé calé contre un mur se décroche d'un côté ou de
+# l'autre), puis route refaite depuis la nouvelle position.
+UNSTICK_T = 60          # pas sans progrès
+UNSTICK_D = 10.0        # px
+UNSTICK_N = 30          # pas de manœuvre
+UNSTICK_V = 1.5         # px/pas
+UNSTICK_TURN = 60.0     # deg
+UNSTICK_FREE = 70.0     # px : un autre drone plus près que ça : bouchon, pas de décoincement
 CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")   # états où le blessé est en main
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
 
@@ -121,6 +133,10 @@ class Hand(WallDrop):
         self._bad_drops: list = []      # (face ou place, jusqu'au pas) : mises de côté
         self._drop_wait = None          # (pas, place) : attente devant la face de dépose sans la voir
         self._drop_fails = 0            # faces bloquées pour ce blessé
+        # décoincement en portant (UNSTICK_*)
+        self._uprog = None              # (position, pas) : dernier progrès de UNSTICK_D px
+        self._unstick = None            # manœuvre en cours : dict(end, dir, theta)
+        self.n_unstick = 0              # essais (sens alterné ; mesure)
 
     # ------------------------------------------------------------------ ordres du cerveau
     def take(self, track, t=None, toward=None) -> None:
@@ -139,6 +155,7 @@ class Hand(WallDrop):
         """Le porter au centre de secours (`point` : le centre vu ; la face et la place sont choisies ici,
         _drop_point), ou à `point` seulement (is_rescue=False : la maison, tant que le centre n'est pas vu)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
+        self._uprog = self._unstick = None
         self.stand = None
         self._has_rescue = bool(is_rescue)
         self._drop_wait = None
@@ -183,6 +200,7 @@ class Hand(WallDrop):
     def drop_at(self, point, mur: bool = False) -> None:
         """Poser en `point` ; mur=True : collé au poste de mur le plus proche du point (message, handling_wall.py)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "pose", False
+        self._uprog = self._unstick = None
         self.mur = mur
         self.no_post = False
         self._wall_reset()
@@ -554,6 +572,48 @@ class Hand(WallDrop):
             return P[-1]
         return np.array((np.interp(dist, s, P[:, 0]), np.interp(dist, s, P[:, 1])))
 
+    def _unstick_step(self, f):
+        """Décoincement du porteur sur la route (UNSTICK_*). -> commande (avant, latéral, rotation, pince) pendant la
+        manœuvre, sinon None (le pilote garde la main)."""
+        nav = self.nav
+        t, pos = f.t, nav.pos
+        U = self._unstick
+        if U is not None:
+            if t < U["end"]:
+                fwd, lat = nav.command(f, want=U["dir"] * UNSTICK_V)
+                rot = self._turn_to(U["theta"]) if U["theta"] is not None else 0.0
+                return fwd, lat, rot, 1
+            self._unstick = None                           # fini : route refaite d'ici, progrès remis à zéro
+            self._uprog = (pos.copy(), t)
+            nav.request_replan(t)
+            return None
+        if self._uprog is None or float(np.linalg.norm(pos - self._uprog[0])) > UNSTICK_D or nav.path is None:
+            self._uprog = (pos.copy(), t)
+            return None
+        if t - self._uprog[1] < UNSTICK_T:
+            return None
+        for q in nav.slam.tracker.tracks:                  # un autre drone tout près : bouchon, le trafic s'en charge
+            if q.kind == DRONE and not q.lost and t - q.t <= 3 and float(np.linalg.norm(q.pos - pos)) < UNSTICK_FREE:
+                self._uprog = (pos.copy(), t)
+                return None
+        self.n_unstick += 1
+        sgn = 1.0 if self.n_unstick % 2 else -1.0
+        theta = nav.pose.theta
+        away = -np.array((math.cos(theta), math.sin(theta)))
+        if f.lidar is not None:                            # loin de l'impact le plus proche
+            r = np.where(np.isfinite(f.lidar), np.asarray(f.lidar, float), np.inf)
+            i = int(np.argmin(r))
+            if math.isfinite(r[i]):
+                a = theta + float(f.angles[i])
+                away = -np.array((math.cos(a), math.sin(a)))
+        dev = math.radians(40.0) * sgn
+        c, s_ = math.cos(dev), math.sin(dev)
+        d = np.array((c * away[0] - s_ * away[1], s_ * away[0] + c * away[1]))
+        self._unstick = dict(end=t + UNSTICK_N, dir=d, theta=_wrap(theta + math.radians(UNSTICK_TURN) * sgn))
+        self.log.append((t, "décoincement"))
+        self.events.append(("unstick", pos.copy()))
+        return self._unstick_step(f)
+
     def _carry(self, f):
         nav = self.nav
         tgt = self.target
@@ -627,6 +687,9 @@ class Hand(WallDrop):
                 want = d / max(n, 1e-6) * min(2.2, 0.08 * n + 0.8) * min(1.0, n / 20.0)
             fwd, lat = nav.command(f, want=want, ignore=self._on_rescue(f))
             return fwd, lat, self._turn_to(math.atan2(d[1], d[0]) - self.off), 1
+        u = self._unstick_step(f)
+        if u is not None:
+            return u
         nav.load_off = self.off
         fwd, lat = nav.command(f, ignore=self._on_rescue(f))
         if front and getattr(nav, "pilot_rot", None) is not None:      # pilote porteur : il tient le cap lui-même

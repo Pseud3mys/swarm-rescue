@@ -468,6 +468,8 @@ class Body:
             self.events.append((t, "dépose", np.round(pos).astype(int).tolist()))
         elif kind == "posed" and data is not None:         # posé exprès : piste remise au sol par Hand (tag)
             self.events.append((t, "posé", np.round(data).astype(int).tolist()))
+        elif kind == "unstick":                            # porteur coincé seul : pilote coupé, décoincement
+            self.events.append((t, "décoincement", np.round(data).astype(int).tolist()))
         elif kind == "drop_blocked":
             self.events.append((t, "face dépose bloquée",
                                 None if data is None else np.round(data).astype(int).tolist()))
