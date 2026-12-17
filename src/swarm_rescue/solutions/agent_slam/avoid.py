@@ -193,14 +193,18 @@ def width(occ, cell, p, n, reach=45.0) -> float:
     return w
 
 
-def lane_end(occ, cell, p, d):
-    """Sortie du couloir étroit depuis p dans la direction d : (distance, point) ; (inf, None) si cul-de-sac."""
+def lane_end(occ, cell, p, d, wall=None):
+    """Sortie du couloir étroit depuis p dans la direction d : (distance, point) ; (inf, None) si cul-de-sac.
+    occ : tout ce qui rétrécit le passage (murs, et blessés couchés : la route les voit, pas le lidar) ; wall : les
+    murs seuls, pour savoir si la ligne de recul est barrée (par défaut occ). Un blessé dans un couloir fin le rétrécit
+    (largeur mesurée avec occ) mais ne fait pas un cul-de-sac : on le contourne si la place est là."""
+    wall = occ if wall is None else wall
     n = np.array((-d[1], d[0]))
     s = 0.0
     while s < S_MAX:
         q = p + s * d
         ix, iy = cell(q)
-        if occ[ix, iy]:
+        if wall[ix, iy]:
             return math.inf, None
         if width(occ, cell, q, n) >= LANE1:
             return s, q
@@ -208,9 +212,11 @@ def lane_end(occ, cell, p, d):
     return math.inf, None
 
 
-def lane_conflict(occ, cell, pos, u, drones):
+def lane_conflict(occ, cell, pos, u, drones, wall=None):
     """Un drone en face dans un couloir à un drone entre lui et moi, qui ne s'éloigne pas : sa position, sinon None.
-    Un drone arrêté dans une grande salle AU-DELÀ du passage (ex. garé en zone de retour) ne bloque pas le couloir."""
+    Un drone arrêté dans une grande salle AU-DELÀ du passage (ex. garé en zone de retour) ne bloque pas le couloir.
+    occ / wall : comme lane_end (un blessé couché rétrécit le passage ; seul un mur le barre)."""
+    wall = occ if wall is None else wall
     n = np.array((-u[1], u[0]))
     best = None
     for q, v in drones:
@@ -232,7 +238,7 @@ def lane_conflict(occ, cell, pos, u, drones):
     while s <= a:                                       # un passage étroit (sans mur entre nous) ?
         pt = pos + s * u
         ix, iy = cell(pt)
-        if occ[ix, iy]:
+        if wall[ix, iy]:
             return None
         if width(occ, cell, pt, n) < LANE1:
             narrow = True
@@ -293,6 +299,143 @@ def idle_push(pos, others, carried, v):
     return v
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# A. Priorité unique, la même chez tous, sans radio : porteur > saisie > explorateur > idle.
+#    Sans radio, un drone ne voit des autres que ce que disent ses capteurs : « porte un blessé » (blessé tenu vu à moins
+#    de CARRIER_MATCH_R : tracks.carried_now), « arrêté » (vitesse nulle), sinon « en marche ». Le rang d'un autre est donc
+#    porteur (3) > en marche (1) > arrêté (0) ; « saisie » (2) et « explorateur » (1) se ressemblent de l'extérieur, ils ne
+#    se départagent que par les règles de face à face (E, S : place disponible, puis cap, comme avant). Le drone de rang
+#    le plus bas cède TOUT DE SUITE, avant d'être bloqué : un porteur n'a pas à ralentir ni à attendre (il avance déjà à
+#    3,6 px/pas : le moindre arrêt lui coûte un trajet entier, et un blessé tenu balance).
+#    Où ? Seulement là où l'on ne se croise pas à côté : place libre (distance au mur) < ANT_ROOM chez l'un des deux ;
+#    dans une salle, « chacun à sa droite » (give_way) suffit et personne ne bouge pour rien (les pv comptent).
+ANT_R = 150.0           # px : porteur cherché jusque-là
+ANT_T = 40              # pas : horizon de la rencontre
+ANT_ROOM = 40.0         # px : place libre (distance au mur) en deçà de laquelle un porteur ne se croise pas à côté
+ANT_MISS = FILE_W + 2.0   # px : écart latéral à la rencontre au-delà duquel on se croise sans se toucher (comme C)
+P_CARRY, P_MOVE, P_REST = 3, 1, 0                       # rangs vus de l'extérieur
+_tr = os.environ.get("SLAM_TRACE")           # « drone:pas0:pas1 » : trace des bouchons d'un drone (mesures)
+TRACE = tuple(int(x) for x in _tr.split(":")) if _tr else None
+ANT_ON = os.environ.get("SLAM_ANT", "0") == "1"    # SLAM_ANT=1 : règle A, champ du porteur et niche au repos ACTIVÉS. Coupés par
+                                                   # défaut : mesurés plus lents que sans (voir docs/BUGS_OUVERTS.md, § H bis)
+
+
+def rank_seen(q, v, carried) -> int:
+    """Rang d'un autre drone tel que n'importe quel voisin peut le lire sur ses capteurs."""
+    if any(math.hypot(c[0] - q[0], c[1] - q[1]) < CARRIER_MATCH_R for c in carried):
+        return P_CARRY
+    return P_MOVE if float(np.hypot(v[0], v[1])) > 0.3 else P_REST
+
+
+def carrier_conflict(pos, want, others, carried, room):
+    """Un porteur sur ma route que je dois laisser passer : (sa position, sa vitesse) du plus proche, sinon None.
+    Rencontre = distance minimale prévue sur ANT_T pas < ANT_MISS, le porteur n'est pas derrière moi, et la place
+    manque (room < ANT_ROOM chez l'un des deux). Il vient en face ou me coupe la route : un porteur qui va dans mon sens
+    ne compte pas (je le suis, B garde l'écart). `want` : ma vitesse voulue (non nulle) ; au repos : voir rest_conflict."""
+    sp = float(np.linalg.norm(want))
+    if sp < 0.3 or not carried:
+        return None
+    u = want / sp
+    best = None
+    for q, v in others:
+        q, v = np.asarray(q, float), np.asarray(v, float)
+        d = q - pos
+        dist = float(np.linalg.norm(d))
+        if dist > ANT_R or dist < 1e-6 or rank_seen(q, v, carried) != P_CARRY or float(d @ u) < -10.0:
+            continue
+        if float(v @ u) >= 0.3:                         # il va dans mon sens (je le suis) : B garde l'écart, rien à céder
+            continue
+        rv = v - want
+        rv2 = float(rv @ rv)
+        tc = float(np.clip(-(d @ rv) / rv2, 0.0, ANT_T)) if rv2 > 1e-6 else 0.0
+        if float(np.linalg.norm(d + rv * tc)) >= ANT_MISS:
+            continue
+        if room is not None and min(room(pos), room(q)) >= ANT_ROOM:
+            continue
+        if best is None or dist < best[0]:
+            best = (dist, q, v)
+    return None if best is None else (best[1], best[2])
+
+
+YR = 90.0               # px : un porteur plus près que ça, qui vient sur ma route : je lui laisse la place
+YR_STOP = 60.0          # px : plus près, je n'avance plus vers lui (seul le glissement de côté reste)
+YR_SIDE = 2.2           # px/pas : glissement de côté au plus (comme IDLE_V : doux, les pv comptent)
+YR_BACK = 80.0          # px : un porteur qui me rattrape par derrière, dans ma file : je lui libère la file
+
+
+def carrier_field(pos, v, others, carried):
+    """Dans le libre (pas de niche, pas de couloir) : un drone à vide ne pousse pas sa route à travers un porteur qui
+    vient sur lui ou lui coupe la route. v : vitesse voulue (np.array 2) -> v modifiée : la part qui va vers sa trajectoire
+    est coupée à l'approche (nulle sous YR_STOP) et je glisse de côté, loin de sa ligne. Un porteur devant moi qui va dans
+    mon sens ne compte pas (B garde l'écart) ; un porteur derrière moi non plus."""
+    sp = float(np.hypot(v[0], v[1]))
+    if sp < 0.3 or not carried:
+        return v
+    u = v / sp
+    out = v.copy()
+    for q, vq in others:
+        q, vq = np.asarray(q, float), np.asarray(vq, float)
+        d = q - pos
+        dist = float(np.hypot(d[0], d[1]))
+        if dist > YR or dist < 1e-6 or rank_seen(q, vq, carried) != P_CARRY:
+            continue
+        ahead = float(d @ u)
+        if ahead < -10.0:                                      # porteur derrière moi, dans ma file : B l'arrête derrière
+            sv = float(np.hypot(vq[0], vq[1]))                 # moi (mesuré : 0 px/pas pendant 250 pas, F02 et M02), je
+            if sv > 0.3 and dist < YR_BACK and abs(float(d @ np.array((-u[1], u[0])))) < FILE_W and float(vq @ u) > 0.0:
+                n = np.array((-u[1], u[0]))                    # lui laisse passer : de côté, sans freiner
+                side = float((pos - q) @ n)
+                out = out + n * (1.0 if side >= 0.0 else -1.0) * YR_SIDE
+            continue
+        if float(vq @ u) >= 0.3 and ahead > 0.0:
+            continue
+        rv = vq - v
+        rv2 = float(rv @ rv)
+        tc = float(np.clip(-(d @ rv) / rv2, 0.0, ANT_T)) if rv2 > 1e-6 else 0.0
+        if float(np.linalg.norm(d + rv * tc)) >= ANT_MISS:
+            continue
+        k = 1.0 - dist / YR
+        along = float(out @ u)
+        if along > 0.0:                                       # ne pas avancer vers lui : freiner, à l'arrêt sous YR_STOP
+            keep = 0.0 if dist < YR_STOP else (dist - YR_STOP) / (YR - YR_STOP)
+            out = out - u * along * (1.0 - keep)
+        sv = float(np.hypot(vq[0], vq[1]))
+        line = vq / sv if sv > 0.3 else d / dist                 # sa marche, sinon la direction vers lui
+        n = np.array((-line[1], line[0]))
+        side = float((pos - q) @ n)
+        s_ = 1.0 if side > 0.0 else (-1.0 if side < 0.0 else 1.0)
+        out = out + n * s_ * YR_SIDE * (0.4 + k)
+    return out
+
+
+REST_NEAR = 70.0        # px : porteur arrêté / lent plus près que ça de moi (au repos) : je le bloque sans doute
+
+
+def rest_conflict(pos, others, carried, room):
+    """Au repos (idle, hors zone de retour) : un porteur qui vient sur ma place, OU arrêté tout près (REST_NEAR : B
+    l'arrête derrière moi, il n'avance plus et ne me « vient » donc plus dessus : sans ce cas, chacun attend l'autre),
+    dans un passage où l'on ne se croise pas à côté : (sa position, sa vitesse), sinon None."""
+    best = None
+    for q, v in others:
+        q, v = np.asarray(q, float), np.asarray(v, float)
+        d = q - pos
+        dist = float(np.linalg.norm(d))
+        sv = float(np.linalg.norm(v))
+        if dist > ANT_R or dist < 1e-6 or rank_seen(q, v, carried) != P_CARRY:
+            continue
+        if sv >= 0.3 and float(v @ -d) / (sv * dist) >= 0.5:         # il vient vers moi : sa ligne de marche
+            miss = abs(float(v[0] * -d[1] - v[1] * -d[0])) / sv      # distance de ma place à sa ligne
+        elif dist < REST_NEAR:                                       # arrêté ou lent tout près : je suis sur son chemin
+            miss = 0.0
+        else:
+            continue
+        if miss >= ANT_MISS or (room is not None and min(room(pos), room(q)) >= ANT_ROOM):
+            continue
+        if best is None or dist < best[0]:
+            best = (dist, q, v)
+    return None if best is None else (best[1], best[2])
+
+
 class TrafficController:
     """Règles de bouchon B, E, F et S (ci-dessus) pour un drone : leur état et leur ordre. Sans radio.
 
@@ -307,7 +450,8 @@ class TrafficController:
         self.stuck = 0                    # pas de suite où je veux avancer (E, F)
         self.trail = []                   # mes positions, quand je veux avancer (JAM_WAIT derniers pas)
         self.heads = []                   # (pas, position) des drones vus venir vers moi (E)
-        self.jam_n = {"E": 0, "F": 0, "S": 0, "C": 0}   # déclenchements (mesure) ; C : écart de côté au porteur
+        self.jam_n = {"E": 0, "F": 0, "S": 0, "C": 0, "A": 0, "R": 0}   # déclenchements (mesure) ; C : écart de côté
+                                                              # au porteur ; A : priorité anticipée ; R : au repos
         self.lane = None                  # S en cours : dict(out, exit_, target, at, u, t0, seen)
         self.jam = None                   # (fin du recul, fin de l'attente, direction) : je défais un tas (F)
         self.jam_cool = -10 ** 9          # pas avant lequel pas de nouveau recul (F)
@@ -333,7 +477,7 @@ class TrafficController:
         d = float(np.linalg.norm(b - a))
         for k in np.arange(0.0, d + 1e-6, 3.0):
             ix, iy = nav.planner.cell(a + (b - a) * (k / max(d, 1e-9)))
-            if nav.planner._mocc[ix, iy]:
+            if nav.planner.occ[ix, iy]:                         # murs, blessés couchés, zones interdites
                 return False
         return True
 
@@ -397,10 +541,10 @@ class TrafficController:
 
     def lane_decide(self, nav, f, u, q) -> None:
         """S : qui recule ? Moi : cible = au-delà de la sortie derrière moi, puis de côté."""
-        occ, cell = nav.planner._mocc, nav.planner.cell
+        occ, wall, cell = nav.planner.occ, nav.planner._mocc, nav.planner.cell
         him = any(np.linalg.norm(c - q) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
-        mine, exit_ = lane_end(occ, cell, nav.pos, -u)
-        his, _ = lane_end(occ, cell, q, u)
+        mine, exit_ = lane_end(occ, cell, nav.pos, -u, wall)
+        his, _ = lane_end(occ, cell, q, u, wall)
         if bool(f.carrying) != him:                     # un seul porte : l'autre recule, sauf porteur tout près de
             c, o = (mine, his) if f.carrying else (his, mine)   # sa sortie et l'autre loin de la sienne
             quick = math.isfinite(c) and c < CARRY_OUT and (not math.isfinite(o) or o - c > EVIDENT)
@@ -427,7 +571,7 @@ class TrafficController:
         L = self.lane
         in_corr = float((nav.pos - L["exit_"]) @ L["u"]) > -12.0 and np.linalg.norm(nav.pos - L["out"]) > 15.0
         probe = nav.pos if in_corr else L["at"]                    # encore dedans : voir devant moi, pas à 400 px
-        if lane_conflict(nav.planner._mocc, nav.planner.cell, probe, L["u"], others) is not None:
+        if lane_conflict(nav.planner.occ, nav.planner.cell, probe, L["u"], others, nav.planner._mocc) is not None:
             L["seen"] = f.t
         if f.t - L["seen"] > S_CLEAR or f.t - L["t0"] > S_MAX_T:
             self.lane = None
@@ -438,8 +582,62 @@ class TrafficController:
         v_s = 2.5 if f.carrying else S_V
         return d / n * min(v_s, 0.25 * n) if n > 6.0 else np.zeros(2)
 
+    # ------------------------------------------------------------------ A
+    def give_priority(self, nav, f, u, q, others):
+        """A : le porteur q passe d'abord, je cède tout de suite (rang le plus bas) en m'écartant hors de sa file, dans la
+        niche la plus proche (C : écart latéral court, SIDE_STEPS). Seulement ça : pas de niche à portée -> None, et
+        S / E / F (couloir à un drone, face à face, tas) restent seuls maîtres. Mesuré sur F02 : reculer d'office
+        jusqu'à la sortie du passage (S) ou en biais (E) devant tous les porteurs a multiplié S par 10, les chocs
+        entre drones aussi (1 pv perdu -> 3 à 15) : un long recul devant un porteur est lui-même un bouchon. -> vitesse."""
+        side = self.side_spot(nav, u, q)
+        if side is None:
+            return None
+        self.jam_n["A"] += 1
+        self._start_side(f, side, q, u)
+        return self.side_step(nav, f, others)
+
+    def rest_step(self, nav, f, others):
+        """Au repos hors zone de retour : s'écarter dans une niche pour un porteur qui vient sur moi (idle bouche le
+        couloir sinon : seule la poussée douce idle_push le déplaçait). None : rien à faire, le repos continue.
+        Je reste où je me suis rangé : ce sont des places équivalentes pour un drone sans mission."""
+        if not ANT_ON:
+            return None
+        if self.yield_ is not None and "side" in self.yield_:
+            v = self.side_step(nav, f, others)
+            if v is not None:
+                return v
+        carried = nav.slam.tracker.carried_now
+        hit = rest_conflict(nav.pos, others, carried, nav.room) if carried else None
+        if hit is None:
+            return None
+        q = hit[0]
+        d = q - nav.pos
+        u = d / max(float(np.linalg.norm(d)), 1e-6)               # comme si j'allais vers lui : C s'écarte de sa ligne
+        side = self.side_spot(nav, u, q)
+        if side is None:
+            return None
+        self.jam_n["R"] += 1
+        self._start_side(f, side, q, u)
+        return self.side_step(nav, f, others)
+
     # ------------------------------------------------------------------ B, E, F, S
     def step(self, nav, f, want, others, has_goal: bool = True):
+        """Un pas de bouchons (_step) ; puis, si aucune manœuvre n'est en cours, le drone à vide laisse la place aux
+        porteurs dans le libre (A, carrier_field)."""
+        v = self._step(nav, f, want, others, has_goal)
+        v1 = v
+        if ANT_ON and not f.carrying and not self.active and others:
+            carried = nav.slam.tracker.carried_now
+            if carried:
+                v = carrier_field(nav.pos, v, others, carried)
+        if TRACE is not None and getattr(self, "me", -1) == TRACE[0] and TRACE[1] <= f.t <= TRACE[2]:
+            print("TRACE", self.me, f.t, np.round(nav.pos).astype(int).tolist(), "carry", bool(f.carrying), "want", np.round(want, 2).tolist(),
+                  "step", np.round(v1, 2).tolist(), "final", np.round(v, 2).tolist(),
+                  "lane", self.lane is not None, "yield", None if self.yield_ is None else sorted(self.yield_)[:2], "jam", self.jam is not None,
+                  "stuck", self.stuck, "others", [(np.round(q).astype(int).tolist(), np.round(vq, 1).tolist()) for q, vq in others][:4], flush=True)
+        return v
+
+    def _step(self, nav, f, want, others, has_goal: bool = True):
         """Bouchons : B (keep_gap), E (face à face bloqué : l'un recule), F (tas : il se défait par les bords), S
         (couloir à un drone). Bloqué = je veux avancer et j'ai fait moins de STUCK_D px en JAM_WAIT pas.
         has_goal : une route (ou une vitesse imposée) est suivie ; arrêté avec un but (porteur qui tourne sur place),
@@ -481,7 +679,7 @@ class TrafficController:
         if nav.calm:                                                    # départ : B seulement
             return out
         if self.lane is None:                                           # S : couloir à un drone, l'autre en face
-            q = lane_conflict(nav.planner._mocc, nav.planner.cell, pos, u, others)
+            q = lane_conflict(nav.planner.occ, nav.planner.cell, pos, u, others, nav.planner._mocc)
             if q is not None:
                 self.lane_decide(nav, f, u, q)
                 if self.lane is not None:                               # S décidé : il agit dès ce pas (pas de E / F)
@@ -492,6 +690,12 @@ class TrafficController:
                     v = self.side_step(nav, f, others)
                     if v is not None:
                         return v
+        if ANT_ON and not f.carrying and u is not None and self.lane is None and self.yield_ is None and self.jam is None:
+            hit = carrier_conflict(pos, want, others, nav.slam.tracker.carried_now, nav.room)      # A
+            if hit is not None:
+                v = self.give_priority(nav, f, u, hit[0], others)
+                if v is not None:
+                    return v
         if face and self.face > FACE_WAIT:                              # E
             him = any(np.linalg.norm(c - who) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
             if must_yield(pos, u, who, nav.room, bool(f.carrying), him):

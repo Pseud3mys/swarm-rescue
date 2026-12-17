@@ -220,7 +220,9 @@ def main():
     jn = [j for j in jn if j]
     if jn:
         print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
-              f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}", flush=True)
+              f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}, "
+              f"C (écart de côté au porteur) {sum(j.get('C', 0) for j in jn)}, A (priorité du porteur anticipée) "
+              f"{sum(j.get('A', 0) for j in jn)}, R (idle range une niche) {sum(j.get('R', 0) for j in jn)}", flush=True)
     print(f"SCORE OFFICIEL : {sc:.2f} (sauvés {pr:.1f}%, explo {explo_pct:.1f}%, santé rendue {health_ret:.1f}%, "
           f"vitesse {st:.1f}%, dernier sauvetage pas {R['last_rescue']})", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "

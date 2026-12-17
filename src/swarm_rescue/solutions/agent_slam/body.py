@@ -37,6 +37,7 @@ from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from .zones import KILL_R, Zones
 
+SOFT_BODIES = os.environ.get("SLAM_SOFT", "1") != "0"      # SLAM_SOFT=0 : la route ne connaît que mes pistes vues
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
 EMPTY_R = 180.0         # px : place d'un blessé annoncé (fixe ou pas encore classé) vue d'au plus ça...
@@ -61,6 +62,7 @@ class Body:
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
+        self.nav.traffic.me = me
         self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
         self.t = 0                        # pas courant (posé en tête de sense)
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
@@ -242,7 +244,10 @@ class Body:
         for _, p, _ in self.slam.tracker.taken_now:       # vu porté par un autre là où j'avais sa piste : pris
             self.world.apply_absent(t, p, R_TAKEN_SEEN, "taken")
         tr = self.slam.tracker.tracks
-        self.slam.extra_bodies = [w.pos for w in self.world.wounded(tr, t) if w.mine is None]   # cachés dans ma carte
+        wl = self.world.wounded(tr, t)
+        self.slam.extra_bodies = [w.pos for w in wl if w.mine is None]   # cachés dans ma carte
+        if SOFT_BODIES:
+            self.nav.bodies, self.nav.soft_bodies = self._route_bodies(wl, t)   # obstacles et poids de la route (pas du lidar)
         pos = self.nav.pos
         wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
@@ -259,6 +264,25 @@ class Body:
             net.publish(st, key, data, t=t)
         for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
             net.publish(st, key, data, t=t_fact)
+
+    def _route_bodies(self, wl, t):
+        """Blessés au sol que la route doit connaître, en deux familles : (vus, non vus), chacune [[position, pas]].
+        - vus : ma piste, pas perdue : un obstacle de route (comme avant) ;
+        - non vus : annoncés par un autre, ou ma piste perdue de vue : un POIDS de route (route.set_soft), jamais un mur.
+          Ils sont retirés du lidar et de la carte (ce ne sont pas des murs), donc sans cela la route passerait dessus ;
+          mais un blessé que je ne vois pas a pu partir ou n'exister que dans une annonce fantôme : en faire un mur
+          fermerait un couloir pour rien (mesuré : 85,45 -> 78,48 sur F02 quand tous étaient des murs).
+        Les posés exprès (relais, mur) comptent comme les autres ; seuls les fantômes mis de côté (banned) sont écartés."""
+        seen, unseen = [], []
+        for w in wl:
+            if self.banned(w.pos, t):
+                continue
+            q = w.mine
+            if q is not None and not q.lost:
+                seen.append([q.at(t), w.t])
+            else:
+                unseen.append([np.asarray(w.pos, float), w.t])
+        return seen, unseen
 
     def on_item(self, it) -> None:
         """Donnée reçue qui n'est pas de l'étage carte : mémoire partagée (étape 2), canal du cerveau."""
