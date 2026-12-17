@@ -27,14 +27,12 @@ from swarm_rescue.solutions.swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
 ROLE = {
     "depart": ("0", (0, 170, 170), "départ : attend son tour, s'écarte des autres"),
     "explore": ("E", (30, 100, 235), "explore une frontière"),
-    "attente": ("A", (130, 130, 40), "attend à la base (un autre explore)"),
-    "fini": ("F", (120, 120, 120), "essaim fini : rentre"),
-    "home": ("H", (120, 120, 120), "rentre"),
+    "home": ("R", (120, 80, 200), "retour : rentre se garer (fin de partie ou essaim fini)"),
     "wounded": ("B", (225, 30, 30), "va chercher un blessé"),
     "rescue": ("P", (245, 140, 0), "porte au centre"),
     "pose": ("D", (200, 120, 40), "pose un blessé (signe)"),
     "temoin": ("T", (200, 0, 160), "témoin d'une zone mortelle"),
-    "idle": ("I", (160, 160, 160), "sans mission"),
+    "idle": ("I", (160, 160, 160), "idle : reste sur place, sans mission"),
 }
 DEAD = (60, 60, 60)
 COARSE = (200, 0, 200)

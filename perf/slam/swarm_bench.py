@@ -67,7 +67,7 @@ def main():
     pyglet.options.dpi_scaling = "real"
 
     R = dict(t=0, truth=None, rows=[], idle=0, gui=None)
-    IDLE = {"attente", "fini", "idle", "home"}          # états de cerveau sans mission
+    IDLE = {"idle", "home"}          # missions sans tâche (agent_slam/missions.py)
 
     class Probe(SlamDrone):
         def control(self):

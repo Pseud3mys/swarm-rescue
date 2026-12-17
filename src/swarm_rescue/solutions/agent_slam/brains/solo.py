@@ -42,6 +42,5 @@ class SoloBrain(BrainBase):
                 if body.set_mission("explore", best.point):
                     return False
         if not body.go_home():
-            body.kind = "idle"
-            body.nav.clear_goal()
+            body.go_idle()
         return False

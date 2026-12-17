@@ -28,6 +28,7 @@ from .brains.common import EndOfGameBudget
 from .config import Params
 from .gridmap import COV_SEM
 from .handling import BUSY, Hand
+from .missions import IDLE, RETURN
 from .motion import BODY
 from .net import Beacon, Net
 from .semantic import SemanticMap
@@ -69,7 +70,7 @@ class Body:
         self.budget = EndOfGameBudget(t_limit, wall_limit)            # fin de partie (brains/common.py)
         self.home = None
         self.rescue = None            # centre de secours vu (moyenne des points vus)
-        self.kind = "idle"            # mission en cours, posée par le cerveau
+        self.kind = IDLE              # mission en cours, posée par le cerveau (missions.py)
         self.blacklist: list = []     # (point, jusqu'au pas)
         self._empty: list = []        # (place d'un blessé annoncé, pas de suite vue vide) : _ghosts
         self._progress = (0, None)    # (pas, position) : détection de blocage
@@ -315,17 +316,22 @@ class Body:
                 self.nav.replan(f.t, f.carrying)
         elif self.nav.due(f.t) or self.kind == "temoin":
             if self.kind == "temoin":
-                self.kind = "idle"
-                self.nav.clear_goal()
+                self.go_idle()
             self.nav.replan(f.t, f.carrying)
             if self.brain is not None and self.brain.decide(self, f, pos):
                 return self._hand_step(f, pos)
             self._leave_nocom(f, pos)
-        if self.kind != "home":
+        if self.kind != RETURN:
             self.parked = self._park_stuck = False
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
+
+    def go_idle(self) -> None:
+        """Mission IDLE (missions.py) : rester sur place, sans route ni but. Hors radio, `_leave_nocom` le ramène
+        ensuite au dernier point avec radio. Seul endroit où le cerveau pose cette mission."""
+        self.kind = IDLE
+        self.nav.clear_goal()
 
     def _leave_nocom(self, f: Frame, pos) -> None:
         """Sans mission (idle, ou garé sans but) et sans radio : je ne reste pas dans une zone sans radio, où un
@@ -333,12 +339,12 @@ class Body:
         avec radio : je viens de là, il est atteignable, et là-bas on m'entend."""
         if f.comm_ok or f.carrying or self.hand.state in BUSY:
             return
-        if self.kind != "idle" and not (self.kind == "home" and self.goal is None):
+        if self.kind != IDLE and not (self.kind == RETURN and self.goal is None):
             return
         out = self.zones._ok["radio"]
         if out is None or float(np.linalg.norm(pos - out)) < 20.0:
             return
-        if self.set_mission("idle", out, 15.0):
+        if self.set_mission(IDLE, out, 15.0):
             self.events.append((f.t, "sortie sans radio", np.round(out).astype(int).tolist()))
 
     def _watch_zones(self, f: Frame, pos) -> None:
@@ -371,7 +377,7 @@ class Body:
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:
-        if self.nav._lane is not None or self.kind in ("temoin", "home", "idle", "depart"):
+        if self.nav._lane is not None or self.kind in ("temoin", RETURN, IDLE, "depart"):
             self._progress = (t, pos.copy())               # attente volontaire (couloir S, témoin, maison)
             return
         t0, p0 = self._progress
@@ -517,7 +523,7 @@ class Body:
             if nb is not None and nb[0] >= dr[0] and t_now - nb[0] <= 15:
                 p = np.asarray(nb[1], float)
             d_home = math.hypot(p[0] - home_c[0], p[1] - home_c[1])
-            if dr[3] == "home" or (dr[3] == "idle" and d_home < 180.0):
+            if dr[3] == RETURN or (dr[3] == IDLE and d_home < 180.0):
                 group[o] = p
         return group
 
@@ -539,7 +545,7 @@ class Body:
             return False
         pos = self.nav.pos
         if pos is None:
-            return self.set_mission("home", self.home, 120.0)
+            return self.set_mission(RETURN, self.home, 120.0)
         t_now = self.t
         inside = self._in_return
         if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
@@ -565,7 +571,7 @@ class Body:
         old = self._park_spot
         if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck) \
                 and float(np.linalg.norm(pos - old)) < PARK_KEEP and inside is not False:
-            self.kind = "home"                             # garé, même place : je n'y touche plus (hystérésis)
+            self.kind = RETURN                             # garé, même place : je n'y touche plus (hystérésis)
             self.nav.clear_goal()
             return True
         self.parked = False
@@ -603,15 +609,15 @@ class Body:
                     self.events.append((t_now, "garé", np.round(pos).astype(int).tolist()))
                 self.parked = True
         if d < PARK_NEAR:                                  # approche finale directe (_park_drive), pas de route
-            self.kind = "home"
+            self.kind = RETURN
             self.nav.clear_goal()
             return True
-        if self.set_mission("home", spot, 10.0) or self.set_mission("home", spot, 25.0) \
-                or self.set_mission("home", self.home, 120.0) or self.set_mission("home", self.home, 250.0):
+        if self.set_mission(RETURN, spot, 10.0) or self.set_mission(RETURN, spot, 25.0) \
+                or self.set_mission(RETURN, self.home, 120.0) or self.set_mission(RETURN, self.home, 250.0):
             return True
         tr = self.slam.traj
         for i in np.linspace(0, len(tr) - 1, num=min(8, len(tr))).astype(int):
-            if self.set_mission("home", np.array(tr[i][1:3], float), 60.0):
+            if self.set_mission(RETURN, np.array(tr[i][1:3], float), 60.0):
                 return True
         return False
 
@@ -619,7 +625,7 @@ class Body:
         """Garé ou en approche finale de sa place : (avant, latéral) vers la place, doucement ; None : rien à faire
         (garé sur place : le repos de la conduite laisse passer les autres). Plus de place : None."""
         spot = self._park_spot
-        if self.kind != "home" or self.goal is not None or spot is None or f.carrying:
+        if self.kind != RETURN or self.goal is not None or spot is None or f.carrying:
             return None
         e = spot - pos
         n = float(np.linalg.norm(e))

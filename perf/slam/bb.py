@@ -291,7 +291,7 @@ def cmd_fantomes(a):
         print(" ", v)
 
 
-COLORS = {"explore": (200, 120, 0), "wounded": (0, 160, 0), "home": (120, 120, 120), "idle": (160, 160, 160),
+COLORS = {"explore": (200, 120, 0), "wounded": (0, 160, 0), "home": (120, 80, 200), "idle": (160, 160, 160),
           "temoin": (0, 0, 220), "rescue": (180, 0, 180), "pose": (40, 120, 200), "depart": (170, 170, 0)}
 
 

@@ -12,12 +12,18 @@ Ce cerveau fournit seulement ses tâches et ses offres :
     proposer des poses en relais (tâche "p") ;
   - autour : départ en ordre (StartSpread), fin de partie (EndOfGameBudget), retour en zone de retour quand l'essaim
     n'a plus d'offre (QUIET pas).
+
+Hors tâche, le cerveau n'a que deux missions (missions.py) : IDLE (rester sur place) et RETURN (rentrer et se garer).
+« Essaim fini » et « fin de partie » ne sont pas des missions : ce sont deux raisons, décidées ici, d'entrer en RETURN.
+Sans tâche, un drone qui avançait ne s'arrête pas à la première enchère perdue (LOST_N décisions de suite), et un
+drone en RETURN ne repasse jamais en IDLE (seule sortie : une tâche).
 """
 from __future__ import annotations
 
 import numpy as np
 
 from ..frontiers import piece_key
+from ..missions import IDLE, RETURN
 from .auction import AuctionBase
 from .common import StartSpread
 
@@ -26,6 +32,7 @@ WNEAR = 45.0            # px : deux blessés à moins de ça = le même
 VAL = 0.12              # px de coût gagnés par case d'inconnu profond derrière (Frontier.behind, au plus ~960)
 VAL_MAX = 90.0
 QUIET = 60              # pas sans aucune offre active avant de dire l'essaim fini
+LOST_N = 2              # décisions de suite sans tâche avant de s'arrêter (IDLE) : je finis d'abord ma route en cours
 REACHED = 35.0          # px : cible atteinte qui reste une frontière : fermée pour tous
 CLOSED_R = 45.0
 START_CALM = 30         # pas après mon départ sans règles de tas (E, F) : on sort de la base, ce n'est pas un bouchon
@@ -55,6 +62,7 @@ class EnchereBrain(AuctionBase):
         self.closed: list = []          # mes frontières fermées encore valables (vue, débogage)
         self.start = StartSpread()
         self.budget = None              # EndOfGameBudget (Body.budget), pris au premier decide
+        self._lost = 0                  # décisions de suite sans tâche (enchère perdue)
         self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
     # ------------------------------------------------------------------ tâches (crochets du socle)
@@ -128,10 +136,7 @@ class EnchereBrain(AuctionBase):
             return False
         if not f.carrying and self.budget is not None and self.budget.must_go_home(body, t):
             self.offer_nothing(body, t)
-            self.state = "fini"
-            if not body.go_home():
-                body.kind = "idle"
-                nav.clear_goal()
+            self._return(body)
             return False
         if f.carrying:
             return False
@@ -155,20 +160,28 @@ class EnchereBrain(AuctionBase):
             self.offer_nothing(body, t)
             if self.active_bids(t):
                 self._last_active = t
-            if (t - self._last_active < QUIET or t < 100) and f.comm_ok:     # pas de mission pour moi : juste idle
-                self.state = "idle"
-                body.kind = "idle"
-                nav.clear_goal()
-                return False
-            self.state = "fini"                              # essaim fini : rentrer en zone de retour (points santé)
-            if not body.go_home():
-                body.kind = "idle"
-                nav.clear_goal()
+            self._lost += 1
+            swarm_done = not ((t - self._last_active < QUIET or t < 100) and f.comm_ok)
+            if swarm_done or body.kind == RETURN:            # RETURN : décidé, on n'en sort que par une tâche
+                self._return(body)
+            elif self._lost < LOST_N and body.kind == "explore" and body.goal is not None:
+                pass                                         # enchère perdue une fois : je finis ma route, pas d'arrêt
+            else:
+                self.state = IDLE
+                body.go_idle()
             return False
+        self._lost = 0
         if not self.commit(body, t, best):
             return False
         task, _, w = best
         return self.execute_task(body, t, task, w)
+
+    def _return(self, body) -> None:
+        """Mission RETURN (rentrer et se garer) ; sans zone de retour connue : IDLE."""
+        self.state = RETURN
+        if not body.go_home():
+            self.state = IDLE
+            body.go_idle()
 
     def execute_task(self, body, t, task, w) -> bool:
         if task[0] == "f":
