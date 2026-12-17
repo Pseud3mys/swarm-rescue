@@ -7,7 +7,8 @@ et ses blocages. Ce qui se passe remonte en événements `(sorte, donnée)` rend
     "grasped"      (où il était)        saisi : le cerveau choisit livrer (deliver) ou poser (drop_at) ;
     "no_post"      None                 pose au mur sans poste trouvé : le cerveau rechoisit ;
     "cut"          raison               approche abandonnée (je reviens à ma route ; pas de reprise NO_TAKE pas) ;
-    "failed"       (position, raison)   approche ou portage raté ;
+    "failed"       (position, raison)   approche ou portage raté ; position None si le blessé est tombé en route
+                                        (chute en portant : il est remis au sol, rien à mettre de côté) ;
     "saved"        position             livré au centre ;
     "posed"        position             posé exprès (relais, mur) ;
     "drop_blocked" face                 face de dépose bloquée : une autre est choisie (pour le journal).
@@ -73,6 +74,7 @@ DROP_PURGE = 18.0       # px : points de surface effacés autour d'une face bloq
 DROP_RETRY = 3          # faces bloquées de suite sans autre face : tout est réautorisé
 SAVE_PT_R = 50.0        # px : lâché à moins de ça d'un point de surface du centre : livré...
 SAVE_SEEN_R = 45.0      # ... sauf si un blessé libre nouveau est vu à moins de ça de la charge (tombé devant)
+CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")   # états où le blessé est en main
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
 
 
@@ -264,14 +266,16 @@ class Hand(WallDrop):
         before = self.state
         cmd = self._step(f)
         if self.state in ("fini", "echec") and before not in ("fini", "echec"):
-            self._ended()
+            self._ended(before)
         ev, self.events = self.events, []
         return cmd, ev
 
-    def _ended(self) -> None:
-        """Main libre : le cerveau le sait au même pas (il rend sa tâche)."""
+    def _ended(self, before=None) -> None:
+        """Main libre : le cerveau le sait au même pas (il rend sa tâche). Échec en portant (chute) : position None,
+        le blessé est remis au sol à côté de moi et reste à prendre, pour moi aussi (pas de mise de côté)."""
         if self.state == "echec":
-            pos = None if self.track is None else self.track.pos.copy()
+            dropped = before in CARRIED
+            pos = None if (self.track is None or dropped) else self.track.pos.copy()
             self.events.append(("failed", (pos, self.log[-2:])))
         elif self.mode == "secours":
             self.events.append(("saved", self.nav.pos.copy()))

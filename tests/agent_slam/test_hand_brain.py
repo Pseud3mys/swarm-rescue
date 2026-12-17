@@ -183,3 +183,20 @@ def test_cut_approach_is_an_event_and_blocks_retake():
     assert h._supervise(SimpleNamespace(t=11))
     assert h.state == "idle" and h.track is None and h.events == [("cut", "pris par un autre")]
     assert not h.take_ok((60.0, 0.0), 11 + NO_TAKE - 1)
+
+
+def test_drop_while_carrying_is_failed_without_ban_point():
+    """Blessé tombé en route (lâché loin du centre) : « failed » sans position, l'agent ne le met pas de côté ;
+    une approche ratée garde sa position (mise de côté FAIL_BAN)."""
+    h = _hand(pos=(0.0, 0.0))
+    h.track = Track(WOUNDED, (20.0, 0.0), 0)
+    h.mode, h.state = "secours", "echec"
+    h._ended("porte")
+    assert h.events[-1][0] == "failed" and h.events[-1][1][0] is None
+    h._ended("approche")
+    assert h.events[-1][0] == "failed" and h.events[-1][1][0] is not None
+
+
+def test_default_brain_is_enchere():
+    from swarm_rescue.solutions.agent_slam import brains
+    assert brains.make().name == "enchere" and brains.make("solo").name == "solo"
