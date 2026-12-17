@@ -43,3 +43,14 @@ def test_nocom_diffuses_from_cells_and_stops_at_gate_line():
     assert zf.in_nocom((310, 230)) and zf.in_nocom((340, 200))
     assert not zf.in_nocom((225, 228))               # derrière la ligne de l'entrée : radio
     assert not zf.in_nocom((310, 120))               # derrière le mur
+
+
+def test_gate_cut_is_short_and_goes_through_points():
+    zf, walls, cov = _field()
+    walls[:, _c(150):_c(156)] = True                   # couloir horizontal entre y = 156 et y = 300 (indices [x, y])
+    walls[:, _c(300):_c(306)] = True
+    gates = [(240.0, 228.0, 1.0, 0.0), (244.0, 236.0, 1.0, 0.0)]   # deux points de la même entrée, marche vers +x
+    P, u = zf._gate_groups(gates)[0]
+    a, b = zf.gate_cut(P, u, walls)
+    assert abs(a[0] - b[0]) < 30 and abs(a[1] - b[1]) > 100   # courte (~144 px), en travers, pas le long   # courte, en travers du couloir (pas le long)
+    assert min(abs(a[0] - 240), abs(b[0] - 240)) < 30
