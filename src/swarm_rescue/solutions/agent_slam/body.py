@@ -30,6 +30,7 @@ from .gridmap import COV_SEM
 from .handling import BUSY, Hand
 from .motion import BODY
 from .net import Beacon, Net
+from .routes import ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, route_points
 from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
@@ -49,6 +50,8 @@ PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zon
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
 PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
 PARK_NEAR = 40.0        # px : approche finale directe de la place (sans route)
+PARK_SHIFT = 150.0      # px : un garé déplacé (laisser passer un porteur) va tout droit, doucement, jusqu'à cette distance
+SHIFT_V = 2.0           # px/pas au plus pour ce déplacement (le contact coûte 1 pv, quelle que soit la vitesse)
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
 PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
@@ -104,6 +107,10 @@ class Body:
         self._park_stuck = False                                      # plus d'avance près des places : repli
         self._park_t = -10 ** 9                                       # pas du dernier go_home
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
+        self.routes = DeliveryRoutes()                                # routes de porteurs entendues, couloir appris (routes.py)
+        self._route_pub = -10 ** 9                                    # pas de ma dernière annonce de route (porteur)
+        self._route_on = False                                        # j'ai une route annoncée en cours
+        self._shift = False                                           # garé, déplacé pour laisser passer : va doucement
 
     @property
     def goal(self):
@@ -215,12 +222,48 @@ class Body:
         for k in ("bloc", "zcell"):
             net.subscribe((k,), lambda it: self.sem.comm_in(it, self.slam), ready=ready, priority=2)
         net.subscribe(("opening",), self._heard_opening, priority=2)
+        net.subscribe(("route",), self._heard_route, priority=2)
         net.default_handler = self.on_item
 
     def _heard_opening(self, it) -> None:
         """Ouverture vue par un autre : les blocs sémantiques touchés seront redécrits (ordre (open_t, ...))."""
         x, y, _ = it.data
         self.sem.note_opening(int(it.t), self.slam.to_mine(it.origin, (x, y)))
+
+    def _return_box(self):
+        """Boîte (min, max) des places de départ = la zone de retour (routes.py) ; None tant qu'on n'en connaît pas."""
+        if not self._home_starts:
+            return None
+        P = np.asarray(list(self._home_starts.values()), float)
+        return P.min(axis=0), P.max(axis=0)
+
+    def _heard_route(self, it) -> None:
+        """Route annoncée par un porteur (routes.py) : gardée dans mon repère. None : il n'en a plus."""
+        if it.data is None:
+            self.routes.hear(it.origin, int(it.t), [])
+            return
+        _, pts = it.data
+        mine = [tuple(float(v) for v in self.slam.to_mine(it.origin, p)) for p in pts]
+        self.routes.hear(it.origin, int(it.t), mine, self._return_box())
+
+    def _announce_route(self, t, pos) -> None:
+        """Porteur : début de ma route, tous les ROUTE_EVERY pas (routes.py). Quand je ne porte plus : une annonce vide.
+        Elle ne sert, chez les autres, qu'aux garés de la zone de retour (go_home)."""
+        if self._carrying:
+            if t - self._route_pub < ROUTE_EVERY:
+                return
+            pts = route_points(self.nav.path, pos)
+            end = self.rescue if self.rescue is not None else self.home
+            if len(pts) < 2 and end is not None:
+                pts = [(float(pos[0]), float(pos[1])), (float(end[0]), float(end[1]))]
+            if len(pts) < 2:
+                return
+            self._route_pub, self._route_on = t, True
+            self.routes.learn(pts, self._return_box())
+            self.net.publish("etat", ("route",), (t, tuple(pts)), t=t, ttl=ROUTE_TTL)
+        elif self._route_on:
+            self._route_on = False
+            self.net.publish("etat", ("route",), None, t=t, ttl=ROUTE_TTL)
 
     def _radio_in(self, t, received) -> None:
         net = self.net
@@ -259,6 +302,8 @@ class Body:
             net.publish(st, key, data, t=t)
         for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
             net.publish(st, key, data, t=t_fact)
+        self.routes.forget_old(t)
+        self._announce_route(t, pos)
 
     def on_item(self, it) -> None:
         """Donnée reçue qui n'est pas de l'étage carte : mémoire partagée (étape 2), canal du cerveau."""
@@ -322,7 +367,7 @@ class Body:
                 return self._hand_step(f, pos)
             self._leave_nocom(f, pos)
         if self.kind != "home":
-            self.parked = self._park_stuck = False
+            self.parked = self._park_stuck = self._shift = False
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
@@ -557,6 +602,8 @@ class Body:
         if self.rescue is not None:
             back = np.minimum(np.linalg.norm(S - self.rescue, axis=1), 240.0)
             C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
+        C = C + self.routes.penalty(S, t_now, positions=P, rescue=self.rescue, box=self._return_box(),
+                                    exclude=self.me)       # places sur la route d'un porteur / son couloir (routes.py)
         C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
         ri, ci = linear_sum_assignment(C)
         hit = np.flatnonzero(ri == ids.index(self.me))
@@ -568,6 +615,11 @@ class Body:
             self.kind = "home"                             # garé, même place : je n'y touche plus (hystérésis)
             self.nav.clear_goal()
             return True
+        if self.parked and old is not None and not self._park_stuck:     # garé, et ma place change : un seul déplacement,
+            self._shift = True                                           # lent, puis je reste à la nouvelle place
+            on_route = any(float(np.min(np.linalg.norm(R - old, axis=1))) < 60.0
+                           for R in self.routes.active(t_now, self.me))
+            self.events.append((t_now, "écart porteur" if on_route else "garé déplacé", np.round(spot).astype(int).tolist()))
         self.parked = False
         if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
             spot = pos.copy()
@@ -602,7 +654,8 @@ class Body:
                 if not self.parked:
                     self.events.append((t_now, "garé", np.round(pos).astype(int).tolist()))
                 self.parked = True
-        if d < PARK_NEAR:                                  # approche finale directe (_park_drive), pas de route
+                self._shift = False
+        if d < (PARK_SHIFT if self._shift else PARK_NEAR):                                  # approche finale directe (_park_drive), pas de route
             self.kind = "home"
             self.nav.clear_goal()
             return True
@@ -623,14 +676,15 @@ class Body:
             return None
         e = spot - pos
         n = float(np.linalg.norm(e))
-        if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
+        near = PARK_SHIFT if self._shift else PARK_NEAR
+        if n < PARK_HOLD and (self.parked or n < 3.0) or n > near + 10.0:   # loin : la route (go_home)
             return None
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
                 q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
                 and float(np.linalg.norm(q.vel)) > 0.5
                 and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
             return None
-        want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
+        want = e / max(n, 1e-6) * min(SHIFT_V if self._shift else 2.0, 0.12 * n + 0.3)
         return self.nav.command(f, want=want)
 
     def set_mission(self, kind, target, radius=60.0, sight: bool = False) -> bool:
