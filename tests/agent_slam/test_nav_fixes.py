@@ -190,3 +190,230 @@ def test_lane_conflict_with_carrier_steps_aside_at_mouth():
     assert tc.jam_n["C"] == 1 and tc.lane is None
     assert abs(v[1]) > abs(v[0])
 
+
+
+# ---------------------------------------------------------------------------------------------- blessés dans la route
+def corridor(w_px, length=400, wall=6):
+    """Couloir horizontal de w_px de large entre deux salles : (walls, y du milieu)."""
+    H = 300
+    walls = np.ones((int((length + 200) / RES), int(H / RES)), bool)
+    walls[int(6 / RES):int((length + 194) / RES), int((H / 2 - w_px / 2) / RES):int((H / 2 + w_px / 2) / RES)] = False
+    return walls
+
+
+def test_wounded_in_thin_corridor_blocks_it_but_not_a_wide_one():
+    far = np.array((560.0, 150.0))
+    for width, blocked in ((50.0, True), (140.0, False)):
+        P = planner_from(corridor(width))
+        P.plan(np.array((40.0, 150.0)), False)
+        assert P.nearest_reachable(far, 20.0) is not None            # libre : on y va
+        P.set_bodies([np.array((300.0, 150.0))])                     # un blessé couché au milieu du couloir
+        P.update(P.L, None)
+        P._flush()                                                   # le rafraîchissement général (tous les 100 pas)
+        P.plan(np.array((40.0, 150.0)), False)
+        got = P.nearest_reachable(far, 20.0)
+        assert (got is None) == blocked, (width, got)
+
+
+def test_wounded_far_from_the_route_costs_nothing_and_near_it_weighs():
+    P = planner_from(corridor(140.0))
+    start, far = np.array((40.0, 150.0)), np.array((560.0, 150.0))
+    P.plan(start, False)
+    c0 = P.nearest_reachable(far, 20.0)[0]
+    P.set_bodies([np.array((300.0, 150.0))])
+    P.update(P.L, None)
+    P._flush()
+    P.plan(start, False)
+    c1 = P.nearest_reachable(far, 20.0)[0]
+    assert c1 > c0                                                   # il faut le contourner : coût plus grand
+    assert c1 < 0.5 * 1e5                                            # mais pas infranchissable
+
+
+def test_route_bodies_seen_are_walls_unseen_are_weights():
+    from swarm_rescue.solutions.agent_slam.body import Body
+    seen = SimpleNamespace(lost=False, at=lambda t: np.array((10.0, 10.0)))
+    lost = SimpleNamespace(lost=True, at=lambda t: np.array((999.0, 999.0)))
+    wl = [SimpleNamespace(pos=np.array((11.0, 9.0)), t=40, mine=seen, tag=None),       # ma piste, vue
+          SimpleNamespace(pos=np.array((50.0, 50.0)), t=30, mine=lost, tag=None),      # ma piste, perdue de vue
+          SimpleNamespace(pos=np.array((90.0, 90.0)), t=20, mine=None, tag=None),      # vu par un autre seulement
+          SimpleNamespace(pos=np.array((120.0, 5.0)), t=10, mine=None, tag="relais"),  # posé exprès : un corps aussi
+          SimpleNamespace(pos=np.array((300.0, 300.0)), t=5, mine=None, tag=None)]     # fantôme mis de côté
+    stub = SimpleNamespace(banned=lambda p, t: bool(np.linalg.norm(np.asarray(p) - (300.0, 300.0)) < 40.0))
+    hard, soft = Body._route_bodies(stub, wl, 100)
+    assert [tuple(np.round(b[0]).astype(int)) for b in hard] == [(10, 10)]
+    assert [tuple(np.round(b[0]).astype(int)) for b in soft] == [(50, 50), (90, 90), (120, 5)]
+
+
+def test_unseen_wounded_weighs_the_route_but_never_closes_a_corridor():
+    start, far = np.array((40.0, 150.0)), np.array((560.0, 150.0))
+    for width in (50.0, 140.0):
+        P = planner_from(corridor(width))
+        P.plan(start, False)
+        c0 = P.nearest_reachable(far, 20.0)[0]
+        P.set_soft([np.array((300.0, 150.0))])
+        P.update(P.L, None)
+        P._flush()
+        P.plan(start, False)
+        got = P.nearest_reachable(far, 20.0)
+        assert got is not None                                       # jamais fermé : il a pu partir, ou n'exister pas
+        assert got[0] > c0 + 5.0                                     # mais le coût monte (tâches au-delà, route)
+        P.set_soft([])                                               # il part : le coût revient
+        P.update(P.L, None)
+        P._flush()
+        P.plan(start, False)
+        assert abs(P.nearest_reachable(far, 20.0)[0] - c0) < 1e-6
+
+
+def test_lane_width_sees_a_wounded_in_the_corridor():
+    walls = corridor(90.0)                                          # deux drones de front en temps normal
+    P = planner_from(walls)
+    me = np.array((150.0, 150.0))
+    assert avoid.width(P.occ, P.cell, np.array((300.0, 150.0)), np.array((0.0, 1.0))) >= avoid.LANE1
+    P.set_bodies([np.array((300.0, 150.0))])
+    P.update(P.L, None)
+    assert avoid.width(P.occ, P.cell, np.array((300.0, 135.0)), np.array((0.0, 1.0))) < avoid.LANE1
+    # le recul n'est pas barré pour autant : le blessé n'est pas un mur (cul-de-sac faux sinon)
+    dist, out = avoid.lane_end(P.occ, P.cell, np.array((330.0, 150.0)), np.array((-1.0, 0.0)), P._mocc)
+    assert out is not None
+
+
+# ---------------------------------------------------------------------------------------------- A : priorité du porteur
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _ant_on(monkeypatch):
+    """La règle A est coupée par défaut (SLAM_ANT) : ces tests l'allument, les autres ne la voient pas."""
+    monkeypatch.setattr(avoid, "ANT_ON", True)
+
+
+def alcove_corridor(w_px=72.0, alcove_x=(280.0, 330.0), alcove_up=70.0):
+    """Couloir horizontal de w_px (y centré sur 150) avec une niche au nord, large de 50 px et profonde de alcove_up."""
+    walls = corridor(w_px)
+    y1 = 150.0 + w_px / 2
+    walls[int(alcove_x[0] / RES):int(alcove_x[1] / RES), int((y1 - 3) / RES):int((y1 + alcove_up) / RES)] = False
+    return walls
+
+
+def test_rank_seen_reads_only_sensors():
+    carried = [np.array((126.0, 0.0))]
+    assert avoid.rank_seen(np.array((100.0, 0.0)), np.array((1.0, 0.0)), carried) == avoid.P_CARRY
+    assert avoid.rank_seen(np.array((900.0, 0.0)), np.array((1.0, 0.0)), carried) == avoid.P_MOVE
+    assert avoid.rank_seen(np.array((900.0, 0.0)), np.array((0.0, 0.1)), carried) == avoid.P_REST
+    assert avoid.P_CARRY > avoid.P_MOVE > avoid.P_REST
+
+
+def test_empty_drone_yields_at_once_to_a_carrier_in_a_tight_corridor():
+    P = planner_from(alcove_corridor())
+    me, carrier = np.array((300.0, 150.0)), np.array((180.0, 150.0))          # 120 px : le porteur vient de l'ouest
+    nav = nav_stub(P, me)
+    nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    tc = TrafficController()
+    v = tc.step(nav, SimpleNamespace(t=50, carrying=False), np.array((-3.0, 0.0)), [(carrier, np.array((2.0, 0.0)))], True)
+    assert tc.jam_n["A"] == 1 and tc.jam_n["E"] == 0           # tout de suite : pas après 15 pas de blocage
+    assert v[0] > -0.5 or abs(v[1]) > 1.0                       # je ne continue pas vers lui
+    assert tc.active
+
+
+def test_no_yield_in_a_wide_room_or_when_the_carrier_is_behind():
+    P = planner_from(box(600, 300))
+    me = np.array((300.0, 150.0))
+    nav = nav_stub(P, me)
+    carrier = np.array((180.0, 150.0))
+    nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    tc = TrafficController()
+    tc.step(nav, SimpleNamespace(t=50, carrying=False), np.array((-3.0, 0.0)), [(carrier, np.array((2.0, 0.0)))], True)
+    assert tc.jam_n["A"] == 0                                   # salle : chacun à sa droite, personne ne recule
+    P2 = planner_from(alcove_corridor())
+    nav2 = nav_stub(P2, me)
+    nav2.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    tc2 = TrafficController()
+    tc2.step(nav2, SimpleNamespace(t=50, carrying=False), np.array((3.0, 0.0)), [(carrier, np.array((2.0, 0.0)))], True)
+    assert tc2.jam_n["A"] == 0                                  # il est derrière moi, nous allons dans le même sens
+    ahead = np.array((420.0, 150.0))                            # il est DEVANT moi et va dans mon sens : je le suis
+    nav2.slam.tracker.carried_now = [ahead + np.array((26.0, 0.0))]
+    tc3 = TrafficController()
+    tc3.step(nav2, SimpleNamespace(t=50, carrying=False), np.array((6.0, 0.0)), [(ahead, np.array((3.6, 0.0)))], True)
+    assert tc3.jam_n["A"] == 0
+
+
+def test_carrier_never_yields_to_an_empty_drone():
+    P = planner_from(alcove_corridor())
+    me, other = np.array((300.0, 150.0)), np.array((180.0, 150.0))
+    nav = nav_stub(P, me)
+    nav.slam.tracker.carried_now = [me + np.array((26.0, 0.0))]         # c'est moi qui porte
+    tc = TrafficController()
+    tc.step(nav, SimpleNamespace(t=50, carrying=True), np.array((-2.0, 0.0)), [(other, np.array((3.0, 0.0)))], True)
+    assert tc.jam_n["A"] == 0
+
+
+def test_idle_drone_steps_into_a_niche_for_a_carrier_but_not_in_open_space():
+    P = planner_from(alcove_corridor())
+    me, carrier = np.array((305.0, 150.0)), np.array((180.0, 150.0))
+    nav = nav_stub(P, me)
+    nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    tc = TrafficController()
+    f = SimpleNamespace(t=10, carrying=False)
+    v = tc.rest_step(nav, f, [(carrier, np.array((3.0, 0.0)))])
+    assert v is not None and tc.jam_n["R"] == 1 and v[1] > 0.5       # vers la niche (nord)
+    nav.pos = nav.pos + np.array((0.0, 40.0))                         # rangé dans la niche : plus rien à faire tant qu'il passe
+    assert tc.rest_step(nav, f, [(np.array((345.0, 150.0)), np.array((3.0, 0.0)))]) is None      # passé derrière moi
+    assert not tc.active or tc.yield_ is None
+    P2 = planner_from(box(600, 300))
+    nav2 = nav_stub(P2, me)
+    nav2.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    assert TrafficController().rest_step(nav2, f, [(carrier, np.array((3.0, 0.0)))]) is None
+
+
+def test_carrier_field_in_the_open_stops_the_approach_and_slides_aside():
+    carrier, vq = np.array((250.0, 150.0)), np.array((2.5, 0.0))
+    carried = [carrier + np.array((26.0, 0.0))]
+    me, v = np.array((300.0, 150.0)), np.array((-4.0, 0.0))                  # je vais droit sur lui, il vient droit sur moi
+    out = avoid.carrier_field(me, v, [(carrier, vq)], carried)
+    assert out[0] > -0.1                                                     # plus d'avance vers lui (51 px : sous YR_STOP)
+    assert abs(out[1]) > 0.5                                                 # et je glisse de côté
+    out2 = avoid.carrier_field(me, v, [(carrier, np.array((0.0, 0.0)))], carried)   # lui arrêté sur ma route : pareil
+    assert out2[0] > -0.1
+    far = avoid.carrier_field(me, v, [(carrier - np.array((100.0, 0.0)), vq)], carried)
+    assert np.allclose(far, v)                                               # hors de portée
+    ahead, behind = (np.array((380.0, 150.0)), np.array((3.0, 0.0))), (np.array((250.0, 150.0)), np.array((-3.0, 0.0)))
+    assert np.allclose(avoid.carrier_field(me, np.array((5.0, 0.0)), [ahead], [ahead[0] + 26.0]), (5.0, 0.0))   # je le suis
+    assert np.allclose(avoid.carrier_field(me, np.array((5.0, 0.0)), [behind], [behind[0] + 26.0]), (5.0, 0.0))  # derrière
+    other = [(carrier, vq)]
+    assert np.allclose(avoid.carrier_field(me, v, other, [np.array((900.0, 900.0))]), v)   # il ne porte pas : rien
+
+
+def test_carrier_field_is_for_empty_drones_only():
+    P = planner_from(box(600, 300))
+    me, carrier = np.array((300.0, 150.0)), np.array((250.0, 150.0))
+    nav = nav_stub(P, me)
+    nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    others = [(carrier, np.array((3.0, 0.0)))]
+    f_full, f_empty = SimpleNamespace(t=50, carrying=True), SimpleNamespace(t=50, carrying=False)
+    v_carry = TrafficController().step(nav, f_full, np.array((-3.0, 0.0)), others, True)
+    assert np.allclose(v_carry, TrafficController()._step(nav, f_full, np.array((-3.0, 0.0)), others, True))   # inchangé
+    v_empty = TrafficController().step(nav, f_empty, np.array((-3.0, 0.0)), others, True)
+    assert abs(v_empty[1]) > 0.5                                             # le drone à vide, lui, s'écarte
+
+
+def test_carrier_field_clears_the_file_for_a_carrier_catching_up_from_behind():
+    me, v = np.array((300.0, 150.0)), np.array((1.0, 0.0))                   # je crawle vers l'est
+    carrier, vq = np.array((240.0, 152.0)), np.array((3.0, 0.0))             # il me rattrape dans ma file
+    out = avoid.carrier_field(me, v, [(carrier, vq)], [carrier + np.array((26.0, 0.0))])
+    assert out[0] == v[0] and abs(out[1]) > 1.0                              # je ne freine pas, je libère la file
+    wide = avoid.carrier_field(me, v, [(carrier + np.array((0.0, 40.0)), vq)], [carrier + np.array((26.0, 40.0))])
+    assert np.allclose(wide, v)                                              # déjà hors de ma file : rien
+    slow = avoid.carrier_field(me, v, [(carrier, np.array((-1.0, 0.0)))], [carrier])
+    assert np.allclose(slow, v)                                              # il s'éloigne : rien
+
+
+def test_idle_drone_makes_room_for_a_carrier_stopped_right_behind_it():
+    P = planner_from(alcove_corridor())
+    me, carrier = np.array((305.0, 150.0), float), np.array((250.0, 150.0))
+    nav = nav_stub(P, me)
+    nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
+    tc = TrafficController()
+    v = tc.rest_step(nav, SimpleNamespace(t=10, carrying=False), [(carrier, np.zeros(2))])   # arrêté : B l'a stoppé derrière moi
+    assert v is not None and tc.jam_n["R"] == 1 and v[1] > 0.5                # sans cela : chacun attend l'autre
+    far = np.array((150.0, 150.0))
+    assert TrafficController().rest_step(nav, SimpleNamespace(t=10, carrying=False), [(far, np.zeros(2))]) is None

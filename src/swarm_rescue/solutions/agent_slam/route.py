@@ -34,6 +34,14 @@ KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
 TIGHT = 1e5             # coût d'un mur ou d'un passage où le corps ne tient pas : pris seulement s'il n'y a rien d'autre
 BODY_R = WOUNDED_R      # px : rayon d'un blessé, obstacle de route (pas dans la carte)
+BODY_KEY = 12.0         # px : un blessé annoncé qui bouge de moins que ça ne refait pas le calcul des poids (set_soft)
+# Poids d'un blessé connu mais pas vu (annoncé par un autre, ou ma piste perdue de vue) : ni mur ni vide. Un blessé que
+# je ne vois pas peut être parti ou n'avoir jamais existé (visée fantôme) : le traiter en mur fermerait un couloir
+# pour rien. Surcoût (en cases de route) qui décroît du centre vers HALO_R : le chemin le contourne s'il y a une autre
+# voie à moins de ~60 px de détour, le coût des tâches au-delà d'un couloir où il gît monte, mais rien n'est interdit.
+HALO_R = 36.0           # px : rayon du poids
+HALO_W = 2.5            # surcoût par case au centre (6 : les offres de blessés annoncés par d'autres renchérissaient de ~200 px
+                        # et les derniers sauvetages reculaient, M02 : -1,3 pt en moyenne sur 5 graines)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
 # sens de circulation (règle simple, après la route) : ligne du milieu du passage, arrondie, décalée à droite de la marche
@@ -47,12 +55,14 @@ LANE_OUT = 60.0         # px : sortie / entrée d'un passage tout droit dans son
 LANE_EXT = 48.0         # px : voie gardée avant / après un passage et à travers ses trous courts (entrées, angles)
 
 
-def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarray:
+def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0, extra=None) -> np.ndarray:
     hard = BODY + (8.0 if carrying else margin)
     soft = hard + 24.0
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
     c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
+    if extra is not None:                    # poids des blessés connus mais pas vus (HALO_W)
+        c = c + extra
     return np.where(occ | (clear < BODY), TIGHT, c)
 
 
@@ -108,6 +118,10 @@ class RoutePlanner:
         self._zone_discs: list = []
         self._zone_dirty = False
         self._bodies: list = []
+        self._soft = np.zeros(full, np.float32)         # poids des blessés non vus (HALO_W), par case
+        self._soft0 = np.zeros(full, np.float32)        # ... au dernier calcul de chaque bloc
+        self._soft_key: tuple = ()
+        self._soft_dirty = False
         self._max_cost = 0.5 * TIGHT
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
@@ -139,7 +153,12 @@ class RoutePlanner:
     # ------------------------------------------------------------------ carte
     def set_bodies(self, points) -> None:
         """Corps à contourner (blessés). Pas de refonte immédiate des blocs : une piste tremble à chaque calcul, et
-        path() la force déjà quand un obstacle neuf arrive sur la route."""
+        path() la force déjà quand un obstacle neuf arrive sur la route. Le COÛT des routes (cost_to : les offres du
+        cerveau) lit, lui, les blocs en cache, rafraîchis tous les REFRESH_PLANS calculs (100 pas) : un blessé neuf ne le
+        change qu'à ce moment. Essayé : refaire tout de suite les blocs touchés (flush) quand l'ensemble des corps change.
+        F03 graines 3 et 7 : -3 pts (95,76 -> 94,76 avec le flush seul, 92,13 avec les poids en plus ; derniers sauvetages
+        +700 à +2 400 pas). Raison probable : un blessé voisin d'un autre (groupe) devenait tout de suite un mur pour le
+        coût du second, qui n'était plus joignable avant le sauvetage du premier. Gardé tel quel : retard assumé."""
         self._bodies = [np.asarray(p, float) for p in points]
         if not self._bodies:
             np.copyto(self._body, self._zone)
@@ -157,6 +176,30 @@ class RoutePlanner:
             dy = oy + (np.arange(y0, y1, dtype=np.float64) + 0.5) * CELL - float(p[1])
             new[x0:x1, y0:y1] |= (dx * dx)[:, None] + (dy * dy)[None, :] <= r2
         self._body = new
+
+    def set_soft(self, points) -> None:
+        """Blessés connus mais pas vus : un poids (HALO_W au centre, 0 à HALO_R), pas un mur. Mêmes règles que set_bodies :
+        blocs refaits quand l'ensemble change (BODY_KEY)."""
+        pts = [np.asarray(p, float) for p in points]
+        key = tuple(sorted((int(round(float(p[0]) / BODY_KEY)), int(round(float(p[1]) / BODY_KEY))) for p in pts))
+        if key == self._soft_key:
+            return
+        self._soft_key = key
+        self._soft_dirty = True
+        new = np.zeros_like(self._soft)
+        W, H = new.shape
+        r = int(HALO_R / CELL) + 1
+        ox, oy = self._ox, self._oy
+        for p in pts:
+            ix, iy = self.cell(p)
+            x0, x1 = max(ix - r, 0), min(ix + r + 1, W)
+            y0, y1 = max(iy - r, 0), min(iy + r + 1, H)
+            dx = ox + (np.arange(x0, x1, dtype=np.float64) + 0.5) * CELL - float(p[0])
+            dy = oy + (np.arange(y0, y1, dtype=np.float64) + 0.5) * CELL - float(p[1])
+            d = np.sqrt((dx * dx)[:, None] + (dy * dy)[None, :])
+            w = np.clip(1.0 - d / HALO_R, 0.0, 1.0) * HALO_W
+            new[x0:x1, y0:y1] = np.maximum(new[x0:x1, y0:y1], w.astype(np.float32))
+        self._soft = new
 
     def set_zones(self, discs) -> None:
         """Zones interdites [(x, y, rayon)] (zones mortelles : zones.py). Prises comme des murs au prochain update."""
@@ -234,8 +277,10 @@ class RoutePlanner:
                  | (per_block(self.known != self._known0) >= KNOWN_CHANGED))
         if self._zone_dirty:
             moved |= per_block(self._zone != self._zone0) >= 1
+        if self._soft_dirty:
+            moved |= per_block(np.abs(self._soft - self._soft0) > 0.25) >= 1
         if not moved.any():
-            self._zone_dirty = False
+            self._zone_dirty = self._soft_dirty = False
             return
         # la distance au mur d'un voisin dépend des cases changées à moins de M cases
         d_occ &= np.repeat(np.repeat(moved, B, 0), B, 1)
@@ -268,15 +313,17 @@ class RoutePlanner:
             self._occ0[sx0:sx1, sy0:sy1] = self.occ[sx0:sx1, sy0:sy1]
             self._known0[sx0:sx1, sy0:sy1] = self.known[sx0:sx1, sy0:sy1]
             self._zone0[sx0:sx1, sy0:sy1] = self._zone[sx0:sx1, sy0:sy1]
+            self._soft0[sx0:sx1, sy0:sy1] = self._soft[sx0:sx1, sy0:sy1]
             self._pending.add((bx, by))
         if self._zone_dirty:
             self._zone_dirty = False
             self._flush()
+        self._soft_dirty = False
 
     # ------------------------------------------------------------------ blocs (cache)
     def _cost_block(self, bx, by):
         s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin).ravel()
+        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin, self._soft[s]).ravel()
 
     def _border(self, m, axis, bx, by):
         """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""

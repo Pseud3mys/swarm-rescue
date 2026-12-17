@@ -123,6 +123,70 @@
   graine 11, 2 E, 0 F, 6 S ; 0 choc entre drones (un seul choc, contre un mur). `MapBouchon01` (90,73 après la
   fusion 1-5, aucune paire à moins de 30 px) n'a pas été rejoué après les étapes 6-7.
 
+### H bis. Bouchons porteur contre drones à vide, sans radio (2026-12-17) : diagnostic, et ce qui est branché
+
+Audit de départ : `audits/audit_bouchons_etats_gris_2026-12-17.md` § 1 (F02, « coude » vers `(-250, -420)`).
+Mesure à garder : `python perf/slam/porteurs_lents.py PARTIE.bb.jsonl.gz` (part des pas de porteur qui avancent de
+moins de 0,8 px/pas, chocs) ; trace des règles sur un drone : `SLAM_TRACE=drone:pas0:pas1` (`avoid.TRACE`).
+
+**Ce que la boîte noire montre (mesuré, F02 graine 7 et M02 graines 1, 2, 7).**
+- Le « coude » de F02 n'est pas un couloir : c'est une zone ouverte d'environ 150 px près d'une porte entre deux
+  blocs de murs, où deux flux se croisent (porteurs vers le centre de secours, drones à vide en `explore` vers
+  les frontières de l'autre côté). Six à sept drones y restent 300 à 400 pas ; les commandes changent de signe d'un
+  relevé à l'autre.
+- La cause directe est **la règle B** (`keep_gap`) : un porteur qui a un drone devant lui dans sa file, à moins de
+  ~54 px et plus lent que lui (un drone à vide qui rampe, un idle), reçoit `lim = 0` (trace `SLAM_TRACE` : `want`
+  (3, -0,7), vitesse rendue (0, 0), pendant des centaines de pas). Le porteur devant lui, lui-même retenu par les
+  drones à vide du coin, fait la file : on voit des convois de porteurs à 0,2-0,4 px/pas. L'idle qui bloque la file
+  n'est pas poussé non plus tant que le porteur ne « vient » pas sur lui (`idle_push` lit la vitesse du porteur, qui est
+  nulle à cause de B) : chacun attend l'autre.
+- Le bruit est énorme : sur la même carte et la même graine, les parties diverges tôt ; la part de pas de porteur
+  lents va de 14 % à 25 % (F02 `main`), 2 946 pas lents sur la partie de référence contre 924 à 5 027 dans les
+  parties précédentes. Un seul score ne dit rien.
+
+**Essayé, mesuré, et coupé par défaut (`SLAM_ANT=1` les rallume ; tests dans `test_nav_fixes.py`).** Une priorité
+unique porteur > en marche > arrêté (ce que les capteurs permettent de lire : `avoid.rank_seen` ; « saisie » et
+« explorateur » se ressemblent de l'extérieur sans radio) et quatre façons de la faire respecter :
+1. recul immédiat du drone à vide jusqu'à la sortie du passage (S) ou en biais (E) devant tout porteur qui vient en face :
+   S passe de 6 à 57-84 déclenchements sur F02, chocs entre drones 1 -> 15 pv, 17 à 18 blessés sauvés sur 19 : **retiré**,
+   un long recul devant un porteur est lui-même un bouchon ;
+2. écart de côté dans la niche la plus proche (règle C, mais tout de suite : `give_priority`) ;
+3. au repos (idle hors zone de retour), niche pour un porteur qui vient, ou arrêté tout près (`rest_step`) ;
+4. dans le libre, un drone à vide ne pousse pas sa route à travers un porteur et libère la file d'un porteur qui le rattrape
+   (`carrier_field`).
+Résultat M02, 5 graines (1, 2, 3, 7, 11), contre `main` @ `28d8553` : 95,36 en moyenne pour `main` ; 94,15 avec 2 à 4
+rallumés ; part de pas de porteur lents 16,8 % -> 25,4 % (graine 1 : 17 % -> 50 %). Aucun gain mesuré, donc coupé. Ce
+qui reste à comprendre avant de les rallumer : les mouvements supplémentaires ne dégagent pas la file, ils ajoutent des
+drones qui bougent dans la même zone (C passe de 7 à 13-46 déclenchements). Les pistes qui paraissent saines :
+- couper le trafic inutile à la source (fantômes, voir l'audit § 1 point 3 ; aller-retour `explore` <-> `idle` § 2) :
+  dans toutes les parties mesurées, la zone du bouchon est pleine de drones à vide qui n'ont rien d'utile à y faire ;
+- une règle B qui connaisse la priorité : un porteur ne devrait pas tomber à `lim = 0` derrière un drone à vide
+  (reste en dessous de 1,5 px/pas, comme face à un drone arrêté), et c'est au drone à vide devant lui de libérer la file ;
+  à tenter seule, avec les 4 cartes de validation.
+
+**Blessés dans la route (branché).** Les blessés sont retirés du lidar et de la carte (ce ne sont pas des murs) : la route
+doit les connaître d'ailleurs. Avant : seules mes pistes vues (`Tracker.wounded`) étaient des obstacles de route ; un
+blessé vu par un autre ou que ma piste a perdu de vue n'existait pas pour la route. Maintenant (`Body._route_bodies`) :
+- vu par moi : obstacle de route, comme avant ; il ferme un couloir où le corps ne tient pas à côté de lui ;
+- connu mais pas vu (annoncé par un autre, ma piste perdue) : un **poids** de route (`RoutePlanner.set_soft`, `HALO_W`,
+  `HALO_R`), jamais un mur. Tous en murs, F02 graine 7 : 85,45 -> 78,48 (une visée fantôme ou un blessé parti ferme un
+  couloir pour rien, des blessés ne sont plus rejoints) ;
+- le coût des routes (`cost_to`, les offres du cerveau) garde son retard d'origine : les blocs sont rafraîchis tous les
+  100 pas, un blessé neuf ne ferme donc un couloir pour les offres qu'à ce moment (la route elle-même le voit tout de
+  suite : `path()` force le calcul quand un obstacle neuf est sur son chemin). Essayé : tout refaire tout de suite quand
+  l'ensemble des corps change : F03 graines 3 et 7, 95,76 -> 94,76 (flush seul) -> 92,13 (avec les poids), derniers
+  sauvetages 700 à 2 400 pas plus tard ; retiré. Piste de la cause (non vérifiée) : un blessé voisin d'un autre devient un
+  mur pour le coût du second, qui n'est plus joignable avant le sauvetage du premier ;
+- la largeur d'un couloir (`avoid.width`, `lane_end`, `lane_conflict`) compte les blessés : un blessé couché dans un couloir
+  de 90 px le rend à un seul drone ; le recul S ne le prend pas pour un mur (cul-de-sac) ; `_seg_ok` (écart de côté) non plus.
+**Contrôle de la version branchée** (poids + largeur de couloir, règle A coupée), `main` @ `28d8553` entre parenthèses, même
+conteneur : M02 graines 1, 2, 3, 7, 11 : moyenne 95,03 (95,36), pas de porteur lents 12 % (17 %) ; F02 graine 7 : 85,49,
+dernier sauvetage 5450 (85,45, 6068) ; F03 graine 3 : 95,14 (95,76) ; **F03 graine 7 : 92,84 (95,22), derniers blessés
+trouvés 1 600 pas plus tard : non expliqué** (la même baisse apparaissait avec le rafraîchissement immédiat des blocs,
+retiré, mais elle reste sans lui sur cette graine ; à rejouer sur d'autres graines avant de conclure que c'est le code
+plutôt que la divergence de la partie). Bruit à connaître : environ +-1,2 pt par partie sur M02.
+Limites : le poids ne décrit pas la taille réelle de l'encombrement d'un blessé mobile entre deux annonces.
+
 ## 2. Reste à faire en comportement (parties trop longues) — relevé le 2026-12-16
 
 Tout vu dans `MapMedium02` graine 11 (`main` @ `a9b7a90`, 94,80, 6/6, dernier sauvetage 1574). L'exploration réelle est

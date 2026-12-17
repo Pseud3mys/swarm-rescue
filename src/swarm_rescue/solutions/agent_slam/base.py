@@ -57,7 +57,8 @@ class Navigator:
         self.gap = True                   # bouchons : ne pas coller, céder, défaire un tas (avoid.py B E F), « ancien »
         self.traffic = TrafficController()   # bouchons B E F S et leur état (avoid.py)
         self.calm = False                 # départ (cerveau) : pas de E / F
-        self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
+        self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne (obstacle)
+        self.soft_bodies: list = []       # blessés connus mais pas vus [position, dernier pas] : un poids de route
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
         self.pos = None
@@ -114,6 +115,8 @@ class Navigator:
         t0 = self._lap("carte", t0)
         self.planner.set_bodies([b[0] for b in self.bodies          # sauf celui qu'on va chercher
                                  if self.goal is None or np.linalg.norm(b[0] - self.goal) > 45.0])
+        self.planner.set_soft([b[0] for b in self.soft_bodies
+                               if self.goal is None or np.linalg.norm(b[0] - self.goal) > 45.0])
         self.planner.update(grid.L, dirty)
         self.planner.plan(self.pos, carrying)
         self._lap("route", t0)
@@ -242,9 +245,13 @@ class Navigator:
             resting = self.path is None and want is None and not f.carrying
             tc = self.traffic
             if resting:                                          # garé / idle : plus de recul ni d'attente en cours,
-                tc.clear_active()                                # s'écarter doucement si un autre passe
-                if others and float(np.linalg.norm(v)) < 0.3:
-                    v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
+                vr = tc.rest_step(self, f, others) if others and not f.in_return else None
+                if vr is not None:                               # idle hors zone de retour : niche pour un porteur
+                    v = vr
+                else:
+                    tc.clear_active()                            # s'écarter doucement si un autre passe
+                    if others and float(np.linalg.norm(v)) < 0.3:
+                        v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
             elif self.gap and (others or tc.active):            # un recul en cours continue même sans drone vu
                 v = tc.step(self, f, v, others, has_goal=self.path is not None or want is not None)
             if others and self.avoid:
