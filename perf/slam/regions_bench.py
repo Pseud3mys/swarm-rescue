@@ -116,3 +116,55 @@ def row(ds, find, truth, p, t):
             f"arêtes communes {f(share_e)} (paires {len(ident_fus)}) | graphe : {np.mean([len(x.nodes) for x in g]):.1f} nœuds "
             f"{np.mean([len(x.edges) for x in g]):.1f} arêtes {np.mean([x.cycles for x in g]):.1f} cycles base trouvée "
             f"{sum(x.root is not None for x in g)}/{len(g)} atteints {f(reach)} | conflits {np.mean([d._brain.sem.conflicts for d in ds]):.1f}")
+
+
+def png(ds, truth, p, path):
+    """Image : référence | régions d'un drone (id local) | régions fusionnées (gid) + graphe depuis la base."""
+    import cv2
+    G = ds[0]._brain.slam.render_map()
+    ref, *_ = reference(truth, G, p)
+    d0 = ds[0]._brain
+    sm = d0.sem
+    rng = np.random.RandomState(3)
+    pal = rng.randint(60, 255, (4096, 3)).astype(np.uint8)
+
+    def paint(rid, label_of, origin, res):
+        W, H = rid.shape
+        img = np.full((W, H, 3), 255, np.uint8)
+        ok = rid >= 0
+        img[ok] = pal[np.array([label_of(int(v)) for v in rid[ok]]) % 4096]
+        return img
+
+    def to_px(xy, origin, res):
+        return (int((xy[1] - origin[1]) / res), int((xy[0] - origin[0]) / res))      # cv2 : (colonne, ligne) = (iy, ix)
+
+    def walls(img, L):
+        f = p.sem_pool
+        W, H = img.shape[:2]
+        o = (L[:W * f, :H * f] > p.lo_occ).reshape(W, f, H, f).max(axis=(1, 3))
+        img[o] = (0, 0, 0)
+
+    A = paint(ref.rid, lambda v: v, ref.origin, ref.res)
+    walls(A, G.L)
+    B = paint(sm.rid, lambda v: v, sm.origin, sm.res)
+    walls(B, G.L)
+    gids = {}
+    C = paint(sm.rid, lambda v: gids.setdefault(sm.gid_of.get(v, (0, v)), len(gids) + 1) * 37, sm.origin, sm.res)
+    walls(C, G.L)
+    g = sm.graph
+    S = 3
+    C = cv2.resize(C, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
+    for e in g.edges:
+        a, b = g.nodes[e.a].center, g.nodes[e.b].center
+        q = to_px(e.pos, sm.origin, sm.res)
+        cv2.polylines(C, [np.array([to_px(a, sm.origin, sm.res), q, to_px(b, sm.origin, sm.res)]) * S], False, (0, 0, 0), 2)
+    for gid, nd in g.nodes.items():
+        c = tuple(int(v) * S for v in to_px(nd.center, sm.origin, sm.res))
+        col = (0, 0, 255) if gid == g.root else ((0, 140, 255) if nd.open else (0, 0, 0))
+        cv2.circle(C, c, 7, col, -1)
+        cv2.putText(C, f"{gid[0]}.{gid[1]}", (c[0] + 8, c[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+    A = cv2.resize(A, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
+    B = cv2.resize(B, None, fx=S, fy=S, interpolation=cv2.INTER_NEAREST)
+    for im, txt in ((A, "reference (vraie carte)"), (B, "drone 0 : mes regions"), (C, "fusion + graphe (rouge : base, orange : ouverte)")):
+        cv2.putText(im, txt, (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+    cv2.imwrite(path, np.hstack([A, B, C]))

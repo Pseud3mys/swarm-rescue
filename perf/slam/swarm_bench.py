@@ -155,6 +155,8 @@ def main():
             r = regions_bench.row(ds, find, R["truth"], p, R["t"])
             print(r, flush=True)
             R["rows"].append(r)
+            if R["t"] % a.every == 0:
+                regions_bench.png(ds, R["truth"], p, out(f"regions_{a.map}_pas{R['t']}.png"))
 
     the_map = find_map(a.map)(drone_type=Probe, zones_config=tuple(ZoneType[z] for z in a.zones), seed=a.seed)
     off_steps, off_wall = the_map._max_timestep_limit, the_map._max_walltime_limit
