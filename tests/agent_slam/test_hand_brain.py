@@ -200,3 +200,44 @@ def test_drop_while_carrying_is_failed_without_ban_point():
 def test_default_brain_is_enchere():
     from swarm_rescue.solutions.agent_slam import brains
     assert brains.make().name == "enchere" and brains.make("solo").name == "solo"
+
+
+# ---------------------------------------------------------------------------------------------- décoincement porteur
+def _unstick_hand(others=()):
+    from swarm_rescue.solutions.agent_slam.tracks import DRONE
+    h = _hand(pos=(0.0, 0.0), tracks=[Track(DRONE, q, 0) for q in others])
+    for q in h.nav.slam.tracker.tracks:
+        q.t = 10 ** 6                                  # vus « à l'instant » quel que soit le pas du test
+    h.nav.path = [np.zeros(2), np.array((100.0, 0.0))]
+    h.nav.command = lambda f, want=None, ignore=None: (0.0 if want is None else float(want[0]),
+                                                       0.0 if want is None else float(want[1]))
+    h.deliver((300.0, 0.0), is_rescue=False)
+    return h
+
+
+def _frame(t):
+    ang = np.linspace(-np.pi, np.pi, 181)[:-1]
+    lid = np.full(len(ang), 200.0)
+    lid[np.argmin(np.abs(ang))] = 20.0                 # mur juste devant
+    return SimpleNamespace(t=t, lidar=lid, angles=ang)
+
+
+def test_carrier_stuck_alone_unsticks_then_replans():
+    from swarm_rescue.solutions.agent_slam.handling import UNSTICK_N, UNSTICK_T
+    h = _unstick_hand()
+    out = None
+    for t in range(0, UNSTICK_T + 2):
+        out = h._unstick_step(_frame(t))
+        if out is not None:
+            break
+    assert out is not None and h.n_unstick == 1 and out[0] < 0.0      # recule, loin du mur de devant
+    assert [e[0] for e in h.events] == ["unstick"]
+    t_end = t + UNSTICK_N
+    assert h._unstick_step(_frame(t_end)) is None and h.nav.replans == [t_end]
+
+
+def test_carrier_stuck_in_a_jam_leaves_it_to_traffic():
+    from swarm_rescue.solutions.agent_slam.handling import UNSTICK_T
+    h = _unstick_hand(others=[(40.0, 0.0)])
+    assert all(h._unstick_step(_frame(t)) is None for t in range(0, 3 * UNSTICK_T))
+    assert h.n_unstick == 0
