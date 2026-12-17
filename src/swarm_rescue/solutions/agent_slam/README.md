@@ -280,6 +280,24 @@ entre deux pas. Le bord de la zone est entre ces deux poses.
 - Même mécanisme pour les zones sans GPS ; les zones mortelles sont repérées par les épaves, comme dans l'ancien
   agent.
 
+
+### 6.5 Régions partagées, fusionnées, et graphe depuis la base (`semantic_regions.py`)
+
+- **Partage** : chaque drone publie dans le flux « petit » une seule donnée `("reg",)` qui contient toutes ses régions
+  (type, aire, centre, largeur, ouverte ou non, cases connues, étiquettes, passages voisins, cases de 48 px occupées).
+  Elle est remplacée quand elle change (au plus tous les 20 pas).
+- **Fusion** : deux régions de deux drones sont la même si leurs cases se recouvrent (une région ouverte peut n'être
+  qu'un morceau de l'autre). Jamais deux régions du même drone dans un groupe. Identifiant commun `gid` = le plus petit
+  (drone, id local) ; description = celle du drone qui a vu le plus de libre ; étiquettes = union ; les régions que seuls
+  les autres ont vues deviennent des nœuds de plus. Les coupes, elles, s'améliorent par les blocs (§ 6.3, inchangé).
+- **Graphe** (`sem.graph`, `sem.graph_local`) : nœuds = régions fusionnées, une arête par passage, poids = distance à
+  vol d'oiseau centre -> passage -> centre. Depuis la base : plus court chemin, nombre de passages, chemin
+  (`dist`, `hops`, `path`). Une pièce à plusieurs entrées donne des cycles (`cycles`).
+- **Mesure** : `python perf/slam/swarm_bench.py --map MapMedium02 --n 10 --steps 1500 --regions` (`perf/slam/regions_bench.py`).
+  M02, 10 drones : identifiant fusionné identique chez les drones reliés 99-100 % (identifiant local : 50 %), même
+  partition 99-100 %, mêmes nœuds et arêtes 100 % ; précision sur mes points identique au local (98 % des paires, 86 % des
+  coupes de référence retrouvées), couverture de la référence 91 % -> 97 %.
+
 ### 6.5 Calcul par blocs et partage (étape 4b)
 
 Le coût ne doit pas grandir avec la taille de la carte.
