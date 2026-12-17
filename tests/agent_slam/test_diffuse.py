@@ -1,0 +1,45 @@
+"""Zones diffusées (agent_slam/diffuse.py) : la goutte s'arrête aux murs, est rognée où un drone est passé vivant,
+jamais autour de son centre ; la zone sans radio part des cellules sans radio et s'arrête à la ligne d'une entrée."""
+import numpy as np
+
+from swarm_rescue.solutions.agent_slam.diffuse import CELL, ZoneField
+from swarm_rescue.solutions.agent_slam.gridmap import COV_BODY
+
+
+def _field(n=80):
+    return ZoneField((0.0, 0.0), (n, n)), np.zeros((n, n), bool), np.zeros((n, n), np.uint8)
+
+
+def _c(x):
+    return int(x // CELL)
+
+
+def test_kill_stops_at_wall():
+    zf, walls, cov = _field()
+    walls[_c(300):_c(306), :] = True                 # mur vertical à x = 300
+    zf.update(0, [(250.0, 240.0, 90.0)], walls, cov)
+    assert zf.in_kill((250, 240)) and zf.in_kill((290, 240))
+    assert not zf.in_kill((330, 240))                # derrière le mur : rien (un disque l'aurait couvert)
+
+
+def test_kill_cut_where_alive_body_passed_but_not_at_center():
+    zf, walls, cov = _field()
+    cov[_c(150):_c(350), _c(156):_c(204)] = COV_BODY   # corps (rayon 24) passé vivant le long de y = 180
+    zf.update(0, [(240.0, 240.0, 90.0)], walls, cov)
+    assert not zf.in_kill((180, 180))                # passage sûr : rogné
+    assert zf.in_kill((180, 260))                    # ailleurs : gardé
+    cov[:] = COV_BODY
+    zf.update(EVERY_T := 10, [(240.0, 240.0, 90.0)], walls, cov)
+    assert zf.in_kill((240, 240)) and zf.in_kill((240, 215))   # jamais rogné près du centre (trace du mort)
+
+
+def test_nocom_diffuses_from_cells_and_stops_at_gate_line():
+    zf, walls, cov = _field()
+    walls[:, _c(150):_c(156)] = True                 # couloir horizontal entre y = 156 et y = 300
+    walls[:, _c(300):_c(306)] = True
+    zcells = {(int(300 // 24), int(228 // 24))}      # un drone sans radio vers (300, 228)
+    gate = (240.0, 228.0, 1.0, 0.0)                  # entrée : dernier point avec radio à x = 240, vers +x
+    zf.update(0, [], walls, cov, zcells, [gate])
+    assert zf.in_nocom((310, 230)) and zf.in_nocom((340, 200))
+    assert not zf.in_nocom((225, 228))               # derrière la ligne de l'entrée : radio
+    assert not zf.in_nocom((310, 120))               # derrière le mur

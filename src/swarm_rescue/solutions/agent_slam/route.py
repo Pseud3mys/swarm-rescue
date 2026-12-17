@@ -107,6 +107,7 @@ class RoutePlanner:
         self._zone0 = np.zeros(full, bool)
         self._zone_discs: list = []
         self._zone_dirty = False
+        self._zone_masked = False           # True : _zone vient de set_zone_mask (zones diffusées), pas de disques
         self._bodies: list = []
         self._max_cost = 0.5 * TIGHT
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
@@ -179,6 +180,23 @@ class RoutePlanner:
             new[x0:x1, y0:y1] |= (dx * dx)[:, None] + (dy * dy)[None, :] <= r * r
         self._body = (self._body & ~self._zone) | new
         self._zone = new
+        self._zone_masked = False
+
+    def set_zone_mask(self, mask, discs) -> None:
+        """Zones interdites déjà tracées en cases 6 px (diffuse.ZoneField.kill, forme de self._zone) ; `discs` : les
+        centres (x, y, r), pour le drapeau des rayons et le journal. Prises comme des murs au prochain update."""
+        if mask is None or not mask.any():
+            mask = np.zeros(self.occ.shape, bool)
+        if self._zone.shape == mask.shape and np.array_equal(mask, self._zone):
+            return
+        self._zone_key = None
+        self._zone_discs = [tuple(d) for d in discs] or [(0, 0, 0)]
+        if not mask.any():
+            self._zone_discs = []
+        self._zone_dirty = True
+        self._body = (self._body & ~self._zone) | mask
+        self._zone = mask.copy()
+        self._zone_masked = True
 
     def update(self, L, dirty=None) -> None:
         """L : carte 3 px (log-odds) ; dirty : boîtes de cases 3 px changées (None : toute la carte)."""
@@ -829,7 +847,11 @@ class RoutePlanner:
                 disc = np.zeros(L.shape, np.uint8)
                 cv2.circle(disc, (int(round(u[1])), int(round(u[0]))), int(BODY_R / res), 1, -1)
                 occ |= disc > 0
-        for zx, zy, zr in self._zone_discs:
+        if self._zone_masked and self._zone_discs:      # zones diffusées : la case 6 px de chaque case 3 px
+            ii = np.clip((lo[0] + np.arange(L.shape[0])) // 2, 0, self._zone.shape[0] - 1)
+            jj = np.clip((lo[1] + np.arange(L.shape[1])) // 2, 0, self._zone.shape[1] - 1)
+            occ |= self._zone[np.ix_(ii, jj)]
+        for zx, zy, zr in (() if self._zone_masked else self._zone_discs):
             u = (np.array((zx, zy), float) - org) / res - 0.5
             rr = int(math.ceil(zr / res))
             if -rr < u[0] < L.shape[0] + rr and -rr < u[1] < L.shape[1] + rr:

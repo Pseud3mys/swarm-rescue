@@ -38,6 +38,9 @@ DEAD = (60, 60, 60)
 COARSE = (200, 0, 200)
 W_FREE, W_MOBILE, W_HELD, W_POSED = (230, 30, 30), (230, 0, 230), (245, 140, 0), (0, 150, 0)
 RESCUE = (40, 90, 230)
+KILL_FILL = (220, 0, 0, 110)          # zone mortelle diffusée (diffuse.py)
+NOCOM_FILL = (235, 190, 0, 80)        # zone sans radio diffusée
+ZONE_RGB = {"KillZone": (150, 0, 0), "NoComZone": (0, 150, 220), "NoGpsZone": (110, 110, 110)}
 
 
 def _index(L, lo_occ) -> np.ndarray:
@@ -88,17 +91,61 @@ class SlamDebugView(SwarmDebugView):
         carte = ("<span style='background:rgb(240,170,170)'>&nbsp;vrai mur que personne n'a posé&nbsp;</span> ; "
                  "&#9633; passage (coupe en pointillés) ; "
                  f"{dot((230, 190, 0))}&#8212; entrée sans radio / GPS ; {dot((255, 120, 0), '&#8212;')} soupçon ; "
-                 "cercle rouge : zone mortelle (orange : possible)")
+                 "cercle rouge : zone mortelle (orange : possible) ; "
+                 "<span style='background:rgb(240,150,150)'>&nbsp;zone mortelle diffusée&nbsp;</span> "
+                 "<span style='background:rgb(245,225,140)'>&nbsp;zone sans radio diffusée&nbsp;</span> ; "
+                 f"vraies zones en pointillés : {dot(ZONE_RGB['KillZone'], '&#9633;')} mortelle, "
+                 f"{dot(ZONE_RGB['NoComZone'], '&#9633;')} sans radio, {dot(ZONE_RGB['NoGpsZone'], '&#9633;')} sans GPS")
         return f"{roles}<br>{drone} &nbsp;|&nbsp; {hurt}<br>{carte}"
+
+    def _true_zones(self) -> list:
+        """Vraies zones de la carte [(type, (gauche, bas, droite, haut))], repère des drones (perf/slam/bb.py)."""
+        out = []
+        try:
+            from swarm_rescue.simulation.elements.sensor_disablers import DisablerZone
+            for e in getattr(self.the_map.playground, "elements", []):
+                if isinstance(e, DisablerZone):
+                    bb = e._pm_shapes[0].bb if hasattr(e, "_pm_shapes") else e.pm_shapes[0].bb
+                    out.append((type(e).__name__, (bb.left, bb.bottom, bb.right, bb.top)))
+        except Exception:
+            pass
+        return out
+
+    @staticmethod
+    def _zone_rgba(kill, nocom, out=None) -> np.ndarray:
+        img = np.zeros(kill.shape + (4,), np.uint8) if out is None else out
+        img[...] = 0
+        img[nocom] = NOCOM_FILL
+        img[kill] = KILL_FILL
+        return img
 
     def _build(self, drones) -> None:
         super()._build(drones)
         import pyqtgraph as pg
         from pyqtgraph.Qt import QtCore
+        from PySide6.QtCore import QRectF
         for pnl in [self._big] + self._panels:
             big = pnl is self._big
             pnl.coarse = pg.PlotDataItem([], [], connect="finite", pen=pg.mkPen((*COARSE, 170), width=2 if big else 1))
             pnl.plot.addItem(pnl.coarse)
+        # zones diffusées (diffuse.py), en cases 6 px : grand panneau = union des drones, petit = celles du drone
+        b0 = drones[0]._brain
+        pl = b0.nav.planner
+        W6, H6 = pl._zone.shape
+        zrect = QRectF(float(pl.origin[0]), float(pl.origin[1]), W6 * 6.0, H6 * 6.0)
+        for pnl in [self._big] + self._panels:
+            pnl.zimg = pg.ImageItem(np.zeros((W6, H6, 4), np.uint8), axisOrder="col-major")
+            pnl.zimg.setRect(zrect)
+            pnl.zimg.setZValue(4)
+            pnl.plot.addItem(pnl.zimg)
+        # vraies zones (vérité terrain, affichage seulement) : rectangles pointillés
+        self._big.truez = []
+        for kind, (l, b, r, t) in self._true_zones():
+            col = ZONE_RGB.get(kind, (120, 120, 120))
+            it = self._big.plot.plot([l, r, r, l, l], [b, b, t, t, b],
+                                     pen=pg.mkPen(col, width=2, style=QtCore.Qt.PenStyle.DashLine))
+            it.setZValue(6)
+            self._big.truez.append(it)
         self._big.kills = self._big.plot.plot([], [], connect="finite", pen=pg.mkPen((220, 0, 0), width=2.5))
         self._big.maybe = self._big.plot.plot([], [], connect="finite",
                                               pen=pg.mkPen((255, 140, 0), width=2, style=QtCore.Qt.PenStyle.DashLine))
@@ -342,6 +389,15 @@ class SlamDebugView(SwarmDebugView):
             sx += [s[0], s[0] + 50 * s[2]]
             sy += [s[1], s[1] + 50 * s[3]]
         big.suspects.setData(sx, sy)
+        zk = zn = None
+        for d in live:
+            zf = getattr(d._brain, "zfield", None)
+            if zf is None:
+                continue
+            zk = zf.kill.copy() if zk is None else (zk | zf.kill)
+            zn = zf.nocom.copy() if zn is None else (zn | zf.nocom)
+        if zk is not None and zk.shape == big.zimg.image.shape[:2]:
+            big.zimg.setImage(self._zone_rgba(zk, zn), autoLevels=False)
         big.kills.setData(*_circles(kills.values()))
         big.maybe.setData(*_circles(maybe.values()))
         sem = max((d._brain.sem for d in live), key=lambda s: len(s.passages), default=None)
@@ -388,6 +444,9 @@ class SlamDebugView(SwarmDebugView):
         if b.rescue is not None:
             spots.append({"pos": b.rescue, "brush": self._brush(RESCUE), "symbol": "s"})
         panel.objects.setData(spots)
+        zf = getattr(b, "zfield", None)
+        if zf is not None and getattr(panel, "zimg", None) is not None and zf.kill.shape == panel.zimg.image.shape[:2]:
+            panel.zimg.setImage(self._zone_rgba(zf.kill, zf.nocom), autoLevels=False)
         known = float(np.mean(np.abs(G.L) > 0.5))
         e = float(np.linalg.norm(b.nav.pos - d.true_position())) if not d.removed else float("nan")
         name = "MORT" if (d.removed or d.is_dead) else self._state(d)
