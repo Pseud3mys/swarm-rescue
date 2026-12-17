@@ -68,7 +68,7 @@ def read(path):
     return head, rows
 
 
-def analyse(path, t0=0, t1=10 ** 9, min_len=15):
+def analyse(path, t0=0, t1=10 ** 9, min_len=15, no_tr=False):
     head, rows = read(path)
     rows = [r for r in rows if t0 <= r["t"] <= t1]
     T = len(rows)
@@ -88,7 +88,7 @@ def analyse(path, t0=0, t1=10 ** 9, min_len=15):
     drops = [e[2] for r in rows for a in r.get("ag", {}).values() for e in a.get("ev") or []
              if len(e) > 2 and e[1] == "dépose" and isinstance(e[2], list)]
     centre = np.mean(np.array(drops, float), 0) if drops else None
-    has_tr = any("tr" in a for r in rows[: min(T, 400)] for a in r.get("ag", {}).values())
+    has_tr = not no_tr and any("tr" in a for r in rows[: min(T, 400)] for a in r.get("ag", {}).values())
 
     V = np.zeros((T, N))
     V[W:] = np.linalg.norm(P[W:] - P[:-W], axis=2) / W
@@ -466,6 +466,8 @@ def main():
     ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--t0", type=int, default=0)
     ap.add_argument("--t1", type=int, default=10 ** 9)
+    ap.add_argument("--sans-tr", action="store_true", help="« veut avancer » = a un but hors idle / retour, même si la "
+                    "boîte noire a `tr` (pour comparer à une boîte noire ancienne)")
     ap.add_argument("--png", help="carte des bouchons (une partie ; plusieurs : suffixe _N)")
     ap.add_argument("--detail", help="T0:T1 : l'épisode pas à pas (une partie)")
     ap.add_argument("--every", type=int, default=5)
@@ -476,7 +478,7 @@ def main():
     except Exception:
         pass
     for n, p in enumerate(a.parties):
-        R = analyse(p, a.t0, a.t1, a.min)
+        R = analyse(p, a.t0, a.t1, a.min, a.sans_tr)
         report(R, a.top)
         if a.png:
             png(R, a.png if len(a.parties) == 1 else a.png.replace(".png", f"_{n}.png"))
