@@ -48,9 +48,10 @@ NOCOM_R = 60.0           # px : diffusion autour des cellules sans radio ; ce qu
                          # les lignes d'entrée / sortie (passages topologiques « entree_radio », sinon ligne en travers du point)
 LOBE_MAX = 120.0         # px : lobe d'une entrée connue sans cellule vécue devant elle (forme provisoire)
 NOCOM_SAFE_ERODE = 3     # cases : COV_BODY rétrécie -> centre d'un drone passé AVEC la radio (hors cellules sans radio)
-GATE_HALF = 150.0        # px : demi-ligne d'une entrée, arrêtée au premier mur
+GATE_HALF = 110.0        # px : demi-ligne d'une entrée, arrêtée au premier mur
 GATE_GROUP = 60.0        # px : points d'entrée / sortie plus proches (même sens) = la même ouverture
-GATE_THR = 12.0          # px : seuil absolu : la ligne passe à moins de ça de chaque point de son ouverture
+GATE_THR = 24.0          # px : seuil absolu : la ligne passe à moins de ça de chaque point de son ouverture
+GATE_SHIFT = 6.0         # px : pas du décalage latéral essayé (-seuil .. +seuil) pour trouver le mur le plus proche
 GATE_PERP = 0.5          # poids de l'écart à la perpendiculaire (sens de marche) : score = longueur x (1 + poids x |cos|)
 EVERY = 10               # pas entre deux recalculs (tout de suite si les ronds changent)
 
@@ -195,18 +196,21 @@ class ZoneField:
                 if n > 4.0:
                     cands.append(d / n)
         best, bs = None, 1e18
+        shifts = np.arange(-GATE_THR, GATE_THR + 1e-6, GATE_SHIFT)
         for d in cands:
             nrm = np.array((-d[1], d[0]))
             off = (P - c) @ nrm                           # écart de chaque point à la droite par le centre
-            if float(np.abs(off).max()) > GATE_THR:
-                continue
-            a, b = self._ray(c, d, walls), self._ray(c, -d, walls)
-            L = a + b
-            if L < 2 * CELL:
-                continue
-            score = L * (1.0 + GATE_PERP * abs(float(d @ u)))
-            if score < bs:
-                best, bs = (c - b * d, c + a * d), score
+            for sh in shifts:                             # droite décalée de sh : encore à moins du seuil de chaque point
+                if float(np.abs(off - sh).max()) > GATE_THR:
+                    continue
+                q = c + sh * nrm
+                a, b = self._ray(q, d, walls), self._ray(q, -d, walls)
+                L = a + b
+                if L < 2 * CELL:
+                    continue
+                score = L * (1.0 + GATE_PERP * abs(float(d @ u))) + 0.5 * abs(sh)
+                if score < bs:
+                    best, bs = (q - b * d, q + a * d), score
         return best
 
     def _gate_lines(self, gates, walls) -> np.ndarray:

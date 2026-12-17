@@ -401,12 +401,12 @@ class SlamDebugView(SwarmDebugView):
             zn = zf.nocom.copy() if zn is None else (zn | zf.nocom)
         if zk is not None and zk.shape == big.zimg.image.shape[:2]:
             big.zimg.setImage(self._zone_rgba(zk, zn), autoLevels=False)
-        cl = {}
-        for d in live:
-            zf = getattr(d._brain, "zfield", None)
-            for a, b in (zf.cuts if zf is not None else ()):
-                cl[(round(a[0] / 6), round(a[1] / 6), round(b[0] / 6), round(b[1] / 6))] = (a, b)
-        big.cutlines.setData([q[i][0] for q in cl.values() for i in (0, 1)], [q[i][1] for q in cl.values() for i in (0, 1)])
+        # lignes d'entrée / sortie : celles d'UN drone (celui qui en a le plus), pas l'union : chaque drone les recalcule
+        # depuis les passages partagés et sa propre carte, l'union affichait toutes les variantes
+        zfs = [d._brain.zfield for d in live if getattr(d._brain, "zfield", None) is not None]
+        zbest = max(zfs, key=lambda z: len(z.cuts), default=None)
+        cl = zbest.cuts if zbest is not None else []
+        big.cutlines.setData([q[i][0] for q in cl for i in (0, 1)], [q[i][1] for q in cl for i in (0, 1)])
         big.kills.setData(*_circles(kills.values()))
         big.maybe.setData(*_circles(maybe.values()))
         sem = max((d._brain.sem for d in live), key=lambda s: len(s.passages), default=None)
