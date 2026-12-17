@@ -44,7 +44,9 @@ CELL = 6.0
 KILL_SAFE_ERODE = 2      # cases : COV_BODY (rayon 24 px) rétrécie -> le centre d'un drone vivant est passé à ~12 px
 KILL_KEEP = 36.0         # px : autour d'un centre de rond, jamais rogné (trace du mort jusqu'à son dernier point)
 KILL_SEED_FREE = 20.0    # px : autour du centre, on part même à travers un mur (l'épave est peu à peu gravée en mur)
-NOCOM_R = 72.0           # px : diffusion autour des cellules sans radio (3 cellules ZCELL)
+NOCOM_R = 36.0           # px : diffusion autour des cellules sans radio (1,5 cellule : relie les trajectoires voisines
+                         # sans déborder de la zone : la cellule est exacte, le drone sait seul s'il capte)
+LOBE_MAX = 120.0         # px : lobe d'une entrée connue sans cellule vécue devant elle (forme provisoire)
 NOCOM_SAFE_ERODE = 3     # cases : COV_BODY rétrécie -> centre d'un drone passé AVEC la radio (hors cellules sans radio)
 GATE_HALF = 90.0         # px : demi-ligne d'une entrée, arrêtée au premier mur
 EVERY = 10               # pas entre deux recalculs (tout de suite si les ronds changent)
@@ -55,6 +57,11 @@ _K3 = np.ones((3, 3), np.uint8)
 
 def enabled() -> bool:
     return os.environ.get("SLAM_ZDIFF", "1") != "0"
+
+
+def nocom_enabled() -> bool:
+    """Zones.nocom lit la forme en pixels (SLAM_NOCOM_PIX=0 : lobes + cellules d'avant)."""
+    return os.environ.get("SLAM_NOCOM_PIX", "1") != "0"
 
 
 def flood(seed: np.ndarray, allowed: np.ndarray, max_iter: int) -> np.ndarray:
@@ -177,12 +184,15 @@ class ZoneField:
                 seed[max(i, 0):max(i + k, 0), max(j, 0):max(j + k, 0)] = True
         radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~seed
         block = walls | radio_ok | self._gate_lines(gates, walls)
+        near_seed = np.zeros(self.shape, bool)
         if seed.any():
             near = cv2.distanceTransform((~seed).view(np.uint8), cv2.DIST_L2, 5) * CELL <= NOCOM_R
             n = int(NOCOM_R / CELL)
+            near_seed = near
             out |= flood(seed, near & ~block, 2 * n) | seed
         if lobe is not None and gates:
             depth, lat, back = lobe
+            depth = min(depth, LOBE_MAX)
             n = int(depth / CELL) + 1
             for g in gates:
                 px, py, ux, uy = (float(v) for v in g[:4])
@@ -201,13 +211,33 @@ class ZoneField:
                 si, sj = self.cell(px + 2 * CELL * ux, py + 2 * CELL * uy)
                 if x0 <= si < x1 and y0 <= sj < y1:
                     s[si - x0, sj - y0] = True
-                out[x0:x1, y0:y1] |= flood(s, inlobe & ~block[x0:x1, y0:y1], 2 * n)
+                # une zone déjà vécue (cellules) devant l'entrée fait foi : le lobe n'ajoute que ce qui l'avoisine
+                allow = inlobe & ~block[x0:x1, y0:y1]
+                if seed[x0:x1, y0:y1].any():
+                    allow &= near_seed[x0:x1, y0:y1]
+                out[x0:x1, y0:y1] |= flood(s, allow, 2 * n)
         return out
 
     # ------------------------------------------------------------------ lecture
     def in_kill(self, xy) -> bool:
         i, j = self.cell(*xy[:2])
         return 0 <= i < self.shape[0] and 0 <= j < self.shape[1] and bool(self.kill[i, j])
+
+    def near_nocom(self, xy, margin: float = 0.0) -> bool:
+        """Une case sans radio diffusée à `margin` px près de xy."""
+        i, j = self.cell(*xy[:2])
+        W, H = self.shape
+        k = int(math.ceil(margin / CELL))
+        i0, i1, j0, j1 = max(i - k, 0), min(i + k + 1, W), max(j - k, 0), min(j + k + 1, H)
+        if i1 <= i0 or j1 <= j0:
+            return False
+        sub = self.nocom[i0:i1, j0:j1]
+        if not sub.any():
+            return False
+        if k == 0:
+            return True
+        gx, gy = np.ogrid[i0:i1, j0:j1]
+        return bool((sub & (((gx - i) ** 2 + (gy - j) ** 2) <= (margin / CELL + 0.75) ** 2)).any())
 
     def in_nocom(self, xy) -> bool:
         i, j = self.cell(*xy[:2])

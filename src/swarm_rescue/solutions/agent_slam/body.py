@@ -419,6 +419,8 @@ class Body:
             if self.zfield.update(f.t, discs, pl._mocc, self.slam.cov_cls, z.nocom.cells,
                                   z.known("radio"), (NOCOM_DEPTH, NOCOM_LAT, NOCOM_BACK)):
                 pl.set_zone_mask(self.zfield.kill, discs)
+            if diffuse.nocom_enabled():
+                z.field = self.zfield
         else:
             self.nav.planner.set_zones(discs)
 
