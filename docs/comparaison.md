@@ -5,7 +5,7 @@
 > rapporte aucun point : une règle ne vaut que si elle peut passer dans l'agent réel et y gagner, mesuré dans le
 > simulateur.
 
-État au 2026-12-07. **Agent réel stable : commit `a846c3b`** (série `run_e9db78b_2026-12-04`). **Modèle réel stable : V8.**
+État au 2026-12-07. **Agent réel `swarm` de référence : commit `a846c3b`** (série `run_e9db78b_2026-12-04`, archivée dans [`docs/agent_essaim/`](agent_essaim/)). **Modèle réel stable : V8.**
 Les noms (modèle / agent x oracle / réel) sont définis dans `docs/README.md`, § 1. La comparaison aux autres équipes du
 challenge est ailleurs (`docs/serie_e9db78b_2026-12-04.md`, § 4) ; ici, on compare nos quatre façons de jouer une carte,
 pour savoir ce qui pèche encore chez l'agent réel et ce que vaut chaque chiffre.
@@ -31,7 +31,7 @@ pour savoir ce qui pèche encore chez l'agent réel et ce que vaut chaque chiffr
 | modèle oracle | `perf/modele/monde.borne` (`perf/reference.py`), vitesse mesurée sur l'agent | calcul | zone mortelle de F02 et M02 contournée |
 | modèle réel V8 | `perf/tableau_points.py` (points, 3 graines) ; `perf/modele_ref.py log` (journaux, graine 0) | 3 (points), 1 (détail) | F02 et M02 : zone mortelle seulement ; F01, F03 : aucune |
 | agent oracle | `perf/oracle_run.py`, F02 seulement | 1 (g7) | F02 zone mortelle (peinte en mur) |
-| agent réel | `debug_export/run_e9db78b_2026-12-04/` | 1 par carte | F01 et F03 sans zones (g11, g7), F02 et M02 toutes zones (g7) |
+| agent réel `swarm` | [`docs/agent_essaim/baseline_stable_swarm_e9db78b_2026-12-04/`](agent_essaim/baseline_stable_swarm_e9db78b_2026-12-04/) (copie de `debug_export/run_e9db78b_2026-12-04/`) | 1 par configuration | F01 et F03 sans zones (g11, g7), F02 et M02 toutes zones (g7) |
 
 Les configurations de l'agent réel sont choisies pour être celles du modèle (`tableau_points.CONFIG`). Le
 challenge joue aussi F01 « sans radio » et F03 « sans GPS » : le modèle ne sait pas les jouer (voir § 5).

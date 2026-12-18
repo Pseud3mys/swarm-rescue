@@ -1,0 +1,44 @@
+c:\Users\alexa\OneDrive\Documents\Python Projects\Drone Swarm\swarm-rescue\.venv312\Scripts\python.exe -u perf/record_debug.py --map MapFinal_2025_26_03 --seed 7 --tag F03_sans_zones_s7 --out debug_export\run_e9db78b_2026-12-04\sans_zones --steps 0 --idle 200 --every 4 --bb
+c:\Users\alexa\OneDrive\Documents\Python Projects\Drone Swarm\swarm-rescue\src\swarm_rescue\solutions\swarm\pathing.py:434: RuntimeWarning: overflow encountered in multiply
+  deep = unknown & (wall_d * self.m.res > self.p.frontier_wall_px)
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+count_reachable v3 = 1703777
+DONE F03_sans_zones_s7 steps 3701 rescued 21.0 wall_events 46 mission_changes 490 explo 99.0

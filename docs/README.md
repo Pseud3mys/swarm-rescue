@@ -49,7 +49,7 @@ voir `docs/comparaison.md`, § 4.
 | | Version stable | Mesures de référence |
 |---|---|---|
 | modèle réel | **V8** (`perf/modele/reglages.py`, `STABLE`) | `python perf/tableau_points.py` (défaut : V8 contre l'agent réel) ; `perf/modele/ETAT.md` |
-| agent réel | **commit `a846c3b`** (02/12), dernier changement de comportement entièrement joué : série `run_e9db78b_2026-12-04` | `docs/serie_e9db78b_2026-12-04.md` |
+| agent réel `swarm` | **commit `a846c3b`** (02/12), dernière série complète de référence : `run_e9db78b_2026-12-04` | [`docs/agent_essaim/README.md`](agent_essaim/README.md) (scores par carte et archive), [`docs/serie_e9db78b_2026-12-04.md`](serie_e9db78b_2026-12-04.md) (analyse) |
 | agent oracle | même code, F02 seulement | même série, § 6 |
 | modèle oracle | pas de versions (un calcul) | `debug_export/reference/*_mesuree.json` |
 
@@ -65,8 +65,8 @@ réel (ou ses générations précédentes) ; « vrai agent » = agent réel ; «
 **Comparaison détaillée de l'état stable** (agent réel, modèle réel, oracles ; chiffres par carte, où l'agent perd,
 limites de chaque niveau) : **`docs/comparaison.md`**.
 
-**Agent** : dernier changement de comportement `a846c3b` (02/12). Série complète du 04/12, une graine par
-configuration (`docs/serie_e9db78b_2026-12-04.md`) :
+**Agent `swarm`** : dernière série complète de référence du 04/12, une graine par configuration
+([archive et scores par carte](agent_essaim/README.md), [analyse détaillée](serie_e9db78b_2026-12-04.md)) :
 
 | Configuration (finales 2025-26) | Nous | Maximum possible | Meilleure autre équipe (106) |
 |---|---|---|---|
@@ -106,7 +106,8 @@ blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait
 | `perf/README.md` | outils de mesure, commandes, durées | à jour |
 | `perf/portage2/PLAN_AGENT.md`, `ETAT.md` | porter un blessé à deux : banc, résultats, estimation du gain sur les parties déjà jouées, plan (rien dans l'agent) | à valider |
 | `perf/modele/ETAT.md` | modèle hors simulateur : conclusions, essais, pistes | **à jour, à tenir** |
-| `docs/serie_e9db78b_2026-12-04.md` | série de l'agent réel stable (`a846c3b`) : challenge, maximum possible, agent oracle sur F02, problèmes | référence actuelle (anciens noms : voir § 1) |
+| `docs/serie_e9db78b_2026-12-04.md` | série de référence de l'agent réel `swarm` (`a846c3b`) : challenge, maximum possible, agent oracle sur F02, problèmes | analyse de la référence stable (anciens noms : voir § 1) |
+| `docs/agent_essaim/README.md` | point d'entrée de la référence stable `swarm` : scores par carte, précautions de comparaison et archive complète | **base de comparaison long terme** |
 | `perf/COMPETITION.md` | scores des autres équipes du challenge | stable |
 | `docs/HISTORIQUE.md`, `docs/releases/` | ce qui a été fait, par étape (tags git `etape-1` à `etape-5`) | historique |
 | récap du 02/12, bilan des collisions du 01/12 | supprimés le 2026-12-07 (réglé ou repris ici, § 5) ; lisibles par `git show b7b7828:docs/recap_2026-12-02.md` et `git show f50a90f:docs/bilan_collisions_2026-12-01.md` | dans git |
