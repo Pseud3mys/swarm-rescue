@@ -370,6 +370,20 @@ Le drone tourne son avant vers le sens de la marche (la carte n'en souffre pas) 
 
 Pas fait : tables selon le portage, profil de vitesse calculé sur toute la route, suivi LQR.
 
+**Côté du blessé porté** (`SLAM_CARRY_SIDE`, `config.CARRY_SIDE`, décisions dans `carry_side.py`, appel dans
+`handling.Hand._carry_side`) :
+
+| Valeur | Principe |
+|---|---|
+| `devant` (défaut) | comme avant : blessé devant, demi-tour sur place après la saisie s'il n'est pas du côté de la route (~30 pas) |
+| `derriere` | remorque (pilote `remorque`) jusqu'à la fin, demi-tour à l'arrivée : bancs seulement |
+| `auto` | à la saisie, le côté qui ne demande pas de rotation ; en remorque, **bascule en marche** vers devant au premier tronçon droit (`FLIP_LEN` 100 px) assez large (`FLIP_WIDTH` 70 px mur à mur) sans drone à moins de `FLIP_CROWD_R` 80 px ; forcée à 150 px de la fin ; un décoincement change de côté ; la place de dépose ne saute pas de face dans les 80 premiers pas (`DROP_HYST`) |
+
+Mesures `auto` contre `devant` (18/12) : `hand_bench` 4 cartes x 5 graines, -10,5 pas par portage (médiane -5), 81 sauvés
+contre 77, mêmes pv ; parties complètes M02 (graines 3, 7, 11, toutes zones), dernier sauvetage 1728 -> 1243, 1771 ->
+1499, 1240 -> 1190 ; F02 (graines 7, 11), dernier dépôt 5548 -> 5024, 5291 -> 4678, somme des portages -20 % et -8 %,
+19/20 des deux côtés. Une partie par graine : la partie entière diverge dès la première saisie. Outils : `perf/portage2/outils/` (lots, comparaison, `portages.py` sur les boîtes noires).
+
 ---
 
 ## 9. Collisions et sécurité
