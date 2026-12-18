@@ -92,6 +92,7 @@ class Body:
         self.sem = SemanticMap(self.p, me=me, origin=self.slam.grid.origin)   # passages, régions : tous les SEM_EVERY pas
         self.sem.base = self._base_point                     # base : racine du graphe des régions
         self.zones = Zones(self.sem)                         # zones sans radio / GPS, épaves, soupçons (zones.py)
+        self.zones.vie = self.slam.cibles.vie                # état de vie des pistes (SLAM_CIBLES=2 : chaîne orange / rouge)
         self.sem.zone_gates = self.zones.known               # bords de zone : ceux de zones.py (miens + reçus)
         self.sem_ms: list = []
         self._pose = None

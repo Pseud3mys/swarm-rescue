@@ -38,6 +38,7 @@ Zone confirmée : disque interdit (route) ; provisoire : interdit aussi tant qu'
 from __future__ import annotations
 
 import math
+import os
 from collections import deque
 from dataclasses import dataclass
 from typing import NamedTuple, Optional
@@ -84,6 +85,12 @@ NOCOM_LAT = 80.0        # px : demi-largeur du lobe (ne pas avaler un couloir ou
 ZCELL_R = 30.0          # px : une cellule couvre jusque-là autour de son centre (M02 : KillZone à 20 px du bord)
 MERGE = 30.0            # px : deux passages plus proches, tournés pareil = le même
 HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY pas x vitesse de croisière)
+# --- chaîne unique orange / rouge sur l'état de vie des pistes (cibles.VieDrones), option SLAM_CIBLES=2
+V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
+ORANGE_OBS = 15         # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
+RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
+RED_STILL_OBS = 150     # sans glissade vue : arrêtée sans preuve pendant ça (en attendant le battement de vie)
+ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
 WATCH_T = 150           # pas : le témoin abandonne après ça
@@ -112,6 +119,8 @@ class Wreck:
     confirmed: bool = False
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
     inside: bool = False                # dans la NoComZone connue (régime lent, pas d'orange)
+    glide: bool = False                 # V2 : glissade vue (cibles.VieDrones)
+    orange: bool = False                # V2 : doute (glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
 
 
@@ -209,6 +218,7 @@ class Zones:
         self.alive = None                              # crochet : (x, y, r, depuis, r_sans_gps) -> un drone annoncé là
         self.remote = None                             # crochet : World (gates(kind), suspects_rx, me) ; None sans partage
         self.body_visited = None                       # crochet : (xy, since_t) -> un corps de drone est passé là (COV_BODY)
+        self.vie = None                                # crochet V2 : cibles.VieDrones (état de vie des pistes)
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
@@ -262,7 +272,10 @@ class Zones:
         if comm_ok:
             self._silences(t, pos)
         self._refresh_suspects(t)
-        self._wrecks(t, drone_tracks)
+        if V2 and self.vie is not None:
+            self._wrecks_v2(t, drone_tracks)
+        else:
+            self._wrecks(t, drone_tracks)
         self._discs(t)
         self._watch(t, pos, carrying=carrying)
 
@@ -474,6 +487,67 @@ class Zones:
             keep.append(w)
         self.wrecks = keep
 
+    def _wrecks_v2(self, t, drone_tracks) -> None:
+        """Chaîne unique (conception § 6), sur l'état de vie des pistes (cibles.VieDrones), un seul drone suffit :
+          - une piste vivante (preuve ce pas ou pas arrêtée) n'est pas une épave : son épave possible tombe ;
+          - orange (doute) : glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas observés ;
+          - rouge : glissade vue puis RED_GLIDE_OBS pas sans preuve ; sinon RED_STILL_OBS pas sans preuve ; ou les
+            confirmations radio actuelles (bulle d'un soupçon dont le drone est muet, muet inexpliqué qui l'atteint).
+        La zone sans radio connue n'intervient plus : les preuves de vie sur la piste remplacent le régime lent.
+        Capsule rouge : du point de mort (début de la glissade vue) jusqu'à l'épave."""
+        comm_fresh = self._comm_fresh(t)
+        state = self.vie.state
+        for q in drone_tracks:
+            if q.lost or q.t != t:
+                continue
+            v = state.get(q.id)
+            if v is None:
+                continue
+            w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
+            near = w is not None and math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < MATCH_R
+            if v.etat == "vivant":
+                if near and not w.confirmed:
+                    self.wrecks.remove(w)              # preuve de vie : levé
+                continue
+            if not near:
+                w = Wreck(q.pos.copy(), t, t, 0, comm_fresh)
+                self.wrecks.append(w)
+            if w.confirmed:
+                continue
+            w.pos, w.t_last, w.obs = q.pos.copy(), t, int(v.obs)
+            w.had_comm = w.had_comm or comm_fresh
+            w.glide = v.glide_t is not None
+            if w.glide and v.death is not None and w.cut is None:
+                d = w.pos - v.death
+                n = float(np.linalg.norm(d))
+                if n > 1.0:
+                    w.cut = (float(v.death[0]), float(v.death[1]), float(d[0] / n), float(d[1] / n))
+        raw_mute = self.missing(t) if (self.missing is not None and comm_fresh) else []
+        mute_set = set(raw_mute)
+        unexp = self._unexplained_mute(raw_mute)
+        self._mute = bool(unexp)
+        sus = list(self.live_suspects.items())
+        keep = []
+        for w in self.wrecks:
+            if not w.confirmed:
+                if t - w.t_last > ORANGE_LIFE:
+                    continue
+                inb = [(o, s) for o, s in sus if self._on_line(s, w.pos)]
+                reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first))
+                w.alert = bool(inb) or reach
+                w.orange = w.glide or w.obs >= ORANGE_OBS or (w.alert and w.obs >= PRUD_MIN)
+                ok = (w.glide and w.obs >= RED_GLIDE_OBS) or w.obs >= RED_STILL_OBS
+                if not ok and comm_fresh and w.had_comm and t == w.t_last:
+                    ok = ((w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
+                          or (reach and w.obs >= OBS_KILL))
+                if ok:
+                    w.confirmed = True
+                    if w.cut is None and inb:
+                        w.cut = tuple(float(x) for x in inb[0][1][:4])
+                    self.log.append((t, "épave confirmée", tuple(np.round(w.pos).astype(int))))
+            keep.append(w)
+        self.wrecks = keep
+
     def confirmed_points(self) -> list:
         """Ce que je publie comme épaves confirmées : chaque épave et les disques de sa capsule de glissade."""
         out = []
@@ -551,8 +625,14 @@ class Zones:
             return True
         return self.remote is not None and any(self._on_line(s, p) for p in self.remote.wrecks())
 
+    def _seen_alive(self, o, since) -> bool:
+        """V2 : la piste associée à l'émetteur o (balise compatible) a une preuve de vie depuis `since`."""
+        if not (V2 and self.vie is not None):
+            return False
+        return any(v.qui == o and v.t_proof > since for v in self.vie.state.values())
+
     def _resolved(self, s, t, o) -> bool:
-        return (t - s.t > PROV_LIFE or (self.news is not None and self.news(o) > s.t)
+        return (self._seen_alive(o, s.t) or t - s.t > PROV_LIFE or (self.news is not None and self.news(o) > s.t)
                 or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
                 or self._body_ahead(s) or self._has_confirmed_on(s))
 
@@ -593,6 +673,10 @@ class Zones:
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
                 if w.cut is not None:
                     d += [(float(c[0]), float(c[1]), KILL_R, True) for c in self._capsule(w.cut, w.pos)]
+                continue
+            if V2 and self.vie is not None:
+                if w.orange:
+                    d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
                 continue
             if w.inside:
                 continue

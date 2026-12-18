@@ -297,3 +297,61 @@ def test_a_suspect_is_lifted_when_a_drone_body_already_crossed_the_point_ahead()
         return z
     assert 1 in run(lambda xy: xy[0] < 50.0).suspects            # corps passés jusqu'au point de coupure + 25 px
     assert 1 not in run(lambda xy: True).suspects                # corps déjà passé devant : levé
+
+
+# ---------------------------------------------------------------------------------------------- V2 : état de vie
+def _v2_run(monkeypatch, path, comm=False, inside_cells=()):
+    """Un drone seul (sans radio par défaut) regarde une piste de drone suivre `path` : -> (zones, vie)."""
+    from swarm_rescue.solutions.agent_slam.cibles import VieDrones
+    monkeypatch.setattr(Z, "V2", True)
+    sem = FakeSem()
+    for x, y in inside_cells:
+        sem.add_in(x, y)
+    z = Zones(sem)
+    z.vie = VieDrones()
+    q = SimpleNamespace(id=5, kind=3, lost=False, t=0, t_sem=0, pos=np.zeros(2), vel=np.zeros(2))
+    for t, p in enumerate(path):
+        q.pos, q.t, q.t_sem = np.array(p, float), t, t
+        z.vie.update(t, [q])
+        z.step(t, np.array((0.0, -150.0)), comm, True, [q])
+    return z
+
+
+def _glide_path(v0=5.0, before=25, n=90):
+    pts, x, v = [], 0.0, v0
+    for _ in range(before):
+        x += v0
+        pts.append((x, 0.0))
+    for _ in range(n):
+        v *= 0.95
+        x += v
+        pts.append((x, 0.0))
+    return pts
+
+
+def test_v2_glissade_vue_rouge_seul_sans_radio_meme_dans_la_zone_sans_radio(monkeypatch):
+    """G01 : l'observateur est sans radio et l'épave est au bord de la zone sans radio connue : rouge quand même,
+    avec la capsule depuis le point de mort."""
+    path = _glide_path()
+    z = _v2_run(monkeypatch, path, inside_cells=[(p[0], 0.0) for p in path[::5]])
+    conf = [w for w in z.wrecks if w.confirmed]
+    assert len(conf) == 1 and conf[0].cut is not None
+    assert any(c for *_, c in z.discs)
+
+
+def test_v2_vivant_arrete_puis_repart_pas_de_rouge(monkeypatch):
+    pts, x = [], 0.0
+    for v in [5.0] * 30 + [0.0] * 40 + [5.0] * 30:
+        x += v
+        pts.append((x, 0.0))
+    z = _v2_run(monkeypatch, pts)
+    assert not any(w.confirmed for w in z.wrecks)
+    assert not z.discs                                   # repart : l'orange est levé
+
+
+def test_v2_arret_sans_preuve_orange_puis_rouge_lent(monkeypatch):
+    pts = [(100.0, 0.0)] * (Z.RED_STILL_OBS + 40)
+    z = _v2_run(monkeypatch, pts[:40])
+    assert z.discs and not z.discs[0][3]                 # orange (doute) après ORANGE_OBS pas
+    z2 = _v2_run(monkeypatch, pts)
+    assert any(w.confirmed for w in z2.wrecks)
