@@ -128,8 +128,8 @@ PROP_ALL = 0.9          # ... et le dernier garde au moins ça du premier (gliss
 GLIDE_STEP = (0.6, 0.88)    # glissade : rapport d'un tronçon au précédent (0,95^6 = 0,735 ; 0,918 à 0,979 par pas)
 GLIDE_ALL = (0.4, 0.72)     # ... et du dernier au premier (0,54)
 STRAIGHT = math.cos(math.radians(20.0))     # glissade : tronçons alignés à 20° près
-GLIDE_V0 = 4.0         # glissade : vitesse de départ minimale (un drone vivant laissé sans commande glisse aussi,
-#                         lentement : vu sur M02, un drone au repos à 3 px/pas pris pour une épave)
+GLIDE_V0 = 3.2         # glissade : vitesse de départ minimale (un drone vivant laissé sans commande glisse aussi,
+#                         lentement : M02, un vivant au repos à 2,8 px/pas pris pour une épave ; MapKill04 g8, D7 mort à 3,7)
 GLIDE_N = 2             # pas de suite qui ressemblent à une glissade pour la reconnaître
 STOP_D = 4.0            # px : moyennes de deux tronçons de SEG pas plus proches que ça : arrêté
 YOUNG = 2               # piste plus jeune (mesures) : ni arrêtée ni en mouvement, on attend
