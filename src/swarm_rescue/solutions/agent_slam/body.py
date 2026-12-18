@@ -23,7 +23,7 @@ import time
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .base import Navigator
+from .base import DOOR_R, outside_box, Navigator
 from .brains.common import EndOfGameBudget
 from .config import Params
 from .gridmap import COV_SEM
@@ -786,10 +786,13 @@ class Body:
         n = float(np.linalg.norm(e))
         if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
             return None
-        if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
-                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
-                and float(np.linalg.norm(q.vel)) > 0.5
-                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
+        box = self.nav.park_box
+        if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près, ou attend dehors pour
+                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # entrer : je le laisse me pousser (repos de la
+                and (float(np.linalg.norm(q.vel)) > 0.5         # conduite, règle D de base.py), je reviendrai
+                     or box is not None and outside_box(q.at(f.t), box))
+                and float(np.linalg.norm(q.at(f.t) - pos)) < (40.0 if float(np.linalg.norm(q.vel)) > 0.5 else DOOR_R)
+                for q in self.slam.tracker.tracks):
             return None
         want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
         return self.nav.command(f, want=want)

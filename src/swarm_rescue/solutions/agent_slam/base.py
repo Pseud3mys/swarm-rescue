@@ -37,6 +37,32 @@ GAP_MIN_R = 100.0                         # px : voisins comptés pour SLAM_GAP_
 
 
 PARKED_BOX_TOL = 12.0    # px : un drone arrêté à moins de ça de la zone de retour sûre y est garé (pour Q)
+DOOR_R = 45.0            # px : garé, un drone hors de la zone sûre à moins de ça veut entrer : je lui fais de la place
+DOOR_OUT = 4.0           # px : ... hors de la zone sûre d'au moins ça
+DOOR_V = 1.5             # px/pas : vitesse de l'écart (vers l'intérieur de la zone seulement, keep_in_box)
+
+
+def outside_box(q, box, out: float = DOOR_OUT) -> bool:
+    lo, hi = box
+    return bool(q[0] < lo[0] - out or q[0] > hi[0] + out or q[1] < lo[1] - out or q[1] > hi[1] + out)
+
+
+def door_push(pos, others, box):
+    """Garé dans la zone de retour, un drone dehors tout près (il veut entrer : en fin de partie, F01 g11, un garé sur
+    la bouche du couloir d'entrée laissait le dernier rentré à 2 px dehors) : vitesse pour m'écarter de lui, bornée à la
+    zone (keep_in_box) ; None : personne dehors près de moi."""
+    if box is None:
+        return None
+    push = np.zeros(2)
+    for q, _ in others:
+        d = np.asarray(pos, float) - np.asarray(q, float)
+        n = float(np.linalg.norm(d))
+        if 1e-3 < n < DOOR_R and outside_box(q, box):
+            push += d / n * (1.0 - n / DOOR_R + 0.2)
+    pn = float(np.linalg.norm(push))
+    if pn < 1e-3:
+        return None
+    return keep_in_box(pos, push / pn * DOOR_V, box)
 
 
 def keep_in_box(pos, v, box):
@@ -283,7 +309,10 @@ class Navigator:
             tc = self.traffic
             if resting:                                          # garé / idle : plus de recul ni d'attente en cours,
                 tc.clear_active()                                # s'écarter doucement si un autre passe
-                if others and float(np.linalg.norm(v)) < 0.3:
+                door = door_push(self.pos, others, self.park_box) if others else None
+                if door is not None:                             # un drone dehors veut entrer : place (règle D)
+                    v, rule = door, "D"
+                elif others and float(np.linalg.norm(v)) < 0.3:
                     v = keep_in_box(self.pos, idle_push(self.pos, others, self.slam.tracker.carried_now, v),
                                     self.park_box)
                     rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
