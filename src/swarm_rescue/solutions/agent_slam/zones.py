@@ -126,6 +126,7 @@ class Wreck:
     glide: bool = False                 # V2 : glissade vue (cibles.VieDrones)
     orange: bool = False                # V2 : doute (glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    qid: Optional[int] = None           # V2 : piste qui l'a posée (levée par SA preuve de vie, même partie loin)
     pre: list = field(default_factory=list)     # V2 : bulles de soupçon vues près d'elle avant le rouge (début de la
     #                                             zone, souvent mieux placé que l'épave qui a glissé) : gardées au rouge
 
@@ -512,14 +513,18 @@ class Zones:
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             near = w is not None and math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < MATCH_R
             if v.etat == "vivant":
-                if near and not w.confirmed:
-                    if w.orange:
-                        self.log.append((t, "orange levé (vivant)", tuple(np.round(w.pos).astype(int))))
-                    self.wrecks = [x for x in self.wrecks if x is not w]     # preuve de vie : levé (par identité :
+                if v.t_proof == t:                          # une vraie preuve ce pas (pas une piste neuve qui « bouge » :
+                    #                                         centre qui saute sur un tas d'épaves) : ses soupçons tombent
+                    gone = [x for x in self.wrecks if not x.confirmed and v.t_proof >= x.t_first
+                            and (x.qid == q.id or math.hypot(x.pos[0] - q.pos[0], x.pos[1] - q.pos[1]) < MATCH_R)]
+                    for x in gone:
+                        if x.orange:
+                            self.log.append((t, "orange levé (vivant)", tuple(np.round(x.pos).astype(int))))
+                    self.wrecks = [x for x in self.wrecks if not any(x is g for g in gone)]     # preuve de vie : levé (par identité :
                     #                                              Wreck porte des tableaux numpy, == est ambigu)
                 continue
             if not near:
-                w = Wreck(q.pos.copy(), t, t, 0, comm_fresh)
+                w = Wreck(q.pos.copy(), t, t, 0, comm_fresh, qid=q.id)
                 self.wrecks.append(w)
             if w.confirmed:
                 continue

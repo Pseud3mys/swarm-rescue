@@ -136,6 +136,8 @@ YOUNG = 4               # piste plus jeune (mesures) : ni arrêtée ni en mouvem
 YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si elle s'est déplacée moins que ça
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
+CONTACT_PROOF = 150     # pas : voisin qui gèle le compte : preuve de vie depuis moins que ça, ou en mouvement
+#                         (un bouchon de vivants arrivés en roulant ; pas un tas d'épaves sans preuve)
 CONTACT_R = 40.0        # px : un autre drone collé : le compte d'observation sans preuve est gelé
 
 
@@ -191,7 +193,8 @@ class VieDrones:
             del self.state[k]
         beacons = [b for b in self._beacons if b[0] >= t - 1]
         self._beacons = []
-        pts = [q.pos for q in drones if not q.lost and t - q.t <= 1]
+        alive_now = [q for q in drones if not q.lost and t - q.t <= 1
+                     and self._lively(self.state.get(q.id), t)]
         for q in drones:
             v = self.state.get(q.id)
             if v is None:
@@ -253,8 +256,9 @@ class VieDrones:
             elif v.t_still is None:
                 v.t_still = t
             elif v.t_proof < v.t_still:
-                contact = any(math.hypot(float(p[0]) - x, float(p[1]) - y) < CONTACT_R
-                              for p in pts if p is not q.pos)
+                contact = any(math.hypot(float(o.pos[0]) - x, float(o.pos[1]) - y) < CONTACT_R
+                              for o in alive_now if o is not q)   # poussé par un vivant prouvé (pas par une épave
+                #                                                   voisine : tas d'épaves de MapKill04, jamais rouge)
                 if not contact:
                     v.obs += 1
             if v.t_proof == t:
@@ -265,6 +269,10 @@ class VieDrones:
                 v.etat = ARRET
             else:
                 v.etat = VIVANT
+
+    @staticmethod
+    def _lively(v, t) -> bool:
+        return v is not None and (t - v.t_proof <= CONTACT_PROOF or v.t_still is None)
 
     def rows(self, tracks) -> list:
         out = []

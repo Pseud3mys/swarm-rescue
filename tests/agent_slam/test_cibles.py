@@ -128,3 +128,25 @@ def test_piste_jeune_qui_roule_n_est_pas_arretee():
     """Une piste toute neuve qui roule (< 2 SEG mesures) ne compte pas de pas arrêtée."""
     s = run([(5.0 * i, 0.0) for i in range(10)])
     assert s.obs == 0 and s.t_still is None
+
+
+def test_tas_d_epaves_ne_gele_pas_le_compte():
+    """MapKill04 g7 : trois épaves à moins de 35 px ; une épave voisine sans preuve de vie ne gèle pas le compte."""
+    v = VieDrones()
+    a, b = trk(1, (0.0, 0.0)), trk(2, (30.0, 0.0))
+    for t in range(60):
+        a.t = b.t = t
+        v.update(t, [a, b])
+    assert v.state[1].obs > 30 and v.state[2].obs > 30
+
+
+def test_bouchon_de_vivants_gele_le_compte():
+    """Un vivant qui roulait (preuve) et s'arrête collé à un autre : le compte de l'autre reste gelé."""
+    v = VieDrones()
+    a, b = trk(1, (0.0, 0.0)), trk(2, (-200.0, 0.0))
+    for t in range(80):
+        a.t = b.t = t
+        b.pos = np.array((min(-200.0 + 5.0 * t, -30.0), 0.0))
+        v.update(t, [a, b])
+    assert v.state[2].t_proof > 0
+    assert v.state[1].obs < 50
