@@ -1,7 +1,7 @@
 # Fusion des détections de blessés (2026-12-18)
 
 Code : `src/swarm_rescue/solutions/agent_slam/wfusion.py` (+ `tracks.py`, `world.py`, `body.py`, `brains/enchere.py`).
-Activation : `SLAM_FUSION=2` (par défaut : ancienne fusion, comportement inchangé).
+Par défaut depuis le 2026-12-18 : l'ancienne fusion est retirée (plus d'option `SLAM_FUSION`). Le suivi des drones (`Track.measure` hors blessés) reste l'ancien.
 
 ## Pourquoi
 F01 graine 11 : un blessé **mobile** (chemin aller-retour dans un couloir de 45 px) n'a jamais été pris. Enchaînement :
@@ -33,7 +33,10 @@ Fonctions génériques (rayon en paramètre, pour un suivi commun) : `center_fro
 | M02 g7 | 98,02 | 97,95 |
 | F03 g7 | 95,36 | 95,55 |
 | F02 g7 | 85,45 | 85,45 |
-| F01 g11 | 86,13 (13/14) | **94,64 (14/14)** : le blessé mobile est pris au pas 3425 |
+| F01 g11 | 86,13 (13/14) | **94,64 (14/14)** (93,74 avec le défaut après nettoyage : la partie varie d'un lancement à l'autre) |
+
+## Résultats complémentaires (graine 11)
+M02 g11 : 98,18 (6/6, ancienne 94,98). F02 g11 : 85,34 (19/20, 1 mort).
 
 ## À vérifier
 Pas de run G01. La v2 n'a pas encore été comparée sur plusieurs graines ; le blessé mort de F02 n'est pas lié à la fusion.

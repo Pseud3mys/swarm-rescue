@@ -189,13 +189,13 @@ def test_wounded_is_pure_and_cached():
     assert W._wver == v and W.wounded_rx == rx           # lecture sans effet de bord
 
 
-def test_fusion_keeps_most_prudent_category():
+def test_fusion_keeps_freshest_category():
     W = World(0)
     from swarm_rescue.solutions.agent_slam.net import Item
     W.comm_in(Item(1, "etat", ("w_pres", 0), 1, (0.0, 0.0, FIXED, None), t=50))
     W.comm_in(Item(2, "etat", ("w_pres", 0), 1, (10.0, 0.0, MOBILE, None), t=40))
     ws = W.wounded([], 60)
-    assert len(ws) == 1 and ws[0].cat == MOBILE and float(ws[0].pos[0]) == 0.0
+    assert len(ws) == 1 and ws[0].cat == FIXED and float(ws[0].pos[0]) == 0.0   # la plus fraîche (t=50)
 
 
 # ---------------------------------------------------------------------- tracks.py
@@ -206,7 +206,7 @@ def _empty_scan(n=181):
 
 def test_dedup_prefers_active_fresh_track_over_old_lost_one():
     """Doublons < 20 px : une vieille piste perdue ne supprime jamais une piste active fraîche ; la catégorie la plus
-    prudente est gardée."""
+    fraîche est gardée (fusion v2 : un mobile n'est « sûr » que vu bouger)."""
     tr = Tracker()
     old = tr._new(WOUNDED, (100.0, 0.0), 10)
     old.lost, old.n, old.cat = True, 20, MOBILE
@@ -215,7 +215,7 @@ def test_dedup_prefers_active_fresh_track_over_old_lost_one():
     lidar, angles = _empty_scan()
     tr.update(200, (0.0, 0.0, 0.0), lidar, angles, None, lambda P: np.zeros(len(P), bool))
     assert tr.tracks == [fresh]
-    assert fresh.cat == MOBILE
+    assert fresh.cat == FIXED
 
 
 def test_lidar_empty_test_uses_the_whole_body_cone():
@@ -311,18 +311,10 @@ def test_taken_couvre_l_annonce_d_un_autre_a_40_px():
     A, B = Drone(1), Drone(2)
     B.see(7, (15.5, 37.2), 100, cat=FIXED)
     _step([A, B], 100)
+    _step([A, B], 101)
     A.world.taken(200, (0.0, 0.0))
     _step([A, B], 200)
     _step([A, B], 201)
     assert A.wounded(202) == [] and B.wounded(202) == []
 
 
-def test_priorite_mobile_decroit_avec_l_age():
-    from swarm_rescue.solutions.agent_slam.brains.enchere import STALE_FROM, STALE_TO, W_PRIO, EnchereBrain
-    from swarm_rescue.solutions.agent_slam.world import Wounded
-    w = lambda cat, t: Wounded(np.zeros(2), t, cat)
-    assert EnchereBrain.priority(w(MOBILE, 1000), 1000) == W_PRIO
-    assert EnchereBrain.priority(w(MOBILE, 1000), 1000 + STALE_FROM) == W_PRIO
-    assert 0 < EnchereBrain.priority(w(MOBILE, 1000), 1000 + (STALE_FROM + STALE_TO) // 2) < W_PRIO
-    assert EnchereBrain.priority(w(MOBILE, 1000), 1000 + STALE_TO) == 0.0
-    assert EnchereBrain.priority(w(FIXED, 0), 5000) == W_PRIO

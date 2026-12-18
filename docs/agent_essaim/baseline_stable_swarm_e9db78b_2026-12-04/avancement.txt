@@ -1,0 +1,9 @@
+04/12 17:12 M02_toutes_zones_s7 : début
+04/12 17:12 F01_sans_radio_s11 : début
+04/12 17:21 M02_toutes_zones_s7 : fin, code 0
+04/12 17:21 F02_toutes_zones_s7 : début
+04/12 17:42 F01_sans_radio_s11 : fin, code 0
+04/12 17:42 F03_toutes_zones_s7 : début
+04/12 17:48 F02_toutes_zones_s7 : fin, code 0
+04/12 18:11 F03_toutes_zones_s7 : fin, code 0
+04/12 18:11 série terminée

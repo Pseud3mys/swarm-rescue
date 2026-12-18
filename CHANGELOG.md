@@ -4,8 +4,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- `agent_slam` : fusion des détections de blessés v2 (`wfusion.py`), activée par `SLAM_FUSION=2` (coupée par défaut,
-  l'ancienne fusion est inchangée). Seuils tirés des capteurs du simulateur (blessé = disque de 12 px, sémantique à
+- `agent_slam` : nouvelle fusion des détections de blessés (`wfusion.py`), **par défaut** ; l'ancienne fusion est
+  retirée (tracks, world, body, enchère : plus de `SLAM_FUSION`, de `CAT_RANK`, de baisse de priorité des mobiles).
+  Les drones suivis gardent l'ancien suivi. Seuils tirés des capteurs du simulateur (blessé = disque de 12 px, sémantique à
   34 directions, bruit sur la distance seulement, distance jusqu'au bord) :
   centre = bord + ~9 px et points lidar de mur exclus ; covariance par mesure ; association de Mahalanobis globale ;
   fixe / mobile par test de vitesse (un blessé vu bouger de plus de 25 px reste mobile, seule une étiquette fausse se

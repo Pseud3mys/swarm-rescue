@@ -1,20 +1,13 @@
-"""Fusion des blessés, version 2 (wfusion.py, SLAM_FUSION=2) : chaque test vise un défaut de la version 1."""
+"""Fusion des blessés (wfusion.py) : chaque test vise un défaut de l'ancienne fusion (retirée le 2026-12-18)."""
 from __future__ import annotations
 
 import math
 
 import numpy as np
-import pytest
-
 from swarm_rescue.solutions.agent_slam import wfusion as wf
 from swarm_rescue.solutions.agent_slam.tracks import FIXED, MOBILE, UNKNOWN, WOUNDED, Tracker
 
 from .test_wounded_model import Drone, _step
-
-
-@pytest.fixture(autouse=True)
-def v2(monkeypatch):
-    monkeypatch.setattr(wf, "V2", True)
 
 
 def _empty_scan(n=181):
@@ -145,9 +138,9 @@ def test_categorie_du_groupe_la_plus_fraiche():
 
 
 def test_priorite_mobile_gardee():
-    from swarm_rescue.solutions.agent_slam.brains.enchere import STALE_TO, W_PRIO, EnchereBrain
+    from swarm_rescue.solutions.agent_slam.brains.enchere import W_PRIO, EnchereBrain
     from swarm_rescue.solutions.agent_slam.world import Wounded
-    assert EnchereBrain.priority(Wounded(np.zeros(2), 0, MOBILE), STALE_TO + 1000) == W_PRIO
+    assert EnchereBrain.priority(Wounded(np.zeros(2), 0, MOBILE), 5000) == W_PRIO
 
 
 def test_inconnu_perdu_classe_fixe_sans_preuve_de_mouvement():
