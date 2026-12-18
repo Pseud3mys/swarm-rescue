@@ -1,6 +1,6 @@
 """Où sont les points du score officiel : versions du MODÈLE RÉEL (hors simulateur, radio 250) contre le dernier passage de
 l'AGENT RÉEL (simulateur), carte par carte, poste par poste (50 sauvés, 20 exploration, 20 santé rendue, 10 vitesse).
-Noms : docs/README.md (modèle / agent, oracle / réel).
+Noms : docs/ESSAIM_ETAT.md (modèle / agent, oracle / réel).
 
     python perf/tableau_points.py [--versions V6 V8] [--var V1:loin=0.5] [--seeds 3] [--drones 10] [--run DOSSIER]
 

@@ -1,7 +1,7 @@
 # perf/ : mesurer vite le temps de calcul et la qualité (pour humains et agents IA)
 
-Point d'entrée du projet (état, documents, pistes ouvertes) : `docs/README.md`. Noms : **modèle / agent** (hors simulateur
-ou simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher), voir `docs/README.md` § 1. Modèle réel : `perf/modele/ETAT.md`.
+Point d'entrée du projet : `docs/README.md` (agents, outils) ; état de `swarm` et pistes : `docs/ESSAIM_ETAT.md`. Noms : **modèle / agent** (hors simulateur
+ou simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher), voir `docs/ESSAIM_ETAT.md` § 1. Modèle réel : `perf/modele/ETAT.md`.
 
 À lancer depuis la racine du dépôt avec le venv (`.venv312\Scripts\python.exe`). Tout est **sans fenêtre** (le
 simulateur tourne en `headless`, la fenêtre de debug est rendue hors écran). Les scripts ne modifient pas le code :

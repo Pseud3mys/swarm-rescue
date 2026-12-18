@@ -133,7 +133,7 @@ VERSIONS = {
     "V3-sans-filtre": dict(tb=1, abs=1, eng=1, pred=0, nav=1, nmin=0.0, nmax=4, suiv=1),   # contrôle : V3 sans laisser
                                                             # les frontières prévues couvertes par des absents
 }
-STABLE = "V8"     # version stable du modèle : celle à laquelle on compare (agent, nouvelles versions). docs/README.md
+STABLE = "V8"     # version stable du modèle : celle à laquelle on compare (agent, nouvelles versions). docs/ESSAIM_ETAT.md
 BOUNDS = dict(opp=(0, 2), wm=(0, 1.5), dfs=(0, 3), gs=(0, 12), sp=(40, 300), xc=(500, 5000), lost=(0, 600), hold=(10, 1200),
               pmin=(0, 600))
 FICHIER = "debug_export/reference/ref_reglage.json"     # sortie de `cherche` ; jamais relu sans --p

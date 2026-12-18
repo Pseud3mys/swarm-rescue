@@ -111,7 +111,7 @@ cohérence des plans entre drones, voies en double, sauvetages).
 ## Estimation et carte
 
 La carte suppose des **murs fixes**. Le challenge ajoute des portes (murs qui disparaissent, carte de test
-`MapDoors01`), pas encore gérées : même problème que les blessés mobiles, voir `docs/README.md`, § 5, piste 9.
+`MapDoors01`), pas encore gérées : même problème que les blessés mobiles, voir `docs/ESSAIM_ETAT.md`, § 5, piste 9.
 
 | Mécanisme | Où | Ce qu'il fait |
 |---|---|---|

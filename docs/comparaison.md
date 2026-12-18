@@ -6,7 +6,7 @@
 > simulateur.
 
 État au 2026-12-07. **Agent réel `swarm` de référence : commit `a846c3b`** (série `run_e9db78b_2026-12-04`, archivée dans [`docs/agent_essaim/`](agent_essaim/)). **Modèle réel stable : V8.**
-Les noms (modèle / agent x oracle / réel) sont définis dans `docs/README.md`, § 1. La comparaison aux autres équipes du
+Les noms (modèle / agent x oracle / réel) sont définis dans `docs/ESSAIM_ETAT.md`, § 1. La comparaison aux autres équipes du
 challenge est ailleurs (`docs/serie_e9db78b_2026-12-04.md`, § 4) ; ici, on compare nos quatre façons de jouer une carte,
 pour savoir ce qui pèche encore chez l'agent réel et ce que vaut chaque chiffre.
 
@@ -156,7 +156,7 @@ en début de partie, et ce qui se passe sur F01 entre la découverte du dernier 
 
 ## 6. Ce que ça suggère (rien n'est décidé)
 
-Par ordre de points en jeu ; détail et statut : `docs/README.md`, § 5.
+Par ordre de points en jeu ; détail et statut : `docs/ESSAIM_ETAT.md`, § 5.
 1. **Santé sur F01** (environ 0,75 point) : chocs dans le couloir de droite de la zone sans radio.
 2. **Fin d'exploration** : le dernier blessé trouvé 350 à 1300 pas après le modèle. Comparer, sur une même carte, où
    sont les drones de l'agent pendant que le modèle trouve le dernier blessé (journaux de § 4).

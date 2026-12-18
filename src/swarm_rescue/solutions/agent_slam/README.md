@@ -1,11 +1,18 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
-Plan écrit le 2026-12-10, mis à jour avec ce qui a été codé. État étape par étape : § 12. Mesures et essais ratés :
-`perf/slam/RESULTATS.md`. L'ancien agent (`solutions/swarm/`) reste intact et reste celui du concours tant que
-celui-ci ne le bat pas.
+> **État au 2026-12-18 (à lire avant le reste).** Ce document est la **conception** écrite le 2026-12-10 ; ses §§ 5 à 8
+> (SLAM, sémantique, route, conduite) décrivent encore bien le code. Ce qui a changé depuis : `agent_slam` joue des parties
+> complètes à 10 drones (cerveau `enchere`, `brains/`), avec trafic entre drones (`avoid.py`, § 9), zones diffusées
+> (`diffuse.py`), régions partagées, routes annoncées (`routes.py`) et fusion des blessés v2 (`wfusion.py`). Les §§ 9.2,
+> 10.4 et 12 sont périmés et portent un bandeau. Où trouver quoi : [`docs/README.md`](../../../../docs/README.md) (point
+> d'entrée), [`docs/REGLAGES_SLAM.md`](../../../../docs/REGLAGES_SLAM.md) (variables `SLAM_*`),
+> [`docs/OUTILS.md`](../../../../docs/OUTILS.md) (lancer, vidéo de debug, boîte noire), [`docs/BUGS_OUVERTS.md`](../../../../docs/BUGS_OUVERTS.md).
 
-En bref : un drone seul se localise, cartographie, trace sa route, vole sans contact et suit les blessés. La com de la
-carte marche à 10 drones. La mission (sauvetage complet) n'est qu'une ébauche.
+Plan écrit le 2026-12-10. Mesures et essais ratés : `perf/slam/RESULTATS.md`. L'ancien agent (`solutions/swarm/`) reste
+celui que branche `my_drone_eval.py` (le concours) tant que celui-ci ne le bat pas.
+
+En bref (10/12) : un drone seul se localise, cartographie, trace sa route, vole sans contact et suit les blessés. La com de la
+carte marche à 10 drones.
 
 ---
 
@@ -385,9 +392,14 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
 - si le freinage ôte presque toute la vitesse voulue, le drone glisse le long de l'obstacle ;
 - un blessé est approché de plus près qu'un mur : le toucher ne coûte rien.
 
-Aucun point de vie perdu sur les boucles d'essai des trois finales. Les drones entre eux ne sont pas traités.
+Aucun point de vie perdu sur les boucles d'essai des trois finales. (Écrit le 10/12 : les drones entre eux sont traités depuis, voir 9.2.)
 
 ### 9.2 Drones entre eux (proposition, à valider ensemble)
+
+> **Périmé (2026-12-18).** Ce qui est codé est dans `avoid.py` : glisser à droite devant un drone (`give_way`), file `Q`
+> derrière un drone lent, règle F (bouchon : un des deux se dégage) et le filtre de sécurité du lidar ; les règles B, E, S, C
+> sont éteintes par défaut (`SLAM_GAP=0`). Les voies décalées et passages réservés proposés plus bas ont été **retirés**
+> (`docs/routes_base.md`). Réglages : `docs/REGLAGES_SLAM.md` ; mesure du temps perdu : `perf/slam/bouchons.py`.
 
 **Ce que fait l'ancien agent** (`brain_avoid.py`, 656 lignes, plus `pathing._lanes`, le stationnement et le
 freinage du contrôleur) :
@@ -456,6 +468,10 @@ Quand un drone corrige une de ses poses, sa sous-carte est replaquée chez tous 
 additionnait une couche par drone, d'où des murs épais.
 
 ### 10.4 Ce qui circule
+
+> **Tableau périmé (2026-12-18).** Les blessés (`w_pres`, `w_abs`), les routes (`route`), les garés (`park`), les régions
+> (`reg`), les portes, les épaves et les soupçons circulent. Liste des canaux : `net.py` et
+> `docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 3.2 (qui ne cite pas encore `route`, `park` et `reg`).
 
 Chaque donnée a un propriétaire et une révision. Chacun annonce ce qu'il a, les voisins envoient ce qui manque, tout
 drone relaie. Rien ne se perd hors de portée.
@@ -535,6 +551,10 @@ double avec la charge du PC : comparer sur la même machine quand c'est possible
 ---
 
 ## 12. Étapes
+
+> **Tableau d'état périmé (2026-12-18).** Fait depuis : étapes 6b (suivi des blessés, fusion v2), 7 et 8 (agent complet à
+> 1 puis 10 drones, cerveau `enchere`), unification (`docs/AUDIT_UNIFICATION_AGENT_SLAM.md`,
+> § 11). Le tableau ci-dessous est l'état du 10/12, gardé pour l'histoire ; l'état actuel : `docs/BUGS_OUVERTS.md`.
 
 Chaque étape a un critère de passage mesuré sur le banc (`perf/slam/`). Bilan de chaque étape faite :
 `perf/slam/RESULTATS.md`. Ordre de travail : d'abord une version qui marche, ensuite l'optimiser.
