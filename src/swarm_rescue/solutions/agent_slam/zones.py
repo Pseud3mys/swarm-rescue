@@ -90,7 +90,9 @@ V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
 ORANGE_OBS_MOVED = 25   # ... si je l'ai vue rouler avant (un drone qui bougeait est vivant : témoin, bouchon)
 ORANGE_OBS = 1          # pas observés arrêté sans preuve, jamais vue rouler : orange tout de suite (D3, graine 7 :
 #                         épave vue à 195 px en roulant à 9 px/pas, ~12 pas pour s'arrêter) ; orange (doute : on n'y entre pas, on regarde)
-RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
+RED_GLIDE_OBS = 40      # glissade vue puis arrêtée sans preuve ça : rouge (20 : faux rouges sur des vivants freinés
+#                         sans commande, MapKill04 g8 ; la glissade seule n'est qu'un déclencheur d'orange)
+RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : un drone qui bougeait est vivant
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
@@ -569,7 +571,8 @@ class Zones:
                     if (math.hypot(a[0] - w.pos[0], a[1] - w.pos[1]) < PRE_R
                             and not any(math.hypot(a[0] - b[0], a[1] - b[1]) < 30.0 for b in w.pre)):
                         w.pre.append((float(a[0]), float(a[1])))
-                ok = (w.glide and w.obs >= RED_GLIDE_OBS) or w.obs >= RED_STILL_OBS
+                ok = ((w.glide and w.obs >= RED_GLIDE_OBS)
+                      or w.obs >= (RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS))
                 if not ok and comm_fresh and w.had_comm and t == w.t_last:
                     ok = ((w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
                           or (reach and w.obs >= OBS_KILL))

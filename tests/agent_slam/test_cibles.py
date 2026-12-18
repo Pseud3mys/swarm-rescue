@@ -41,7 +41,7 @@ def run(path, beacons=None, noise=2.0):
     return v.state[7]
 
 
-def glide(v0=5.0, n_before=20, n=80):
+def glide(v0=8.0, n_before=20, n=80):         # MapKill04 : ~8,7 px/pas à l'entrée
     pts, x = [], 0.0
     for _ in range(n_before):
         x += v0
