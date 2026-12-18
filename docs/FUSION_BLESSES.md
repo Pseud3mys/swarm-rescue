@@ -33,7 +33,7 @@ Fonctions génériques (rayon en paramètre, pour un suivi commun) : `center_fro
 | M02 g7 | 98,02 | 97,95 |
 | F03 g7 | 95,36 | 95,55 |
 | F02 g7 | 85,45 | 85,45 |
-| F01 g11 | 86,13 | voir PR |
+| F01 g11 | 86,13 (13/14) | **94,64 (14/14)** : le blessé mobile est pris au pas 3425 |
 
 ## À vérifier
 Pas de run G01. La v2 n'a pas encore été comparée sur plusieurs graines ; le blessé mort de F02 n'est pas lié à la fusion.
