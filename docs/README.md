@@ -15,6 +15,30 @@ du simulateur (dépôt d'origine, en anglais) : règles, capteurs, API, calcul d
   20 × santé des drones rentrés dans la zone de retour, 10 × vitesse (seulement si tout est sauvé et l'exploration
   dépasse 97 %). Limite de temps réel : 0,2 s par pas.
 
+### Ordres de grandeur du score (à lire avant de comparer deux parties)
+
+Score = 0,5 × % blessés sauvés + 0,2 × exploration + 0,2 × santé rendue + 0,1 × vitesse. Santé rendue = somme des pv
+des drones **dans la zone de retour** à la fin / (10 drones × 40 pv). Vitesse = (pas max - pas du dernier sauvetage) /
+pas max, **nulle** si un blessé manque ou si l'exploration est sous 97 %. Pas max : 7200 (F01, F02, F03), 5000 (M02),
+15000 (G01). Code : `simulation/reporting/score_manager.py`, `gui_map/map_abstract.py` (`compute_score_health_returned`).
+
+| Événement (10 drones, 40 pv chacun) | Points de score finale |
+|---|---:|
+| 1 pv perdu (un choc) | -0,05 |
+| 10 pv perdus, ou 360 pas de plus au dernier sauvetage sur F01-F03 (**0,5 point**) | -0,5 |
+| 100 pas de plus au dernier sauvetage : F01-F03 / M02 / G01 | -0,14 / -0,2 / -0,07 |
+| 1 % d'exploration en moins (au-dessus de 97 %) | -0,2 |
+| Drone vivant, plein de pv, **hors de la zone de retour** à la fin (même 6 px dehors) | -2,0 |
+| Drone mort | -2,0 (ses pv n'y sont plus) |
+| Exploration sous 97 % : la vitesse tombe à 0 d'un coup | -5 à -8 |
+| Un blessé non sauvé, sur 14 / 20 / 6 blessés (F01 / F02 / M02), vitesse perdue comprise | -9 / -8 / -13 environ |
+
+Lecture : **0,5 point est beaucoup** (10 pv ou 360 pas) ; un drone resté à la limite de la zone de retour pèse autant que
+40 chocs ; un blessé oublié pèse 4 à 6 drones perdus. Mais une partie est chaotique : un changement d'un pixel dans une
+estimation (F01 g11, 2026-12-18) a fait passer 94,64 -> 93,74 (santé 97,0 -> 88,5 % : un drone garé à 6 px hors de la zone
+de retour). **Une comparaison ne vaut qu'au-delà d'une graine** : au moins 3 graines par carte, et lire la santé rendue
+et la vitesse à part avant de conclure.
+
 ### Quatre façons de jouer une carte : modèle ou agent, oracle ou réel
 
 Tout sert un seul but : améliorer l'**agent réel** (celui du concours) ou trouver ce qui pèche encore chez lui. Deux
