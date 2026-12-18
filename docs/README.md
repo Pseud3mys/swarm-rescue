@@ -71,7 +71,7 @@ Statut : **à jour** (à tenir), **daté** (vrai à sa date, pas tenu), **archiv
 | `docs/routes_base.md` | routes annoncées, garés qui s'écartent | à jour |
 | `docs/REGLAGES_SLAM.md`, `docs/OUTILS.md` | variables, interrupteurs, outils | **à jour, à tenir** |
 | `perf/slam/RESULTATS.md` | bilan chiffré de chaque étape et essais ratés | daté |
-| `docs/serie_f314194_2026-12-14.md`, `docs/replays_*/` | séries de validation, boîtes noires, vidéos | datés (par série) |
+| `docs/serie_f314194_2026-12-14.md`, `docs/replays_*/` (dont `replays_2026-12-17_fusion/README.md`) | séries de validation, boîtes noires, vidéos | datés (par série) |
 
 ### Ancien agent `swarm`, modèles
 | Document | Contenu | Statut |
