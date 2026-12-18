@@ -38,6 +38,7 @@ from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
 from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from . import diffuse
+from . import wfusion as wf
 from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
@@ -187,7 +188,14 @@ class Body:
                 continue
             d = float(np.linalg.norm(w.pos - pos))
             fixed = w.cat == FIXED
-            if not fixed:
+            if wf.V2:                   # v2 : place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
+                if d >= wf.GHOST_R:
+                    continue
+                clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
+                empty = (lidar_sees_empty(r, a, pos, w.pos, half_px=wf.GHOST_HALF)
+                         and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
+                need = EMPTY_N if fixed else MOBILE_N
+            elif not fixed:
                 empty = d < MOBILE_AT and not any(np.linalg.norm(p - pos) < 200.0 for p in seen)
                 need = MOBILE_N
             else:
