@@ -34,7 +34,7 @@ from .net import Beacon, Net
 from .routes import CLEAR_W, ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, blocking, route_points, spot_lattice, yield_plan
 from .semantic import SemanticMap
 from .slam import Frame
-from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
+from .tracks import DRONE, FIXED, WOUNDED
 from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from . import diffuse
@@ -43,10 +43,8 @@ from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
-EMPTY_R = 180.0         # px : place d'un blessé annoncé (fixe ou pas encore classé) vue d'au plus ça...
-EMPTY_N = 8             # ... vide (le rayon lidar passe au-delà) autant de pas de suite : fantôme
-MOBILE_AT = 40.0        # px : blessé mobile annoncé : sur sa place...
-MOBILE_N = 15           # ... aucun blessé vu à moins de 200 px (sémantique tout autour) autant de pas : fantôme
+EMPTY_N = 8             # place d'un fixe vue vide (le rayon lidar passe au-delà, wfusion.sees_empty) autant de pas de suite : fantôme
+MOBILE_N = 15           # idem pour un mobile : place vue vide et aucun blessé vu à moins de GHOST_MOB_CLEAR px, autant de pas
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
@@ -188,21 +186,12 @@ class Body:
                 continue
             d = float(np.linalg.norm(w.pos - pos))
             fixed = w.cat == FIXED
-            if wf.V2:                   # v2 : place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
-                if d >= wf.GHOST_R:
-                    continue
-                clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
-                empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R)
-                         and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
-                need = EMPTY_N if fixed else MOBILE_N
-            elif not fixed:
-                empty = d < MOBILE_AT and not any(np.linalg.norm(p - pos) < 200.0 for p in seen)
-                need = MOBILE_N
-            else:
-                if d >= EMPTY_R:
-                    continue
-                empty = lidar_sees_empty(r, a, pos, w.pos) and not any(np.linalg.norm(p - w.pos) < 40.0 for p in seen)
-                need = EMPTY_N
+            if d >= wf.GHOST_R:         # place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
+                continue
+            clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
+            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R)
+                     and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
+            need = EMPTY_N if fixed else MOBILE_N
             if not empty:
                 continue
             n = 1 + next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)

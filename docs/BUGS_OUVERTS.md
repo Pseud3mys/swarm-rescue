@@ -1,3 +1,7 @@
+> **2026-12-18** : les points sur la fusion des blessés cités plus bas (`STALE_FROM/TO`, `R_TAKE = 1,5 x GATE`,
+> catégorie « la plus prudente ») sont remplacés par la fusion de `docs/FUSION_BLESSES.md` (lire ce fichier d'abord). Reste à revoir : `world._merge_gate`
+> (groupement jusqu'à 100 px de deux annonces de mobiles).
+
 # Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14, revu le 2026-12-16 après les étapes 1 à 7)
 
 > Revu le 2026-12-16 sur `main` @ `a9b7a90` : tests `tests/agent_slam` 81/81, M02 graines 7 et 11 rejouées

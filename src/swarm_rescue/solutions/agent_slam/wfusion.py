@@ -1,4 +1,4 @@
-"""Fusion des détections de blessés, version 2 (option SLAM_FUSION=2 ; par défaut : l'ancienne, inchangée).
+"""Fusion des détections de blessés (version 2, seule version : l'ancienne fusion a été retirée le 2026-12-18).
 
 Tous les seuils viennent des chiffres du simulateur (revue du 18/12/2026,
 /mnt/project-files/audits/revue_fusion_blesses_2026-12-18.md) :
@@ -34,11 +34,8 @@ Ce que change la version 2 (chaque point remplace une rustine de la version 1) :
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
-
-V2 = os.environ.get("SLAM_FUSION", "1") == "2"
 
 WOUNDED_R = 12.0
 # ---- mesure

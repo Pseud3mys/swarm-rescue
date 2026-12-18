@@ -17,7 +17,7 @@ Un drone fixe (garé, ou épave) perdu de vue est gardé aussi, et ses points re
 Il est oublié quand sa place est vue vide.
 
 Blessé vu porté (le sémantique le marque, `grasped`) : ignoré, il fait partie de son porteur. Sa piste d'avant (la
-plus proche, à moins de TAKEN_GATE, pas revue libre ce pas) est effacée et notée dans `taken_now` : l'agent en fait un
+plus proche, à moins de wfusion.TAKEN_GATE, pas revue libre ce pas) est effacée et notée dans `taken_now` : l'agent en fait un
 Absent « taken » (world.py). Un blessé que JE porte n'est plus une piste : Hand le garde hors de `tracks` (body.py le
 retire à la saisie) et le remet à la pose (étiquette `tag`).
 Chaque piste a un identifiant stable (`id`) : la mémoire partagée (world.py) la publie sous ce nom (Present).
@@ -48,13 +48,9 @@ KEEP_N = 5              # mesures à partir desquelles un blessé est gardé en 
 PATH_STEP = 12.0        # px : un point de trajectoire tous les ça
 MOVED = 28.0            # px : drone s'est éloigné d'autant de sa première position moyenne : mobile
 STILL_T, STILL_R = 60, 14.0             # drone suivi aussi longtemps sans s'écarter de plus : fixe
-W_MOVED = 12.0          # px : blessé mobile (~1 px/pas) s'écarte vite de son point initial (bruit lidar ~2-4 px)
-W_STILL_T, W_STILL_N, W_STILL_R = 16, 8, 7.0    # blessé vu au passage sans pause : classé fixe dès 16 pas / 8 mesures
-TAKEN_GATE = 35.0       # px : un blessé vu porté efface la piste de blessé la plus proche à moins de ça
 FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça derrière le plus proche (sa face)
 LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
 EMPTY_MARGIN = 25.0     # px : place vue vide si les rayons qui la visent vont au moins autant plus loin
-CAT_RANK = {UNKNOWN: 0, FIXED: 1, MOBILE: 2}    # fusion : la catégorie la plus prudente l'emporte
 
 
 def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN, half_px: float = 10.0) -> bool:
@@ -184,8 +180,6 @@ class Track:
 
     def lost_cat(self) -> str:
         """Catégorie d'un blessé « ? » qu'on perd de vue (gardé : jamais « ? »)."""
-        if not wf.V2:
-            return MOBILE if self._max_away > 8.5 else FIXED
         r = wf.velocity_test(self.hist)
         if r is not None:
             (vx, vy), se, *_ = r
@@ -195,7 +189,7 @@ class Track:
         return FIXED
 
     def measure(self, z, t, trust=1.0, R=None):
-        if wf.V2 and self.kind == WOUNDED:
+        if self.kind == WOUNDED:
             self._measure_v2(z, t, R)
             return
         dt = max(t - self.t, 1)
@@ -212,35 +206,24 @@ class Track:
             self.pos, self.vel, self.lost = np.asarray(z, float).copy(), np.zeros(2), False
         if _n(self.pos - self.path[-1]) > PATH_STEP:
             self.path.append(self.pos.copy())
-        home_n = 4 if self.kind == WOUNDED else 8
+        home_n = 8
         if self.n <= home_n:
             self.home += (np.asarray(z, float) - self.home) / self.n
         away = float(_n(self.pos - self.home))
         if away > self._max_away:
             self._max_away = away
-        if self.kind == WOUNDED:
-            if self.cat != MOBILE and (away > W_MOVED or self._max_away > W_MOVED + 3.0):
-                self.cat = MOBILE
-            elif self.cat == UNKNOWN:
-                if away > W_STILL_R:
-                    self.since = t
-                elif t - self.since >= W_STILL_T and self.n >= W_STILL_N:
-                    self.cat = FIXED
-        else:
-            if self.cat != MOBILE and away > MOVED:
-                self.cat = MOBILE
-            elif self.cat == UNKNOWN:
-                if away > STILL_R:
-                    self.since = t
-                elif t - self.since > STILL_T and self.n > 20:
-                    self.cat = FIXED
+        if self.cat != MOBILE and away > MOVED:         # drone (les blessés passent par _measure_v2)
+            self.cat = MOBILE
+        elif self.cat == UNKNOWN:
+            if away > STILL_R:
+                self.since = t
+            elif t - self.since > STILL_T and self.n > 20:
+                self.cat = FIXED
         sp = float(_n(self.vel))
         if sp > HEADING_V:                  # il roule franchement : son sens est retenu (pour quand il s'arrête)
             self.heading, self.heading_t = self.vel / sp, t
         if self.cat == FIXED:
             self.vel[:] = 0.0
-        elif self.cat == MOBILE and self.kind == WOUNDED and n > 0.15:
-            self.vel *= V_WOUNDED / max(float(_n(self.vel)), 1e-6)
 
 
 class Tracker:
@@ -374,7 +357,6 @@ class Tracker:
         self.taken_now = []
         dets = sorted(sem, key=lambda e: e[3] > 0.5) if (sem is not None and len(sem)) else ()
         two_pi = 2.0 * math.pi
-        v2 = wf.V2
         pending = []                     # fusion v2 : blessés vus libres ce pas, (z, R), associés ensemble (_assoc_v2)
         for row in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
             k, d, ang, grasped = row[0], row[1], row[2], row[3]
@@ -385,7 +367,7 @@ class Tracker:
             z = np.array((px0 + d * math.cos(th_a), py0 + d * math.sin(th_a)))
             near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
             R = None
-            if v2 and k == WOUNDED:          # v2 : points sur un mur connu retirés AVANT de choisir la face
+            if k == WOUNDED:                 # points sur un mur connu retirés AVANT de choisir la face
                 if near.any():
                     near[near] &= ~np.asarray(wall(P[near]), bool)
                 if near.any():
@@ -404,10 +386,10 @@ class Tracker:
                     inv = 8.0 / (vn if vn > 1e-6 else 1e-6)
                     z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
             zx, zy = float(z[0]), float(z[1])
-            if v2 and k == WOUNDED and grasped <= 0.5:
+            if k == WOUNDED and grasped <= 0.5:
                 pending.append((z, R))
                 continue
-            if v2 and pending:               # les vues libres d'abord (les portés viennent après : tri ci-dessus)
+            if pending:               # les vues libres d'abord (les portés viennent après : tri ci-dessus)
                 self._assoc_v2(pending, t, used)
                 pending = []
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
@@ -420,7 +402,7 @@ class Tracker:
                             dq = math.hypot(float(q.pos[0]) - zx, float(q.pos[1]) - zy)
                             if dq < best_d:
                                 best_d, best_i = dq, i
-                    if best_d < (wf.TAKEN_GATE if v2 else TAKEN_GATE):
+                    if best_d < wf.TAKEN_GATE:
                         q = self.tracks[best_i]
                         drop.append(q)
                         used.add(best_i)
@@ -504,11 +486,8 @@ class Tracker:
             for o, ox, oy in keep_pts:
                 if o.kind == q.kind and (ox - qx) ** 2 + (oy - qy) ** 2 < 400.0:
                     dup = True
-                    if o.kind == WOUNDED and wf.V2:
-                        if q.mob_sure and not o.mob_sure:   # v2 : seul un mobile sûr l'emporte
-                            o.cat, o.mob_sure = MOBILE, True
-                    elif o.kind == WOUNDED and CAT_RANK[q.cat] > CAT_RANK[o.cat]:
-                        o.cat = q.cat           # le doublon fondu était plus prudent (mobile) : gardé
+                    if o.kind == WOUNDED and q.mob_sure and not o.mob_sure:   # seul un mobile sûr l'emporte
+                        o.cat, o.mob_sure = MOBILE, True
                     if o.tag is None and q.tag is not None:
                         o.tag = q.tag
                     break
