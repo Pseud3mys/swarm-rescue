@@ -58,8 +58,8 @@ L'utilisateur signale la même chose sur les ombres de certaines autres pièces 
 Notes liées, déjà écrites (elles ne prouvent pas que l'ombre en soit la cause) :
 - `docs/comparaison.md`, § 4 : le dernier blessé est découvert plus tard que dans le modèle (F02 +1300 pas,
   F03 +530) ; « c'est la fin de l'exploration qui traîne » ;
-- `docs/README.md`, § 5, piste 4 « Pièces oubliées » (vu dans le modèle sur F01, à vérifier sur l'agent) ;
-- `docs/README.md`, § 5, piste 10 : F02 graine 11, un blessé **connu** jamais repris (autre problème a priori : option
+- `docs/ESSAIM_ETAT.md`, § 5, piste 4 « Pièces oubliées » (vu dans le modèle sur F01, à vérifier sur l'agent) ;
+- `docs/ESSAIM_ETAT.md`, § 5, piste 10 : F02 graine 11, un blessé **connu** jamais repris (autre problème a priori : option
   `opp_cost`, près d'un drone mort ; cause non établie) ;
 - `src/swarm_rescue/solutions/swarm/MECANISMES.md`, « Frontières : région qui vaut d'être explorée » : la règle qui
   décide quels restes comptent.

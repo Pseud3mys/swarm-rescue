@@ -14,7 +14,7 @@ relais V9mf2 tient (dernier 1,232 contre 1,312 pour V8), mais pas sur la note. V
 avec V9mf2.
 
 À lire d'abord. Le détail des essais est dans les sections datées plus bas, de la plus ancienne à la plus récente ;
-elles gardent les noms de leur époque. Noms (`docs/README.md`, § 1) : **modèle / agent** (hors simulateur ou
+elles gardent les noms de leur époque. Noms (`docs/ESSAIM_ETAT.md`, § 1) : **modèle / agent** (hors simulateur ou
 simulateur) x **oracle / réel** (carte connue au pas 0 ou à chercher). Ce fichier traite du **modèle réel** ; le
 **modèle oracle** est l'ancienne « borne », « transport seul ». Série de l'agent réel stable : `docs/serie_e9db78b_2026-12-04.md`.
 

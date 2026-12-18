@@ -27,7 +27,7 @@ radio). Plus, pour chaque entrée connue, le lobe de zones.py (NOCOM_DEPTH x 2 N
 les mêmes arrêts : une entrée vue de l'extérieur donne déjà une forme.
 
 Branché : `kill` remplace les disques dans la route (RoutePlanner.set_zone_mask) ; SLAM_ZDIFF=0 revient aux disques.
-`nocom` : calculé et affiché (perf/slam/slam_view.py) ; zones.py garde pour l'instant ses tests lobes + cellules.
+`nocom` : branché par défaut depuis le 2026-12-17 (body.py : `zones.field = zfield`, SLAM_NOCOM_PIX=0 revient aux lobes + cellules de zones.py) ; aussi affiché (perf/slam/slam_view.py).
 """
 from __future__ import annotations
 

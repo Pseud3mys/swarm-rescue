@@ -1,5 +1,8 @@
 # agent_slam : plan de la nuit du 2026-12-10
 
+> **Archive (2026-12-18).** Plan de codage de la nuit du 10/12, réalisé ou remplacé (cerveau `enchere`, `handling.py`, trafic `avoid.py`).
+> Les messages muraux (§ 2) sont codés mais éteints en production (`Body.read_walls = False`). Point d'entrée : `docs/README.md`.
+
 But : coder dans la base tous les mécanismes d'exécution, pour qu'un cerveau (à terme le « modèle réel »,
 `perf/modele/`) se branche dessus. Pas de logique de mission ici : des manœuvres et des faits, appelables.
 

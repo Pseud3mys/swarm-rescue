@@ -394,7 +394,7 @@ class Pilot:
 
 
 class Ancien(Pilot):
-    """Le suivi actuel (base.Navigator._command_old, sans l'évitement des drones)."""
+    """Le suivi d'avant les pilotes (contrôleur « ancien » de base.Navigator : suivi + filtre, motion.py)."""
     name = "ancien"
 
     def want(self, s):
