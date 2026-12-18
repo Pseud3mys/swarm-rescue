@@ -32,6 +32,7 @@ from .predict import PoseEKF, PX, PY, TH, VX, VY
 from .scanmatch import match, scan_points, search
 from .schema import Pose
 from .submap import SubmapSet
+from .cibles import Cibles
 from .tracks import Tracker
 from .map_events import MapEvents
 from .slam_comm import SlamComm, _used_box
@@ -62,6 +63,7 @@ class Slam(MapEvents, SlamComm):
         self.submaps = SubmapSet(p)
         self.graph = PoseGraph(p)
         self.tracker = Tracker()             # blessés et drones suivis (tracks.py)
+        self.cibles = Cibles(self.tracker)   # lecture des pistes et classements, pour tous (cibles.py)
         self.isolated = IsolatedFilter()     # petits corps mobiles non reconnus (isolated.py)
         self.T_gl = np.zeros(3)             # global <- local
         self.traj_local: list = []          # (t, x, y, th) local, chaque pas

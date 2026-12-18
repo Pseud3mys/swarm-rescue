@@ -39,7 +39,8 @@ from .handling_wall import WallDrop
 from .motion import BODY
 from .pilots import Load
 from .route import CELL
-from .tracks import DRONE, WOUNDED
+from .cibles import VU_FOULE, bouge
+from .tracks import WOUNDED
 
 LEVER = 20.0            # px : centre du drone -> centre du blessé tenu (27,7 au mieux ; mesuré 12 à 28 : la liaison pivote)
 DEEP = 35.0             # px : dépose au centre, on vise au-delà de la surface vue
@@ -188,9 +189,7 @@ class Hand(WallDrop):
             ix, iy = pl.cell(pos + u * s_)
             if 0 <= ix < pl.occ.shape[0] and 0 <= iy < pl.occ.shape[1] and pl._mocc[ix, iy]:
                 return False
-        for tr in self.nav.slam.tracker.tracks:
-            if tr.kind != DRONE or tr.lost or t - tr.t > 3:
-                continue
+        for tr in self.nav.slam.cibles.drones(t):
             e = np.asarray(tr.at(t), float) - pos
             a = float(e @ u)
             if 0.0 < a < L and abs(float(e[0] * u[1] - e[1] * u[0])) < LINE_DRONE:
@@ -592,8 +591,8 @@ class Hand(WallDrop):
             return None
         if t - self._uprog[1] < UNSTICK_T:
             return None
-        for q in nav.slam.tracker.tracks:                  # un autre drone tout près : bouchon, le trafic s'en charge
-            if q.kind == DRONE and not q.lost and t - q.t <= 3 and float(np.linalg.norm(q.pos - pos)) < UNSTICK_FREE:
+        for q in nav.slam.cibles.drones(t):                # un autre drone tout près : bouchon, le trafic s'en charge
+            if float(np.linalg.norm(q.pos - pos)) < UNSTICK_FREE:
                 self._uprog = (pos.copy(), t)
                 return None
         self.n_unstick += 1
@@ -775,8 +774,8 @@ class Hand(WallDrop):
             if t_now - tl <= 10 and math.hypot(p[0] - rescue[0], p[1] - rescue[1]) < near_c:
                 carry[o] = (np.asarray(p, float), bool(c) or float(np.linalg.norm(v)) > 0.5)
         crowd = [p for p, active in carry.values() if active]
-        for tr in self.nav.slam.tracker.tracks:
-            if tr.kind != DRONE or tr.lost or t_now - tr.t > 5 or float(np.linalg.norm(tr.vel)) <= 0.5:
+        for tr in self.nav.slam.cibles.drones(t_now, VU_FOULE):
+            if not bouge(tr):
                 continue
             p = np.asarray(tr.at(t_now), float)
             if math.hypot(p[0] - rescue[0], p[1] - rescue[1]) < near_c \

@@ -16,6 +16,8 @@ Contenu, une ligne par pas (après tous les drones) :
   ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
         tr (bouchons : |v pilote|, |v après trafic|, |cmd|, |cmd après sécurité|, règle S/C/E/F/B/P, bloqueur vu),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
+        cv (état de vie des pistes de drones, cibles.py : [x, y, état, pas observés arrêté sans preuve, glissade vue,
+        émetteur associé]),
         tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
 Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).
 """
@@ -120,6 +122,11 @@ class BlackBox:
             self.cur[me] = (len(b.events), len(z.log))
             if z.watch is not None:
                 row["watch"] = _r(z.watch["pt"])
+            cb = getattr(b.slam, "cibles", None)             # état de vie des pistes de drones (cibles.py)
+            if cb is not None and getattr(cb, "vie", None) is not None:
+                cv = cb.vie.rows(b.slam.tracker.tracks)
+                if cv:
+                    row["cv"] = [list(r) for r in cv]
             if t % SLOW == 0:
                 row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]

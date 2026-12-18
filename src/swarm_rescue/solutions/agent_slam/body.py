@@ -34,7 +34,8 @@ from .net import Beacon, Net
 from .routes import CLEAR_W, ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, blocking, route_points, spot_lattice, yield_plan
 from .semantic import SemanticMap
 from .slam import Frame
-from .tracks import DRONE, FIXED, WOUNDED, lidar_sees_empty
+from .cibles import bouge
+from .tracks import FIXED, WOUNDED, lidar_sees_empty
 from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from . import diffuse
@@ -317,9 +318,10 @@ class Body:
                 T = self.slam.offset_at(s, (b.x, b.y))
                 c, sn = math.cos(T[2]), math.sin(T[2])
                 bx, by = float(b.x), float(b.y)
-                self.zones.heard(s, t, (T[0] + c * bx - sn * by, T[1] + sn * bx + c * by),
-                                 (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
+                bp = (T[0] + c * bx - sn * by, T[1] + sn * bx + c * by)
+                self.zones.heard(s, t, bp, (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
                                  carrying=b.carrying, gps_ok=b.gps)
+                self.slam.cibles.vie.hear(t, s, bp, b.gps)   # preuve de vie d'une piste (cibles.py)
         net.dispatch()                                     # données reçues -> modules abonnés (_wire_net)
         homes = self.world.homes()                         # places de départ de tous (« home », partagé)
         for o, p in homes.items():
@@ -438,8 +440,9 @@ class Body:
     def _watch_zones(self, f: Frame, pos) -> None:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
         z = self.zones
+        self.slam.cibles.vie.update(f.t, self.slam.tracker.tracks, self.slam.tracker.carried_now)
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
-               [q for q in self.slam.tracker.tracks if q.kind == DRONE], carrying=f.carrying)
+               self.slam.cibles.all_drones(), carrying=f.carrying)
         sus = ({("s", o) for o in z.live_suspects}
                | {("d", round(x / 20), round(y / 20), conf) for x, y, _, conf in z.discs}
                | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()})
@@ -752,9 +755,8 @@ class Body:
         if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
             return None
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
-                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
-                and float(np.linalg.norm(q.vel)) > 0.5
-                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
+                bouge(q) and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0     # pousser (repos de la conduite),
+                for q in self.slam.cibles.drones(f.t)):                      # je reviendrai
             return None
         want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
         return self.nav.command(f, want=want)

@@ -6,6 +6,7 @@ import numpy as np
 
 from swarm_rescue.solutions.agent_slam import avoid
 from swarm_rescue.solutions.agent_slam.avoid import TrafficController
+from swarm_rescue.solutions.agent_slam.cibles import Cibles
 from swarm_rescue.solutions.agent_slam.config import DRONE_R
 from swarm_rescue.solutions.agent_slam.pilots import DriveIn, Rapide
 from swarm_rescue.solutions.agent_slam.route import B, CELL, RoutePlanner
@@ -80,8 +81,9 @@ def nav_stub(P, pos):
     def room(p):
         ix, iy = P.cell(p)
         return float(P.clear[ix, iy])
+    tracker = SimpleNamespace(carried_now=[], tracks=[])
     return SimpleNamespace(pos=np.asarray(pos, float), room=room, calm=False, planner=P,
-                           slam=SimpleNamespace(tracker=SimpleNamespace(carried_now=[])))
+                           slam=SimpleNamespace(tracker=tracker, cibles=Cibles(tracker)))
 
 
 def t_junction():

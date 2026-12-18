@@ -20,7 +20,6 @@ from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
 from .avoid import TrafficController, follow_file, give_way, idle_push
 from .route import CELL, RoutePlanner
-from .tracks import DRONE
 from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
@@ -102,7 +101,7 @@ class Navigator:
         self.pose = self.slam.step(f)
         if self.pose is not None:
             self.pos = np.array((self.pose.x, self.pose.y))
-            self.bodies = [[k.at(f.t), k.t] for k in self.slam.tracker.wounded(f.t)]   # (celui que je porte n'est
+            self.bodies = [[k.at(f.t), k.t] for k in self.slam.cibles.wounded(f.t)]   # (celui que je porte n'est
                                                                                          # plus une piste : Hand)
         self._lap("slam", t0)
         return self.pose
@@ -250,7 +249,7 @@ class Navigator:
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
         if self.avoid or self.gap or self.follow:                # couche par défaut : les autres drones
-            seen_d = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+            seen_d = self.slam.cibles.drones(f.t)                # vues depuis VU pas au plus (cibles.py)
             others = [(q.at(f.t), q.vel) for q in seen_d]
             self.traffic.who = None
             resting = self.path is None and want is None and not f.carrying
@@ -271,13 +270,7 @@ class Navigator:
             if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
                 obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
                 if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge
-                    for c in self.slam.tracker.carried_now:      # avec son porteur (piste de drone la plus proche)
-                        c = np.asarray(c, float)
-                        if float(np.linalg.norm(c - self.pos)) < 30.0 and f.carrying:
-                            continue                             # le mien
-                        near = min(others, key=lambda o: float(np.linalg.norm(o[0] - c)))
-                        if float(np.linalg.norm(near[0] - c)) < 45.0:
-                            obst = obst + [(c, near[1])]
+                    obst = obst + self.slam.cibles.charges(self.pos, others, f.carrying)   # avec son porteur
                 v0 = v
                 v = give_way(self.pos, vel, v, obst, self.room)
                 if not rule and float(np.linalg.norm(v - v0)) > 0.3:

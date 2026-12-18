@@ -16,6 +16,7 @@ import os
 
 import numpy as np
 
+from .cibles import HEADING_MEM
 from .config import CARRIER_MATCH_R, DRONE_R, DRONE_SPAN
 
 HORIZON = 30            # pas
@@ -127,7 +128,6 @@ def keep_gap(pos, want, drones, room=None):
 #    sécurité s'en chargent. C'est la différence avec B, qui freinait aussi devant un drone arrêté ou de face (porteurs
 #    retenus à 0-1,5 px/pas devant un drone lent ou un drone qui l'attend sur le côté, F02 2026-12-17).
 SAME_COS = 0.5          # cos 60°
-HEADING_MEM = 300       # pas : un sens de marche retenu sert encore ce temps après l'arrêt
 BEHIND_D = float(os.environ.get("SLAM_BEHIND_D", "0"))    # px (essai, coupé par défaut ; 12 à l'essai) : je dois être au moins ça derrière lui, mesuré dans son sens
 LEAD_V = float(os.environ.get("SLAM_LEAD_V", "0.3"))       # px/pas ; essai 0.8 (porteur coincé qui tourne)
 
@@ -350,7 +350,7 @@ class TrafficController:
         tc.step(nav, f, want, others, has_goal) -> vitesse voulue modifiée (monde)
         tc.clear_active()                       au repos : plus aucun recul ni attente en cours
 
-    nav fournit pos, room(p), calm, planner (_mocc, occ, cell) et slam.tracker.carried_now."""
+    nav fournit pos, room(p), calm, planner (_mocc, occ, cell) et slam.cibles (porteur : cibles.py)."""
 
     def __init__(self):
         self.face = 0                     # pas bloqué de face (E)
@@ -461,7 +461,7 @@ class TrafficController:
     def lane_decide(self, nav, f, u, q) -> None:
         """S : qui recule ? Moi : cible = au-delà de la sortie derrière moi, puis de côté."""
         occ, cell = nav.planner._mocc, nav.planner.cell
-        him = any(np.linalg.norm(c - q) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
+        him = nav.slam.cibles.porteur(q)
         mine, exit_ = lane_end(occ, cell, nav.pos, -u)
         his, _ = lane_end(occ, cell, q, u)
         if bool(f.carrying) != him:                     # un seul porte : l'autre recule, sauf porteur tout près de
@@ -558,7 +558,7 @@ class TrafficController:
                     if v is not None:
                         return v
         if face and self.face > FACE_WAIT:                              # E
-            him = any(np.linalg.norm(c - who) < CARRIER_MATCH_R for c in nav.slam.tracker.carried_now)
+            him = nav.slam.cibles.porteur(who)
             if must_yield(pos, u, who, nav.room, bool(f.carrying), him):
                 side = self.side_spot(nav, u, who) if him and not f.carrying else None
                 if side is not None:                                    # C : de côté, hors de sa file

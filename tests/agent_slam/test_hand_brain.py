@@ -90,6 +90,7 @@ def test_suspend_releases_task_for_others():
 # ---------------------------------------------------------------------------------------------- main (Hand) et portage
 from swarm_rescue.solutions.agent_slam.brains.auction import AuctionBase  # noqa: E402
 from swarm_rescue.solutions.agent_slam.handling import DROP_BAN, NO_TAKE, Hand  # noqa: E402
+from swarm_rescue.solutions.agent_slam.cibles import Cibles  # noqa: E402
 from swarm_rescue.solutions.agent_slam.tracks import WOUNDED, Track  # noqa: E402
 
 
@@ -128,7 +129,8 @@ def test_grasped_brain_can_choose_relay_drop():
 
 def _hand(pos=(0.0, 0.0), tracks=(), pts=()):
     tracker = SimpleNamespace(tracks=list(tracks), on_wounded=None, carried_now=[])
-    slam = SimpleNamespace(tracker=tracker, rescue_pts=set(pts), _is_wall=lambda P: np.zeros(len(P), bool))
+    slam = SimpleNamespace(tracker=tracker, cibles=Cibles(tracker), rescue_pts=set(pts),
+                           _is_wall=lambda P: np.zeros(len(P), bool))
     nav = SimpleNamespace(pos=np.asarray(pos, float), pose=SimpleNamespace(theta=0.0), slam=slam, load=None,
                           replans=[])
     nav.request_replan = lambda t, delay=0: nav.replans.append(t)

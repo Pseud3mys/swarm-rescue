@@ -15,7 +15,6 @@ import os
 
 import numpy as np
 
-from ..tracks import DRONE
 
 V_EST = 4.0             # px/pas : avance supposée
 HOME_MARGIN = 1.5       # fin de partie : temps de trajet estimé x ça + HOME_ADD pas
@@ -137,8 +136,8 @@ class StartSpread:
             return False
         if t - self._spread >= SPREAD_EVERY:
             self._spread = t
-            others = [np.asarray(q.at(t), float) for q in body.slam.tracker.tracks
-                      if q.kind == DRONE and not q.lost and np.linalg.norm(q.at(t) - pos) < 3 * SPREAD_D]
+            others = [np.asarray(q.at(t), float) for q in body.slam.cibles.drones(t, vu=None)
+                      if np.linalg.norm(q.at(t) - pos) < 3 * SPREAD_D]
             if others:
                 def gap(p):
                     return min(float(np.linalg.norm(p - o)) for o in others)
