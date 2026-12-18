@@ -145,7 +145,7 @@ CONTACT_R = 40.0        # px : un autre drone collé : le compte d'observation s
 
 
 class _Vie:
-    __slots__ = ("hist", "etat", "t_proof", "t_still", "obs", "qui", "glide_t", "glide_n", "death")
+    __slots__ = ("hist", "etat", "t_proof", "t_still", "obs", "qui", "glide_t", "glide_n", "death", "moved_t")
 
     def __init__(self):
         self.hist = []          # [(pas, x, y)] positions mesurées (pas consécutifs ou non)
@@ -157,6 +157,7 @@ class _Vie:
         self.glide_t = None     # pas où une glissade a été reconnue (depuis la dernière preuve de vie)
         self.glide_n = 0        # pas de suite où les tronçons ressemblent à une glissade
         self.death = None       # point de mort estimé (début de la glissade)
+        self.moved_t = None     # dernier pas où je l'ai vue rouler (None : toujours vue immobile)
 
 
 class VieDrones:
@@ -262,6 +263,8 @@ class VieDrones:
             else:                                           # jeune : déplacement depuis la première mesure
                 d = float(np.linalg.norm(np.subtract(v.hist[-1][1:], v.hist[0][1:])))
                 moved = d >= max(2.0 * STOP_D, YOUNG_V * (len(v.hist) - 1))
+            if moved and len(v.hist) >= YOUNG:
+                v.moved_t = t                               # vue rouler : un drone qui bougeait est vivant
             if moved:
                 v.t_still, v.obs = None, 0
             elif v.t_still is None:

@@ -87,6 +87,7 @@ MERGE = 30.0            # px : deux passages plus proches, tournés pareil = le 
 HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY pas x vitesse de croisière)
 # --- chaîne unique orange / rouge sur l'état de vie des pistes (cibles.VieDrones), option SLAM_CIBLES=2
 V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
+ORANGE_OBS_MOVED = 25   # ... si je l'ai vue rouler avant (un drone qui bougeait est vivant : témoin, bouchon)
 ORANGE_OBS = 3          # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
 RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
@@ -97,6 +98,9 @@ WATCH_V2_BACK = 3       # pas : V2, le témoin attend là où j'étais il y a 3 
     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
+WATCH_SIDE = 45.0       # px : le témoin se range à droite de sa ligne de visée (couloir de 120 px : contre le mur)
+WATCH_BEAT = 30         # pas : ... et bat de WATCH_BEAT_D px vers le milieu tous les WATCH_BEAT pas
+WATCH_BEAT_D = 25.0
 WATCH_T = 150           # pas : le témoin abandonne après ça
 
 
@@ -126,6 +130,7 @@ class Wreck:
     glide: bool = False                 # V2 : glissade vue (cibles.VieDrones)
     orange: bool = False                # V2 : doute (glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    seen_moving: bool = False           # V2 : sa piste a été vue rouler avant l'arrêt (orange plus lent)
     qid: Optional[int] = None           # V2 : piste qui l'a posée (levée par SA preuve de vie, même partie loin)
     pre: list = field(default_factory=list)     # V2 : bulles de soupçon vues près d'elle avant le rouge (début de la
     #                                             zone, souvent mieux placé que l'épave qui a glissé) : gardées au rouge
@@ -529,6 +534,7 @@ class Zones:
             if w.confirmed:
                 continue
             w.pos, w.t_last, w.obs = q.pos.copy(), t, int(v.obs)
+            w.seen_moving = v.moved_t is not None
             w.had_comm = w.had_comm or comm_fresh
             w.glide = v.glide_t is not None
             if w.glide and v.death is not None and w.cut is None:
@@ -552,9 +558,10 @@ class Zones:
                 reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first))
                 w.alert = bool(inb) or reach
                 was = w.orange
-                w.orange = w.glide or w.obs >= ORANGE_OBS or (w.alert and w.obs >= PRUD_MIN)
+                still_obs = ORANGE_OBS_MOVED if w.seen_moving else ORANGE_OBS
+                w.orange = w.glide or w.obs >= still_obs or (w.alert and w.obs >= PRUD_MIN)
                 if w.orange and not was:
-                    why = "glissade" if w.glide else ("immobile" if w.obs >= ORANGE_OBS else "alerte")
+                    why = "glissade" if w.glide else ("immobile" if w.obs >= still_obs else "alerte")
                     self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
                 for _, s in sus:                            # bulle d'un muet près d'elle : début probable de la zone
                     a = s.ahead()
@@ -633,7 +640,7 @@ class Zones:
                 d = pos - c                                 # (WATCH_BACK) envoyait le témoin à travers la zone quand
                 n = float(np.linalg.norm(d))                # il arrivait de l'autre côté (M02 g11 : D9 mort en témoin)
                 p = c + d / n * (KILL_R + WATCH_BACK) if n > 1.0 else pos.copy()
-                self.watch = dict(pt=p, t0=t, s=o)
+                self.watch = dict(pt=p, t0=t, s=o, aim=c)
                 self.log.append((t, "témoin", o))
                 return
         if V2 and self.vie is not None:
@@ -641,7 +648,7 @@ class Zones:
                 if (not w.confirmed and w.orange and w.t_last == t    # radio : personne d'autre ne le fera)
                         and self._nearest(w.pos, t, pos, None)):
                     pt = self._hist[-1 - WATCH_V2_BACK] if len(self._hist) > WATCH_V2_BACK else pos
-                    self.watch = dict(pt=np.array(pt, float), t0=t, w=w.pos.copy())
+                    self.watch = dict(pt=np.array(pt, float), t0=t, w=w.pos.copy(), aim=w.pos.copy())
                     self.log.append((t, "témoin", None))
                     return
             return
@@ -653,6 +660,21 @@ class Zones:
                     self.watch = dict(pt=pos.copy(), t0=t, w=w.pos.copy())
                     self.log.append((t, "témoin", None))
                     return
+
+    def watch_spot(self, t):
+        """Où le témoin se tient : à droite de la ligne vers ce qu'il regarde (comme au retour : le passage reste libre),
+        en battant de WATCH_SIDE à WATCH_SIDE - WATCH_BEAT_D tous les WATCH_BEAT pas (vu rouler : pas pris pour mort)."""
+        W = self.watch
+        if W is None:
+            return None
+        p = np.asarray(W["pt"], float)
+        u = np.asarray(W.get("aim", p), float) - p
+        n = float(np.linalg.norm(u))
+        if n < 1.0:
+            return p
+        u = u / n
+        side = WATCH_SIDE - (WATCH_BEAT_D if ((t - W["t0"]) // WATCH_BEAT) % 2 else 0.0)
+        return p + np.array((u[1], -u[0])) * side
 
     def _nearest(self, xy, t, pos, skip) -> bool:
         d = math.hypot(pos[0] - xy[0], pos[1] - xy[1])

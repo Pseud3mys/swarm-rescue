@@ -74,6 +74,7 @@ class Body:
         self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
         self.t = 0                        # pas courant (posé en tête de sense)
         self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
+        self._spot = None                 # où je me tiens en témoin (zones.watch_spot)
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
@@ -386,8 +387,13 @@ class Body:
             return fwd, lat, self.nav.rotation(), 0
         W = self.zones.watch
         if W is not None and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
+            spot = self.zones.watch_spot(f.t)                            # rangé à droite, il bat (zones.watch_spot)
+            if self.kind == "temoin" and self._spot is not None and float(np.linalg.norm(spot - self._spot)) > 5.0:
+                self.set_mission("temoin", spot, 40.0)                   # (contre le mur : la case libre la plus proche)
+                self._spot = spot
             if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
-                if not self.set_mission("temoin", W["pt"], 15.0):           # point hors route : sur place
+                self._spot = spot
+                if not self.set_mission("temoin", spot, 40.0) and not self.set_mission("temoin", W["pt"], 15.0):
                     self.set_mission("temoin", pos, 15.0) or setattr(self, "kind", "temoin")
                 if self.brain is not None and hasattr(self.brain, "suspend"):
                     self.brain.suspend(self, f.t, "temoin")              # ma tâche est libre pour les autres

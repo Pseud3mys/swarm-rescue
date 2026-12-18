@@ -401,3 +401,20 @@ def test_v2_orange_vite_sur_un_drone_immobile_vu_en_arrivant(monkeypatch):
     d'attente = 120 px, on entrait dans la zone avant)."""
     z = _v2_run(monkeypatch, [(100.0, 0.0)] * 8)
     assert any(w.orange for w in z.wrecks)
+
+
+def test_v2_drone_vu_rouler_puis_arrete_orange_lent(monkeypatch):
+    """MapKill04 g8 : un témoin arrêté au milieu du couloir passait orange en 3 pas pour celui qui le suivait."""
+    pts = [(5.0 * i, 0.0) for i in range(30)] + [(150.0, 0.0)] * 30
+    z = _v2_run(monkeypatch, pts)
+    assert not any(w.orange for w in z.wrecks)
+
+
+def test_v2_temoin_range_a_droite_et_bat(monkeypatch):
+    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 20)        # observateur en (0, -150), épave en (100, 0)
+    W = z.watch
+    a, b = z.watch_spot(W["t0"]), z.watch_spot(W["t0"] + Z.WATCH_BEAT)
+    u = (np.array((100.0, 0.0)) - W["pt"]) / np.linalg.norm(np.array((100.0, 0.0)) - W["pt"])
+    r = np.array((u[1], -u[0]))
+    assert abs(float((a - W["pt"]) @ r) - Z.WATCH_SIDE) < 1e-6
+    assert abs(float(np.linalg.norm(a - b)) - Z.WATCH_BEAT_D) < 1e-6
