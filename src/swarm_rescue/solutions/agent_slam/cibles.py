@@ -132,7 +132,8 @@ GLIDE_V0 = 4.0         # glissade : vitesse de départ minimale (un drone vivant
 #                         lentement : vu sur M02, un drone au repos à 3 px/pas pris pour une épave)
 GLIDE_N = 2             # pas de suite qui ressemblent à une glissade pour la reconnaître
 STOP_D = 4.0            # px : moyennes de deux tronçons de SEG pas plus proches que ça : arrêté
-YOUNG = 4               # piste plus jeune (mesures) : ni arrêtée ni en mouvement, on attend
+YOUNG = 2               # piste plus jeune (mesures) : ni arrêtée ni en mouvement, on attend
+YOUNG_D = 12.0          # px : piste jeune en mouvement au-delà (le centre d'un drone vu à 190 px saute de 8 px)
 YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si elle s'est déplacée moins que ça
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
@@ -262,7 +263,7 @@ class VieDrones:
                 moved = True
             else:                                           # jeune : déplacement depuis la première mesure
                 d = float(np.linalg.norm(np.subtract(v.hist[-1][1:], v.hist[0][1:])))
-                moved = d >= max(2.0 * STOP_D, YOUNG_V * (len(v.hist) - 1))
+                moved = d >= max(YOUNG_D, YOUNG_V * (len(v.hist) - 1))
             if moved and len(v.hist) >= YOUNG:
                 v.moved_t = t                               # vue rouler : un drone qui bougeait est vivant
             if moved:

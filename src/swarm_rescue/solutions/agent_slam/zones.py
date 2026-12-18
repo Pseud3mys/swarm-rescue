@@ -88,7 +88,8 @@ HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY p
 # --- chaîne unique orange / rouge sur l'état de vie des pistes (cibles.VieDrones), option SLAM_CIBLES=2
 V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
 ORANGE_OBS_MOVED = 25   # ... si je l'ai vue rouler avant (un drone qui bougeait est vivant : témoin, bouchon)
-ORANGE_OBS = 3          # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
+ORANGE_OBS = 1          # pas observés arrêté sans preuve, jamais vue rouler : orange tout de suite (D3, graine 7 :
+#                         épave vue à 195 px en roulant à 9 px/pas, ~12 pas pour s'arrêter) ; orange (doute : on n'y entre pas, on regarde)
 RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
