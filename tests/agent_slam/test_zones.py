@@ -418,3 +418,18 @@ def test_v2_temoin_range_a_droite_et_bat(monkeypatch):
     r = np.array((u[1], -u[0]))
     assert abs(float((a - W["pt"]) @ r) - Z.WATCH_SIDE) < 1e-6
     assert abs(float(np.linalg.norm(a - b)) - Z.WATCH_BEAT_D) < 1e-6
+
+
+def test_v2_pas_d_epave_possible_au_centre_de_secours(monkeypatch):
+    """M02 : les drones garés au centre de secours, dans la zone sans radio, passaient orange (1/3 des faux)."""
+    from swarm_rescue.solutions.agent_slam.cibles import VieDrones
+    monkeypatch.setattr(Z, "V2", True)
+    z = Zones(FakeSem())
+    z.vie = VieDrones()
+    z.rescue_pos = np.array((120.0, 0.0))
+    q = SimpleNamespace(id=5, kind=3, lost=False, t=0, t_sem=0, pos=np.array((100.0, 0.0)), vel=np.zeros(2))
+    for t in range(100):
+        q.t = q.t_sem = t
+        z.vie.update(t, [q])
+        z.step(t, np.array((0.0, -150.0)), False, True, [q])
+    assert not z.wrecks and not z.discs

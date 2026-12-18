@@ -96,13 +96,14 @@ RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : 
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
+RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
 PRE_R = 250.0           # px : bulle de soupçon gardée avec l'épave possible voisine (V2)
 WATCH_V2_BACK = 3       # pas : V2, le témoin attend là où j'étais il y a 3 pas (j'y étais vivant, je la voyais)
     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
 WATCH_SIDE = 45.0       # px : le témoin se range à droite de sa ligne de visée (couloir de 120 px : contre le mur)
-WATCH_BEAT = 30         # pas : ... et bat de WATCH_BEAT_D px vers le milieu tous les WATCH_BEAT pas
+WATCH_BEAT = 20         # pas : ... et bat de WATCH_BEAT_D px vers le milieu tous les WATCH_BEAT pas
 WATCH_BEAT_D = 25.0
 WATCH_T = 150           # pas : le témoin abandonne après ça
 
@@ -234,6 +235,7 @@ class Zones:
         self.remote = None                             # crochet : World (gates(kind), suspects_rx, me) ; None sans partage
         self.body_visited = None                       # crochet : (xy, since_t) -> un corps de drone est passé là (COV_BODY)
         self.vie = None                                # crochet V2 : cibles.VieDrones (état de vie des pistes)
+        self.rescue_pos = None                         # centre de secours connu (body) : V2, on s'y gare
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
@@ -518,6 +520,9 @@ class Zones:
             v = state.get(q.id)
             if v is None:
                 continue
+            if (self.rescue_pos is not None and v.etat != "vivant"      # au centre de secours, on se gare : jamais
+                    and math.hypot(q.pos[0] - self.rescue_pos[0], q.pos[1] - self.rescue_pos[1]) < RESCUE_FREE):
+                continue                                    # d'épave possible (M02 : 1/3 des faux oranges)
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             near = w is not None and math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < MATCH_R
             if v.etat == "vivant":
@@ -630,7 +635,8 @@ class Zones:
                 s = self.suspects.get(W["s"])
                 done |= s is None or any(w.confirmed and self._on_line(s, w.pos) for w in self.wrecks)
             else:
-                near = [w for w in self.wrecks if np.linalg.norm(w.pos - W["w"]) < 60.0 and not w.confirmed]
+                near = [w for w in self.wrecks if np.linalg.norm(w.pos - W["w"]) < 60.0 and not w.confirmed
+                        and (w.orange or not V2)]          # V2 : l'orange levé (vu bouger : un témoin qui bat) libère
                 done |= not near
                 if near:                                    # elle a pu glisser encore un peu
                     W["w"] = min(near, key=lambda w: float(np.linalg.norm(w.pos - W["w"]))).pos.copy()

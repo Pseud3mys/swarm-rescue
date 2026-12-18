@@ -437,6 +437,7 @@ class Body:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
         z = self.zones
         self.slam.cibles.vie.update(f.t, self.slam.tracker.tracks, self.slam.tracker.carried_now)
+        z.rescue_pos = self.rescue
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
                self.slam.cibles.all_drones(), carrying=f.carrying)
         sus = ({("s", o) for o in z.live_suspects}
