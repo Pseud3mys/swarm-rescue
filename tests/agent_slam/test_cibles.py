@@ -96,3 +96,23 @@ def test_etat_glisse_pendant_le_ralentissement():
         v.update(t, [q])
         seen.add(v.state[1].etat)
     assert GLISSE in seen
+
+
+def test_balise_va_a_la_piste_la_plus_proche():
+    """Un drone vivant qui passe à côté d'une épave (balise à 20 px d'elle) n'en fait pas une piste vivante."""
+    v = VieDrones()
+    epave = trk(1, (100.0, 0.0))
+    passant = trk(2, (120.0, 0.0))
+    for t in range(60):
+        epave.t = passant.t = t
+        v.hear(t, 9, (120.0, 0.0))                       # la balise du passant, à 20 px de l'épave, 0 px de sa piste
+        v.update(t, [epave, passant])
+    assert v.state[1].qui is None and v.state[1].etat == ARRET
+    assert v.state[2].qui == 9
+
+
+def test_centre_qui_saute_entre_deux_epaves_n_est_pas_une_propulsion():
+    """Deux épaves à 36 px : le centre de la piste saute de ~20 px d'un pas à l'autre. Pas une preuve de vie."""
+    pts = [(429.0, 98.0) if t % 2 == 0 else (409.0, 108.0) for t in range(80)]
+    s = run(pts, noise=1.0)
+    assert s.etat == ARRET and s.obs > 30

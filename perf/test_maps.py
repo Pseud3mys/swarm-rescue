@@ -302,6 +302,30 @@ class MapKill02(MapKill01):
         pg.add(self._nocom_b, ((20, -130), 0))
 
 
+class MapKill04(_SmallMap):
+    """Banc ZONE MORTELLE COLLÉE À UNE ZONE SANS RADIO (1600 x 600), le cas de G01 en petit : base à l'ouest, deux
+    couloirs de 120 px (400 px d'élan) vers une pièce est (4 blessés). Le couloir du HAUT traverse une zone SANS RADIO
+    (x 100..260) puis, 15 px plus loin (x 275..395), une zone MORTELLE : les drones arrivent lancés, déjà muets, et
+    meurent 10 px après la sortie de la zone sans radio, comme au trou ouest de G01 ; ceux qui suivent sont encore dans
+    la zone sans radio quand ils voient l'épave. Le couloir du BAS est libre. Attendu : peu de morts, la zone confirmée
+    (rouge) vite par un seul drone sans radio, puis tout le monde par le bas."""
+    SIZE = (1600, 600)
+    RETURN = ((170, 180), (-680, 0))
+    RESCUE = ((60, 110), (-765, 160))
+    START = (-670.0, 0.0)
+    WOUNDED = [(600, 150), (600, -150), (700, 60), (700, -60)]
+
+    def walls(self, pg):
+        from swarm_rescue.simulation.elements.sensor_disablers import KillZone
+        for ul, w, h in (((-300, 300), 800, 120), ((-300, 60), 800, 120), ((-300, -180), 800, 120)):
+            box = NormalBox(up_left_point=ul, width=w, height=h)      # couloirs y 60..180 et y -180..-60, x -300..500
+            pg.add(box, box.wall_coordinates)
+        self._nocom_a = NoComZone(size=(160, 120))
+        pg.add(self._nocom_a, ((180, 120), 0))
+        self._kill = KillZone(size=(120, 120))
+        pg.add(self._kill, ((335, 120), 0))
+
+
 class MapKill03(_SmallMap):
     """Banc MORT SANS TÉMOIN (1400 x 600) : pièce ouest (base, 2 blessés), un long couloir de 100 px vers l'est
     (x -100..700, cul-de-sac), une zone mortelle au milieu du couloir (x 250..350). Le premier qui y entre est seul

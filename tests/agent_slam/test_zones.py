@@ -355,3 +355,22 @@ def test_v2_arret_sans_preuve_orange_puis_rouge_lent(monkeypatch):
     assert z.discs and not z.discs[0][3]                 # orange (doute) après ORANGE_OBS pas
     z2 = _v2_run(monkeypatch, pts)
     assert any(w.confirmed for w in z2.wrecks)
+
+
+def test_v2_preuve_de_vie_leve_une_epave_parmi_plusieurs(monkeypatch):
+    """Retirer l'épave d'une piste revenue vivante quand une autre épave possible existe (Wreck porte des tableaux)."""
+    from swarm_rescue.solutions.agent_slam.cibles import VieDrones
+    monkeypatch.setattr(Z, "V2", True)
+    z = Zones(FakeSem())
+    z.vie = VieDrones()
+    a = SimpleNamespace(id=1, kind=3, lost=False, t=0, t_sem=0, pos=np.zeros(2), vel=np.zeros(2))
+    b = SimpleNamespace(id=2, kind=3, lost=False, t=0, t_sem=0, pos=np.array((300.0, 0.0)), vel=np.zeros(2))
+    x = 0.0
+    for t in range(120):
+        a.t = b.t = a.t_sem = b.t_sem = t
+        if t >= 60:
+            x += 5.0                                    # a repart : vivant
+        a.pos = np.array((x, 0.0))
+        z.vie.update(t, [a, b])
+        z.step(t, np.array((0.0, -150.0)), False, True, [a, b])
+    assert len(z.wrecks) == 1 and abs(z.wrecks[0].pos[0] - 300.0) < 1.0

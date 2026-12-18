@@ -507,7 +507,8 @@ class Zones:
             near = w is not None and math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < MATCH_R
             if v.etat == "vivant":
                 if near and not w.confirmed:
-                    self.wrecks.remove(w)              # preuve de vie : levé
+                    self.wrecks = [x for x in self.wrecks if x is not w]     # preuve de vie : levé (par identité :
+                    #                                              Wreck porte des tableaux numpy, == est ambigu)
                 continue
             if not near:
                 w = Wreck(q.pos.copy(), t, t, 0, comm_fresh)

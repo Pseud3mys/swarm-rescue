@@ -122,6 +122,8 @@ HIST = 3 * SEG          # positions gardées (trois tronçons)
 V_MIN = 1.5             # px/pas : tronçon plus lent : on ne juge pas (bruit)
 PROP_V = 2.5            # px/pas : propulsé si les trois tronçons vont au moins à ça...
 PROP_DROP = 0.1         # ... sans perdre plus que ça d'un tronçon au suivant (une glissade perd 26 % par tronçon)
+PROP_COS = 0.5          # ... et les tronçons alignés à 60° près (deux épaves voisines dont le centre saute de 20 px
+                        # d'un pas à l'autre ne passent pas pour un drone qui roule)
 PROP_ALL = 0.9          # ... et le dernier garde au moins ça du premier (glissade : 0,95^12 = 0,54)
 GLIDE_STEP = (0.6, 0.88)    # glissade : rapport d'un tronçon au précédent (0,95^6 = 0,735 ; 0,918 à 0,979 par pas)
 GLIDE_ALL = (0.4, 0.72)     # ... et du dernier au premier (0,54)
@@ -197,8 +199,11 @@ class VieDrones:
             if len(v.hist) > HIST:
                 v.hist.pop(0)
             proof = False
-            for _, who, bx, by, gps in beacons:             # balise compatible : vivant, et c'est lui
-                if math.hypot(bx - x, by - y) < (ALIVE_R if gps else ALIVE_NOGPS_R):
+            for _, who, bx, by, gps in beacons:             # balise compatible : vivant, et c'est lui. Chaque balise
+                d_b = math.hypot(bx - x, by - y)            # va à la piste la PLUS PROCHE : un drone qui passe près
+                if d_b < (ALIVE_R if gps else ALIVE_NOGPS_R) and not any(   # d'une épave est sa propre piste
+                        o is not q and not o.lost and math.hypot(bx - float(o.pos[0]), by - float(o.pos[1])) < d_b
+                        for o in drones):
                     proof, v.qui = True, who
             if near_any(q.pos, carried_now, CARRIER_MATCH_R) and speed(q) > MOVING_V:
                 proof = True                                # porteur qui bouge (une épave peut garder son blessé)
@@ -207,8 +212,10 @@ class VieDrones:
             if segs is not None:
                 n = [float(np.linalg.norm(s_)) for s_ in segs]
                 if (min(n) >= PROP_V and n[1] >= n[0] - PROP_DROP and n[2] >= n[1] - PROP_DROP
-                        and n[2] >= PROP_ALL * n[0]):
-                    proof = True                            # vitesse tenue ou qui remonte : propulsé
+                        and n[2] >= PROP_ALL * n[0]
+                        and float(segs[0] @ segs[1]) >= PROP_COS * n[0] * n[1]
+                        and float(segs[1] @ segs[2]) >= PROP_COS * n[1] * n[2]):
+                    proof = True                            # vitesse tenue ou qui remonte, cap tenu : propulsé
                 elif n[0] >= V_MIN and n[2] >= 0.5 * V_MIN:     # trois tronçons nets, alignés, qui décroissent
                     cos01 = float(segs[0] @ segs[1]) / (n[0] * n[1])  # comme une glissade (un freinage franc
                     cos12 = float(segs[1] @ segs[2]) / (n[1] * n[2])  # s'arrête en un tronçon)
