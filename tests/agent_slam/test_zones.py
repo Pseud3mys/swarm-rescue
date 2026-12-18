@@ -354,7 +354,10 @@ def test_v2_arret_sans_preuve_orange_puis_rouge_lent(monkeypatch):
     z = _v2_run(monkeypatch, pts[:40])
     assert z.discs and not z.discs[0][3]                 # orange (doute) après ORANGE_OBS pas
     z2 = _v2_run(monkeypatch, pts)
-    assert any(w.confirmed for w in z2.wrecks)
+    assert not any(w.confirmed for w in z2.wrecks) and z2.discs   # immobilité seule : orange, jamais rouge
+    monkeypatch.setattr(Z, "RED_BY_STILL", True)                 # (l'ancien réglage, gardé derrière l'option)
+    z3 = _v2_run(monkeypatch, pts)
+    assert any(w.confirmed for w in z3.wrecks)
 
 
 def test_v2_preuve_de_vie_leve_une_epave_parmi_plusieurs(monkeypatch):
@@ -390,7 +393,7 @@ def test_v2_orange_de_glissade_couvre_le_trait_jusqu_au_point_de_mort(monkeypatc
 
 def test_v2_temoin_reste_pour_valider_un_orange_sans_radio(monkeypatch):
     """MapKill04 g8 : l'observateur sans radio voyait l'orange et faisait demi-tour : jamais de rouge. Il reste."""
-    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 20)
+    z = _v2_run(monkeypatch, _glide_path(v0=8.0, n=40))
     w = [w for w in z.wrecks if w.orange]
     assert len(w) == 1 and not w[0].confirmed
     assert z.watch is not None and "w" in z.watch
@@ -411,10 +414,10 @@ def test_v2_drone_vu_rouler_puis_arrete_orange_lent(monkeypatch):
 
 
 def test_v2_temoin_range_a_droite_et_bat(monkeypatch):
-    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 20)        # observateur en (0, -150), épave en (100, 0)
+    z = _v2_run(monkeypatch, _glide_path(v0=8.0, n=40))  # observateur en (0, -150)
     W = z.watch
     a, b = z.watch_spot(W["t0"]), z.watch_spot(W["t0"] + Z.WATCH_BEAT)
-    u = (np.array((100.0, 0.0)) - W["pt"]) / np.linalg.norm(np.array((100.0, 0.0)) - W["pt"])
+    u = (W["aim"] - W["pt"]) / np.linalg.norm(W["aim"] - W["pt"])
     r = np.array((u[1], -u[0]))
     assert abs(float((a - W["pt"]) @ r) - Z.WATCH_SIDE) < 1e-6
     assert abs(float(np.linalg.norm(a - b)) - Z.WATCH_BEAT_D) < 1e-6

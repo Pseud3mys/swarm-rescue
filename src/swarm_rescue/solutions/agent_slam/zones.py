@@ -93,10 +93,13 @@ ORANGE_OBS = 1          # pas observés arrêté sans preuve, jamais vue rouler 
 RED_GLIDE_OBS = 40      # glissade vue puis arrêtée sans preuve ça : rouge (20 : faux rouges sur des vivants freinés
 #                         sans commande, MapKill04 g8 ; la glissade seule n'est qu'un déclencheur d'orange)
 RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : un drone qui bougeait est vivant
+RED_BY_STILL = False    # V2 : l'immobilité seule ne donne qu'un orange (M02 : 9 faux rouges sur des porteurs et des
+#                         témoins bloqués sans radio) ; rouge : glissade vue, ou confirmations radio
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
 RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
+ORANGE_STILL_R = 60.0   # px : disque d'un orange d'immobilité seule (glissade : KILL_R et le trait)
 PRE_R = 250.0           # px : bulle de soupçon gardée avec l'épave possible voisine (V2)
 WATCH_V2_BACK = 3       # pas : V2, le témoin attend là où j'étais il y a 3 pas (j'y étais vivant, je la voyais)
     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
@@ -577,7 +580,7 @@ class Zones:
                             and not any(math.hypot(a[0] - b[0], a[1] - b[1]) < 30.0 for b in w.pre)):
                         w.pre.append((float(a[0]), float(a[1])))
                 ok = ((w.glide and w.obs >= RED_GLIDE_OBS)
-                      or w.obs >= (RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS))
+                      or (RED_BY_STILL and w.obs >= (RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS)))
                 if not ok and comm_fresh and w.had_comm and t == w.t_last:
                     ok = ((w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
                           or (reach and w.obs >= OBS_KILL))
@@ -655,7 +658,8 @@ class Zones:
                 return
         if V2 and self.vie is not None:
             for w in self.wrecks:                           # orange que je vois : je reste pour le valider (seul, sans
-                if (not w.confirmed and w.orange and w.t_last == t    # radio : personne d'autre ne le fera)
+                if (not w.confirmed and w.orange and w.glide and w.t_last == t   # radio : personne d'autre ne le
+                    #                                    fera) ; seulement une glissade : l'immobilité seule ne va pas au rouge
                         and self._nearest(w.pos, t, pos, None)):
                     pt = self._hist[-1 - WATCH_V2_BACK] if len(self._hist) > WATCH_V2_BACK else pos
                     self.watch = dict(pt=np.array(pt, float), t0=t, w=w.pos.copy(), aim=w.pos.copy())
@@ -749,8 +753,9 @@ class Zones:
                 d += [(x, y, KILL_R, True) for x, y in w.pre]
                 continue
             if V2 and self.vie is not None:
-                if w.orange:
-                    d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
+                if w.orange:                                # immobile sans glissade : disque plus petit (on ne
+                    r = KILL_R if w.glide else ORANGE_STILL_R   # bouche pas un couloir pour un drone garé)
+                    d.append((float(w.pos[0]), float(w.pos[1]), r, False))
                     if w.cut is not None:                   # glissade vue : la mort est au début du trait,
                         d += [(float(c[0]), float(c[1]), KILL_R, False) for c in self._capsule(w.cut, w.pos)]
                 continue
