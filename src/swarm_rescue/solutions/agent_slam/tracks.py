@@ -31,6 +31,8 @@ import math
 
 import numpy as np
 
+from . import wfusion as wf
+
 WOUNDED, DRONE = 1, 3
 JUMP = 10.0             # px : saut de distance entre deux rayons voisins = deux objets
 SMALL = 36.0            # px : largeur maximale d'un corps
@@ -55,7 +57,7 @@ EMPTY_MARGIN = 25.0     # px : place vue vide si les rayons qui la visent vont a
 CAT_RANK = {UNKNOWN: 0, FIXED: 1, MOBILE: 2}    # fusion : la catégorie la plus prudente l'emporte
 
 
-def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN) -> bool:
+def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN, half_px: float = 10.0) -> bool:
     """Place `target` vue vide au lidar depuis `pos` : TOUS les rayons du cône que couvrirait un corps là
     (±max(atan2(10, d), 0.04) rad) vont au-delà de d + margin. r0 : portées (inf -> grand), a_abs : angles absolus.
     Un seul rayon (l'ancien test) passait entre deux corps ou à côté d'un corps décalé de quelques px."""
@@ -63,7 +65,7 @@ def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN) -> bo
     d = math.hypot(dx, dy)
     b = math.atan2(dy, dx)
     da = np.abs((a_abs - b + math.pi) % (2.0 * math.pi) - math.pi)
-    half = max(math.atan2(10.0, max(d, 1e-6)), 0.04)
+    half = max(math.atan2(half_px, max(d, 1e-6)), 0.04)
     m = da < half
     if not m.any():
         m = da <= float(da.min())
@@ -97,6 +99,9 @@ class Track:
         self.tag = None                 # blessé posé par moi : "relais" | "mur" (métadonnée publiée, world.py)
         self.heading = None             # dernier sens de marche franc (vecteur unité), gardé à l'arrêt (avoid.follow_file)
         self.heading_t = -10 ** 9       # pas où ce sens a été vu
+        self.P = np.eye(2) * 64.0       # fusion v2 (wfusion.py) : covariance de la position (px²)
+        self.mob_sure = False           # fusion v2 : vu bouger franchement (jamais remis fixe)
+        self.hist: list = []            # fusion v2 : [(pas, x, y, σ)] mesures de la fenêtre wf.HIST_T
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -119,7 +124,80 @@ class Track:
         c = COAST[self.cat]
         return self.pos + self.vel * (dt if dt < c else c)
 
-    def measure(self, z, t, trust=1.0):
+    def p_pred(self, t) -> np.ndarray:
+        """Fusion v2 : covariance de la position prévue au pas t."""
+        dt = max(t - self.t, 0)
+        q = wf.Q_MOBILE if self.cat == MOBILE else wf.Q_FIXED
+        if self.lost:
+            q = wf.Q_MOBILE
+        return self.P + np.eye(2) * (q * dt)
+
+    def _measure_v2(self, z, t, R) -> None:
+        """Fusion v2 : filtre de Kalman sur la position (fixe : position constante ; mobile : avance à sa vitesse),
+        classement fixe / mobile par le test de vitesse (wfusion.velocity_test), réversible."""
+        z = np.asarray(z, float)
+        if R is None:
+            R = np.eye(2) * wf.BODY_SIG ** 2
+        if self.lost:                       # retrouvé : on repart de la mesure, sans élan
+            self.pos, self.vel, self.lost = z.copy(), np.zeros(2), False
+            self.P = np.array(R, float)
+        else:
+            pred = self.at(t)
+            P = self.p_pred(t)
+            S = P + R
+            K = P @ np.linalg.inv(S)
+            self.pos = pred + K @ (z - pred)
+            self.P = (np.eye(2) - K) @ P
+        self.t, self.empty = t, 0
+        self.n += 1
+        self.hist.append((t, float(z[0]), float(z[1]), wf.sig_of(R)))
+        while self.hist and t - self.hist[0][0] > wf.HIST_T:
+            self.hist.pop(0)
+        if _n(self.pos - self.path[-1]) > PATH_STEP:
+            self.path.append(self.pos.copy())
+        if self.n <= 4:
+            self.home += (z - self.home) / self.n
+        away = float(_n(self.pos - self.home))
+        if away > self._max_away:
+            self._max_away = away
+        r = wf.velocity_test(self.hist)
+        if r is not None:
+            (vx, vy), se, spread, span, sig = r
+            sp = math.hypot(vx, vy)
+            if sp >= wf.MOB_V and sp >= wf.MOB_T * se:
+                self.cat = MOBILE
+                self.vel = np.array((vx, vy)) * (V_WOUNDED / sp)
+                if spread >= wf.MOB_SURE_SPREAD:    # vu bouger franchement : mobile pour de bon (un blessé ne
+                    self.mob_sure = True            # change pas de nature ; seule une étiquette fausse se corrige)
+            elif self.cat == UNKNOWN:
+                if span >= wf.FIX_SPAN and len(self.hist) >= wf.FIX_N and sp + 2.0 * se < wf.MOB_V:
+                    self.cat = FIXED
+            elif self.cat == MOBILE and not self.mob_sure:     # « mobile » sur une preuve faible : corrigé
+                if (span >= wf.FIX_BACK_SPAN and spread < wf.FIX_BACK_SPREAD and sig <= wf.FIX_BACK_SIG
+                        and sp + 2.0 * se < wf.MOB_V):
+                    self.cat = FIXED
+        if self.cat != MOBILE:
+            self.vel[:] = 0.0
+        sp = float(_n(self.vel))
+        if sp > HEADING_V:
+            self.heading, self.heading_t = self.vel / sp, t
+
+    def lost_cat(self) -> str:
+        """Catégorie d'un blessé « ? » qu'on perd de vue (gardé : jamais « ? »)."""
+        if not wf.V2:
+            return MOBILE if self._max_away > 8.5 else FIXED
+        r = wf.velocity_test(self.hist)
+        if r is not None:
+            (vx, vy), se, *_ = r
+            sp = math.hypot(vx, vy)
+            if sp >= wf.MOB_V and sp >= 2.5 * se:
+                return MOBILE
+        return FIXED
+
+    def measure(self, z, t, trust=1.0, R=None):
+        if wf.V2 and self.kind == WOUNDED:
+            self._measure_v2(z, t, R)
+            return
         dt = max(t - self.t, 1)
         pred = self.at(t)
         e = np.asarray(z, float) - pred
@@ -189,6 +267,51 @@ class Tracker:
         """Pistes dont les points ne sont pas des murs : suivies, plus les drones fixes perdus de vue."""
         return [q for q in self.tracks if not q.lost or (q.kind == DRONE and q.cat == FIXED)]
 
+    def _assoc_v2(self, dets, t, used) -> None:
+        """Fusion v2 : blessés vus libres ce pas -> pistes. Rayons sur un même blessé regroupés (wf.CLUSTER_R) ;
+        affectation globale à la distance de Mahalanobis la plus faible d'abord (porte wf.GATE_CHI2, bornée à
+        wf.GATE_MAX px, élargie pour un mobile pas vu depuis un moment) ; sinon une piste perdue proche (sa trajectoire
+        pour un mobile) ; sinon une piste neuve."""
+        cl = wf.cluster(dets)
+        cands = []
+        for i, q in enumerate(self.tracks):
+            if q.kind != WOUNDED or i in used or q.lost:
+                continue
+            cap = wf.GATE_MAX
+            if q.cat == MOBILE:
+                cap = min(wf.GATE_MAX + V_WOUNDED * max(t - q.t, 0), 100.0)
+            cands.append((i, q.at(t), q.p_pred(t), cap))
+        done = set()
+        for i, j in wf.assign(cl, cands):
+            z, R = cl[j][0], cl[j][1]
+            self.tracks[i].measure(z, t, R=R)
+            self.tracks[i].t_sem = t
+            used.add(i)
+            done.add(j)
+        for j, (z, R, _) in enumerate(cl):
+            if j in done:
+                continue
+            best_d, best_i = 1e9, -1
+            for i, q in enumerate(self.tracks):
+                if q.kind == WOUNDED and i not in used and q.lost:
+                    dq = q.near(z)
+                    if dq < best_d:
+                        best_d, best_i = dq, i
+            gate = GATE
+            if best_i >= 0 and self.tracks[best_i].cat == MOBILE:
+                gate = min(GATE + V_WOUNDED * (t - self.tracks[best_i].t), 100.0)
+            if best_d < gate:
+                q = self.tracks[best_i]
+                q.measure(z, t, R=R)
+                q.t_sem = t
+                used.add(best_i)
+            else:
+                q = self._new(WOUNDED, z, t)
+                q.P = np.array(R, float)
+                q.hist = [(t, float(z[0]), float(z[1]), wf.sig_of(R))]
+                used.add(len(self.tracks) - 1)
+                q.t_sem = t
+
     @staticmethod
     def _segments(r, hit):
         """Groupes de rayons voisins sur un même objet : [(indices, isolé)]."""
@@ -251,6 +374,8 @@ class Tracker:
         self.taken_now = []
         dets = sorted(sem, key=lambda e: e[3] > 0.5) if (sem is not None and len(sem)) else ()
         two_pi = 2.0 * math.pi
+        v2 = wf.V2
+        pending = []                     # fusion v2 : blessés vus libres ce pas, (z, R), associés ensemble (_assoc_v2)
         for row in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
             k, d, ang, grasped = row[0], row[1], row[2], row[3]
             if (k != WOUNDED and k != DRONE) or d <= 0:
@@ -259,15 +384,32 @@ class Tracker:
             th_a = float(pose[2]) + ang
             z = np.array((px0 + d * math.cos(th_a), py0 + d * math.sin(th_a)))
             near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
-            if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
-                near &= r0 < float(r0[near].min()) + FRONT  # à côté et tapent un amas derrière lui ne comptent pas
-            if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
-                vx = float(Px[near].mean()) - px0
-                vy = float(Py[near].mean()) - py0
-                vn = math.hypot(vx, vy)
-                inv = 8.0 / (vn if vn > 1e-6 else 1e-6)
-                z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
+            R = None
+            if v2 and k == WOUNDED:          # v2 : points sur un mur connu retirés AVANT de choisir la face
+                if near.any():
+                    near[near] &= ~np.asarray(wall(P[near]), bool)
+                if near.any():
+                    near &= r0 < float(r0[near].min()) + FRONT
+                if near.any():
+                    z, R = wf.center_from_face(px0, py0, Px[near], Py[near], wf.WOUNDED_R)
+                else:                        # sémantique seul : le rayon touche le bord, le centre est derrière
+                    z, R = wf.center_from_edge(px0, py0, d, th_a, wf.WOUNDED_R)
+            else:
+                if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
+                    near &= r0 < float(r0[near].min()) + FRONT  # à côté et tapent un amas derrière lui ne comptent pas
+                if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
+                    vx = float(Px[near].mean()) - px0
+                    vy = float(Py[near].mean()) - py0
+                    vn = math.hypot(vx, vy)
+                    inv = 8.0 / (vn if vn > 1e-6 else 1e-6)
+                    z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
             zx, zy = float(z[0]), float(z[1])
+            if v2 and k == WOUNDED and grasped <= 0.5:
+                pending.append((z, R))
+                continue
+            if v2 and pending:               # les vues libres d'abord (les portés viennent après : tri ci-dessus)
+                self._assoc_v2(pending, t, used)
+                pending = []
             if grasped > 0.5:                                               # porté : ignoré, sa vieille piste effacée
                 if k == WOUNDED:                    # jamais le mien : le simulateur le cache à mes capteurs
                                                     # (invisible_when_grasped) ; près de moi, c'est un autre porteur
@@ -278,7 +420,7 @@ class Tracker:
                             dq = math.hypot(float(q.pos[0]) - zx, float(q.pos[1]) - zy)
                             if dq < best_d:
                                 best_d, best_i = dq, i
-                    if best_d < TAKEN_GATE:
+                    if best_d < (wf.TAKEN_GATE if v2 else TAKEN_GATE):
                         q = self.tracks[best_i]
                         drop.append(q)
                         used.add(best_i)
@@ -308,6 +450,8 @@ class Tracker:
                 q_new = self._new(int(k), z, t)
                 used.add(len(self.tracks) - 1)
                 q_new.t_sem = t     # vu par le sémantique (reconnu) ce pas
+        if pending:
+            self._assoc_v2(pending, t, used)
 
         # ---- pistes non reconnues ce pas : un petit groupe à leur place les recale (portage au-delà de 200 px)
         drones_now = [(float(q.pos[0]), float(q.pos[1])) for i, q in enumerate(self.tracks)
@@ -350,7 +494,7 @@ class Tracker:
                     continue
                 q.pos, q.lost = q.at(q.t).copy(), True
                 if q.kind == WOUNDED and q.cat == UNKNOWN:      # gardé : jamais « ? » ; classé selon l'écart observé
-                    q.cat = MOBILE if q._max_away > 8.5 else FIXED
+                    q.cat = q.lost_cat()
                 q.vel[:] = 0.0
             if q.lost and q.kind == DRONE and q.empty > EMPTY[FIXED]:
                 continue
@@ -360,7 +504,10 @@ class Tracker:
             for o, ox, oy in keep_pts:
                 if o.kind == q.kind and (ox - qx) ** 2 + (oy - qy) ** 2 < 400.0:
                     dup = True
-                    if o.kind == WOUNDED and CAT_RANK[q.cat] > CAT_RANK[o.cat]:
+                    if o.kind == WOUNDED and wf.V2:
+                        if q.mob_sure and not o.mob_sure:   # v2 : seul un mobile sûr l'emporte
+                            o.cat, o.mob_sure = MOBILE, True
+                    elif o.kind == WOUNDED and CAT_RANK[q.cat] > CAT_RANK[o.cat]:
                         o.cat = q.cat           # le doublon fondu était plus prudent (mobile) : gardé
                     if o.tag is None and q.tag is not None:
                         o.tag = q.tag

@@ -24,6 +24,7 @@ import numpy as np
 
 from ..frontiers import piece_key
 from ..missions import IDLE, RETURN
+from .. import wfusion as wf
 from ..tracks import MOBILE
 from .auction import AuctionBase
 from .common import StartSpread
@@ -107,7 +108,7 @@ class EnchereBrain(AuctionBase):
         """Priorité d'un blessé sur l'exploration (coût retiré à l'offre). Un blessé mobile perdu de vue depuis longtemps
         n'est plus où on l'a vu : la visée est un aller-retour dans un couloir (où passent les porteurs) pour rien ; sa
         priorité décroît de W_PRIO (vu à l'instant) à 0 (STALE_TO pas). Fixe : sa place ne change pas."""
-        if w.cat != MOBILE:
+        if w.cat != MOBILE or wf.V2:     # v2 : un mobile garde sa priorité (sa place vue vide l'efface : body._ghosts)
             return W_PRIO
         k = (t - w.t - STALE_FROM) / (STALE_TO - STALE_FROM)
         return W_PRIO * (1.0 - min(max(k, 0.0), 1.0))

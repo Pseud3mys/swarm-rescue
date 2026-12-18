@@ -3,6 +3,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `agent_slam` : fusion des détections de blessés v2 (`wfusion.py`), activée par `SLAM_FUSION=2` (coupée par défaut,
+  l'ancienne fusion est inchangée). Seuils tirés des capteurs du simulateur (blessé = disque de 12 px, sémantique à
+  34 directions, bruit sur la distance seulement, distance jusqu'au bord) :
+  centre = bord + ~9 px et points lidar de mur exclus ; covariance par mesure ; association de Mahalanobis globale ;
+  fixe / mobile par test de vitesse (un blessé vu bouger de plus de 25 px reste mobile, seule une étiquette fausse se
+  corrige) ; catégorie de groupe = annonce classée la plus fraîche ; fantôme seulement si la place est vue vide au
+  lidar à moins de 130 px (ligne de vue) ; saisie retirant les annonces du groupe saisi (plus de rayon de 60 px) ;
+  un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
+
 ## [6.0.0] - 2026-10-19
 
 ### Added
