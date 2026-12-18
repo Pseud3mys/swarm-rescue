@@ -136,6 +136,9 @@ YOUNG = 4               # piste plus jeune (mesures) : ni arrêtée ni en mouvem
 YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si elle s'est déplacée moins que ça
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
+BEACON_KEEP = 10        # pas : la balise d'un drone immobile reste valable ça (piste mesurée par intermittence) ;
+STILL_BEACON_V = 0.5    # px/pas : ... immobile d'après sa balise (celle d'un drone qui passe ne sert qu'au pas même)
+DUP_R = 20.0            # px : une piste collée à une piste prouvée par balise est le même drone (doublon)
 CONTACT_PROOF = 150     # pas : voisin qui gèle le compte : preuve de vie depuis moins que ça, ou en mouvement
 #                         (un bouchon de vivants arrivés en roulant ; pas un tas d'épaves sans preuve)
 CONTACT_R = 40.0        # px : un autre drone collé : le compte d'observation sans preuve est gelé
@@ -167,9 +170,11 @@ class VieDrones:
     def __init__(self):
         self.state: dict = {}
         self._beacons: list = []
+        self._proven: dict = {}     # émetteur -> (pas, x, y) de la piste prouvée par sa balise
 
-    def hear(self, t, who, pos, gps=True) -> None:
-        self._beacons.append((t, who, float(pos[0]), float(pos[1]), bool(gps)))
+    def hear(self, t, who, pos, gps=True, vel=None) -> None:
+        still = vel is not None and math.hypot(float(vel[0]), float(vel[1])) < STILL_BEACON_V
+        self._beacons.append((t, who, float(pos[0]), float(pos[1]), bool(gps), still))
 
     @staticmethod
     def _seg(h):
@@ -191,8 +196,9 @@ class VieDrones:
         live = {q.id for q in drones}
         for k in [k for k in self.state if k not in live]:
             del self.state[k]
-        beacons = [b for b in self._beacons if b[0] >= t - 1]
-        self._beacons = []
+        self._beacons = [b for b in self._beacons if b[0] >= t - 1 or (b[5] and b[0] >= t - BEACON_KEEP)]
+        beacons = list({b[1]: b for b in self._beacons}.values())     # la dernière de chaque émetteur, gardée
+        #                                         BEACON_KEEP pas : la piste n'est pas mesurée chaque pas
         alive_now = [q for q in drones if not q.lost and t - q.t <= 1
                      and self._lively(self.state.get(q.id), t)]
         for q in drones:
@@ -206,12 +212,17 @@ class VieDrones:
             if len(v.hist) > HIST:
                 v.hist.pop(0)
             proof = False
-            for _, who, bx, by, gps in beacons:             # balise compatible : vivant, et c'est lui. Chaque balise
+            for _, who, bx, by, gps, _s in beacons:             # balise compatible : vivant, et c'est lui. Chaque balise
                 d_b = math.hypot(bx - x, by - y)            # va à la piste la PLUS PROCHE : un drone qui passe près
                 if d_b < (ALIVE_R if gps else ALIVE_NOGPS_R) and not any(   # d'une épave est sa propre piste
                         o is not q and not o.lost and math.hypot(bx - float(o.pos[0]), by - float(o.pos[1])) < d_b
                         for o in drones):
                     proof, v.qui = True, who
+                    self._proven[who] = (t, x, y)
+            if not proof:                                   # doublon d'une piste prouvée ce pas (deux pistes pour un
+                for who, (tp, px, py) in self._proven.items():     # seul drone vu de loin : centre qui hésite)
+                    if tp >= t - 1 and math.hypot(px - x, py - y) < DUP_R:
+                        proof, v.qui = True, who
             if near_any(q.pos, carried_now, CARRIER_MATCH_R) and speed(q) > MOVING_V:
                 proof = True                                # porteur qui bouge (une épave peut garder son blessé)
             segs = self._seg(v.hist)

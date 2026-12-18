@@ -311,7 +311,7 @@ class Body:
                 bp = (T[0] + c * bx - sn * by, T[1] + sn * bx + c * by)
                 self.zones.heard(s, t, bp, (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
                                  carrying=b.carrying, gps_ok=b.gps)
-                self.slam.cibles.vie.hear(t, s, bp, b.gps)   # preuve de vie d'une piste (cibles.py)
+                self.slam.cibles.vie.hear(t, s, bp, b.gps, (b.vx, b.vy))   # preuve de vie d'une piste (cibles.py)
         net.dispatch()                                     # données reçues -> modules abonnés (_wire_net)
         homes = self.world.homes()                         # places de départ de tous (« home », partagé)
         for o, p in homes.items():

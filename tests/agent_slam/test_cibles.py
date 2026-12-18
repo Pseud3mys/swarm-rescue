@@ -150,3 +150,25 @@ def test_bouchon_de_vivants_gele_le_compte():
         v.update(t, [a, b])
     assert v.state[2].t_proof > 0
     assert v.state[1].obs < 50
+
+
+def test_doublon_d_une_piste_prouvee_est_vivant():
+    """MapKill04 g8 : deux pistes pour D1 garé (vu de 190 px) ; la balise va à la plus proche, l'autre passait orange."""
+    v = VieDrones()
+    a, b = trk(1, (0.0, 0.0)), trk(2, (8.0, 6.0))
+    for t in range(40):
+        a.t = b.t = t
+        v.hear(t, 4, (0.0, 0.0), True, (0.0, 0.0))
+        v.update(t, [a, b])
+    assert v.state[2].obs == 0 and v.state[2].etat == VIVANT
+
+
+def test_balise_d_un_immobile_gardee_quand_la_piste_n_est_pas_mesuree_ce_pas():
+    v = VieDrones()
+    a = trk(1, (0.0, 0.0))
+    for t in range(40):
+        a.t = t if t % 5 else t - 1                 # piste pas mesurée les pas de balise
+        if t % 5 == 0:
+            v.hear(t, 4, (0.0, 0.0), True, (0.0, 0.0))
+        v.update(t, [a])
+    assert v.state[1].obs < 3
