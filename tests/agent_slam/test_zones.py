@@ -386,3 +386,18 @@ def test_v2_orange_de_glissade_couvre_le_trait_jusqu_au_point_de_mort(monkeypatc
     xs = [x for x, y, r, c in z.discs if not c]
     assert min(xs) - Z.KILL_R <= 25 * 8.0 + 5.0      # le bord du premier disque atteint la vraie mort (x = 200)
     assert w[0].pos[0] - Z.KILL_R > 25 * 8.0 + 5.0   # ce que le seul disque de l'épave ne faisait pas
+
+
+def test_v2_temoin_reste_pour_valider_un_orange_sans_radio(monkeypatch):
+    """MapKill04 g8 : l'observateur sans radio voyait l'orange et faisait demi-tour : jamais de rouge. Il reste."""
+    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 20)
+    w = [w for w in z.wrecks if w.orange]
+    assert len(w) == 1 and not w[0].confirmed
+    assert z.watch is not None and "w" in z.watch
+
+
+def test_v2_orange_vite_sur_un_drone_immobile_vu_en_arrivant(monkeypatch):
+    """Une épave déjà immobile vue pour la première fois : orange en quelques pas (arrivée à 8 px/pas : 15 pas
+    d'attente = 120 px, on entrait dans la zone avant)."""
+    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 8)
+    assert any(w.orange for w in z.wrecks)

@@ -122,3 +122,9 @@ def test_repos_lent_sans_commande_n_est_pas_une_glissade():
     """Un drone vivant laissé sans commande à 3 px/pas ralentit comme une épave : trop lent pour juger (vu sur M02)."""
     s = run(glide(v0=3.0))
     assert s.glide_t is None
+
+
+def test_piste_jeune_qui_roule_n_est_pas_arretee():
+    """Une piste toute neuve qui roule (< 2 SEG mesures) ne compte pas de pas arrêtée."""
+    s = run([(5.0 * i, 0.0) for i in range(10)])
+    assert s.obs == 0 and s.t_still is None

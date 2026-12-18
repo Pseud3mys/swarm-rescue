@@ -18,7 +18,9 @@ Contenu, une ligne par pas (après tous les drones) :
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         cv (état de vie des pistes de drones, cibles.py : [x, y, état, pas observés arrêté sans preuve, glissade vue,
         émetteur associé]),
-        tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
+        zw (épaves possibles et rouges de zones.py, chaque pas : [x, y, pas observés, orange, rouge, glissade, alerte,
+        nb bulles gardées, premier pas, dernier pas]), zd (disques interdits [x, y, r, rouge], à chaque changement),
+        tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd aussi}.
 Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).
 """
 from __future__ import annotations
@@ -61,6 +63,7 @@ class BlackBox:
         self.path, self.m = path, the_map
         self.f = open(path, "w", encoding="utf-8")
         self.cur = {}                                      # id -> (nb événements, nb lignes zones) déjà écrits
+        self.zd_prev = {}                                  # id -> derniers disques écrits (zd au changement)
         self.cost, self.n, self.prev, self.last = 0.0, 0, None, 0.0   # coût de la boîte noire, pas écrits, horloge
         try:
             git = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
@@ -127,10 +130,19 @@ class BlackBox:
                 cv = cb.vie.rows(b.slam.tracker.tracks)
                 if cv:
                     row["cv"] = [list(r) for r in cv]
+            ws = getattr(z, "wrecks", None)                  # épaves possibles et rouges, chaque pas (V2 : état complet)
+            if ws:
+                row["zw"] = [[_r(w.pos[0]), _r(w.pos[1]), int(w.obs), int(bool(getattr(w, "orange", False))),
+                              int(w.confirmed), int(bool(getattr(w, "glide", False))), int(w.alert),
+                              len(getattr(w, "pre", ())), int(w.t_first), int(w.t_last)] for w in ws]
+            zd_now = _r(z.discs)
+            if zd_now != self.zd_prev.get(me):               # disques : à chaque changement (et tous les SLOW pas)
+                row["zd"] = zd_now
+                self.zd_prev[me] = zd_now
             if t % SLOW == 0:
                 row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]
-                row["zd"] = _r(z.discs)
+                row["zd"] = zd_now
                 row["zr"] = _r(b.world.wrecks())                   # épaves confirmées reçues des autres
             ag[me] = row
         wo = [[_r(w.true_position()[0]), _r(w.true_position()[1]), bool(w.grasped_by)]
@@ -263,7 +275,7 @@ def cmd_morts(a):
     ev = collections.Counter()
     first = {}
     for me, src, e in events(steps):
-        if src == "zl" and e[1] in ("soupçon", "soupçon levé", "épave confirmée", "témoin", "témoin fin"):
+        if src == "zl" and (e[1] in ("soupçon", "soupçon levé", "épave confirmée", "témoin", "témoin fin") or str(e[1]).startswith("orange")):
             ev[e[1]] += 1
             first.setdefault(e[1], (e[0], me, e[2]))
     print("journal zones (tous drones) :", dict(ev))

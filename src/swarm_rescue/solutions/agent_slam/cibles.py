@@ -132,6 +132,8 @@ GLIDE_V0 = 4.0         # glissade : vitesse de départ minimale (un drone vivant
 #                         lentement : vu sur M02, un drone au repos à 3 px/pas pris pour une épave)
 GLIDE_N = 2             # pas de suite qui ressemblent à une glissade pour la reconnaître
 STOP_D = 4.0            # px : moyennes de deux tronçons de SEG pas plus proches que ça : arrêté
+YOUNG = 4               # piste plus jeune (mesures) : ni arrêtée ni en mouvement, on attend
+YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si elle s'est déplacée moins que ça
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
 CONTACT_R = 40.0        # px : un autre drone collé : le compte d'observation sans preuve est gelé
@@ -241,6 +243,11 @@ class VieDrones:
                 a = np.mean([h[1:] for h in v.hist[-SEG:]], axis=0)
                 b = np.mean([h[1:] for h in v.hist[-2 * SEG:-SEG]], axis=0)
                 moved = float(np.linalg.norm(a - b)) >= STOP_D
+            elif len(v.hist) < YOUNG:                       # piste toute neuve : on ne sait pas encore
+                moved = True
+            else:                                           # jeune : déplacement depuis la première mesure
+                d = float(np.linalg.norm(np.subtract(v.hist[-1][1:], v.hist[0][1:])))
+                moved = d >= max(2.0 * STOP_D, YOUNG_V * (len(v.hist) - 1))
             if moved:
                 v.t_still, v.obs = None, 0
             elif v.t_still is None:

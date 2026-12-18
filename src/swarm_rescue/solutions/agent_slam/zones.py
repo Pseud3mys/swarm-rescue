@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import os
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -87,11 +87,14 @@ MERGE = 30.0            # px : deux passages plus proches, tournés pareil = le 
 HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY pas x vitesse de croisière)
 # --- chaîne unique orange / rouge sur l'état de vie des pistes (cibles.VieDrones), option SLAM_CIBLES=2
 V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
-ORANGE_OBS = 15         # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
+ORANGE_OBS = 3          # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
 RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
-ORANGE_GLIDE_LIFE = 600     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
+ORANGE_GLIDE_LIFE = 600 
+PRE_R = 250.0           # px : bulle de soupçon gardée avec l'épave possible voisine (V2)
+WATCH_V2_BACK = 3       # pas : V2, le témoin attend là où j'étais il y a 3 pas (j'y étais vivant, je la voyais)
+    # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
 WATCH_T = 150           # pas : le témoin abandonne après ça
@@ -123,6 +126,8 @@ class Wreck:
     glide: bool = False                 # V2 : glissade vue (cibles.VieDrones)
     orange: bool = False                # V2 : doute (glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    pre: list = field(default_factory=list)     # V2 : bulles de soupçon vues près d'elle avant le rouge (début de la
+    #                                             zone, souvent mieux placé que l'épave qui a glissé) : gardées au rouge
 
 
 class NoComModel:
@@ -508,6 +513,8 @@ class Zones:
             near = w is not None and math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < MATCH_R
             if v.etat == "vivant":
                 if near and not w.confirmed:
+                    if w.orange:
+                        self.log.append((t, "orange levé (vivant)", tuple(np.round(w.pos).astype(int))))
                     self.wrecks = [x for x in self.wrecks if x is not w]     # preuve de vie : levé (par identité :
                     #                                              Wreck porte des tableaux numpy, == est ambigu)
                 continue
@@ -533,11 +540,22 @@ class Zones:
         for w in self.wrecks:
             if not w.confirmed:
                 if t - w.t_last > (ORANGE_GLIDE_LIFE if w.glide else ORANGE_LIFE):
+                    if w.orange:
+                        self.log.append((t, "orange expiré", tuple(np.round(w.pos).astype(int))))
                     continue
                 inb = [(o, s) for o, s in sus if self._on_line(s, w.pos)]
                 reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first))
                 w.alert = bool(inb) or reach
+                was = w.orange
                 w.orange = w.glide or w.obs >= ORANGE_OBS or (w.alert and w.obs >= PRUD_MIN)
+                if w.orange and not was:
+                    why = "glissade" if w.glide else ("immobile" if w.obs >= ORANGE_OBS else "alerte")
+                    self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
+                for _, s in sus:                            # bulle d'un muet près d'elle : début probable de la zone
+                    a = s.ahead()
+                    if (math.hypot(a[0] - w.pos[0], a[1] - w.pos[1]) < PRE_R
+                            and not any(math.hypot(a[0] - b[0], a[1] - b[1]) < 30.0 for b in w.pre)):
+                        w.pre.append((float(a[0]), float(a[1])))
                 ok = (w.glide and w.obs >= RED_GLIDE_OBS) or w.obs >= RED_STILL_OBS
                 if not ok and comm_fresh and w.had_comm and t == w.t_last:
                     ok = ((w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
@@ -558,6 +576,7 @@ class Zones:
                 out.append(w.pos)
                 if w.cut is not None:
                     out += self._capsule(w.cut, w.pos)
+                out += [np.array(p) for p in w.pre]
         return out
 
     def _on_line(self, s, xy) -> bool:
@@ -595,7 +614,10 @@ class Zones:
                 s = self.suspects.get(W["s"])
                 done |= s is None or any(w.confirmed and self._on_line(s, w.pos) for w in self.wrecks)
             else:
-                done |= not any(np.linalg.norm(w.pos - W["w"]) < 30.0 and not w.confirmed for w in self.wrecks)
+                near = [w for w in self.wrecks if np.linalg.norm(w.pos - W["w"]) < 60.0 and not w.confirmed]
+                done |= not near
+                if near:                                    # elle a pu glisser encore un peu
+                    W["w"] = min(near, key=lambda w: float(np.linalg.norm(w.pos - W["w"]))).pos.copy()
             if done:
                 self.log.append((t, "témoin fin", W.get("s")))
                 self.watch = None
@@ -606,6 +628,15 @@ class Zones:
                 self.watch = dict(pt=p, t0=t, s=o)
                 self.log.append((t, "témoin", o))
                 return
+        if V2 and self.vie is not None:
+            for w in self.wrecks:                           # orange que je vois : je reste pour le valider (seul, sans
+                if (not w.confirmed and w.orange and w.t_last == t    # radio : personne d'autre ne le fera)
+                        and self._nearest(w.pos, t, pos, None)):
+                    pt = self._hist[-1 - WATCH_V2_BACK] if len(self._hist) > WATCH_V2_BACK else pos
+                    self.watch = dict(pt=np.array(pt, float), t0=t, w=w.pos.copy())
+                    self.log.append((t, "témoin", None))
+                    return
+            return
         if self._mute and self._comm_fresh(t):
             for w in self.wrecks:
                 if (not w.confirmed and w.t_last == t and w.had_comm and SEEN_MIN <= w.t_last - w.t_first < KILL_CONFIRM
@@ -675,6 +706,7 @@ class Zones:
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
                 if w.cut is not None:
                     d += [(float(c[0]), float(c[1]), KILL_R, True) for c in self._capsule(w.cut, w.pos)]
+                d += [(x, y, KILL_R, True) for x, y in w.pre]
                 continue
             if V2 and self.vie is not None:
                 if w.orange:
