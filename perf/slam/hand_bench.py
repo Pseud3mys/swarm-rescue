@@ -51,6 +51,7 @@ def main():
                 self._brain.hand.pick = a.pick
             t0 = time.perf_counter()
             cmd = super().control()
+            self._bench_cmd = {k: round(float(v), 2) for k, v in cmd.items()} if isinstance(cmd, dict) else cmd
             R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control
             R["n"] += 1
             if R["hp"] and self.drone_health < R["hp"][-1]:         # contact : quand, où, dans quel état
@@ -90,7 +91,7 @@ def main():
                 tp = np.array(self.true_position(), float)
                 print(f"t {R['n']} {b.kind:8s} main {b.hand.state:8s} pos {np.round(tp).astype(int).tolist()} cap "
                       f"{math.degrees(self.true_angle()):.0f} porte {bool(held)} vie {self.drone_health} "
-                      f"blessés {len(b.wounded)}" + (lambda w: f" blessé/drone {math.degrees((math.atan2(w[1], w[0]) - self.true_angle() + math.pi) % (2 * math.pi) - math.pi):.0f}° {np.linalg.norm(w):.0f} px pilote {b.nav.pilot} {b.nav.carry_side}")(
+                      f"blessés {len(b.wounded)}" + (lambda w: f" blessé/drone {math.degrees((math.atan2(w[1], w[0]) - self.true_angle() + math.pi) % (2 * math.pi) - math.pi):.0f}° {np.linalg.norm(w):.0f} px pilote {b.nav.pilot} {b.nav.carry_side} {getattr(b.nav.pilots[b.nav.pilot], 'dbg', None)} v {np.round(self.true_velocity(),1).tolist()} lid {float(np.min(self.lidar_values())):.0f}@{math.degrees(self.lidar_rays_angles()[int(np.argmin(self.lidar_values()))]):.0f} cmd {getattr(self, '_bench_cmd', None)} tr {None if b.nav.tr_dbg is None else tuple(round(x, 2) if isinstance(x, float) else x for x in b.nav.tr_dbg)}")(
                           np.array(held[0].true_position(), float) - tp) if held else "", flush=True)
                 if held and b.hand.state == "depose":
                     rc = the_map._rescue_center

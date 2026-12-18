@@ -95,6 +95,10 @@ UNSTICK_FREE = 70.0     # px : un autre drone plus près que ça : bouchon, pas 
 FLIP_LATE = 150.0       # px de route restante : bascule forcée (même étroit ou avec du monde)
 FLIP_EVERY = 5          # pas entre deux examens du tronçon de bascule
 FLIP_MAX = 70           # pas : bascule pas finie -> le pilote porteur finit (tourner d'abord, comme avant)
+DROP_HYST = (1.15, 50.0)  # « auto » : changer de place de dépose seulement si l'ancienne coûte plus que 1,15 x la
+                          # nouvelle + 50 px de route (_keep_drop)
+DROP_HYST_T = 80          # pas après le début du portage où cette retenue joue (après : la carte vue en route décide ;
+                          # retenue sur tout le portage mesurée plus lente, MapCouloir01 graine 4 : 914 pas contre 542)
 CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")   # états où le blessé est en main
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
 
@@ -798,8 +802,26 @@ class Hand(WallDrop):
             self._drop_wait = None
         if not self._has_rescue or f.t % 10 == 0:
             self._has_rescue = True
+            prev = (self.target, self.stand)
             self.target, self.stand = self._drop_point()   # la face du centre vue, la moins chère (pas son dos)
+            if self.side == "auto" and self._t - self._side_t < DROP_HYST_T:
+                self._keep_drop(prev)
             self.center = self.rescue
+
+    def _keep_drop(self, prev) -> None:
+        """« auto » : la place de dépose ne saute pas d'une face à l'autre pour presque rien. En marche dès la saisie
+        (pas de demi-tour sur place), un saut juste après la saisie part 30 à 60 px du mauvais côté puis revient
+        (MapCouloir01 graine 1 : +300 pas). Pendant les DROP_HYST_T premiers pas du portage, on garde l'ancienne place si elle n'est pas bannie et si la nouvelle ne
+        coûte pas nettement moins (DROP_HYST, coût de route depuis le drone en px, sans la pénalité de foule)."""
+        (pt, ps), st = prev, self.stand
+        if ps is None or st is None or float(np.linalg.norm(np.asarray(st) - ps)) < 40.0:
+            return
+        if any(math.hypot(ps[0] - b[0], ps[1] - b[1]) < 45.0 for b, _ in self._bad_drops):
+            return
+        pl = self.nav.planner
+        c_old, c_new = (pl._costs(*(np.array([v]) for v in pl.cell(p)))[0] for p in (ps, st))
+        if np.isfinite(c_old) and c_old < DROP_HYST[0] * c_new + DROP_HYST[1]:
+            self.target, self.stand = pt, ps
 
     def _ban_face(self, face, stand, purge: bool) -> None:
         """Une seule règle pour une dépose bloquée : la face (contre laquelle on a poussé, DEPOSE_STALL) et/ou la

@@ -230,6 +230,12 @@ def main():
     if jn:
         print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
               f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}", flush=True)
+    hands = [(i, getattr(d._brain, "hand", None)) for i, d in enumerate(the_map.drones) if d._brain is not None]
+    sides = {i: [(t, w) for t, w in h.log if isinstance(w, str) and w.split()[0] in ("côté", "bascule", "devant")]
+             for i, h in hands if h is not None and getattr(h, "side", "") == "auto"}
+    if sides:                                            # côté du blessé porté (SLAM_CARRY_SIDE=auto, carry_side.py)
+        print(f"COTE : bascules {sum(h.n_flip for _, h in hands if h is not None)} ; "
+              + " ; ".join(f"d{i} {v}" for i, v in sides.items() if v), flush=True)
     print(f"SCORE OFFICIEL : {sc:.2f} (sauvés {pr:.1f}%, explo {explo_pct:.1f}%, santé rendue {health_ret:.1f}%, "
           f"vitesse {st:.1f}%, dernier sauvetage pas {R['last_rescue']})", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
