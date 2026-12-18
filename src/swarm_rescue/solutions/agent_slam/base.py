@@ -56,6 +56,8 @@ class Navigator:
         self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
+        self.carry_side = "devant"        # côté du blessé tenu (Hand, carry_side.py) : devant -> porteur, sinon remorque
+        self.carry_flip = 0               # bascule : sens de rotation du cap
         self.mode = "libre"
         # Trafic entre drones (avoid.py). Par défaut (2026-12-17) : Q « file » (ne pas coller un drone qui va dans mon
         # sens) + glisser à droite (give_way) qui voit aussi les blessés portés par les autres + poussée au repos.
@@ -235,7 +237,10 @@ class Navigator:
         if self.controller == "ancien":
             name = "ancien"
         else:
-            name = "porteur" if f.carrying else (self.pilot_force or ("sprint" if self.fast else "rapide"))
+            if f.carrying:
+                name = "porteur" if self.carry_side == "devant" else "remorque"
+            else:
+                name = self.pilot_force or ("sprint" if self.fast else "rapide")
         if name != self.pilot:
             self.pilots[name].reset()
             self.pilot = name
@@ -246,7 +251,8 @@ class Navigator:
         s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
-                    load_off=self.load_off, load=self.load if f.carrying else None, t=f.t)
+                    load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
+                    carry=self.carry_side, flip=self.carry_flip)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
         if self.avoid or self.gap or self.follow:                # couche par défaut : les autres drones
@@ -293,7 +299,7 @@ class Navigator:
                   "want", None if want is None else np.round(want, 2), "path", None if self.path is None else
                   (len(self.path), np.round(self.path[-1]).astype(int)), "seen", seen, "v", np.round(v, 2),
                   "u0", np.round(u0, 2), "u", np.round(u, 2))
-        self.pilot_rot = rot if name == "porteur" or want is None else None   # cap du pilote (sinon : marche)
+        self.pilot_rot = rot if name in ("porteur", "remorque") or want is None else None   # cap du pilote (sinon : marche)
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
         return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()

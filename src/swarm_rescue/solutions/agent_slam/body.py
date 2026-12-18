@@ -66,12 +66,12 @@ PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repl
 
 
 class Body:
-    def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side="devant",
+    def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side=None,
                  turn="arrivee", me: int = 0, wall_limit=None):
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
-        self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
+        self.hand = Hand(self.nav, side, turn)     # side None : config.CARRY_SIDE ; seul maître de la saisie et de la dépose (handling.py)
         self.t = 0                        # pas courant (posé en tête de sense)
         self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)

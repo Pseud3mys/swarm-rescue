@@ -130,6 +130,7 @@ Fichiers (un rôle par fichier) :
 | `base.py` | réunit SLAM, route et conduite |
 | `explore.py`, `brain.py` | mission d'essai (explorer, revoir) ; `brain.py` = base + cerveau solo (compatibilité) |
 | `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
+| `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, coupée par défaut ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
 | `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
@@ -360,7 +361,7 @@ par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 
 | Option | Principe | État |
 |---|---|---|
-| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu, `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
+| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
 | `ancien` | les mêmes couches avec le pilote `ancien` partout, porté compris : suivi de route et filtre de sécurité (`motion.py`), comme avant | le moins cher (0,3 ms/pas) |
 | `courbe` | route lissée, vitesse selon la courbure | essai : plus lent en zone connue |
 | `mpc` | conduites candidates simulées avec la physique exacte (`control.py`) | 6 à 10 ms/pas |

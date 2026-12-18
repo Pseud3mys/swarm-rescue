@@ -24,7 +24,8 @@ def main():
     ap.add_argument("--map", default="MapBlesse01")
     ap.add_argument("--steps", type=int, default=2500)
     ap.add_argument("--seed", type=int, default=7)
-    ap.add_argument("--side", default="devant", choices=("devant", "derriere"))
+    ap.add_argument("--side", default=None, choices=("devant", "derriere", "auto"),
+                    help="côté du blessé porté (défaut : config.CARRY_SIDE, variable SLAM_CARRY_SIDE)")
     ap.add_argument("--turn", default="arrivee", choices=("arrivee", "route"))
     ap.add_argument("--every", type=int, default=0)
     ap.add_argument("--pick", action="store_true", help="saisie du côté qui met le blessé dans l'axe de la route")
@@ -52,6 +53,10 @@ def main():
             cmd = super().control()
             R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control
             R["n"] += 1
+            if R["hp"] and self.drone_health < R["hp"][-1]:         # contact : quand, où, dans quel état
+                R.setdefault("hits", []).append((R["n"], self._brain.hand.state, self._brain.nav.pilot,
+                                                 self._brain.nav.carry_side,
+                                                 np.round(np.array(self.true_position(), float)).astype(int).tolist()))
             R["hp"].append(self.drone_health)
             held = self.grasped_wounded_persons()
             if held and not (R["carry"] and R["carry"][-1]):          # saisie : où est le blessé sur le drone (vrai)
@@ -85,7 +90,8 @@ def main():
                 tp = np.array(self.true_position(), float)
                 print(f"t {R['n']} {b.kind:8s} main {b.hand.state:8s} pos {np.round(tp).astype(int).tolist()} cap "
                       f"{math.degrees(self.true_angle()):.0f} porte {bool(held)} vie {self.drone_health} "
-                      f"blessés {len(b.wounded)}", flush=True)
+                      f"blessés {len(b.wounded)}" + (lambda w: f" blessé/drone {math.degrees((math.atan2(w[1], w[0]) - self.true_angle() + math.pi) % (2 * math.pi) - math.pi):.0f}° {np.linalg.norm(w):.0f} px pilote {b.nav.pilot} {b.nav.carry_side}")(
+                          np.array(held[0].true_position(), float) - tp) if held else "", flush=True)
                 if held and b.hand.state == "depose":
                     rc = the_map._rescue_center
                     print(f"   blessé vrai {np.round(held[0].true_position()).astype(int).tolist()} estimé "
@@ -121,9 +127,14 @@ def main():
     he = np.array(R["held_err"] or [np.nan])
     print(f"  pistes : obstacles fantômes (blessé suivi à plus de 30 px de tout vrai blessé) {R['ghost']} sur "
           f"{R['checks']} contrôles ; piste du blessé porté : écart médian {np.nanmedian(he):.1f} px, max {np.nanmax(he):.1f}")
+    print(f"  contacts (pas, main, pilote, côté, position) : {R.get('hits', [])}")
     carry = np.array(R["carry"])
     print(f"  saisies (angle du blessé / cap en degrés, distance px) : {R.get('grab')}")
     print(f"  pas en portant {int(carry.sum())} ; journal de la main (fin) : {b.hand.log[-6:] if b else None}")
+    if b:
+        sides = [(t, w) for t, w in b.hand.log if isinstance(w, str) and w.split()[0] in ("côté", "bascule", "devant",
+                                                                                         "décoincement", "demi-tour")]
+        print(f"  côté du blessé (main.side {b.hand.side}) : {b.hand.n_flip} bascules, {b.hand.n_unstick} décoincements ; {sides}")
     if b and a.log:
         print("  journal complet :", b.hand.log)
         print("  événements :", b.events)
