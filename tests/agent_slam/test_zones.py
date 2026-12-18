@@ -374,3 +374,15 @@ def test_v2_preuve_de_vie_leve_une_epave_parmi_plusieurs(monkeypatch):
         z.vie.update(t, [a, b])
         z.step(t, np.array((0.0, -150.0)), False, True, [a, b])
     assert len(z.wrecks) == 1 and abs(z.wrecks[0].pos[0] - 300.0) < 1.0
+
+
+def test_v2_orange_de_glissade_couvre_le_trait_jusqu_au_point_de_mort(monkeypatch):
+    """MapKill04 : l'épave glisse ~170 px au-delà de la zone mortelle ; l'orange doit couvrir le trait, pas seulement
+    l'épave (sinon les suivants meurent au début du trait sans rien voir)."""
+    path = _glide_path(v0=8.0, n=40)                 # vue pendant la glissade, coupée avant le rouge
+    z = _v2_run(monkeypatch, path)
+    w = [w for w in z.wrecks if w.glide]
+    assert len(w) == 1 and not w[0].confirmed and w[0].orange and w[0].cut is not None
+    xs = [x for x, y, r, c in z.discs if not c]
+    assert min(xs) - Z.KILL_R <= 25 * 8.0 + 5.0      # le bord du premier disque atteint la vraie mort (x = 200)
+    assert w[0].pos[0] - Z.KILL_R > 25 * 8.0 + 5.0   # ce que le seul disque de l'épave ne faisait pas

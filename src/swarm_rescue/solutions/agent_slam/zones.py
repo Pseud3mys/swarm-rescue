@@ -91,6 +91,7 @@ ORANGE_OBS = 15         # pas observés arrêté sans preuve de vie : orange (do
 RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
 RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
+ORANGE_GLIDE_LIFE = 600     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
 WATCH_T = 150           # pas : le témoin abandonne après ça
@@ -531,7 +532,7 @@ class Zones:
         keep = []
         for w in self.wrecks:
             if not w.confirmed:
-                if t - w.t_last > ORANGE_LIFE:
+                if t - w.t_last > (ORANGE_GLIDE_LIFE if w.glide else ORANGE_LIFE):
                     continue
                 inb = [(o, s) for o, s in sus if self._on_line(s, w.pos)]
                 reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first))
@@ -678,6 +679,8 @@ class Zones:
             if V2 and self.vie is not None:
                 if w.orange:
                     d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
+                    if w.cut is not None:                   # glissade vue : la mort est au début du trait,
+                        d += [(float(c[0]), float(c[1]), KILL_R, False) for c in self._capsule(w.cut, w.pos)]
                 continue
             if w.inside:
                 continue
