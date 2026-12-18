@@ -42,8 +42,8 @@ V2 = os.environ.get("SLAM_FUSION", "1") == "2"
 
 WOUNDED_R = 12.0
 # ---- mesure
-SEM_EDGE_TO_CENTER = 10.0   # px : bord touché -> centre, moyenne sur la position du rayon dans le disque (≈ 9,4)
-LIDAR_EDGE_TO_CENTER = 8.0  # px : moyenne des impacts de la face vue -> centre (12·2/π ≈ 7,6 à 12)
+# bord touché par un rayon sémantique -> centre : r·π/4 en moyenne sur la position du rayon dans le disque (9,4 px
+# pour un blessé) ; moyenne des impacts lidar de la face vue -> centre : r·2/π (7,6 px)
 SEM_ANG_SIG = 0.057         # rad : quantification de l'angle (10,6°/√12) + cap
 LIDAR_ANG_SIG = 0.02        # rad : cap seul (la moyenne de plusieurs impacts lisse la quantification à 2°)
 ALONG_SIG_SEM = 4.0         # px : bruit 2,5 + incertitude du point touché sur le bord
@@ -74,7 +74,8 @@ TAKE_GROUP_R = 50.0         # px : le groupe le plus proche de ma saisie, à moi
 R_TAKE_SRC = 15.0           # px : Absent « taken » sur chaque annonce du groupe saisi
 # ---- fantôme
 GHOST_R = 130.0             # px : au-delà, un blessé peut passer entre deux rayons sémantiques
-GHOST_HALF = 16.0           # px : demi-largeur du cône vu vide (rayon 12 + erreur)
+GHOST_MARGIN = 4.0          # px : demi-largeur du cône vu vide = rayon de l'objet + ça (erreur de position)
+GHOST_HALF = WOUNDED_R + GHOST_MARGIN
 GHOST_MOB_CLEAR = 150.0     # px : mobile : aucun blessé vu à moins de ça de sa place
 
 
@@ -125,3 +126,75 @@ def velocity_test(hist):
     se = sig / math.sqrt(stt)
     spread = math.hypot(float(zx.max() - zx.min()), float(zy.max() - zy.min()))
     return (vx, vy), se, spread, span, sig
+
+
+# ====================================================================== fonctions génériques (rayon en paramètre)
+# Réutilisables pour tout objet rond vu par le sémantique et le lidar (blessé, drone, ...) : seule la logique
+# fixe / mobile (Track._measure_v2, velocity_test) est propre aux blessés.
+
+def center_from_edge(px0, py0, d, th, radius):
+    """Sémantique seul : rayon d'angle absolu th touchant le bord à d px -> (centre, covariance)."""
+    c, s = math.cos(th), math.sin(th)
+    k = d + radius * math.pi / 4.0
+    return np.array((px0 + k * c, py0 + k * s)), meas_cov(d * c, d * s, ALONG_SIG_SEM, SEM_ANG_SIG)
+
+
+def center_from_face(px0, py0, fx, fy, radius):
+    """Impacts lidar (fx, fy : tableaux, hors murs) de la face vue d'un objet rond -> (centre, covariance)."""
+    vx = float(np.mean(fx)) - px0
+    vy = float(np.mean(fy)) - py0
+    vn = max(math.hypot(vx, vy), 1e-6)
+    k = 1.0 + radius * 2.0 / math.pi / vn
+    return np.array((px0 + vx * k, py0 + vy * k)), meas_cov(vx, vy, ALONG_SIG_LIDAR, LIDAR_ANG_SIG)
+
+
+def cluster(dets, r=CLUSTER_R):
+    """[(z, R)] -> [[z, R, poids]] : détections à moins de r px fondues (moyenne pondérée par 1/trace R, la
+    covariance la plus fine gardée). r < distance mini entre deux objets (2 x rayon)."""
+    cl = []
+    for z, R in dets:
+        w = 1.0 / max(float(np.trace(R)), 1e-6)
+        for c in cl:
+            if math.hypot(float(c[0][0] - z[0]), float(c[0][1] - z[1])) < r:
+                c[0] = (c[0] * c[2] + np.asarray(z, float) * w) / (c[2] + w)
+                if np.trace(R) < np.trace(c[1]):
+                    c[1] = R
+                c[2] += w
+                break
+        else:
+            cl.append([np.array(z, float), R, w])
+    return cl
+
+
+def assign(cl, cands):
+    """Affectation globale. cl : [[z, R, ...]] ; cands : [(i, prédiction, P prévue, distance max)].
+    -> [(i, j)] : la paire de plus faible distance de Mahalanobis d'abord, porte GATE_CHI2 (ou < GATE_MIN px)."""
+    pairs = []
+    for j, c in enumerate(cl):
+        z, R = c[0], c[1]
+        for i, pred, P, cap in cands:
+            e = z - pred
+            dist = math.hypot(float(e[0]), float(e[1]))
+            if dist >= cap:
+                continue
+            m2 = maha2(e, P + R)
+            if dist < GATE_MIN or m2 < GATE_CHI2:
+                pairs.append((m2, dist, i, j))
+    pairs.sort()
+    out, ui, uj = [], set(), set()
+    for _, _, i, j in pairs:
+        if i in ui or j in uj:
+            continue
+        ui.add(i)
+        uj.add(j)
+        out.append((i, j))
+    return out
+
+
+def sees_empty(r0, a_abs, pos, target, radius, max_range=GHOST_R) -> bool:
+    """Preuve d'absence : la place `target` est à moins de max_range px et TOUS les rayons lidar du cône qu'y
+    couvrirait l'objet (rayon + GHOST_MARGIN) vont nettement au-delà (ce qui garantit la ligne de vue)."""
+    from .tracks import lidar_sees_empty
+    if math.hypot(float(target[0]) - float(pos[0]), float(target[1]) - float(pos[1])) >= max_range:
+        return False
+    return lidar_sees_empty(r0, a_abs, pos, target, half_px=radius + GHOST_MARGIN)

@@ -272,39 +272,18 @@ class Tracker:
         affectation globale à la distance de Mahalanobis la plus faible d'abord (porte wf.GATE_CHI2, bornée à
         wf.GATE_MAX px, élargie pour un mobile pas vu depuis un moment) ; sinon une piste perdue proche (sa trajectoire
         pour un mobile) ; sinon une piste neuve."""
-        cl = []                                         # [z, R, poids, n]
-        for z, R in dets:
-            w = 1.0 / max(float(np.trace(R)), 1e-6)
-            for c in cl:
-                if _n(c[0] - z) < wf.CLUSTER_R:
-                    c[0] = (c[0] * c[2] + z * w) / (c[2] + w)
-                    if np.trace(R) < np.trace(c[1]):
-                        c[1] = R
-                    c[2] += w
-                    break
-            else:
-                cl.append([np.array(z, float), R, w])
-        pairs = []
-        for j, (z, R, _) in enumerate(cl):
-            for i, q in enumerate(self.tracks):
-                if q.kind != WOUNDED or i in used or q.lost:
-                    continue
-                e = z - q.at(t)
-                dist = _n(e)
-                cap = wf.GATE_MAX
-                if q.cat == MOBILE:
-                    cap = min(wf.GATE_MAX + V_WOUNDED * max(t - q.t, 0), 100.0)
-                if dist >= cap:
-                    continue
-                m2 = wf.maha2(e, q.p_pred(t) + R)
-                if dist < wf.GATE_MIN or m2 < wf.GATE_CHI2:
-                    pairs.append((m2, dist, i, j))
-        pairs.sort()
-        done = set()
-        for m2, dist, i, j in pairs:
-            if i in used or j in done:
+        cl = wf.cluster(dets)
+        cands = []
+        for i, q in enumerate(self.tracks):
+            if q.kind != WOUNDED or i in used or q.lost:
                 continue
-            z, R, _ = cl[j]
+            cap = wf.GATE_MAX
+            if q.cat == MOBILE:
+                cap = min(wf.GATE_MAX + V_WOUNDED * max(t - q.t, 0), 100.0)
+            cands.append((i, q.at(t), q.p_pred(t), cap))
+        done = set()
+        for i, j in wf.assign(cl, cands):
+            z, R = cl[j][0], cl[j][1]
             self.tracks[i].measure(z, t, R=R)
             self.tracks[i].t_sem = t
             used.add(i)
@@ -412,16 +391,9 @@ class Tracker:
                 if near.any():
                     near &= r0 < float(r0[near].min()) + FRONT
                 if near.any():
-                    vx = float(Px[near].mean()) - px0
-                    vy = float(Py[near].mean()) - py0
-                    vn = math.hypot(vx, vy)
-                    inv = wf.LIDAR_EDGE_TO_CENTER / (vn if vn > 1e-6 else 1e-6)
-                    z = np.array((px0 + vx + vx * inv, py0 + vy + vy * inv))
-                    R = wf.meas_cov(vx, vy, wf.ALONG_SIG_LIDAR, wf.LIDAR_ANG_SIG)
+                    z, R = wf.center_from_face(px0, py0, Px[near], Py[near], wf.WOUNDED_R)
                 else:                        # sémantique seul : le rayon touche le bord, le centre est derrière
-                    c, s_ = math.cos(th_a), math.sin(th_a)
-                    z = np.array((px0 + (d + wf.SEM_EDGE_TO_CENTER) * c, py0 + (d + wf.SEM_EDGE_TO_CENTER) * s_))
-                    R = wf.meas_cov(d * c, d * s_, wf.ALONG_SIG_SEM, wf.SEM_ANG_SIG)
+                    z, R = wf.center_from_edge(px0, py0, d, th_a, wf.WOUNDED_R)
             else:
                 if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
                     near &= r0 < float(r0[near].min()) + FRONT  # à côté et tapent un amas derrière lui ne comptent pas
