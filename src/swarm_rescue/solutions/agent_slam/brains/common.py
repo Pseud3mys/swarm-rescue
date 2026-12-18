@@ -20,6 +20,9 @@ from ..tracks import DRONE
 V_EST = 4.0             # px/pas : avance supposée
 HOME_MARGIN = 1.5       # fin de partie : temps de trajet estimé x ça + HOME_ADD pas
 HOME_ADD = 150
+HOME_QUEUE = 250        # pas en plus pour « rentrer maintenant » (must_go_home seulement) : en fin de partie tout l'essaim
+                        # rentre à la fois, en file par la même entrée, et la file avance à ~0,5 px/pas (F01 g11 du
+                        # 18/12 : 3 drones encore dehors au pas 7200, partis 500 à 750 pas avant, coincés en file Q)
 WALL_WARMUP = 15        # pas avant de croire la moyenne des secondes par pas
 WALL_ALPHA = 0.05       # moyenne glissante (anti-pic : un pas lent isolé ne déclenche pas le retour)
 WALL_RESERVE = 1.5      # s gardées en réserve sur la limite de temps réel
@@ -90,7 +93,7 @@ class EndOfGameBudget:
         d = float(np.hypot(pos[0] - body.home[0], pos[1] - body.home[1]))
         c = body.nav.cost_to(body.home)
         d_back = self.est_dist(d, c) if c is not None else max(2.0 * d, 600.0)    # pas de route : prudence
-        return self.steps_for(d_back) > self.remaining_steps(t)
+        return self.steps_for(d_back) + HOME_QUEUE > self.remaining_steps(t)
 
     def fits_time(self, body, t, pos, pt, cost) -> bool:
         """Assez de pas pour aller jusqu'à `pt` (coût de route `cost`) puis rentrer."""

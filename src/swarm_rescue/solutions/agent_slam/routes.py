@@ -135,12 +135,14 @@ def spot_lattice(anchor, P, far=YIELD_FAR, step=YIELD_GRID) -> np.ndarray:
 
 
 def yield_plan(P, movable, routes, lattice, free=None, box=None, clear=CLEAR_W, ahead=YIELD_AHEAD,
-               far=YIELD_FAR) -> dict:
+               far=YIELD_FAR, in_zone=None) -> dict:
     """Plan commun d'écart : {indice dans P : point (2,)} pour les drones qui doivent bouger (les autres : absents).
 
     P : positions (n, 2) des drones arrêtés autour de la base ; movable : masque de ceux qui peuvent bouger (garés,
     idle) ; lattice : points possibles (`spot_lattice`) ; free(q) -> bool : point sans
-    mur ; box : (min, max) de la zone de retour (en sortir coûte OUT_COST).
+    mur ; box : (min, max) de la zone de retour (en sortir coûte OUT_COST) ; in_zone(q) -> bool : point dans la zone de
+    retour sûre : un drone qui y est n'est envoyé qu'à un point qui y est (un garé ne sort jamais de la zone pour un
+    porteur ; s'il n'a pas d'autre point, il reste).
 
     Affectation 1-à-1 de TOUS les drones mobiles à un point (le leur, rester, ne coûte rien) : un gênant (`blocking`)
     ne peut pas rester ; un point de la grille est hors de tout couloir et loin des immobiles. Coût d'un déplacement :
@@ -176,6 +178,11 @@ def yield_plan(P, movable, routes, lattice, free=None, box=None, clear=CLEAR_W, 
     C = np.where(stay, 0.0, MOVE_COST + D + 0.003 * D * D)
     bad = (D > far) | (blk[mv][:, None] & stay)
     n0 = len(G) - len(mv)                                # colonnes n0.. : le point de chaque drone mobile
+    if in_zone is not None:                              # dans la zone de retour : j'y reste
+        ok_in = np.array([bool(in_zone(q)) for q in G], bool)
+        for k in range(len(B)):
+            if ok_in[n0 + k]:                            # colonne n0 + k : sa propre position
+                bad[k, ~ok_in & ~stay[k]] = True
     for R in routes:                                     # le point d'un autre, s'il est dans un couloir : pas pour moi
         inside = _project(P[mv], R)[0] < clear
         for m in np.flatnonzero(inside):

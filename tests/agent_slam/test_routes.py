@@ -5,6 +5,7 @@ import numpy as np
 
 from swarm_rescue.solutions.agent_slam import routes as R
 from swarm_rescue.solutions.agent_slam.body import Body
+from swarm_rescue.solutions.agent_slam.brains.common import EndOfGameBudget
 
 
 # ---------------------------------------------------------------------------------------------- routes.py
@@ -124,6 +125,7 @@ def _body_at(me, spots, positions, parked_spot_of):
     b._in_return, b._park_t, b._park_prog, b._park_stuck = True, 995, None, False
     b._park_spot = np.array(parked_spot_of, float)
     b._park_out, b._spot_nudge, b.events = 0, {}, []
+    b._in_box, b.budget = None, EndOfGameBudget(None)
     b._home_starts = {i: np.array(p, float) for i, p in enumerate(positions)}
     b.routes = R.DeliveryRoutes()
     b.nav = SimpleNamespace(pos=np.array(positions[me], float), goal=None,

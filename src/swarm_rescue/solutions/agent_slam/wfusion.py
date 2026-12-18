@@ -74,6 +74,11 @@ GHOST_R = 130.0             # px : au-delà, un blessé peut passer entre deux r
 GHOST_MARGIN = 4.0          # px : demi-largeur du cône vu vide = rayon de l'objet + ça (erreur de position)
 GHOST_HALF = WOUNDED_R + GHOST_MARGIN
 GHOST_MOB_CLEAR = 150.0     # px : mobile : aucun blessé vu à moins de ça de sa place
+GHOST_MOB_MARGIN = 6.0      # px : mobile : les rayons du cône passent sa place d'au moins ça (2,5 σ du bruit lidar).
+                            #      Pas les 25 px d'un fixe : un mobile longe un couloir de 45 px (F01 : y 500 à 545,
+                            #      blessé à 21-24 px des murs), où un rayon un peu penché touche le mur avant d+25 ;
+                            #      sa place n'était jamais vue vide et le fantôme restait (F01 g11 : 3400 pas, 2 drones
+                            #      dessus, l'essaim jamais « fini »). La garde du mobile est la sémantique (GHOST_MOB_CLEAR)
 
 
 def meas_cov(dx, dy, along_sig, ang_sig) -> np.ndarray:
@@ -188,10 +193,12 @@ def assign(cl, cands):
     return out
 
 
-def sees_empty(r0, a_abs, pos, target, radius, max_range=GHOST_R) -> bool:
+def sees_empty(r0, a_abs, pos, target, radius, max_range=GHOST_R, margin=None) -> bool:
     """Preuve d'absence : la place `target` est à moins de max_range px et TOUS les rayons lidar du cône qu'y
-    couvrirait l'objet (rayon + GHOST_MARGIN) vont nettement au-delà (ce qui garantit la ligne de vue)."""
-    from .tracks import lidar_sees_empty
+    couvrirait l'objet (rayon + GHOST_MARGIN) vont nettement au-delà (ce qui garantit la ligne de vue) : de `margin`
+    px au moins (None : tracks.EMPTY_MARGIN, 25 px)."""
+    from .tracks import EMPTY_MARGIN, lidar_sees_empty
     if math.hypot(float(target[0]) - float(pos[0]), float(target[1]) - float(pos[1])) >= max_range:
         return False
-    return lidar_sees_empty(r0, a_abs, pos, target, half_px=radius + GHOST_MARGIN)
+    return lidar_sees_empty(r0, a_abs, pos, target, margin=EMPTY_MARGIN if margin is None else margin,
+                            half_px=radius + GHOST_MARGIN)

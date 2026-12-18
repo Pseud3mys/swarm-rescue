@@ -18,7 +18,7 @@ from .config import DRONE_R, Params
 from . import curve
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
-from .avoid import TrafficController, follow_file, give_way, idle_push
+from .avoid import LEAD_V, TrafficController, follow_file, give_way, idle_push
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
 from .slam import Frame, Slam
@@ -34,6 +34,29 @@ MODES = {
 
 
 GAP_MIN_R = 100.0                         # px : voisins comptés pour SLAM_GAP_MIN
+
+
+PARKED_BOX_TOL = 12.0    # px : un drone arrêté à moins de ça de la zone de retour sûre y est garé (pour Q)
+
+
+def keep_in_box(pos, v, box):
+    """Vitesse `v` bornée pour ne pas sortir de la boîte `box` (min, max) : vers l'extérieur, au plus de quoi atteindre
+    le bord en 3 pas ; sur le bord ou dehors, plus rien vers l'extérieur (poussée au repos d'un garé : elle ne le sort
+    jamais de la zone de retour). box None : v inchangé."""
+    if box is None:
+        return v
+    lo, hi = box
+    v = np.array(v, float)
+    for i in (0, 1):                                      # au plus jusqu'au bord en 3 pas (la vitesse suit avec retard)
+        v[i] = min(max(v[i], min(0.0, (lo[i] - pos[i]) / 3.0)), max(0.0, (hi[i] - pos[i]) / 3.0))
+    return v
+
+
+def parked_at(p, vel, box, tol: float = PARKED_BOX_TOL) -> bool:
+    """Drone vu en p, arrêté (|vitesse| <= LEAD_V), dans la boîte `box` agrandie de tol px : un garé."""
+    lo, hi = box
+    return (float(np.linalg.norm(vel)) <= LEAD_V and lo[0] - tol <= p[0] <= hi[0] + tol
+            and lo[1] - tol <= p[1] <= hi[1] + tol)
 
 
 class Navigator:
@@ -69,6 +92,9 @@ class Navigator:
         self.gw_carried = os.environ.get("SLAM_GW_CARRIED", "1") != "0"   # give_way voit les blessés portés
         self.traffic = TrafficController()   # bouchons B E F S et leur état (avoid.py)
         self.calm = False                 # départ (cerveau) : pas de E / F
+        self.park_box = None              # (min, max) de la zone de retour sûre quand je rentre (Body, RETURN), sinon
+                                          # None : au repos, pas de poussée qui m'en sort ; en file, un garé arrêté dans
+                                          # la zone ne me retient pas (_command_pilots)
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
@@ -258,7 +284,8 @@ class Navigator:
             if resting:                                          # garé / idle : plus de recul ni d'attente en cours,
                 tc.clear_active()                                # s'écarter doucement si un autre passe
                 if others and float(np.linalg.norm(v)) < 0.3:
-                    v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
+                    v = keep_in_box(self.pos, idle_push(self.pos, others, self.slam.tracker.carried_now, v),
+                                    self.park_box)
                     rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
             elif self.gap and (others or tc.active) and (
                     tc.active or not self.gap_min or sum(float(np.linalg.norm(q - self.pos)) < GAP_MIN_R
@@ -266,7 +293,11 @@ class Navigator:
                 v = tc.step(self, f, v, others, has_goal=self.path is not None or want is not None)
                 rule = tc.rule_now()
             elif self.follow and not self.gap and others:        # Q « file »
-                v, tc.who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d], f.t)
+                lead = [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d]
+                if self.park_box is not None:                    # je rentre : un drone arrêté dans la zone de retour
+                    lead = [(p, v_, None if parked_at(p, v_, self.park_box) else h, ht)   # est garé, pas une file
+                            for p, v_, h, ht in lead]            # (il ne repartira pas : ne pas l'attendre derrière)
+                v, tc.who = follow_file(self.pos, v, lead, f.t)
                 rule = "Q" if tc.who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
             if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
                 obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)

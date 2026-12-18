@@ -62,6 +62,11 @@ PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée
 PARK_NUDGE = 12.0       # px : de combien
 PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
 PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repli (garé sur place si dans la zone)
+SAFE_SHRINK = 10.0      # px : boîte apprise de la zone de retour (mes positions où is_inside_return_area est vrai)
+                        #      rétrécie d'autant (bruit de pose, coins du drone : 12 px de côté, 17 aux coins)
+PARK_IN = 8.0           # px : point d'entrée visé dans la zone sûre, à ça de son bord
+PARK_END = 300          # pas restants : en deçà, un drone qui rentre et n'est pas dans la zone entre au plus près
+PARK_END_D = 160.0      # px : ... s'il en est à moins de ça (sinon la route d'abord)
 
 
 class Body:
@@ -111,6 +116,7 @@ class Body:
         self._park_out = 0                                            # pas sur ma place mais hors zone de retour
         self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
         self._in_return = None                                        # dans la zone de retour (Frame.in_return)
+        self._in_box = None                                           # [min, max] de mes positions dans la zone de retour
         self._park_prog = None                                        # (meilleure distance à ma place, pas)
         self._park_stuck = False                                      # plus d'avance près des places : repli
         self._park_t = -10 ** 9                                       # pas du dernier go_home
@@ -158,6 +164,12 @@ class Body:
         if self._pose is not None and self.home is None:
             self.home = self.nav.pos.copy()
             self._home_starts[self.me] = self.home.copy()
+        if f.in_return and self._pose is not None and bool(getattr(self._pose, "gps_ok", True)):
+            p = self.nav.pos                               # zone de retour apprise (capteur officiel, avec GPS)
+            if self._in_box is None:
+                self._in_box = [p.copy(), p.copy()]
+            else:
+                self._in_box = [np.minimum(self._in_box[0], p), np.maximum(self._in_box[1], p)]
         if self._pose is not None:
             t0 = time.perf_counter()
             self._radio_in(f.t, received or ())
@@ -189,7 +201,7 @@ class Body:
             if d >= wf.GHOST_R:         # place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
                 continue
             clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
-            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R)
+            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R, margin=None if fixed else wf.GHOST_MOB_MARGIN)
                      and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
             need = EMPTY_N if fixed else MOBILE_N
             if not empty:
@@ -269,6 +281,33 @@ class Body:
             return None
         P = np.asarray(list(self._home_starts.values()), float)
         return P.min(axis=0), P.max(axis=0)
+
+    def _safe_box(self):
+        """Boîte (min, max) sûre DANS la zone de retour : celle des places de départ (toutes dans la zone), agrandie de
+        mes positions où le capteur is_inside_return_area était vrai (GPS), rétrécies de SAFE_SHRINK px. La zone de
+        retour est un rectangle (droit dans toutes les cartes) : l'enveloppe de points qui y sont y est aussi. None tant
+        qu'on n'en connaît rien."""
+        box = self._return_box()
+        if box is None:
+            return None
+        lo, hi = np.asarray(box[0], float)[:2].copy(), np.asarray(box[1], float)[:2].copy()
+        if self._in_box is not None:
+            lo = np.minimum(lo, self._in_box[0] + SAFE_SHRINK)
+            hi = np.maximum(hi, self._in_box[1] - SAFE_SHRINK)
+        return lo, hi
+
+    def _in_safe(self, q, margin: float = 0.0) -> bool:
+        box = self._safe_box()
+        if box is None:
+            return True
+        lo, hi = box
+        return bool(np.all(np.asarray(q, float)[:2] >= lo + margin) and np.all(np.asarray(q, float)[:2] <= hi - margin))
+
+    def _entry_point(self, pos):
+        """Point de la zone sûre le plus proche de moi, à PARK_IN px de son bord (rentrer au plus court)."""
+        lo, hi = self._safe_box()
+        m = np.minimum(PARK_IN, 0.5 * (hi - lo))
+        return np.clip(np.asarray(pos, float)[:2], lo + m, hi - m)
 
     def _heard_route(self, it) -> None:
         """Route annoncée par un porteur (routes.py) : gardée dans mon repère. None : il n'en a plus."""
@@ -399,6 +438,7 @@ class Body:
             self._leave_nocom(f, pos)
         if self.kind != RETURN:
             self.parked = self._park_stuck = False
+        self.nav.park_box = self._safe_box() if self.kind == RETURN else None
         self._yield_check(f, pos)
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
@@ -674,8 +714,14 @@ class Body:
         if self.parked and old is not None and not self._park_stuck:
             self.events.append((t_now, "garé déplacé", np.round(spot).astype(int).tolist()))
         self.parked = False
+        late = self.budget.remaining_steps(t_now) < PARK_END
+        entry = self._entry_point(pos) if inside is False and self._safe_box() is not None else None
         if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
             spot = pos.copy()
+        elif entry is not None and (self._park_stuck or late and float(np.linalg.norm(entry - pos)) < PARK_END_D):
+            spot = entry                                   # dehors, bloqué ou en fin de partie : entrer au plus court
+            if late and not any(e[1] == "entrée fin de partie" for e in self.events[-8:]):   # (les garés du bord
+                self.events.append((t_now, "entrée fin de partie", np.round(entry).astype(int).tolist()))  # s'écartent
         elif self._park_stuck:                             # bloqué dehors : droit vers le centre des places, les garés
             u = home_c - pos                               # s'écartent (_park_drive)
             n = float(np.linalg.norm(u))
@@ -698,7 +744,7 @@ class Body:
                     self._park_out = 0
                     u = home_c - spot
                     n = float(np.linalg.norm(u))
-                    if n > 1.0 and sj is not None:
+                    if n > 1.0 and sj is not None and spot is spots[sj]:    # ma place (pas un point d'entrée)
                         k = (int(round(float(base[sj][0]))), int(round(float(base[sj][1]))))
                         self._spot_nudge[k] = self._spot_nudge.get(k, np.zeros(2)) + PARK_NUDGE * u / n
                         self.events.append((t_now, "place hors zone", np.round(spot).astype(int).tolist()))
@@ -810,7 +856,7 @@ class Body:
         if not blocking(P, routes).any():
             return
         plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(home_c, P), free=self._free_pt,
-                          box=self._return_box())
+                          box=self._return_box(), in_zone=self._in_safe)
         q = plan.get(ids.index(self.me))
         if q is None:
             if y is None and blocking([pos], routes)[0] and not any(e[1] == "écart impossible" and t - e[0] < 100
