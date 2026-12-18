@@ -116,3 +116,9 @@ def test_centre_qui_saute_entre_deux_epaves_n_est_pas_une_propulsion():
     pts = [(429.0, 98.0) if t % 2 == 0 else (409.0, 108.0) for t in range(80)]
     s = run(pts, noise=1.0)
     assert s.etat == ARRET and s.obs > 30
+
+
+def test_repos_lent_sans_commande_n_est_pas_une_glissade():
+    """Un drone vivant laissé sans commande à 3 px/pas ralentit comme une épave : trop lent pour juger (vu sur M02)."""
+    s = run(glide(v0=3.0))
+    assert s.glide_t is None

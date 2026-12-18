@@ -128,6 +128,8 @@ PROP_ALL = 0.9          # ... et le dernier garde au moins ça du premier (gliss
 GLIDE_STEP = (0.6, 0.88)    # glissade : rapport d'un tronçon au précédent (0,95^6 = 0,735 ; 0,918 à 0,979 par pas)
 GLIDE_ALL = (0.4, 0.72)     # ... et du dernier au premier (0,54)
 STRAIGHT = math.cos(math.radians(20.0))     # glissade : tronçons alignés à 20° près
+GLIDE_V0 = 4.0         # glissade : vitesse de départ minimale (un drone vivant laissé sans commande glisse aussi,
+#                         lentement : vu sur M02, un drone au repos à 3 px/pas pris pour une épave)
 GLIDE_N = 2             # pas de suite qui ressemblent à une glissade pour la reconnaître
 STOP_D = 4.0            # px : moyennes de deux tronçons de SEG pas plus proches que ça : arrêté
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
@@ -216,7 +218,7 @@ class VieDrones:
                         and float(segs[0] @ segs[1]) >= PROP_COS * n[0] * n[1]
                         and float(segs[1] @ segs[2]) >= PROP_COS * n[1] * n[2]):
                     proof = True                            # vitesse tenue ou qui remonte, cap tenu : propulsé
-                elif n[0] >= V_MIN and n[2] >= 0.5 * V_MIN:     # trois tronçons nets, alignés, qui décroissent
+                elif n[0] >= GLIDE_V0 and n[2] >= 0.5 * V_MIN:     # trois tronçons nets, alignés, qui décroissent
                     cos01 = float(segs[0] @ segs[1]) / (n[0] * n[1])  # comme une glissade (un freinage franc
                     cos12 = float(segs[1] @ segs[2]) / (n[1] * n[2])  # s'arrête en un tronçon)
                     glide = (cos01 >= STRAIGHT and cos12 >= STRAIGHT
