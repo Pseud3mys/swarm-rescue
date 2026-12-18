@@ -368,7 +368,7 @@ def test_v2_preuve_de_vie_leve_une_epave_parmi_plusieurs(monkeypatch):
     x = 0.0
     for t in range(120):
         a.t = b.t = a.t_sem = b.t_sem = t
-        if t >= 60:
+        if t >= Z.RED_STILL_OBS - 20:          # repart avant le rouge
             x += 5.0                                    # a repart : vivant
         a.pos = np.array((x, 0.0))
         z.vie.update(t, [a, b])

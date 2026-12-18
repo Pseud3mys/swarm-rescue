@@ -89,7 +89,7 @@ HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY p
 V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
 ORANGE_OBS = 15         # pas observés arrêté sans preuve de vie : orange (doute : on n'y entre pas, on regarde)
 RED_GLIDE_OBS = 20      # glissade vue, puis arrêtée sans preuve de vie pendant ça : rouge (un seul drone suffit)
-RED_STILL_OBS = 150     # sans glissade vue : arrêtée sans preuve pendant ça (en attendant le battement de vie)
+RED_STILL_OBS = 60      # sans glissade vue : arrêtée sans preuve pendant ça (vivant le plus long mesuré : 46, choix d'Alexandre)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 # --- témoin
 WATCH_BACK = 60.0       # px : le témoin attend derrière la coupure (hors de la bulle), face à elle
