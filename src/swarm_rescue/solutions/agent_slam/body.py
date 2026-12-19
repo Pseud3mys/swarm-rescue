@@ -50,6 +50,8 @@ BEAT_D = 22.0           # px : déplacement (> cibles.ANCHOR_D = 8 px, moyenne d
 BEAT_FREE = 25.0        # px : libre au lidar au-delà du point visé
 BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
+BEAT_OK = 12.0          # px : un battement qui m'a déplacé de moins est raté : autre direction aussitôt
+BEAT_CLEAR = 35.0       # px : point de battement loin des autres drones vus
 BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
 #                         (M02 g7 : un idle avec radio, vu depuis la zone sans radio, confirmé rouge)
 BEAT_RESCUE = 120.0     # px : pas de battement près du centre de secours (on s'y gare ; zones.RESCUE_FREE = 150 : pas d'épave)
@@ -89,6 +91,7 @@ class Body:
         self._spot = None                 # où je me tiens en témoin (zones.watch_spot)
         self._beat = None                 # battement de vie en cours (sans radio) : {pt, t0}
         self._still_a = None              # (position, pas) : début de mon immobilité sans radio
+        self._beat_fail: list = []        # points de battement pas atteints (bloqué) : on en essaie un autre
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
@@ -392,14 +395,21 @@ class Body:
         l'ancre de mes voisins est rompue."""
         near_rescue = self.rescue is not None and float(np.linalg.norm(pos - self.rescue)) < BEAT_RESCUE
         if not BEAT or (f.comm_ok and not BEAT_ALL) or self.hand.state in BUSY or f.in_return or near_rescue:
-            self._beat, self._still_a = None, None
+            self._beat, self._still_a, self._beat_fail = None, None, []
             return out
         b = self._beat
         if b is not None:
             d = b["pt"] - pos
             n = float(np.linalg.norm(d))
             if n < 4.0 or f.t - b["t0"] > BEAT_MAX:
-                self._beat, self._still_a = None, (pos.copy(), f.t)
+                moved = float(np.linalg.norm(pos - b["from"]))
+                self._beat = None
+                if moved < BEAT_OK:                       # bloqué (un voisin, un mur) : autre direction tout de suite
+                    self._beat_fail.append(b["pt"])
+                    self._still_a = (b["from"], f.t - BEAT_T + 3)
+                else:
+                    self._beat_fail = []
+                    self._still_a = (pos.copy(), f.t)
                 return out
             fwd, lat = self.nav.command(f, want=d / n * min(BEAT_V, 0.3 * n + 0.5))
             return fwd, lat, out[2], out[3]
@@ -411,8 +421,10 @@ class Body:
             return out
         pt = self._beat_target(f, pos)
         self._still_a = (pos.copy(), f.t)                     # pas de point : on réessaie dans BEAT_T pas
-        if pt is not None:
-            self._beat = dict(pt=pt, t0=f.t)
+        if pt is None:
+            self._beat_fail = []
+        else:
+            self._beat = dict(pt=pt, t0=f.t, **{"from": pos.copy()})
             self.events.append((f.t, "battement", np.round(pt).astype(int).tolist()))
         return out
 
@@ -427,12 +439,16 @@ class Body:
         a = np.asarray(f.angles, float) + self.nav.pose.theta
         red = [(x, y, rr) for x, y, rr, c in self.zones.discs if c] + [(x, y, KILL_R) for x, y in self.world.wrecks()]
         bad = red + [(x, y, rr) for x, y, rr, c in self.zones.discs if not c]
+        others = [q.at(f.t) for q in self.slam.cibles.drones(f.t)]
         best, key = None, None
         for k in np.argsort(-r):
             if r[k] < BEAT_D + 10.0:
                 break
             u = np.array((math.cos(a[k]), math.sin(a[k])))
             pt = pos + BEAT_D * u
+            if any(math.hypot(pt[0] - o[0], pt[1] - o[1]) < BEAT_CLEAR for o in others) or any(
+                    math.hypot(pt[0] - o[0], pt[1] - o[1]) < 15.0 for o in self._beat_fail):
+                continue                                  # un voisin m'y bloquerait (M02 g13 : battement raté)
             safe = bool(self.slam.body_visited(pt, 0))
             if safe:
                 ok = not any(math.hypot(pt[0] - x, pt[1] - y) < rr for x, y, rr in red)
