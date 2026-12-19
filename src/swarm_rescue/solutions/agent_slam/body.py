@@ -113,7 +113,7 @@ class Body:
         self._in_return = None                                        # dans la zone de retour (Frame.in_return)
         self._spot_heard: dict = {}                                   # autre -> (pas, sa place, sa distance) (parking.py)
         self._spot_pub = None                                         # (pas, place) de ma dernière annonce de place
-        self._spot_t0 = 0                                             # pas où j'ai pris ma place
+        self._spot_t0 = (0, 0.0)                                      # (pas, distance) quand j'ai pris ma place
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
         self.routes = DeliveryRoutes()                                # routes de porteurs entendues (routes.py)
         self._route_pub = -10 ** 9                                    # pas de ma dernière annonce de route (porteur)
@@ -622,17 +622,17 @@ class Body:
         return group
 
     def _claims(self, t_now: int, S) -> dict:
-        """Places annoncées par les autres (règle 2 de parking.py) : autre -> (indice de place, pas où il l'a prise).
-        Un drone écarté pour un porteur (clé « park ») garde sa place, quoi qu'il arrive."""
+        """Places annoncées par les autres (règle 2 de parking.py) : autre -> (indice de place, pas où il l'a prise, sa
+        distance à elle alors). Un drone écarté pour un porteur (clé « park ») garde sa place, quoi qu'il arrive."""
         out = {}
-        for o, (t, p, t0) in self._spot_heard.items():
+        for o, (t, p, t0, d0) in self._spot_heard.items():
             if o != self.me and t_now - t <= SPOT_TTL:
-                out[o] = (pk.claim_index(S, p), t0)
+                out[o] = (pk.claim_index(S, p), t0, d0)
         for o, (t, p) in self._park_told.items():
             if o != self.me and t_now - t <= PARK_TOLD_TTL:
                 j = pk.claim_index(S, p)
                 if j is not None:
-                    out[o] = (j, -10 ** 9)
+                    out[o] = (j, -10 ** 9, 0.0)
         return out
 
     def _heard_spot(self, it) -> None:
@@ -640,9 +640,9 @@ class Body:
         if it.data is None:
             self._spot_heard.pop(it.origin, None)
             return
-        x, y, t0 = it.data
+        x, y, t0, d0 = it.data
         p = self.slam.to_mine(it.origin, (x, y))
-        self._spot_heard[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))), int(t0))
+        self._spot_heard[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))), int(t0), float(d0))
 
     def _announce_spot(self, t: int, pos) -> None:
         """Ma place, tous les SPOT_EVERY pas tant que je rentre (ou dès qu'elle change) ; une annonce vide ensuite."""
@@ -656,7 +656,8 @@ class Body:
                 and float(np.linalg.norm(self._spot_pub[1] - spot)) < 1.0:
             return
         self._spot_pub = (t, np.asarray(spot, float).copy())
-        self.net.publish("etat", ("spot",), (float(spot[0]), float(spot[1]), int(self._spot_t0)), t=t, ttl=SPOT_TTL)
+        self.net.publish("etat", ("spot",), (float(spot[0]), float(spot[1]), int(self._spot_t0[0]),
+                                                  float(self._spot_t0[1])), t=t, ttl=SPOT_TTL)
 
     def go_home(self) -> bool:
         """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester (parking.py, aimants).
@@ -686,12 +687,12 @@ class Body:
         cj = pk.claim_index(S, old) if old is not None and self.kind == RETURN else None
         if self.parked and (old is None or float(np.linalg.norm(pos - old)) > PARK_KEEP or inside is False):
             self.parked = False
-        sj = pk.choose(self.me, pos, S, self._claims(t_now, S), None if cj is None else (cj, self._spot_t0),
+        sj = pk.choose(self.me, pos, S, self._claims(t_now, S), None if cj is None else (cj, *self._spot_t0),
                        inside=bool(inside))
         if sj is None:                                     # aucune place libre : la plus proche de moi
             sj = int(np.argmin(np.linalg.norm(S - pos, axis=1)))
-        if sj != cj:                                       # nouvelle place : prise maintenant
-            self._spot_t0 = t_now
+        if sj != cj:                                       # nouvelle place : prise maintenant, à cette distance
+            self._spot_t0 = (t_now, round(float(np.linalg.norm(pos - S[sj])), 1))
             self.parked = False
             if cj is not None:
                 self.events.append((t_now, "place perdue", np.round(S[sj]).astype(int).tolist()))

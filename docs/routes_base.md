@@ -17,11 +17,10 @@ pas de surcoût sur les places.
 
 ## Ce qui est fait
 
-1. **Places de parking d'origine.** `Body.go_home` est revenu à l'affectation d'avant l7qhz3 (globale 1-à-1, coût
-   `d**1.15`, léger biais vers le fond, la même chez tous). Les routes n'y entrent pas. Deux ajouts seulement :
-   - un garé garde sa place tant qu'une route est annoncée (pas de réaffectation pendant un passage) ;
-   - un drone écarté compte, chez les autres, à sa place (annoncée, clé `("park",)`), pas là où il attend : personne ne
-     la prend pendant qu'il est dehors.
+1. **Places de parking** : voir `parking.md` (refonte « aimants » du 2026-12-19). Les routes n'y entrent pas. Un
+   drone écarté compte, chez les autres, à sa place (annoncée, clé `("park",)`), pas là où il attend : personne ne la
+   prend pendant qu'il est dehors. Un drone qui rentre ne revient pas au point de départ de son écart : sa place le
+   rappelle.
 2. **Annonce.** Un porteur publie, tous les 8 pas, le début de sa route (520 px au plus, un point tous les 40 px) :
    flux `etat`, clé `("route",)`, durée de vie 40 pas. Une annonce vide (`None`) l'efface quand il ne porte plus.
 3. **Écart dynamique, plan commun** (`routes.yield_plan`, appelé tous les 4 pas par `Body._yield_check`). Quand un

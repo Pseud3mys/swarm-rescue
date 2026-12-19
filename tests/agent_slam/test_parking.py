@@ -9,22 +9,26 @@ S = np.array([(x, y) for x in (0.0, 40.0) for y in (0.0, 40.0, 80.0)])
 
 def test_arriving_drone_takes_the_farthest_free_place_inside_the_nearest():
     j = P.choose(0, (140.0, 40.0), S, {}, None, inside=False)
-    assert S[j][0] == 0.0                                          # dehors : le fond
+    assert S[j][0] == 0.0                                          # loin, dehors : le fond
     j = P.choose(0, (35.0, 75.0), S, {}, None, inside=True)
     assert tuple(S[j]) == (40.0, 80.0)                             # dedans : la plus proche
+    j = P.choose(0, (80.0, 80.0), S, {}, None, inside=False)
+    assert tuple(S[j]) == (40.0, 80.0)                             # dehors mais tout près : la plus proche
 
 
 def test_a_place_belongs_to_whoever_took_it_first():
     far = int(np.argmax(np.linalg.norm(S - (140.0, 40.0), axis=1)))
-    j = P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, None)
+    j = P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, None)
     assert j != far                                                # prise par un autre : j'en prends une autre
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, (far, 90)) == far    # je l'avais prise avant : à moi
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, (far, 100)) == far   # même pas : le plus petit numéro
-    assert P.choose(2, (140.0, 40.0), S, {1: (far, 100)}, (far, 100)) != far
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 60, 150.0)) == far    # prise avant : à moi
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 150.0)) != far   # même fenêtre : au plus proche
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 50.0)) == far
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) == far    # égalité : plus petit numéro
+    assert P.choose(2, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) != far
 
 
 def test_i_keep_my_place_while_it_is_mine():
-    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10), inside=False) == 4
+    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10, 600.0), inside=False) == 4
 
 
 def test_no_double_booking_after_a_few_rounds():
@@ -36,13 +40,13 @@ def test_no_double_booking_after_a_few_rounds():
             others = {o: c for o, c in claims.items() if o != me}
             cur = claims.get(me)
             j = P.choose(me, p, S, others, cur)
-            new[me] = cur if cur is not None and cur[0] == j else (j, t)
+            new[me] = cur if cur is not None and cur[0] == j else (j, t, float(np.linalg.norm(S[j] - p)))
         claims = new
     assert len({c[0] for c in claims.values()}) == len(pos)
 
 
 def test_full_parking_gives_none():
-    claims = {o: (o - 1, 0) for o in range(1, len(S) + 1)}
+    claims = {o: (o - 1, 0, 0.0) for o in range(1, len(S) + 1)}
     assert P.choose(0, (100.0, 0.0), S, claims, None) is None
 
 
