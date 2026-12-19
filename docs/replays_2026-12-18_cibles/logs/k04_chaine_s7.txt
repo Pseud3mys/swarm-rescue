@@ -1,0 +1,58 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 648854
+This plugin does not support propagateSizeHints()
+vidéo de debug : /tmp/suivi/runs17/k04_v2_s7.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas   200 | explo  85.0 % | carte connue / essaim : moy  79 % pire  74 % | murs faux méd  0.2 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   9.5 données max 172 | reçus 16794 |  10.3 ms/pas/drone (radio 0.65) | explore 9 wounded 1
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas   400 | explo  98.8 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.7 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   7.5 données max 279 | reçus 18886 |  10.5 ms/pas/drone (radio 0.54) | explore 2 temoin 1 wounded 4
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas   600 | explo 100.0 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.6 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.1 données max 279 | reçus 21893 |  10.0 ms/pas/drone (radio 0.42) | explore 1 idle 1 temoin 1 wounded 4
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas   800 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.5 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.2 données max 428 | reçus 25799 |   9.8 ms/pas/drone (radio 0.44) | explore 1 idle 4 wounded 2
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas  1000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.3 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 428 | reçus 31951 |  11.7 ms/pas/drone (radio 0.55) | home 6 wounded 1
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas  1200 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.3 % pire  0.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 428 | reçus 37968 |  14.6 ms/pas/drone (radio 0.72) | home 7
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+pas  1400 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.3 % pire  0.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.7 données max 428 | reçus 42654 |  13.9 ms/pas/drone (radio 0.64) | home 7
+count_reachable v3 = 648854
+count_reachable v3 = 648854
+ARRET ANTICIPE pas 1479 : tous rentrés/sans mission
+count_reachable v3 = 648854
+pas  1479 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.3 % pire  0.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 428 | reçus 44160 |  13.3 ms/pas/drone (radio 0.59) | home 7
+vidéo de debug : 739 images, 55 ms/pas de dessin
+count_reachable v3 = 648854
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 90.03 (sauvés 100.0%, explo 100.0%, santé rendue 70.0%, vitesse 60.3%, dernier sauvetage pas 1191)
+RESULTAT MapKill04 NO_COM_ZONE KILL_ZONE, 10 drones, cerveau défaut : 1479 pas en 285 s, sauvés 4/4, vie perdue 1, morts 3
+boîte noire : /tmp/suivi/runs17/k04_v2_s7.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 678 (porteurs 76), hors base 69 en 3 épisodes (plus long 29 pas), contacts sans pv drone-drone 1 / drone-blessé porté 58

@@ -1,0 +1,26 @@
+Skipping antialiasing due missing hardware/driver support
+count_reachable v3 = 608340
+pas   200 | explo  74.3 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  5.1 % pire  5.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.4 données max 138 | reçus 15338 |  14.9 ms/pas/drone (radio 0.87) | explore 2 idle 4 temoin 1 wounded 2
+count_reachable v3 = 608340
+pas   400 | explo  90.4 % | carte connue / essaim : moy  88 % pire  82 % | murs faux méd  3.6 % pire  6.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.1 données max 196 | reçus 23502 |  15.0 ms/pas/drone (radio 0.59) | explore 6 temoin 1 wounded 2
+count_reachable v3 = 608340
+pas   600 | explo 100.0 % | carte connue / essaim : moy  89 % pire  75 % | murs faux méd  2.9 % pire  4.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.6 données max 465 | reçus 26411 |  15.1 ms/pas/drone (radio 0.38) | explore 6 wounded 3
+count_reachable v3 = 608340
+pas   800 | explo 100.0 % | carte connue / essaim : moy  96 % pire  89 % | murs faux méd  2.6 % pire  3.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.2 données max 465 | reçus 30737 |  17.7 ms/pas/drone (radio 0.47) | explore 3 home 1 idle 2 wounded 3
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  98 % pire  91 % | murs faux méd  2.5 % pire  3.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 506 | reçus 35710 |  19.0 ms/pas/drone (radio 0.51) | explore 1 home 6 wounded 2
+count_reachable v3 = 608340
+pas  1200 | explo 100.0 % | carte connue / essaim : moy  99 % pire  97 % | murs faux méd  2.3 % pire  3.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.4 données max 506 | reçus 40728 |  19.1 ms/pas/drone (radio 0.62) | explore 1 home 7 wounded 1
+count_reachable v3 = 608340
+pas  1400 | explo 100.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  3.0 % pire  3.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.0 données max 506 | reçus 49033 |  21.0 ms/pas/drone (radio 0.75) | home 9
+count_reachable v3 = 608340
+pas  1600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  2.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 854 | reçus 57357 |  18.5 ms/pas/drone (radio 0.75) | home 9
+ARRET ANTICIPE pas 1746 : tous rentrés/sans mission
+count_reachable v3 = 608340
+pas  1746 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.1 % pire  2.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.2 données max 854 | reçus 63509 |  18.8 ms/pas/drone (radio 0.74) | home 9
+count_reachable v3 = 608340
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 95.25 (sauvés 100.0%, explo 100.0%, santé rendue 90.0%, vitesse 72.5%, dernier sauvetage pas 1372)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau défaut : 1746 pas en 397 s, sauvés 6/6, vie perdue 0, morts 1
+boîte noire : /tmp/suivi/runs10/m02z_v1.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2039 (porteurs 210), hors base 589 en 11 épisodes (plus long 57 pas), contacts sans pv drone-drone 2 / drone-blessé porté 28

@@ -1,0 +1,71 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 608340
+This plugin does not support propagateSizeHints()
+vidéo de debug : /tmp/suivi/runs17/m02z_v2.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   200 | explo  75.5 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.9 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   7.6 données max 170 | reçus 18772 |  10.6 ms/pas/drone (radio 0.70) | explore 2 idle 6 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   400 | explo  91.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  1.3 % pire  4.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.6 données max 217 | reçus 26658 |  11.5 ms/pas/drone (radio 0.48) | explore 4 idle 3 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   600 | explo  96.3 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  1.2 % pire  3.3 % | reliés : sous-cartes reçues  95 % (pire  71 %) | paquet   5.5 données max 217 | reçus 27953 |  14.4 ms/pas/drone (radio 0.31) | explore 3 home 3 idle 1 wounded 2
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   800 | explo  98.9 % | carte connue / essaim : moy  93 % pire  91 % | murs faux méd  1.2 % pire  5.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.7 données max 298 | reçus 30482 |  13.6 ms/pas/drone (radio 0.33) | explore 3 home 1 idle 2 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  94 % pire  90 % | murs faux méd  1.2 % pire  2.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.3 données max 304 | reçus 32949 |  15.9 ms/pas/drone (radio 0.36) | explore 1 home 2 idle 3 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1200 | explo 100.0 % | carte connue / essaim : moy  94 % pire  91 % | murs faux méd  0.7 % pire  3.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 304 | reçus 35779 |  16.4 ms/pas/drone (radio 0.37) | home 5 idle 1 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1400 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 509 | reçus 46159 |  17.7 ms/pas/drone (radio 0.60) | home 6 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1600 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 509 | reçus 55555 |  16.8 ms/pas/drone (radio 0.71) | explore 1 home 7 idle 1
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1800 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.2 % pire  1.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 509 | reçus 64771 |  17.7 ms/pas/drone (radio 0.69) | home 9
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+ARRET ANTICIPE pas 1930 : tous rentrés/sans mission
+count_reachable v3 = 608340
+pas  1930 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.2 % pire  1.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.1 données max 509 | reçus 68707 |  16.0 ms/pas/drone (radio 0.59) | home 9
+vidéo de debug : 964 images, 50 ms/pas de dessin
+count_reachable v3 = 608340
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 94.74 (sauvés 100.0%, explo 100.0%, santé rendue 89.5%, vitesse 68.4%, dernier sauvetage pas 1581)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau défaut : 1930 pas en 463 s, sauvés 6/6, vie perdue 2, morts 1
+boîte noire : /tmp/suivi/runs17/m02z_v2.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2506 (porteurs 335), hors base 1121 en 16 épisodes (plus long 111 pas), contacts sans pv drone-drone 2 / drone-blessé porté 49

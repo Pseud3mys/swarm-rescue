@@ -1,0 +1,101 @@
+Skipping antialiasing due missing hardware/driver support
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 1414069
+This plugin does not support propagateSizeHints()
+vidéo de debug : /tmp/suivi/runs9/f02_v2.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas   200 | explo  30.3 % | carte connue / essaim : moy  90 % pire  88 % | murs faux méd  0.6 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.8 données max 142 | reçus 15491 |  13.6 ms/pas/drone (radio 0.88) | explore 7 wounded 3
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas   400 | explo  33.9 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.6 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.5 données max 359 | reçus 24432 |  15.4 ms/pas/drone (radio 0.83) | explore 3 idle 3 wounded 2
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas   600 | explo  40.7 % | carte connue / essaim : moy  89 % pire  82 % | murs faux méd  0.4 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.4 données max 359 | reçus 31889 |  13.8 ms/pas/drone (radio 0.70) | explore 7 wounded 1
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas   800 | explo  49.8 % | carte connue / essaim : moy  86 % pire  64 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 359 | reçus 36694 |  13.0 ms/pas/drone (radio 0.63) | explore 4 wounded 4
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  1000 | explo  52.9 % | carte connue / essaim : moy  83 % pire  60 % | murs faux méd  0.3 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 359 | reçus 40499 |  13.2 ms/pas/drone (radio 0.67) | explore 3 wounded 5
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  1200 | explo  65.9 % | carte connue / essaim : moy  79 % pire  50 % | murs faux méd  0.2 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.0 données max 510 | reçus 45306 |  13.4 ms/pas/drone (radio 0.63) | explore 3 wounded 5
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  1400 | explo  68.4 % | carte connue / essaim : moy  79 % pire  76 % | murs faux méd  0.4 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 580 | reçus 50941 |  13.8 ms/pas/drone (radio 0.65) | explore 3 wounded 5
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  1600 | explo  73.3 % | carte connue / essaim : moy  76 % pire  72 % | murs faux méd  0.5 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.6 données max 580 | reçus 53822 |  12.1 ms/pas/drone (radio 0.52) | explore 2 wounded 6
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  1800 | explo  78.6 % | carte connue / essaim : moy  82 % pire  68 % | murs faux méd  0.4 % pire  1.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 702 | reçus 58643 |  13.8 ms/pas/drone (radio 0.68) | explore 3 wounded 5
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  2000 | explo  78.7 % | carte connue / essaim : moy  83 % pire  67 % | murs faux méd  0.4 % pire  0.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.3 données max 702 | reçus 61408 |  12.3 ms/pas/drone (radio 0.64) | explore 3 wounded 5
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  2200 | explo  78.7 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.3 % pire  0.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 702 | reçus 72554 |  16.5 ms/pas/drone (radio 0.90) | explore 1 wounded 7
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  2400 | explo  79.4 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.3 % pire  0.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 702 | reçus 78657 |  14.1 ms/pas/drone (radio 0.77) | explore 1 wounded 7
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  2600 | explo  87.1 % | carte connue / essaim : moy  95 % pire  94 % | murs faux méd  0.3 % pire  0.8 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 702 | reçus 82366 |  16.6 ms/pas/drone (radio 0.77) | wounded 8
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  2800 | explo  88.3 % | carte connue / essaim : moy  94 % pire  93 % | murs faux méd  0.4 % pire  1.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.3 données max 702 | reçus 85649 |  17.9 ms/pas/drone (radio 0.80) | explore 1 wounded 7
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+count_reachable v3 = 1414069
+pas  3000 | explo  88.3 % | carte connue / essaim : moy  97 % pire  93 % | murs faux méd  1.0 % pire  1.2 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 702 | reçus 91698 |  18.1 ms/pas/drone (radio 0.78) | explore 2 wounded 6
+vidéo de debug : 1499 images, 89 ms/pas de dessin
+count_reachable v3 = 1414069
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 47.66 (sauvés 60.0%, explo 88.3%, santé rendue 0.0%, vitesse 0.0%, dernier sauvetage pas 2755)
+RESULTAT MapFinal_2025_26_02 KILL_ZONE, 10 drones, cerveau défaut : 3000 pas en 847 s, sauvés 12/20, vie perdue 0, morts 2
+boîte noire : /tmp/suivi/runs9/f02_v2.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2480 (porteurs 833), hors base 2336 en 7 épisodes (plus long 358 pas), contacts sans pv drone-drone 13 / drone-blessé porté 257

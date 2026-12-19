@@ -1,0 +1,25 @@
+Skipping antialiasing due missing hardware/driver support
+count_reachable v3 = 648854
+pas   200 | explo  74.5 % | carte connue / essaim : moy  89 % pire  85 % | murs faux méd  0.3 % pire  0.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   7.9 données max 209 | reçus 15385 |  14.7 ms/pas/drone (radio 0.82) | explore 6 idle 4
+count_reachable v3 = 648854
+pas   400 | explo  94.9 % | carte connue / essaim : moy  86 % pire  69 % | murs faux méd  0.3 % pire  0.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.4 données max 249 | reçus 14807 |  12.4 ms/pas/drone (radio 0.55) | explore 3 idle 1 wounded 3
+count_reachable v3 = 648854
+pas   600 | explo  98.0 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.4 % pire  0.5 % | reliés : aucune paire | paquet   5.9 données max 271 | reçus 10192 |  13.2 ms/pas/drone (radio 0.51) | temoin 1 wounded 3
+count_reachable v3 = 648854
+pas   800 | explo  99.7 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.4 % pire  0.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.6 données max 271 | reçus 10712 |  12.7 ms/pas/drone (radio 0.33) | wounded 4
+count_reachable v3 = 648854
+pas  1000 | explo  99.7 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  0.6 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.7 données max 271 | reçus 8980 |  13.5 ms/pas/drone (radio 0.45) | explore 2 wounded 1
+count_reachable v3 = 648854
+pas  1200 | explo  99.7 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.5 % pire  0.6 % | reliés : aucune paire | paquet   3.3 données max 271 | reçus 9715 |  15.0 ms/pas/drone (radio 0.54) | explore 1 temoin 1 wounded 1
+count_reachable v3 = 648854
+pas  1400 | explo  99.9 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.4 % pire  0.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.9 données max 271 | reçus 10311 |  15.3 ms/pas/drone (radio 0.37) | home 2 idle 1
+count_reachable v3 = 648854
+pas  1600 | explo  99.9 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.4 % pire  0.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.8 données max 271 | reçus 11192 |  16.3 ms/pas/drone (radio 0.57) | home 2 idle 1
+count_reachable v3 = 648854
+pas  1800 | explo  99.9 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.5 % pire  0.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.6 données max 271 | reçus 11946 |  17.2 ms/pas/drone (radio 0.59) | home 3
+count_reachable v3 = 648854
+bouchons : E (face à face, l'un recule) 0, F (tas, recul par l'arrière) 0, S (couloir à un drone, l'un ressort) 0
+SCORE OFFICIEL : 81.93 (sauvés 100.0%, explo 99.9%, santé rendue 30.0%, vitesse 59.4%, dernier sauvetage pas 1217)
+RESULTAT MapKill04 NO_COM_ZONE KILL_ZONE, 10 drones, cerveau défaut : 1800 pas en 236 s, sauvés 4/4, vie perdue 13, morts 7
+boîte noire : /tmp/suivi/runs10/k04_v1_s8.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 409 (porteurs 32), hors base 334 en 4 épisodes (plus long 133 pas), contacts sans pv drone-drone 0 / drone-blessé porté 8
