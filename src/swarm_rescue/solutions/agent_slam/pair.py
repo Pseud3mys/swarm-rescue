@@ -20,6 +20,7 @@ Radio (flux « etat », relayé mais de courte durée de vie) :
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 
@@ -48,6 +49,7 @@ OK_LEN = 200.0
 SLIDE_MAX = 120           # pas de glissement sans saisie : on recommence
 ASIDE_N = 35              # pas d'écart du porteur après avoir lâché
 LOST = 8                  # pas sans nouvelle du partenaire : fin du binôme
+PAIR_ROT0 = os.environ.get("PAIR_ROT0", "1") == "1"   # en main : pas de couple de visée (le pivot suit)
 PASS = "normal"           # help_step : ce pas, la conduite normale du drone (brain, écarts) ; je reste l'aide
 
 
@@ -312,7 +314,7 @@ class Pair:
             lever = lever / (float(np.linalg.norm(lever)) + 1e-9)
             u = lever * float(np.clip(lever @ m, -1.0, 1.0))    # le long du levier seulement : pas de couple
             fwd, lat = to_body(u, th)
-            return fwd, lat, rot, 1
+            return fwd, lat, (0.0 if PAIR_ROT0 else rot), 1
         if self.state in ("approche", "detache"):
             P = behind(self.crumbs, W, back, WAIT if self.state == "approche" else WAIT + 20.0)
             e = P - H
