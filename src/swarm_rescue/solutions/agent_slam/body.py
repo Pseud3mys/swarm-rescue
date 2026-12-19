@@ -42,6 +42,15 @@ from . import parking as pk
 from . import wfusion as wf
 from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
+# Battement de vie sans radio (Body._beat_step)
+BEAT = os.environ.get("SLAM_BEAT", "1") != "0"
+BEAT_T = 30             # pas immobile (à BEAT_R près) sans radio avant de bouger ; < zones.RED_STILL_OBS avec de la marge
+BEAT_R = 10.0           # px
+BEAT_D = 22.0           # px : déplacement (> cibles.ANCHOR_D = 8 px, moyenne de 6 positions comprise)
+BEAT_FREE = 25.0        # px : libre au lidar au-delà du point visé
+BEAT_V = 3.0            # px/pas au plus
+BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
+
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
 EMPTY_N = 8             # place d'un fixe vue vide (le rayon lidar passe au-delà, wfusion.sees_empty) autant de pas de suite : fantôme
@@ -75,6 +84,8 @@ class Body:
         self.t = 0                        # pas courant (posé en tête de sense)
         self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
         self._spot = None                 # où je me tiens en témoin (zones.watch_spot)
+        self._beat = None                 # battement de vie en cours (sans radio) : {pt, t0}
+        self._still_a = None              # (position, pas) : début de mon immobilité sans radio
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
@@ -363,6 +374,67 @@ class Body:
 
     def act(self, f: Frame):
         """-> (avant, latéral, rotation, pince). Appelle sense() si ce pas n'a pas encore été vu."""
+        out = self._act(f)
+        if self._pose is None:
+            return out
+        return self._beat_step(f, self.nav.pos, out)
+
+    # ------------------------------------------------------------------ battement de vie (sans radio)
+    def _beat_step(self, f: Frame, pos, out):
+        """Sans radio, un drone immobile est indiscernable d'une épave pour ses voisins (zones.py : rouge par
+        immobilité, RED_STILL_OBS pas observés à cibles.ANCHOR_D px près). Parties du 2026-12-19 : des vivants sans
+        radio restaient 40 à 900 pas sur place (retour bloqué, porteur coincé, témoin contre un mur) et finissaient
+        rouges. Preuve de vie (conception § 5.3, P5 « un garé bat ») : immobile à BEAT_R px près depuis BEAT_T pas sans
+        radio, je me déplace de BEAT_D px vers un point sûr (traversé par un corps de drone, COV_BODY) et j'y reste ;
+        l'ancre de mes voisins est rompue."""
+        if not BEAT or f.comm_ok or self.hand.state in BUSY:
+            self._beat, self._still_a = None, None
+            return out
+        b = self._beat
+        if b is not None:
+            d = b["pt"] - pos
+            n = float(np.linalg.norm(d))
+            if n < 4.0 or f.t - b["t0"] > BEAT_MAX:
+                self._beat, self._still_a = None, (pos.copy(), f.t)
+                return out
+            fwd, lat = self.nav.command(f, want=d / n * min(BEAT_V, 0.3 * n + 0.5))
+            return fwd, lat, out[2], out[3]
+        a = self._still_a
+        if a is None or float(np.linalg.norm(pos - a[0])) > BEAT_R:
+            self._still_a = (pos.copy(), f.t)
+            return out
+        if f.t - a[1] < BEAT_T:
+            return out
+        pt = self._beat_target(f, pos)
+        self._still_a = (pos.copy(), f.t)                     # pas de point : on réessaie dans BEAT_T pas
+        if pt is not None:
+            self._beat = dict(pt=pt, t0=f.t)
+            self.events.append((f.t, "battement", np.round(pt).astype(int).tolist()))
+        return out
+
+    def _beat_target(self, f: Frame, pos):
+        """Point à BEAT_D px dans une direction libre au lidar (marge BEAT_FREE), hors des disques interdits ; de
+        préférence traversé par un corps de drone (sûr : une KillZone tue à l'entrée), sinon le plus dégagé."""
+        if f.lidar is None:
+            return None
+        r = np.where(np.isfinite(f.lidar), np.asarray(f.lidar, float), 0.0)
+        a = np.asarray(f.angles, float) + self.nav.pose.theta
+        bad = [(x, y, rr) for x, y, rr, _ in self.zones.discs] + [(x, y, KILL_R) for x, y in self.world.wrecks()]
+        best, key = None, None
+        for k in np.argsort(-r):
+            if r[k] < BEAT_D + BEAT_FREE:
+                break
+            u = np.array((math.cos(a[k]), math.sin(a[k])))
+            pt = pos + BEAT_D * u
+            if any(math.hypot(pt[0] - x, pt[1] - y) < rr + 10.0 for x, y, rr in bad):
+                continue
+            safe = bool(self.slam.body_visited(pt, 0))
+            kk = (safe, float(r[k]))
+            if key is None or kk > key:
+                best, key = pt, kk
+        return best
+
+    def _act(self, f: Frame):
         pose = self.sense(f)
         if pose is None:
             return 0.0, 0.0, 0.0, 0
@@ -453,6 +525,7 @@ class Body:
             G = self.slam.render_map()
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
+        self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf]   # ralentir à l'approche (base.py)
         discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
                  + [(x, y, KILL_R) for x, y in self.world.wrecks()])
         if diffuse.enabled():                         # zones diffusées (goutte d'eau, murs, passages sûrs) : diffuse.py

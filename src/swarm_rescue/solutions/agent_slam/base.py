@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from .config import DRONE_R, Params
+from .config import DRONE_R, V_MAX, Params
 from . import curve
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
@@ -33,6 +33,38 @@ MODES = {
 
 
 GAP_MIN_R = 100.0                         # px : voisins comptés pour SLAM_GAP_MIN
+
+# Approche d'un disque orange (épave possible, soupçon : zones.py) : on n'y arrive pas à pleine vitesse (demande
+# d'Alexandre, 2026-12-19). Le plafond descend de V_MAX à ORANGE_V_MIN sur les ORANGE_SLOW_D derniers px avant le bord du
+# disque, seulement s'il est devant moi (sens de marche). Freiner de 11 à 3 px/pas demande ~100 px (ACC 0,55) ; plus
+# lent, un drone voit l'épave plus longtemps (MapKill04 : 6 à 10 pas à 8-9 px/pas) et ne plonge pas dans la zone.
+ORANGE_SLOW = os.environ.get("SLAM_ORANGE_SLOW", "1") != "0"
+ORANGE_SLOW_D = float(os.environ.get("SLAM_ORANGE_SLOW_D", "120"))   # px avant le bord du disque
+ORANGE_V_MIN = float(os.environ.get("SLAM_ORANGE_V_MIN", "3.0"))     # px/pas au bord du disque
+
+
+def orange_cap(pos, vel, discs, path=None):
+    """Plafond de vitesse (px/pas) à l'approche des disques orange `discs` [(x, y, r)], ou None.
+    Un disque compte s'il est devant : dans le sens de ma vitesse, ou de ma route quand je roule lentement."""
+    if not discs:
+        return None
+    u = np.asarray(vel, float)
+    if float(np.linalg.norm(u)) < 1.0 and path is not None and len(path) > 1:
+        u = np.asarray(path[min(3, len(path) - 1)], float) - np.asarray(pos, float)
+    n = float(np.linalg.norm(u))
+    if n < 1e-6:
+        return None
+    u = u / n
+    cap = None
+    for x, y, r in discs:
+        e = np.array((x - pos[0], y - pos[1]), float)
+        de = float(np.linalg.norm(e))
+        d = de - r                                       # au bord (négatif : dedans)
+        if d > ORANGE_SLOW_D or (de > 1e-6 and float(e @ u) / de < 0.0 and d > 0.0):
+            continue                                     # loin, ou derrière moi
+        v = ORANGE_V_MIN + (V_MAX - ORANGE_V_MIN) * max(d, 0.0) / ORANGE_SLOW_D
+        cap = v if cap is None else min(cap, v)
+    return cap
 
 
 class Navigator:
@@ -56,6 +88,7 @@ class Navigator:
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
         self.mode = "libre"
+        self.orange_discs: list = []      # disques orange (x, y, r) de zones.py : plafond de vitesse à l'approche (orange_cap)
         # Trafic entre drones (avoid.py). Par défaut (2026-12-17) : Q « file » (ne pas coller un drone qui va dans mon
         # sens) + glisser à droite (give_way) qui voit aussi les blessés portés par les autres + poussée au repos.
         # Les anciennes règles B E F S C (TrafficController) sont gardées mais coupées : SLAM_GAP=1 les rallume (B
@@ -186,6 +219,10 @@ class Navigator:
         c, s = math.cos(pose.theta), math.sin(pose.theta)
         vel = np.array((pose.vx, pose.vy))                       # Pose : vitesse en repère monde (Slam.step)
         m = MODES[self.mode]
+        if ORANGE_SLOW and self.orange_discs:
+            cap = orange_cap(self.pos, vel, self.orange_discs, self.path)
+            if cap is not None:
+                m = dict(m, v_cap=cap if m["v_cap"] is None else min(m["v_cap"], cap))
         if self.controller == "courbe":
             return self._command_curve(f, pose, vel, m, want, ignore, t0)
         if self.controller in ("pilotes", "ancien"):             # « ancien » : le pilote ancien partout, même porté

@@ -98,7 +98,9 @@ RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : 
 RED_BY_STILL = True     # V2 + suivi des drones v2 : rouge par immobilité (choix d'Alexandre, banc du 2026-12-19) :
 #                         sans radio fraîche, RED_STILL_OBS pas observés immobile (ancre cibles.ANCHOR_D) suffisent ;
 #                         avec radio, seulement s'il manque quelqu'un qui a pu venir là (règle d'essaim)
-RED_STILL_OBS = 40      # banc : aucun vivant sans radio 40 pas immobile à 6 px ; épaves M02 rouges 86 à 96 pas après la mort
+RED_STILL_OBS = 60      # banc : aucun vivant sans radio 40 pas immobile à 6 px ; mais en partie (M02, 2026-12-19, 3 graines)
+#                         des vivants sans radio bloqués restaient 40 à 900 pas : 3 à 36 faux rouges par partie. Allongé
+#                         à 60 (Alexandre : « augmenter un peu le délai ») ET battement de vie (body.BEAT_T = 30 < 60)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
 RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
@@ -574,13 +576,22 @@ class Zones:
                 if w.orange and not was:
                     why = "glissade" if w.glide else ("immobile" if w.obs >= still_obs else "alerte")
                     self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
-                still_red = RED_BY_STILL and tracks.DRONES_V2 and w.obs >= RED_STILL_OBS and (not comm_fresh or reach)
-                ok = (w.glide and w.obs >= RED_GLIDE_OBS) or still_red
-                if not ok and comm_fresh and w.had_comm and t == w.t_last:
-                    ok = ((w.obs >= OBS_SEEN
-                           and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
-                          or (reach and w.obs >= OBS_KILL))      # gardé (essayé sans : MapKill04 perd 1 confirmation sur 3)
-                if ok:                                      # rouge : l'épave et, si sa glissade a été vue, tout le
+                still_need = RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS
+                still_red = RED_BY_STILL and tracks.DRONES_V2 and w.obs >= still_need and (not comm_fresh or reach)
+                why = None
+                if w.glide and w.obs >= RED_GLIDE_OBS:
+                    why = "glissade"
+                elif still_red:
+                    why = "immobile" if not comm_fresh else "immobile+muet"
+                elif comm_fresh and w.had_comm and t == w.t_last:
+                    if w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb):
+                        why = "bulle"
+                    # « muet inexpliqué » à OBS_KILL = 15 pas retiré (2026-12-19) : 2 à 7 faux rouges par partie sur M02
+                    # (des vivants dans la zone sans radio pas encore connue). Il reste « immobile+muet » : même délai
+                    # que sans radio, car un vivant sans radio vu par un drone qui a la radio n'émet pas non plus.
+                ok = why is not None
+                if ok:
+                    self.log.append((t, f"rouge ({why})", tuple(np.round(w.pos).astype(int))))                                      # rouge : l'épave et, si sa glissade a été vue, tout le
                     w.confirmed = True                      # trait depuis son début (w.cut, _wrecks_v2). Un soupçon
                     #                                         radio ne donne jamais de rouge : il reste un orange au
                     #                                         point de coupure, levé au retour du drone (Alexandre)
