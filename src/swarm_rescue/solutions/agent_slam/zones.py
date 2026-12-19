@@ -101,6 +101,10 @@ RED_BY_STILL = True     # V2 + suivi des drones v2 : rouge par immobilité (choi
 RED_STILL_OBS = 60      # banc : aucun vivant sans radio 40 pas immobile à 6 px ; mais en partie (M02, 2026-12-19, 3 graines)
 #                         des vivants sans radio bloqués restaient 40 à 900 pas : 3 à 36 faux rouges par partie. Allongé
 #                         à 60 (Alexandre : « augmenter un peu le délai ») ET battement de vie (body.BEAT_T = 30 < 60)
+RED_MUTE_OBS = 40       # avec radio, s'il manque quelqu'un qui a pu venir là (« muet inexpliqué ») : 40 pas observés.
+#                         À 15 (OBS_KILL) : 2 à 7 faux rouges par partie sur M02 ; sans cette branche, MapKill04 g7 n'a plus
+#                         aucun rouge et deux porteurs meurent en traversant la zone (2/4 sauvés). Sûr avec le battement
+#                         (body.BEAT_T = 30 : un vivant ne reste pas 40 pas immobile)
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
 RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
@@ -576,7 +580,7 @@ class Zones:
                 if w.orange and not was:
                     why = "glissade" if w.glide else ("immobile" if w.obs >= still_obs else "alerte")
                     self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
-                still_need = RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS
+                still_need = RED_STILL_OBS_MOVED if w.seen_moving else (RED_MUTE_OBS if comm_fresh else RED_STILL_OBS)
                 still_red = RED_BY_STILL and tracks.DRONES_V2 and w.obs >= still_need and (not comm_fresh or reach)
                 why = None
                 if w.glide and w.obs >= RED_GLIDE_OBS:
