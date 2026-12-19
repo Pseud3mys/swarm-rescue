@@ -98,10 +98,11 @@ RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : 
 RED_BY_STILL = True     # V2 + suivi des drones v2 : rouge par immobilité (choix d'Alexandre, banc du 2026-12-19) :
 #                         sans radio fraîche, RED_STILL_OBS pas observés immobile (ancre cibles.ANCHOR_D) suffisent ;
 #                         avec radio, seulement s'il manque quelqu'un qui a pu venir là (règle d'essaim)
-RED_STILL_OBS = 60      # banc : aucun vivant sans radio 40 pas immobile à 6 px ; mais en partie (M02, 2026-12-19, 3 graines)
-#                         des vivants sans radio bloqués restaient 40 à 900 pas : 3 à 36 faux rouges par partie. Allongé
-#                         à 60 (Alexandre : « augmenter un peu le délai ») ET battement de vie (body.BEAT_T = 30 < 60)
-RED_MUTE_OBS = 40       # avec radio, s'il manque quelqu'un qui a pu venir là (« muet inexpliqué ») : 40 pas observés.
+RED_STILL_OBS = 45      # banc : aucun vivant sans radio 40 pas immobile à 6 px ; mais en partie (M02, 2026-12-19, 3 graines)
+#                         des vivants sans radio bloqués restaient 40 à 900 pas : 3 à 36 faux rouges par partie. Corrigé par
+#                         le battement de vie (body.BEAT_T = 25) ; délai allongé un peu (Alexandre), 40 -> 45. À 60, MapKill04
+#                         n'a plus aucun rouge (le tas d'épaves est vu 40 à 60 pas par chacun) : 5 à 9 morts
+RED_MUTE_OBS = int(os.environ.get("SLAM_MUTE_OBS", "40"))      # avec radio, s'il manque quelqu'un qui a pu venir là (« muet inexpliqué ») : 40 pas observés.
 #                         À 15 (OBS_KILL) : 2 à 7 faux rouges par partie sur M02 ; sans cette branche, MapKill04 g7 n'a plus
 #                         aucun rouge et deux porteurs meurent en traversant la zone (2/4 sauvés). Sûr avec le battement
 #                         (body.BEAT_T = 30 : un vivant ne reste pas 40 pas immobile)

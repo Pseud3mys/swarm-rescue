@@ -44,7 +44,8 @@ from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 # Battement de vie sans radio (Body._beat_step)
 BEAT = os.environ.get("SLAM_BEAT", "1") != "0"
-BEAT_T = 30             # pas immobile (à BEAT_R près) sans radio avant de bouger ; < zones.RED_STILL_OBS avec de la marge
+BEAT_T = 25             # pas immobile (à BEAT_R près) avant de bouger ; < zones.RED_MUTE_OBS (40) et RED_GLIDE_OBS (40) avec
+#                         la marge que met un voisin à voir le déplacement (~6 pas pour BEAT_D à BEAT_V)
 BEAT_R = 10.0           # px
 BEAT_D = 22.0           # px : déplacement (> cibles.ANCHOR_D = 8 px, moyenne de 6 positions comprise)
 BEAT_FREE = 25.0        # px : libre au lidar au-delà du point visé
