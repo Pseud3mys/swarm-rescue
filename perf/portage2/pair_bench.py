@@ -231,7 +231,7 @@ class PairDrone(SlamDrone):
                   round(math.degrees(self.true_angle())), "hand", b.hand.state, "kind", b.kind, "held", held,
                   "pair", None if P is None else (P.helping, P.state, P.partner, sorted(P.carriers), sorted(P.offers)),
                   "comm", b._frame.comm_ok if getattr(b, "_frame", None) is not None else None,
-                  "bc", sorted(b.net.beacons), "rx", len(self.communicator.received_messages), "dis", self.communicator_is_disabled(), flush=True)
+                  "dbg", getattr(P, "dbg", None) if P is not None else None, "bc", sorted(b.net.beacons), "rx", len(self.communicator.received_messages), "dis", self.communicator_is_disabled(), flush=True)
         return cmd
 
     def control(self):

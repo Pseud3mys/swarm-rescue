@@ -51,7 +51,14 @@ ASIDE_N = 35              # pas d'écart du porteur après avoir lâché
 LOST = 8                  # pas sans nouvelle du partenaire : fin du binôme
 GRASP_ALIGN = 0.2         # rad : pince fermée seulement nez face au blessé (handling.GRASP_ALIGN) ...
 AXIS_TOL = 8.0            # px : ... et dans l'axe de la route derrière lui (chaîne droite, pas de prise sur un coin)
-AXIS_K = 0.08             # en main : retour latéral vers l'axe de la route (par px d'écart)
+AXIS_K = 0.03             # en main : retour latéral vers l'axe de la chaîne (par px d'écart du levier)
+WALL_R = 32.0             # px (centre du drone) : en main, mur plus près que ça -> écart doux ...
+WALL_K = 0.6              # ... de cette force (commande) au plus ...
+WALL_CONE = 0.8           # ... hors de ce cône (rad) autour de ma face de prise
+FOLD = 0.5                # rad entre ma face de prise et la direction du porteur ...
+FOLD_D = 38.0             # px : porteur plus près que ça de moi, même dans l'axe : chaîne tassée en V (pliée)
+FOLD_N = 4                # ... autant de pas de suite : chaîne pliée, je lâche et je reviens derrière
+TENSE = (42.0, 52.0)      # px porteur -> moi : poussée nulle en deçà du premier, pleine au-delà du second
 PASS = "normal"           # help_step : ce pas, la conduite normale du drone (brain, écarts) ; je reste l'aide
 
 
@@ -137,9 +144,12 @@ class Pair:
         self._t_slide = 0
         self._w_last = None
         self.h_off = 0.0                # aide : angle de prise (blessé / nez) figé à la saisie
+        self._rel_sem, self._rel_sem_t = None, -10 ** 9   # aide : dernier relèvement du blessé vu aux rayons
         self._offer_t = -10 ** 9
         self.log: list = []             # (pas, événement) : mesure
         self.n_join = 0
+        self.n_fold = 0
+        self._fold_n = 0
         self.t_join = None
 
     # ------------------------------------------------------------------ radio
@@ -241,6 +251,21 @@ class Pair:
             b.events.append((t, "aide", int(best[0])))
 
     # ------------------------------------------------------------------ aide : conduite
+    @staticmethod
+    def _wall_push(f, th, ahead) -> np.ndarray:
+        """En main, pas de filtre de sécurité (il freinerait la poussée) : un écart doux des murs proches (rayons à
+        moins de WALL_R px), hors du cône de la chaîne devant ma face de prise (blessé, porteur). MapPortage01 : l'aide
+        longeait le mur du couloir à 31 px du centre, un pv perdu tous les 30 pas."""
+        if f.lidar is None:
+            return np.zeros(2)
+        r = np.asarray(f.lidar, float)
+        a = np.asarray(f.angles, float) + th
+        k = np.isfinite(r) & (r < WALL_R) & (np.abs((a - ahead + math.pi) % (2 * math.pi) - math.pi) > WALL_CONE)
+        if not k.any():
+            return np.zeros(2)
+        w = (WALL_R - r[k]) / WALL_R
+        return -WALL_K * np.array((float((w * np.cos(a[k])).sum()), float((w * np.sin(a[k])).sum()))) / max(1, int(k.sum())) * 3.0
+
     def _say(self, t, code) -> None:
         self.body.net.publish("etat", ("aide",), (t, self.helping, 1, 0.0, code), t=t, ttl=TTL)
 
@@ -305,7 +330,10 @@ class Pair:
         grasp = 0
         if held and self.state != "tient":
             self.state = "tient"
-            self.h_off = _wrap(math.atan2(W[1] - H[1], W[0] - H[0]) - th)   # angle de prise (≈ 0 : face avant)
+            self._fold_n = 0
+            # angle de prise (≈ 0 : face avant) : le dernier relèvement vu aux rayons sémantiques en glissant (W, estimé
+            # par le porteur, est à ~10 px près : 30° d'erreur au contact, banc 19/12) ; sinon 0 (pince fermée alignée)
+            self.h_off = self._rel_sem if self._rel_sem is not None and t - self._rel_sem_t <= 3 else 0.0
             self.n_join += 1
             if self.t_join is None:
                 self.t_join = t
@@ -316,19 +344,45 @@ class Pair:
             fwd, lat = thrust(vw - back * 0.5, vel, th)
             return fwd, lat, rot, 0
         if self.state == "tient":
+            # En main, je ne vois plus le blessé (la pince le rend invisible aux capteurs) et W, estimé par le porteur,
+            # est à ~10 px près. Mais la liaison le tient sur ma face de prise : il est à CONTACT px dans la direction
+            # cap + h_off. La chaîne est droite quand le porteur est dans cette même direction.
+            Cn = C + vw                                         # le porteur ce pas (annonce d'un pas de retard)
+            dC = Cn - H
+            a_c = math.atan2(dC[1], dC[0])
+            bend = _wrap(a_c - (th + self.h_off))               # angle de la chaîne en moi
+            dist = float(np.linalg.norm(dC))
+            if (abs(bend) > FOLD or dist < FOLD_D) and c["left"] > HANDOFF + 60.0:
+                self._fold_n += 1
+            else:
+                self._fold_n = 0
+            if self._fold_n >= FOLD_N:
+                self.state = "detache"                         # chaîne pliée : lâcher, revenir derrière, raccrocher
+                self.n_fold += 1
+                b.events.append((t, "chaîne pliée", int(self.helping)))
+                self._say(t, 3)
+                fwd, lat = thrust(vw - back * 0.5, vel, th)
+                return fwd, lat, 0.0, 0
             self._say(t, 2)
-            lever = W - H
-            D = float(np.linalg.norm(lever))
-            lever = lever / (D + 1e-9)
-            u = lever * float(np.clip(lever @ m, -1.0, 1.0))    # pousser le long du levier (pas de couple)...
-            e = (W - m * D) - H                                 # ... et revenir dans l'axe de la route derrière lui
-            u = u + AXIS_K * (e - (e @ m) * m)
+            k = dC / (float(np.linalg.norm(dC)) + 1e-9)
+            lever = np.array((math.cos(th + self.h_off), math.sin(th + self.h_off)))
+            cb = math.cos(bend)
+            side = lever - cb * k                               # écart de mon levier à l'axe, en travers
+            # Pousser moins que le porteur ne tire : chaîne tendue (porteur à ~2 x CONTACT de moi). Trop poussée, elle
+            # se tasse en V (porteur et aide côte à côte, contacts : MapPortage01 g11, 13 pv perdus).
+            tense = float(np.clip((dist - TENSE[0]) / (TENSE[1] - TENSE[0]), 0.0, 1.0))
+            u = k * max(cb, 0.0) ** 2 * tense - AXIS_K * CONTACT * side   # dans l'axe (moins si de biais) et me
+            u = u + self._wall_push(f, th, th + self.h_off)     # décaler pour redresser la chaîne, loin des murs
             nu = float(np.linalg.norm(u))
             if nu > 1.0:
                 u = u / nu
             fwd, lat = to_body(u, th)
-            rot = float(np.clip(1.5 * _wrap(math.atan2(W[1] - H[1], W[0] - H[0]) - self.h_off - th), -1, 1))
-            return fwd, lat, rot, 1                             # la face de prise reste sur le blessé
+            # Pousser une charge accrochée par le nez est instable (caddie poussé par une corde) : je garde ma face
+            # de prise tournée vers le porteur, la poussée passe par la liaison.
+            rot = float(np.clip(2.0 * bend, -1.0, 1.0))
+            self.dbg = (round(math.degrees(th)), round(math.degrees(self.h_off)), round(math.degrees(bend)),
+                        round(dist), np.round(u, 2).tolist(), round(rot, 2))
+            return fwd, lat, rot, 1
         if self.state in ("approche", "detache"):
             P = behind(self.crumbs, W, back, WAIT if self.state == "approche" else WAIT + 20.0)
             e = P - H
@@ -357,6 +411,7 @@ class Pair:
         if sb is not None:
             rel = sb
             rot = float(np.clip(1.5 * rel, -1, 1))
+            self._rel_sem, self._rel_sem_t = rel, t
         err = abs(rel)
         off_axis = abs(float((H - W) @ np.array((-ax[1], ax[0]))))
         ok = err < GRASP_ALIGN and off_axis < AXIS_TOL

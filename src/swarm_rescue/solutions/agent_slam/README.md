@@ -400,6 +400,16 @@ côté libre à l'aide ; à 110 px de la fin il lâche et s'écarte, l'aide fini
 centre. Une aide qui n'a pas accroché à 260 px de la fin est rendue : le porteur seul bascule avant le centre. Banc :
 `perf/portage2/pair_bench.py --real --side auto` (les deux drones = l'agent).
 
+Loi de l'aide en main (`Pair.help_step`, état `tient`). Elle ne voit plus le blessé (la pince le rend invisible aux
+capteurs) et W, estimé par le porteur, est à ~10 px près (30° au contact) : la chaîne est jugée par sa face de prise
+(cap + angle de prise lu aux rayons sémantiques juste avant) et la direction du porteur. Pousser une charge accrochée
+par le nez est instable (caddie poussé par une corde) : cap tourné vers le porteur, poussée dans l'axe et **moins que
+le porteur ne tire** (nulle à 42 px du porteur, pleine à 52 : chaîne tendue, sinon elle se tasse en V et les deux
+drones se touchent), écart doux des murs (pas de filtre de sécurité, il freinerait), lâcher si la chaîne plie (35° ou
+porteur à moins de 38 px, 4 pas de suite). Mesures (19/12) : banc, portage saisie -> sauvé seul / à deux, droit 322 ->
+267, coude 370 -> 342, pièce 239 -> 230, créneaux pas d'accroche ; MapPortage01 graines 1, 3, 7, 11, 13 : dernier
+sauvetage 905 -> 893, 889 -> 855, 915 -> 884, 959 -> 918, 955 -> 844, score meilleur sur les 5, mêmes pv.
+
 ---
 
 ## 9. Collisions et sécurité
