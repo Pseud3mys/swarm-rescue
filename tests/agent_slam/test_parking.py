@@ -1,51 +1,49 @@
-"""Parking « aimants » (agent_slam/parking.py) : qui prend quelle place, glissement, répulsion."""
+"""Parking « aimants » (agent_slam/parking.py) : qui prend quelle place, répulsion."""
 import numpy as np
 
 from swarm_rescue.solutions.agent_slam import parking as P
 
-
-def _cols():
-    # deux colonnes : x = 0 (fond, loin du centre de secours) et x = 40 (entrée) ; secours à l'est
-    S = np.array([(x, y) for x in (0.0, 40.0) for y in (0.0, 40.0, 80.0)])
-    return S, P.depths(S, (200.0, 40.0))
+# deux colonnes : x = 0 (fond) et x = 40 (côté entrée), trois rangées
+S = np.array([(x, y) for x in (0.0, 40.0) for y in (0.0, 40.0, 80.0)])
 
 
-def test_arriving_drone_fills_the_back_first():
-    S, D = _cols()
-    j = P.choose(0, (120.0, 40.0), S, D, {}, None, parked=False)
-    assert S[j][0] == 0.0                                          # le fond, pas l'entrée
+def test_arriving_drone_takes_the_farthest_free_place_inside_the_nearest():
+    j = P.choose(0, (140.0, 40.0), S, {}, None, inside=False)
+    assert S[j][0] == 0.0                                          # dehors : le fond
+    j = P.choose(0, (35.0, 75.0), S, {}, None, inside=True)
+    assert tuple(S[j]) == (40.0, 80.0)                             # dedans : la plus proche
 
 
-def test_a_place_belongs_to_the_closest_claimant():
-    S, D = _cols()
-    me_far = P.choose(0, (150.0, 40.0), S, D, {1: (1, 5.0)}, None, parked=False)
-    assert me_far != 1                                             # l'autre est plus près de la place 1
-    me_near = P.choose(0, (1.0, 40.0), S, D, {1: (1, 60.0)}, None, parked=False)
-    assert me_near == 1                                            # j'en suis plus près : elle est à moi
+def test_a_place_belongs_to_whoever_took_it_first():
+    far = int(np.argmax(np.linalg.norm(S - (140.0, 40.0), axis=1)))
+    j = P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, None)
+    assert j != far                                                # prise par un autre : j'en prends une autre
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, (far, 90)) == far    # je l'avais prise avant : à moi
+    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100)}, (far, 100)) == far   # même pas : le plus petit numéro
+    assert P.choose(2, (140.0, 40.0), S, {1: (far, 100)}, (far, 100)) != far
 
 
-def test_same_view_gives_no_double_booking():
-    S, D = _cols()
-    pos = {0: np.array((70.0, 0.0)), 1: np.array((70.0, 80.0)), 2: np.array((90.0, 40.0))}
+def test_i_keep_my_place_while_it_is_mine():
+    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10), inside=False) == 4
+
+
+def test_no_double_booking_after_a_few_rounds():
+    pos = {0: np.array((70.0, 0.0)), 1: np.array((70.0, 80.0)), 2: np.array((90.0, 40.0)), 3: np.array((80.0, 50.0))}
     claims = {}
-    for _ in range(4):                                             # quelques tours d'annonces
+    for t in range(4):                                             # quelques tours d'annonces (même pas : conflit)
         new = {}
         for me, p in pos.items():
             others = {o: c for o, c in claims.items() if o != me}
-            j = P.choose(me, p, S, D, others, claims.get(me, (None,))[0], parked=False)
-            new[me] = (j, float(np.linalg.norm(S[j] - p)))
+            cur = claims.get(me)
+            j = P.choose(me, p, S, others, cur)
+            new[me] = cur if cur is not None and cur[0] == j else (j, t)
         claims = new
     assert len({c[0] for c in claims.values()}) == len(pos)
 
 
-def test_parked_drone_slides_to_a_free_deeper_neighbour_only():
-    S, D = _cols()
-    entry = 4                                                      # (40, 40)
-    assert P.choose(0, S[entry], S, D, {}, entry, parked=True) in (0, 1, 2)         # le fond est libre : il glisse
-    full = {o: (j, 0.0) for o, j in zip((1, 2, 3), (0, 1, 2))}
-    assert P.choose(0, S[entry], S, D, full, entry, parked=True) == entry           # fond plein : il reste
-    far = {o: (j, 0.0) for o, j in zip((1, 2), (0, 1))}            # seule la place (0, 80) est libre : voisine en diagonale
-    assert P.choose(0, S[entry], S, D, far, entry, parked=True) == 2
+def test_full_parking_gives_none():
+    claims = {o: (o - 1, 0) for o in range(1, len(S) + 1)}
+    assert P.choose(0, (100.0, 0.0), S, claims, None) is None
 
 
 def test_magnet_pulls_to_the_place_and_pushes_close_drones():
