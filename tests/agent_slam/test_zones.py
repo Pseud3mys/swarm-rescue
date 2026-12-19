@@ -445,3 +445,16 @@ def test_v2_pas_d_epave_possible_au_centre_de_secours(monkeypatch):
         z.vie.update(t, [q])
         z.step(t, np.array((0.0, -150.0)), False, True, [q])
     assert not z.wrecks and not z.discs
+
+
+def test_orange_cap_ralentit_devant_un_orange():
+    """Demande d'Alexandre (2026-12-19) : on n'arrive pas à pleine vitesse sur un disque orange devant soi."""
+    from swarm_rescue.solutions.agent_slam import base as B
+    disc = [(200.0, 0.0, 60.0)]
+    far = B.orange_cap((0.0, 0.0), (10.0, 0.0), disc)                 # bord à 140 px : hors de portée
+    assert far is None
+    near = B.orange_cap((80.0, 0.0), (10.0, 0.0), disc)               # bord à 60 px, en face
+    assert near is not None and B.ORANGE_V_MIN < near < B.V_MAX
+    edge = B.orange_cap((139.0, 0.0), (10.0, 0.0), disc)
+    assert abs(edge - B.ORANGE_V_MIN) < 0.2
+    assert B.orange_cap((80.0, 0.0), (-10.0, 0.0), disc) is None      # je m'en éloigne : pas de plafond

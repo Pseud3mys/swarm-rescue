@@ -50,6 +50,9 @@ BEAT_D = 22.0           # px : déplacement (> cibles.ANCHOR_D = 8 px, moyenne d
 BEAT_FREE = 25.0        # px : libre au lidar au-delà du point visé
 BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
+BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
+#                         (M02 g7 : un idle avec radio, vu depuis la zone sans radio, confirmé rouge)
+BEAT_RESCUE = 120.0     # px : pas de battement près du centre de secours (on s'y gare ; zones.RESCUE_FREE = 150 : pas d'épave)
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
@@ -385,9 +388,10 @@ class Body:
         immobilité, RED_STILL_OBS pas observés à cibles.ANCHOR_D px près). Parties du 2026-12-19 : des vivants sans
         radio restaient 40 à 900 pas sur place (retour bloqué, porteur coincé, témoin contre un mur) et finissaient
         rouges. Preuve de vie (conception § 5.3, P5 « un garé bat ») : immobile à BEAT_R px près depuis BEAT_T pas sans
-        radio, je me déplace de BEAT_D px vers un point sûr (traversé par un corps de drone, COV_BODY) et j'y reste ;
+        radio (avec radio aussi, BEAT_ALL), hors du centre de secours, je me déplace de BEAT_D px vers un point sûr (traversé par un corps de drone, COV_BODY) et j'y reste ;
         l'ancre de mes voisins est rompue."""
-        if not BEAT or f.comm_ok or self.hand.state in BUSY:
+        near_rescue = self.rescue is not None and float(np.linalg.norm(pos - self.rescue)) < BEAT_RESCUE
+        if not BEAT or (f.comm_ok and not BEAT_ALL) or self.hand.state in BUSY or f.in_return or near_rescue:
             self._beat, self._still_a = None, None
             return out
         b = self._beat
@@ -413,22 +417,30 @@ class Body:
         return out
 
     def _beat_target(self, f: Frame, pos):
-        """Point à BEAT_D px dans une direction libre au lidar (marge BEAT_FREE), hors des disques interdits ; de
-        préférence traversé par un corps de drone (sûr : une KillZone tue à l'entrée), sinon le plus dégagé."""
+        """Point à BEAT_D px dans une direction libre au lidar. D'abord un point traversé par un corps de drone (COV_BODY,
+        le mien compris : sûr, une KillZone tue à l'entrée), même dans un disque orange (un drone coincé entre des
+        disques, MapKill04 g9) mais jamais dans un rouge ; sinon un point hors de tout disque, libre BEAT_FREE px
+        au-delà. Le plus dégagé d'abord."""
         if f.lidar is None:
             return None
         r = np.where(np.isfinite(f.lidar), np.asarray(f.lidar, float), 0.0)
         a = np.asarray(f.angles, float) + self.nav.pose.theta
-        bad = [(x, y, rr) for x, y, rr, _ in self.zones.discs] + [(x, y, KILL_R) for x, y in self.world.wrecks()]
+        red = [(x, y, rr) for x, y, rr, c in self.zones.discs if c] + [(x, y, KILL_R) for x, y in self.world.wrecks()]
+        bad = red + [(x, y, rr) for x, y, rr, c in self.zones.discs if not c]
         best, key = None, None
         for k in np.argsort(-r):
-            if r[k] < BEAT_D + BEAT_FREE:
+            if r[k] < BEAT_D + 10.0:
                 break
             u = np.array((math.cos(a[k]), math.sin(a[k])))
             pt = pos + BEAT_D * u
-            if any(math.hypot(pt[0] - x, pt[1] - y) < rr + 10.0 for x, y, rr in bad):
-                continue
             safe = bool(self.slam.body_visited(pt, 0))
+            if safe:
+                ok = not any(math.hypot(pt[0] - x, pt[1] - y) < rr for x, y, rr in red)
+            else:
+                ok = r[k] >= BEAT_D + BEAT_FREE and not any(math.hypot(pt[0] - x, pt[1] - y) < rr + 10.0
+                                                             for x, y, rr in bad)
+            if not ok:
+                continue
             kk = (safe, float(r[k]))
             if key is None or kk > key:
                 best, key = pt, kk
