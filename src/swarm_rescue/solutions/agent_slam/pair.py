@@ -28,6 +28,7 @@ from .handling import sem_bearing
 from .config import ACC, DRAG
 from .missions import IDLE, RETURN
 from .pilots import push_default, secure_default
+from .route import CELL
 from .routes import route_points
 
 RADIO = 250.0             # px : balise du porteur entendue directement et plus près que ça
@@ -59,6 +60,8 @@ FOLD = 0.5                # rad entre ma face de prise et la direction du porteu
 FOLD_D = 38.0             # px : porteur plus près que ça de moi, même dans l'axe : chaîne tassée en V (pliée)
 FOLD_N = 4                # ... autant de pas de suite : chaîne pliée, je lâche et je reviens derrière
 TENSE = (42.0, 52.0)      # px porteur -> moi : poussée nulle en deçà du premier, pleine au-delà du second
+ASIDE_CLEAR = 48.0        # px : aide devant la chaîne, sa place d'attente au moins à ça de la route ...
+ASIDE_WALL = 20.0         # ... et des murs
 PASS = "normal"           # help_step : ce pas, la conduite normale du drone (brain, écarts) ; je reste l'aide
 
 
@@ -99,6 +102,23 @@ def behind(crumbs, W, back, dist):
             return prev + (q - prev) * ((dist - acc) / max(d, 1e-9))
         acc, prev = acc + d, q
     return prev + back * (dist - acc)
+
+
+def _seg_dist(P, q) -> float:
+    """Distance de q à la ligne brisée P."""
+    A, B = P[:-1], P[1:]
+    AB = B - A
+    L2 = np.maximum((AB ** 2).sum(1), 1e-9)
+    u = np.clip(((q - A) * AB).sum(1) / L2, 0.0, 1.0)
+    return float(np.sqrt((((A + AB * u[:, None]) - q) ** 2).sum(1).min()))
+
+
+def _free(pl, q, need) -> bool:
+    """Case de q connue, libre, à `need` px au moins d'un mur (grille de route)."""
+    c = np.floor((np.asarray(q, float) - pl.origin) / CELL).astype(int)
+    if not (0 <= c[0] < pl.clear.shape[0] and 0 <= c[1] < pl.clear.shape[1]):
+        return False
+    return bool(pl.known[c[0], c[1]]) and float(pl.clear[c[0], c[1]]) >= need
 
 
 def off_route(path, H, clear=50.0):
@@ -149,6 +169,7 @@ class Pair:
         self.log: list = []             # (pas, événement) : mesure
         self.n_join = 0
         self.n_fold = 0
+        self._aside, self._aside_t = None, -10 ** 9   # aide devant la chaîne : place d'attente hors de sa route
         self._fold_n = 0
         self.t_join = None
 
@@ -251,6 +272,35 @@ class Pair:
             b.events.append((t, "aide", int(best[0])))
 
     # ------------------------------------------------------------------ aide : conduite
+    def _aside_step(self, f, H, C, m, path, t):
+        """Aide devant la chaîne : une place hors de sa route (à ASIDE_CLEAR px au moins de la route, dégagée des murs,
+        connue), la plus proche, plutôt pas plus loin devant ; j'y vais et j'y attends que la chaîne passe."""
+        nav = self.body.nav
+        pl = nav.planner
+        P = np.asarray(path, float) if path is not None and len(path) >= 2 else np.asarray([C, C + m * 200.0], float)
+        if self._aside is None or t - self._aside_t >= 10 or _seg_dist(P, self._aside) < ASIDE_CLEAR:
+            best, bc = None, 1e9
+            for r in (0.0, 40.0, 60.0, 80.0, 110.0, 140.0):
+                for k in range(16 if r else 1):
+                    a = 2 * math.pi * k / 16
+                    Q = H + r * np.array((math.cos(a), math.sin(a)))
+                    if _seg_dist(P, Q) < ASIDE_CLEAR or not _free(pl, Q, ASIDE_WALL):
+                        continue
+                    if r and not all(_free(pl, H + (Q - H) * x, 12.0) for x in (0.25, 0.5, 0.75)):
+                        continue
+                    cost = r + 0.5 * max(0.0, float((Q - C) @ m))
+                    if cost < bc:
+                        best, bc = Q, cost
+            self._aside, self._aside_t = best, t
+        Q = self._aside
+        if Q is None:                                       # pas de place : conduite normale (comme avant)
+            return PASS
+        e = Q - H
+        n = float(np.linalg.norm(e))
+        want = e / max(n, 1e-6) * min(3.0, 0.15 * n) if n > 4.0 else np.zeros(2)
+        fwd, lat = nav.command(f, want=want)
+        return fwd, lat, 0.0, 0
+
     @staticmethod
     def _wall_push(f, th, ahead) -> np.ndarray:
         """En main, pas de filtre de sécurité (il freinerait la poussée) : un écart doux des murs proches (rayons à
@@ -320,11 +370,14 @@ class Pair:
                     and abs(float(dC @ rd)) / (float(np.linalg.norm(dC)) + 1e-9) > math.cos(0.35))
         late = c["left"] < LATE
         ahead_chain = not held and float((H - C) @ m) > -20.0
-        if not held and (front or ahead_chain or late):         # pas (encore) derrière : conduite normale du drone
-            if self.state in ("glisse",):                       # au repos (écarts, poussée des garés...) : il
-                self.state = "approche"                         # laisse passer la chaîne, puis revient derrière
+        if not held and late:                                   # trop tard pour accrocher : conduite normale
             self._say(t, 0)
             return PASS
+        if not held and (front or ahead_chain):                 # devant la chaîne (ou porteur qui pousse encore) :
+            if self.state in ("glisse",):                       # je m'écarte de sa route, j'attends qu'elle passe,
+                self.state = "approche"                         # puis je reviens derrière (Alexandre, 19/12 : la
+            self._say(t, 0)                                     # conduite normale m'envoyait devant lui dans le
+            return self._aside_step(f, H, C, m, path, t)        # couloir, ou le bloquait à l'entrée)
         if self.state == "detache" and not held and straight:
             self.state = "approche"
         grasp = 0
