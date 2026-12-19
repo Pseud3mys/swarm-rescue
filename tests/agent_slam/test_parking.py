@@ -7,13 +7,9 @@ from swarm_rescue.solutions.agent_slam import parking as P
 S = np.array([(x, y) for x in (0.0, 40.0) for y in (0.0, 40.0, 80.0)])
 
 
-def test_arriving_drone_takes_the_farthest_free_place_inside_the_nearest():
-    j = P.choose(0, (140.0, 40.0), S, {}, None, inside=False)
-    assert S[j][0] == 0.0                                          # loin, dehors : le fond
-    j = P.choose(0, (35.0, 75.0), S, {}, None, inside=True)
-    assert tuple(S[j]) == (40.0, 80.0)                             # dedans : la plus proche
-    j = P.choose(0, (80.0, 80.0), S, {}, None, inside=False)
-    assert tuple(S[j]) == (40.0, 80.0)                             # dehors mais tout près : la plus proche
+def test_i_take_the_nearest_free_place():
+    assert tuple(S[P.choose(0, (35.0, 75.0), S, {})]) == (40.0, 80.0)
+    assert tuple(S[P.choose(0, (38.0, 70.0), S, {1: (5, 0, 3.0)})]) == (40.0, 40.0)   # prise : la suivante
 
 
 def test_a_place_belongs_to_whoever_took_it_first():
@@ -28,7 +24,7 @@ def test_a_place_belongs_to_whoever_took_it_first():
 
 
 def test_i_keep_my_place_while_it_is_mine():
-    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10, 600.0), inside=False) == 4
+    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10, 600.0)) == 4
 
 
 def test_no_double_booking_after_a_few_rounds():

@@ -661,8 +661,7 @@ class Body:
 
     def go_home(self) -> bool:
         """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester (parking.py, aimants).
-        - ma place, annoncée par radio : à moi tant que personne ne l'a prise avant moi ; sinon une libre, la plus loin
-          de moi si je suis dehors (la zone se remplit par le fond), la plus proche si je suis dedans ;
+        - ma place, annoncée par radio : à moi tant que personne ne l'a prise avant moi ; sinon la libre la plus proche ;
         - garé = à moins de PARK_R px de ma place ET dans la zone de retour (capteur officiel is_inside_return_area,
           exactement ce que compte le score), gardé tant que je suis à moins de PARK_KEEP px et dans la zone ;
         - loin de ma place : la route ; à moins de PARK_NEAR px : approche directe (_park_drive, attirée par la place,
@@ -687,8 +686,7 @@ class Body:
         cj = pk.claim_index(S, old) if old is not None and self.kind == RETURN else None
         if self.parked and (old is None or float(np.linalg.norm(pos - old)) > PARK_KEEP or inside is False):
             self.parked = False
-        sj = pk.choose(self.me, pos, S, self._claims(t_now, S), None if cj is None else (cj, *self._spot_t0),
-                       inside=bool(inside))
+        sj = pk.choose(self.me, pos, S, self._claims(t_now, S), None if cj is None else (cj, *self._spot_t0))
         if sj is None:                                     # aucune place libre : la plus proche de moi
             sj = int(np.argmin(np.linalg.norm(S - pos, axis=1)))
         if sj != cj:                                       # nouvelle place : prise maintenant, à cette distance
