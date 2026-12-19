@@ -29,7 +29,7 @@ if T.DRONES_V2:
 det_err, det_split = [], collections.Counter()
 
 S = {}
-with open(A.bb) as f:
+with (gzip.open(A.bb, 'rt') if A.bb.endswith('.gz') else open(A.bb)) as f:
     for l in f:
         try: s = json.loads(l)
         except Exception: break
