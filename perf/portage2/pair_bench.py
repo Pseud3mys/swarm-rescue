@@ -78,6 +78,39 @@ def turn_ahead(path, p, length):
     return float(np.abs(_wrap(h - h[0])).max())        # quelques px de la route ne comptent pas)
 
 
+def _off_route(path, H, clear=50.0):
+    """Vitesse pour s'écarter de la route (à moins de `clear` px d'elle), None si déjà assez loin."""
+    if path is None or len(path) < 2:
+        return None
+    P = np.asarray(path, float)
+    d = np.linalg.norm(P - np.asarray(H, float), axis=1)
+    i = int(np.argmin(d))
+    if d[i] >= clear:
+        return None
+    away = np.asarray(H, float) - P[i]
+    n = float(np.linalg.norm(away))
+    if n < 1e-6:
+        t = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
+        away = np.array((-t[1], t[0]))
+        n = float(np.linalg.norm(away)) + 1e-9
+    return away / n * 3.0
+
+
+def _ahead(path, W, dist):
+    """Point à `dist` px devant le blessé sur la route du porteur."""
+    if path is None or len(path) < 2:
+        return np.asarray(W, float)
+    P = np.asarray(path, float)
+    i = int(np.argmin(np.linalg.norm(P - np.asarray(W, float), axis=1)))
+    acc, prev = 0.0, np.asarray(W, float)
+    for q in P[i + 1:]:
+        d = float(np.linalg.norm(q - prev))
+        if acc + d >= dist:
+            return prev + (q - prev) * ((dist - acc) / max(d, 1e-9))
+        acc, prev = acc + d, q
+    return prev
+
+
 def _behind(crumbs, W, back, dist):
     """Point à `dist` px derrière le blessé sur le chemin qu'il a fait (miettes), sinon sur la droite porteur -> blessé."""
     acc, prev = 0.0, np.asarray(W, float)
@@ -151,6 +184,8 @@ class PairDrone(SlamDrone):
                   "held", held, "hp", self.drone_health, "H", M.get("h_state"), "Hpos", M.get("h_pos"), flush=True)
         nav = self._brain.nav
         nav.pair = CFG["boost"] and M.get("h_state") == "pousse" and "t_handoff" not in M
+        if M.get("helper_out"):                              # l'aide (devant) a lâché : portage normal
+            return cmd
         if M.get("handoff_go") and "t_handoff" not in M:     # lâcher à la fin, puis s'écarter
             M["t_handoff"] = self._t
         if "t_handoff" in M:
@@ -194,18 +229,44 @@ class PairDrone(SlamDrone):
         if not ok or (not held and not L.get("held")) or L.get("w") is None and not held:
             return stop                                        # rien à faire (ou plus de nouvelles)
         state = M.setdefault("h_state", "approche")
+        if state == "fini":
+            k = self._t - M["t_handoff"]
+            if k < 30:
+                fwd, lat = _thrust(self._aside, vel, th)
+                self._last_cmd = (fwd, lat, 0.0)
+                return {"forward": float(np.clip(fwd, -1, 1)), "lateral": float(np.clip(lat, -1, 1)), "rotation": 0.0,
+                        "grasper": 0}
+            return stop
         W = L["w"] if L.get("w") is not None else self._w_last
         self._w_last = W
         C, vw = L["pos"], L["vel"]
         back = W - C
-        back = back / (np.linalg.norm(back) + 1e-9)            # du porteur vers le blessé : l'arrière de la chaîne
+        back = back / (np.linalg.norm(back) + 1e-9)            # du porteur vers le blessé : le côté libre du blessé
+        m = route_dir(L.get("path"), C)                         # sens de marche de la chaîne
+        if m is None:
+            m = -back
+        front = float(back @ m) > 0.0                           # porteur « devant » : le côté libre est devant
+        M["front"] = front
         rot = float(np.clip(1.5 * _wrap(math.atan2(*(W - H)[::-1]) - th), -1, 1))   # nez vers le blessé
         grasp = 0
         path = L.get("path")
         rd = route_dir(path, C)
         straight = (rd is not None and turn_ahead(path, C, OK_LEN) < TURN_OK
-                    and abs(_wrap(math.atan2(*(C - H)[::-1]) - math.atan2(rd[1], rd[0]))) < 0.35)
+                    and abs(float(np.dot((C - H) / (np.linalg.norm(C - H) + 1e-9), rd))) > math.cos(0.35))
         late = L.get("left") is not None and L["left"] < CFG["handoff"] + 150.0 and not held
+        ahead_of_chain = not front and not held and float((H - C) @ m) > -20.0   # aide devant une remorque :
+        if ahead_of_chain:                                                     # laisser passer, puis par derrière
+            M["laisse_passer"] = True
+        if (front or ahead_of_chain) and not held and (late or state == "detache" or ahead_of_chain):     # devant la chaîne sans accrocher : ne pas gêner,
+            aside = _off_route(L.get("path"), H)                    # s'écarter de la route si on est dessus
+            if not ahead_of_chain:
+                M["h_state"] = "detache"
+            if aside is None:
+                return stop
+            fwd, lat = _thrust(aside, vel, th)
+            self._last_cmd = (fwd, lat, 0.0)
+            return {"forward": float(np.clip(fwd, -1, 1)), "lateral": float(np.clip(lat, -1, 1)), "rotation": 0.0,
+                    "grasper": 0}
         if late and state in ("approche", "glisse"):          # trop près de la fin pour (r)accrocher : rester en retrait
             M["h_state"] = state = "detache"
         if state == "detache":
@@ -215,7 +276,8 @@ class PairDrone(SlamDrone):
         if not crumbs or float(np.linalg.norm(crumbs[-1] - W)) > 4.0:
             crumbs.append(np.asarray(W, float).copy())
         if state in ("approche", "detache"):
-            P = _behind(crumbs, W, back, WAIT if state == "approche" else WAIT + 20.0)
+            dist = WAIT if state == "approche" else WAIT + 20.0
+            P = _ahead(L.get("path"), W, dist) if front else _behind(crumbs, W, back, dist)
             e = P - H
             v_des = vw + e * 0.15
             dv = v_des - vw
@@ -251,12 +313,21 @@ class PairDrone(SlamDrone):
             grasp = 1
             lever = W - H
             lever = lever / (np.linalg.norm(lever) + 1e-9)
+            if front and L.get("left") is not None and L["left"] < CFG["handoff"]:
+                M["h_state"] = "fini"                           # aide devant : c'est elle qui lâche et s'écarte ;
+                M["t_handoff"] = self._t                        # le porteur dépose comme d'habitude
+                M["helper_out"] = True
+                side = np.array((-m[1], m[0]))
+                self._aside = side * 3.0 + m * 2.0
+                fwd, lat = _thrust(self._aside, vel, th)
+                self._last_cmd = (fwd, lat, 0.0)
+                return {"forward": float(np.clip(fwd, -1, 1)), "lateral": float(np.clip(lat, -1, 1)), "rotation": 0.0,
+                        "grasper": 0}
             if "t_handoff" not in M:
                 if L.get("left") is not None and L["left"] < CFG["handoff"]:
                     M["handoff_go"] = True
-                fwd_dir = -back                                # le sens de marche de la chaîne
-                push = max(0.0, float(lever @ fwd_dir))
-                u = lever * push                               # le long du levier seulement (pas de couple)
+                u = lever * float(np.clip(lever @ m, -1.0, 1.0))   # le long du levier seulement (pas de couple) :
+                                                               # pousse derrière, tire devant
             else:                                              # seule : finir la dépose (vers la cible publiée)
                 T = L.get("target")
                 d = (T - W) if T is not None else -back
@@ -277,6 +348,8 @@ class PairDrone(SlamDrone):
         return {"forward": float(np.clip(fwd, -1, 1)), "lateral": float(np.clip(lat, -1, 1)),
                 "rotation": float(np.clip(rot, -1, 1)), "grasper": grasp}
 
+    _aside = np.zeros(2)
+
 
 def run(layout, width, steps, seed, solo, side, video=None):
     import lab
@@ -293,6 +366,8 @@ def run(layout, width, steps, seed, solo, side, video=None):
     w = np.array(wpos, float)
     c0 = np.array(path[-1], float) + np.array((60.0, 0.0))
     h0 = w - u * 70.0 + np.array((-u[1], u[0])) * 80.0
+    if CFG.get("start") == "devant":                   # aide devant : sur la route de retour, entre le blessé et la base
+        h0 = np.array((-340.0, 130.0)) if layout != "libre_j" else np.array((-150.0, 170.0))   # hors de la route
     starts = [((float(c0[0]), float(c0[1])), 0.0),
               ((float(h0[0]), float(h0[1])), math.atan2(u[1], u[0]))]
     import pyglet
@@ -315,7 +390,7 @@ def run(layout, width, steps, seed, solo, side, video=None):
         return round(float(np.mean(x)), 2) if x else None
     tg = M.get("t_grasp")
     return dict(saisi=tg, sauve=t_res, portage=None if (tg is None or t_res is None) else t_res - tg,
-                accroche=tj, glisse=M.get("t_slide"), lacher=M.get("t_handoff"), rates=M.get("slide_fail", 0),
+                accroche=tj, aide_devant=M.get("front"), laisse_passer=M.get("laisse_passer", False), glisse=M.get("t_slide"), lacher=M.get("t_handoff"), rates=M.get("slide_fail", 0),
                 detaches=M.get("n_det", 0),
                 v_avant=vmean((tj or 10 ** 9) - 60, (tj or 10 ** 9)) if tj else None,
                 v_apres=vmean(tj, (M.get("t_handoff") or 10 ** 9)) if tj else None,
@@ -331,8 +406,10 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--solo", action="store_true")
     ap.add_argument("--side", default="derriere")
+    ap.add_argument("--start", default="derriere", help="aide partie derrière le blessé ou devant (vers la base)")
     ap.add_argument("--all", action="store_true")
     a = ap.parse_args()
+    CFG["start"] = a.start
     os.chdir(ROOT)
     names = ["droit", "coude", "zig", "libre_j"] if a.all else [a.layout]
     for name in names:
