@@ -715,9 +715,12 @@ class Body:
             self.events.append((t_now, "garé déplacé", np.round(spot).astype(int).tolist()))
         self.parked = False
         late = self.budget.remaining_steps(t_now) < PARK_END
-        entry = self._entry_point(pos) if inside is False and self._safe_box() is not None else None
-        if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
-            spot = pos.copy()
+        safe = self._in_safe(pos)                          # dans la zone sûre (bord de la zone moins 10 px)
+        entry = self._entry_point(pos) if (inside is False or not safe) and self._safe_box() is not None else None
+        if self._park_stuck and inside and safe:           # bloqué mais déjà bien dans la zone de retour : garé ici
+            spot = pos.copy()                              # (pas sur le bord : MapDepose01 g1, un garé à 1 px du bord
+        elif self._park_stuck and inside and entry is not None:   # en sortait à chaque poussée, 700 pas d'allers-retours)
+            spot = entry
         elif entry is not None and (self._park_stuck or late and float(np.linalg.norm(entry - pos)) < PARK_END_D):
             spot = entry                                   # dehors, bloqué ou en fin de partie : entrer au plus court
             if late and not any(e[1] == "entrée fin de partie" for e in self.events[-8:]):   # (les garés du bord
