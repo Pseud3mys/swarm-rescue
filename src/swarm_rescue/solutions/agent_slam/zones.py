@@ -523,8 +523,10 @@ class Zones:
         """Chaîne unique (conception § 6), sur l'état de vie des pistes (cibles.VieDrones), un seul drone suffit :
           - une piste vivante (preuve ce pas ou pas arrêtée) n'est pas une épave : son épave possible tombe ;
           - orange (doute) : glissade vue, ou arrêtée sans preuve de vie ORANGE_OBS pas observés ;
-          - rouge : glissade vue puis RED_GLIDE_OBS pas sans preuve ; sinon RED_STILL_OBS pas sans preuve ; ou les
-            confirmations radio actuelles (bulle d'un soupçon dont le drone est muet, muet inexpliqué qui l'atteint).
+          - rouge : glissade vue puis RED_GLIDE_OBS pas sans preuve ; sinon, sans radio, RED_STILL_OBS pas sans preuve
+            (RED_STILL_OBS_MOVED si vue rouler) ; avec radio, RED_MUTE_OBS pas s'il manque quelqu'un qui a pu venir là ;
+            ou la bulle d'un soupçon dont le drone est muet. Le battement de vie (body.BEAT_T) garantit qu'un vivant
+            ne reste pas immobile aussi longtemps (2026-12-19 : 0 faux rouge sur 6 parties M02 / MapKill04).
         La zone sans radio connue n'intervient plus : les preuves de vie sur la piste remplacent le régime lent.
         Capsule rouge : du point de mort (début de la glissade vue) jusqu'à l'épave."""
         comm_fresh = self._comm_fresh(t)
