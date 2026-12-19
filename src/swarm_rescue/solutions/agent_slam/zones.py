@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import os
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -100,7 +100,6 @@ ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; u
 ORANGE_GLIDE_LIFE = 600 
 RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
 ORANGE_STILL_R = 60.0   # px : disque d'un orange d'immobilité seule (glissade : KILL_R et le trait)
-PRE_R = 250.0           # px : bulle de soupçon gardée avec l'épave possible voisine (V2)
 WATCH_V2_BACK = 3       # pas : V2, le témoin attend là où j'étais il y a 3 pas (j'y étais vivant, je la voyais)
     # ... sauf après une glissade vue : l'épave peut ne plus être revue de près
 # --- témoin
@@ -139,8 +138,6 @@ class Wreck:
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
     seen_moving: bool = False           # V2 : sa piste a été vue rouler avant l'arrêt (orange plus lent)
     qid: Optional[int] = None           # V2 : piste qui l'a posée (levée par SA preuve de vie, même partie loin)
-    pre: list = field(default_factory=list)     # V2 : bulles de soupçon vues près d'elle avant le rouge (début de la
-    #                                             zone, souvent mieux placé que l'épave qui a glissé) : gardées au rouge
 
 
 class NoComModel:
@@ -574,20 +571,15 @@ class Zones:
                 if w.orange and not was:
                     why = "glissade" if w.glide else ("immobile" if w.obs >= still_obs else "alerte")
                     self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
-                for _, s in sus:                            # bulle d'un muet près d'elle : début probable de la zone
-                    a = s.ahead()
-                    if (math.hypot(a[0] - w.pos[0], a[1] - w.pos[1]) < PRE_R
-                            and not any(math.hypot(a[0] - b[0], a[1] - b[1]) < 30.0 for b in w.pre)):
-                        w.pre.append((float(a[0]), float(a[1])))
                 ok = ((w.glide and w.obs >= RED_GLIDE_OBS)
                       or (RED_BY_STILL and w.obs >= (RED_STILL_OBS_MOVED if w.seen_moving else RED_STILL_OBS)))
                 if not ok and comm_fresh and w.had_comm and t == w.t_last:
                     ok = ((w.obs >= OBS_SEEN and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
                           or (reach and w.obs >= OBS_KILL))
-                if ok:
-                    w.confirmed = True
-                    if w.cut is None and inb:
-                        w.cut = tuple(float(x) for x in inb[0][1][:4])
+                if ok:                                      # rouge : l'épave et, si sa glissade a été vue, tout le
+                    w.confirmed = True                      # trait depuis son début (w.cut, _wrecks_v2). Un soupçon
+                    #                                         radio ne donne jamais de rouge : il reste un orange au
+                    #                                         point de coupure, levé au retour du drone (Alexandre)
                     self.log.append((t, "épave confirmée", tuple(np.round(w.pos).astype(int))))
             keep.append(w)
         self.wrecks = keep
@@ -600,7 +592,6 @@ class Zones:
                 out.append(w.pos)
                 if w.cut is not None:
                     out += self._capsule(w.cut, w.pos)
-                out += [np.array(p) for p in w.pre]
         return out
 
     def _on_line(self, s, xy) -> bool:
@@ -750,7 +741,6 @@ class Zones:
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
                 if w.cut is not None:
                     d += [(float(c[0]), float(c[1]), KILL_R, True) for c in self._capsule(w.cut, w.pos)]
-                d += [(x, y, KILL_R, True) for x, y in w.pre]
                 continue
             if V2 and self.vie is not None:
                 if w.orange:                                # immobile sans glissade : disque plus petit (on ne
