@@ -877,9 +877,9 @@ class Body:
                 home = self._park_spot
             else:
                 home = pos
-            if self.kind == RETURN and not self._in_safe(home):   # je rentre : jamais revenir à un point hors de la
-                home = None                                       # zone (MapDepose01 g1 : écart après écart, le point
-            self._yield_home = None if home is None else np.asarray(home, float).copy()   # de retour dérivait dehors)
+            if self.kind == RETURN and self._safe_box() is not None and not self._in_safe(home):
+                home = self._entry_point(home)            # je rentre : retour d'écart toujours dans la zone (MapDepose01
+            self._yield_home = np.asarray(home, float).copy()     # g1 : écart après écart, il avait dérivé dehors)
             self._yield_back = None
             self.events.append((t, "écart porteur", np.round(q).astype(int).tolist()))
             self._yield_pub = -10 ** 9
