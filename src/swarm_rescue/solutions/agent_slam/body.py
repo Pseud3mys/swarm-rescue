@@ -25,9 +25,10 @@ from scipy.optimize import linear_sum_assignment
 
 from .base import Navigator
 from .brains.common import EndOfGameBudget
-from .config import Params
+from .config import PAIR, Params
 from .gridmap import COV_SEM
 from .handling import BUSY, Hand
+from .pair import Pair
 from .missions import IDLE, RETURN
 from .motion import BODY
 from .net import Beacon, Net
@@ -72,6 +73,9 @@ class Body:
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
         self.hand = Hand(self.nav, side, turn)     # side None : config.CARRY_SIDE ; seul maître de la saisie et de la dépose (handling.py)
+        self.pair = Pair(self) if PAIR else None   # binôme (pair.py) : aide / porteur ; il lui faut le côté « auto »
+        if self.pair is not None and self.hand.side == "devant":
+            self.hand.side = "auto"
         self.t = 0                        # pas courant (posé en tête de sense)
         self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
@@ -238,6 +242,9 @@ class Body:
         net.subscribe(("opening",), self._heard_opening, priority=2)
         net.subscribe(("route",), self._heard_route, priority=2)
         net.subscribe(("park",), self._heard_park, priority=2)
+        if getattr(self, "pair", None) is not None:
+            net.subscribe(("binome",), self.pair.heard_carrier, priority=2)
+            net.subscribe(("aide",), self.pair.heard_helper, priority=2)
         net.default_handler = self.on_item
 
     def _heard_opening(self, it) -> None:
@@ -371,6 +378,16 @@ class Body:
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         self._ghosts(f, pos)
         h = self.hand
+        P = self.pair
+        if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
+            if P.helping is None and not f.carrying and h.state not in BUSY and P.eligible(f):
+                P.offer(f)
+            if P.helping is not None:
+                out = P.help_step(f)
+                if out is not None and out != "normal":
+                    return out
+            elif f.carrying:
+                P.carrier_step(f)
         if h.state in BUSY or f.carrying:                  # la main pilote (handling.Hand), le cerveau est prévenu
             out = self._hand_step(f, pos)
             if h.state in BUSY:
@@ -512,6 +529,8 @@ class Body:
                 self.blacklist.append((where, t + FAIL_BAN))
         elif kind == "saved":
             self.events.append((t, "dépose", np.round(pos).astype(int).tolist()))
+        elif kind == "handed":                             # binôme : lâché pour l'aide, qui livre
+            self.events.append((t, "relais aide", np.round(pos).astype(int).tolist()))
         elif kind == "posed" and data is not None:         # posé exprès : piste remise au sol par Hand (tag)
             self.events.append((t, "posé", np.round(data).astype(int).tolist()))
         elif kind == "unstick":                            # porteur coincé seul : pilote coupé, décoincement

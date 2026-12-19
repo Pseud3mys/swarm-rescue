@@ -123,7 +123,7 @@ class AuctionBase(BrainBase):
         « je le prends » tombe au même pas (sinon il bloquait le blessé jusqu'à ma prochaine décision)."""
         if kind in ("grasped", "no_post"):
             self.choose_carry(body, t)
-        elif kind in ("saved", "posed", "failed", "cut"):
+        elif kind in ("saved", "posed", "failed", "cut", "handed"):
             self.carry = None
             self.release(body, t)
             body.request_replan()

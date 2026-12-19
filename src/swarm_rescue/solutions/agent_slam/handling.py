@@ -99,8 +99,9 @@ DROP_HYST = (1.15, 50.0)  # « auto » : changer de place de dépose seulement s
                           # nouvelle + 50 px de route (_keep_drop)
 DROP_HYST_T = 80          # pas après le début du portage où cette retenue joue (après : la carte vue en route décide ;
                           # retenue sur tout le portage mesurée plus lente, MapCouloir01 graine 4 : 914 pas contre 542)
-CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")   # états où le blessé est en main
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
+CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")   # états où le blessé est en main
+BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")
+ASIDE_N = 35            # pas : porteur qui a lâché pour son aide (binôme, pair.py) : il s'écarte de la route
 
 
 def _wrap(a):
@@ -126,6 +127,10 @@ class Hand(WallDrop):
         self.n_flip = 0                 # bascules (mesure)
         self._side_t = 0                # pas depuis lequel la route doit être refaite avant de choisir le côté
         self._flip_seen = 0             # dernier examen du tronçon de bascule
+        self.pair_hold = False          # binôme (pair.py) : une aide vient ou tient par l'arrière -> rester en remorque
+        self.handoff = None             # binôme : pas où j'ai lâché pour l'aide (état « ecart »)
+        self._aside = np.zeros(2)
+        self._handed = False
         self.log: list = []             # (pas, état) : journal des changements
         self._t = 0
         self.pick = False               # choisir le côté de saisie d'après la route qui suit (mesuré plus lent :
@@ -175,6 +180,7 @@ class Hand(WallDrop):
         _drop_point), ou à `point` seulement (is_rescue=False : la maison, tant que le centre n'est pas vu)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
         self.carry, self._side_t, self.nav.carry_side = None, self._t, "devant"
+        self.pair_hold, self.handoff = False, None
         self._uprog = self._unstick = None
         self.stand = None
         self._has_rescue = bool(is_rescue)
@@ -312,6 +318,10 @@ class Hand(WallDrop):
     def _ended(self, before=None) -> None:
         """Main libre : le cerveau le sait au même pas (il rend sa tâche). Échec en portant (chute) : position None,
         le blessé est remis au sol à côté de moi et reste à prendre, pour moi aussi (pas de mise de côté)."""
+        if self._handed:                                   # binôme : l'aide a fini le portage
+            self._handed = False
+            self.events.append(("handed", self.nav.pos.copy()))
+            return
         if self.state == "echec":
             dropped = before in CARRIED
             pos = None if (self.track is None or dropped) else self.track.pos.copy()
@@ -338,9 +348,35 @@ class Hand(WallDrop):
         self._drop_wait = None
         self.events.append(("grasped", np.array(at, float)))
 
+    def hand_off(self, t) -> None:
+        """Binôme (pair.py) : je porte devant en remorque, mon aide tient par l'arrière ; près de la fin je lâche et je
+        m'écarte de la route (côté le plus libre), l'aide finit la dépose. Le blessé n'est ni « sauvé » ni remis au
+        sol par moi : événement « handed » à la fin de l'écart."""
+        nav = self.nav
+        self.handoff = t
+        self._set("ecart")
+        m = carry_side.route_dir(nav.path, nav.pos)
+        if m is None:
+            self._aside = np.zeros(2)
+            return
+        n = np.array((-m[1], m[0]))
+        pl = nav.planner
+        if carry_side.lateral_free(nav.pos, -n, pl.clear, pl.origin, CELL) > carry_side.lateral_free(
+                nav.pos, n, pl.clear, pl.origin, CELL):
+            n = -n
+        self._aside = n * 2.5 + m * 1.0
+
     def _step(self, f):
         nav = self.nav
         s = self.state
+        if s == "ecart":                                   # binôme : lâché pour l'aide, je m'écarte
+            if self._t - self.handoff >= ASIDE_N:
+                self._handed = True
+                self._let_go(saved=True)                   # l'aide le porte : rien à remettre au sol
+                self._set("fini")
+                return 0.0, 0.0, 0.0, 0
+            fwd, lat = nav.command(f, want=self._aside)
+            return fwd, lat, 0.0, 0
         if f.carrying and s not in BUSY:                   # blessé en main sans saisie de ma part (départ, reprise)
             self.track, self._pre_take = None, None
             self._grasped(f)
@@ -750,6 +786,19 @@ class Hand(WallDrop):
             self.carry = carry_side.side_at_grasp(th, off, path, pos)
             self._flip_seen = f.t
             self.log.append((f.t, "côté " + self.carry))
+        if self.pair_hold:                                 # binôme : le côté libre du blessé doit être derrière
+            if self.carry == "bascule":
+                self.carry = "derriere"
+                self.log.append((f.t, "bascule annulée (aide)"))
+            elif self.carry == "devant" and f.t - self._flip_seen >= FLIP_EVERY:
+                self._flip_seen = f.t
+                pl = nav.planner
+                ok, _, why = carry_side.flip_place(path, pos, pl.clear, pl.origin, CELL, ())
+                if ok:
+                    self.carry = "derriere"
+                    self.log.append((f.t, "retour derrière (aide)"))
+            nav.carry_side, nav.carry_flip = self.carry, 0
+            return self.carry == "devant"
         if self.carry == "derriere" and f.t - self._flip_seen >= FLIP_EVERY:
             self._flip_seen = f.t
             if left < FLIP_LATE:

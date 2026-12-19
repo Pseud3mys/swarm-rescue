@@ -38,6 +38,7 @@ FLIP_CROWD_R = float(os.environ.get("SLAM_FLIP_CROWD_R", "80"))   # px : autres 
 FLIP_CROWD = int(os.environ.get("SLAM_FLIP_CROWD", "1"))      # autant ou plus d'autres drones : bascule retardée
 FLIP_RELAX = float(os.environ.get("SLAM_FLIP_RELAX", "350"))  # px de route restante : en deçà, tronçon plus court et
                                                               # virage permis (pas de bascule forcée à l'étroit)
+PAIR = os.environ.get("SLAM_PAIR", "0") == "1"   # binôme (pair.py) : une aide au repos pousse le blessé d'un porteur
 FLIP_AT = float(os.environ.get("SLAM_FLIP_AT", "0"))          # px de route restante : bascule cherchée seulement
                                                               # en deçà (0 : au plus tôt, demande d'Alexandre)
 
