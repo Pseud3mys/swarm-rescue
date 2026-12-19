@@ -132,6 +132,15 @@ def _thrust(v_des, vel, theta, acc=ACC):
     return c * u[0] + s * u[1], -s * u[0] + c * u[1]
 
 
+REC = {}
+
+
+class _Pol:
+    t = 0
+    t_rescue = None
+    released = ()
+
+
 class PairDrone(SlamDrone):
     """Drone 0 : porteur agent_slam. Drone 1 : aide (pose agent_slam, loi d'accroche du banc)."""
 
@@ -150,6 +159,10 @@ class PairDrone(SlamDrone):
     # ------------------------------------------------------------------ porteur
     def define_message_for_all(self):
         pk = super().define_message_for_all()
+        if REC.get("rec") is not None:
+            REC["pol"].t = self._t
+            REC["pol"].t_rescue = REC["pol"].t_rescue or (self._t if REC["gui"] and getattr(REC["gui"], "_full_rescue_timestep", 0) else None)
+            REC["rec"].step(self, REC["pol"])
         if self.identifier == 0 and self._brain is not None and getattr(self._brain, "nav", None) is not None:
             nav, hand = self._brain.nav, self._brain.hand
             pose = nav.pose
@@ -379,8 +392,15 @@ def run(layout, width, steps, seed, solo, side, video=None):
     w0 = the_map._wounded_persons[0]
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()
+    REC.clear()
+    if video:
+        import render
+        walls = [] if layout.startswith("libre") else lab.solid_from_free(L[0])
+        REC.update(rec=render.Recorder(video, the_map, walls, layout, width, seed, path), pol=_Pol(), gui=gui)
     hp0 = sum(d.drone_health for d in the_map.drones)
     gui.run()
+    if REC.get("rec") is not None:
+        REC["rec"].close(REC["pol"])
     t_res = getattr(gui, "_full_rescue_timestep", 0) or None
     hp = sum(d.drone_health for d in the_map.drones)
     vc = M.get("v_carrier", [])
@@ -408,6 +428,7 @@ if __name__ == "__main__":
     ap.add_argument("--side", default="derriere")
     ap.add_argument("--start", default="derriere", help="aide partie derrière le blessé ou devant (vers la base)")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--video", help="chemin sans extension")
     a = ap.parse_args()
     CFG["start"] = a.start
     os.chdir(ROOT)
@@ -422,5 +443,5 @@ if __name__ == "__main__":
             print(f"RESULTAT {name:8s} binome {r1} ; porteur solo sur la même fenêtre avant l'accroche : "
                   f"{round(float(np.mean(x)), 2) if x else None}", flush=True)
         else:
-            r, _ = run(name, a.width, a.steps, a.seed, a.solo, a.side)
+            r, _ = run(name, a.width, a.steps, a.seed, a.solo, a.side, a.video)
             print(f"RESULTAT {name:8s} {'solo  ' if a.solo else 'binome'} {r}", flush=True)
