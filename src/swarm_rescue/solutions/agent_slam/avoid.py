@@ -128,7 +128,11 @@ def keep_gap(pos, want, drones, room=None):
 #    sécurité s'en chargent. C'est la différence avec B, qui freinait aussi devant un drone arrêté ou de face (porteurs
 #    retenus à 0-1,5 px/pas devant un drone lent ou un drone qui l'attend sur le côté, F02 2026-12-17).
 SAME_COS = 0.5          # cos 60°
-BEHIND_D = float(os.environ.get("SLAM_BEHIND_D", "0"))    # px (essai, coupé par défaut ; 12 à l'essai) : je dois être au moins ça derrière lui, mesuré dans son sens
+STOP_MEM = int(os.environ.get("SLAM_STOP_MEM", "300"))     # pas : un drone ARRÊTÉ depuis plus que ça n'est plus une tête
+                                                           # de file. Essai à 60 (2026-12-19) : la file contourne plus tôt,
+                                                           # mais plus de contacts (MapDepose01 g3 : 18 pv perdus contre 9)
+BEHIND_D = float(os.environ.get("SLAM_BEHIND_D", "12"))   # px : je dois être au moins ça derrière lui, mesuré dans SON
+                                                           # sens ; côte à côte, deux drones ne s'attendent pas l'un l'autre
 LEAD_V = float(os.environ.get("SLAM_LEAD_V", "0.3"))       # px/pas ; essai 0.8 (porteur coincé qui tourne)
 
 
@@ -150,7 +154,7 @@ def follow_file(pos, want, drones, t=0):
         known = h is not None and t - ht <= HEADING_MEM
         if vn > LEAD_V or (vn > 0.3 and not known):
             hd = v / vn
-        elif known:                                     # lent, arrêté, poussé ou qui tourne sur place : sa vitesse vue
+        elif known and t - ht <= STOP_MEM:              # lent, arrêté, poussé ou qui tourne sur place : sa vitesse vue
             hd = np.asarray(h, float)                   # est du bruit, son sens retenu dit où il va
         else:
             continue

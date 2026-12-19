@@ -12,8 +12,9 @@
 PARTIE : chemin du .bb.jsonl, ou nom seul (debug_export/slam/NOM.bb.jsonl).
 
 Contenu, une ligne par pas (après tous les drones) :
-  t ; dr : [id, x, y, cap, mort, pv, porte] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
+  t ; dr : [id, x, y, cap, mort, pv, porte, dans la zone de retour] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
   ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
+        pk (mission home / idle : [dans la zone (capteur), garé, place, point d'écart, retour d'écart, bloqué]),
         tr (bouchons : |v pilote|, |v après trafic|, |cmd|, |cmd après sécurité|, règle S/C/E/F/B/P, bloqueur vu),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         cv (état de vie des pistes de drones, cibles.py : [x, y, état, pas observés arrêté sans preuve, glissade vue,
@@ -70,7 +71,11 @@ class BlackBox:
                                  text=True).stdout.strip()
         except Exception:
             git = ""
-        self._line(dict(type="tete", git=git, size=_r(the_map._size_area), zones_vraies=self._zones(), **head))
+        ra = getattr(the_map, "_return_area_pos", None)          # zone de retour vraie : (centre, taille du dessin)
+        ra = None if ra is None or getattr(the_map, "_return_area", None) is None else \
+            [_r(ra[0][0]), _r(ra[0][1]), _r(the_map._return_area.width), _r(the_map._return_area.height)]
+        self._line(dict(type="tete", git=git, size=_r(the_map._size_area), zones_vraies=self._zones(),
+                        zone_retour=ra, **head))
 
     def _zones(self):
         from swarm_rescue.simulation.elements.sensor_disablers import DisablerZone
@@ -98,7 +103,7 @@ class BlackBox:
             except Exception:
                 p, a = (float("nan"), float("nan")), float("nan")
             dr.append([int(d.identifier or 0), _r(p[0]), _r(p[1]), _r(a, 2), bool(d.is_dead), int(d.drone_health),
-                       bool(d.grasped_wounded_persons())])
+                       bool(d.grasped_wounded_persons()), bool(getattr(d, "is_inside_return_area", False))])
             b = getattr(d, "_brain", None)
             if b is None or d.is_dead or getattr(b, "nav", None) is None:
                 continue
@@ -139,6 +144,10 @@ class BlackBox:
             if zd_now != self.zd_prev.get(me):               # disques : à chaque changement (et tous les SLOW pas)
                 row["zd"] = zd_now
                 self.zd_prev[me] = zd_now
+            if str(b.kind) in ("home", "idle"):                # parking : dans la zone (capteur), garé, place, écart
+                row["pk"] = [getattr(b, "_in_return", None), bool(getattr(b, "parked", False)),
+                             _r(getattr(b, "_park_spot", None)), _r(getattr(b, "_yield", None)),
+                             _r(getattr(b, "_yield_back", None)), bool(getattr(b, "_park_stuck", False))]
             if t % SLOW == 0:
                 row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]

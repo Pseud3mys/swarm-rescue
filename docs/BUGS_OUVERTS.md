@@ -98,6 +98,8 @@
   README : c'est exactement ce que compte le score), approche finale directe des 40 derniers px (la route s'arrêtait
   à 25 px), hystérésis 22 px, place hors zone rentrée de 12 px vers le centre, et si le passage est fermé par des garés
   (80 pas sans avance) : garé sur place s'il est déjà dans la zone, sinon droit vers le centre (les garés s'écartent).
+  **Remplacé le 2026-12-19** par le parking « aimants » (`docs/parking.md`) : plus d'affectation globale ni de
+  « garé sur place ».
 - **Partie qui ne s'arrêtait pas** (banc, `--idle-stop`) : des drones garés à 17-19 px de leur place franchissaient le
   seuil de 18 px et relançaient un but de 5 pas, ce qui remettait le compteur d'arrêt à zéro (F01 : +600 pas, F03 :
   +700 pas). Corrigé par ce qui précède. Reste (hors étape 7) : un drone qui explore encore des frontières en zone sans
