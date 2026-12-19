@@ -121,7 +121,7 @@ def _body_at(me, spots, positions, parked_spot_of):
     b.kind, b.parked = "home", True
     b._yield = b._yield_back = None
     b._park_told = {}
-    b._in_return, b._park_t, b._park_prog, b._park_stuck = True, 995, None, False
+    b._in_return, b._spot_heard, b._spot_pub = True, {}, None
     b._park_spot = np.array(parked_spot_of, float)
     b._park_out, b._spot_nudge, b.events = 0, {}, []
     b._home_starts = {i: np.array(p, float) for i, p in enumerate(positions)}

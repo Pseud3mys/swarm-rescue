@@ -173,14 +173,15 @@ class Navigator:
         err = (math.atan2(vy, vx) - pose.theta + math.pi) % (2 * math.pi) - math.pi
         return float(np.clip(1.5 * err, -0.6, 0.6)) if abs(err) > 0.1 else 0.0
 
-    def command(self, f: Frame, want=None, ignore=None):
+    def command(self, f: Frame, want=None, ignore=None, file: bool = True):
         """-> (avant, latéral), chacun dans [-1, 1] quel que soit le contrôleur (le simulateur refuse au-delà ; le passage
         monde -> drone d'un vecteur du disque unité peut dépasser 1 d'un arrondi). `want` : vitesse imposée (approche à
-        vue) ; `ignore` : rayons du corps qu'on vise."""
-        fwd, lat = self._command(f, want, ignore)
+        vue) ; `ignore` : rayons du corps qu'on vise ; file=False : sans la règle Q (approche de place de parking : elle
+        a sa propre répulsion, parking.magnet, et un garé n'est pas une tête de file)."""
+        fwd, lat = self._command(f, want, ignore, file)
         return float(np.clip(fwd, -1.0, 1.0)), float(np.clip(lat, -1.0, 1.0))
 
-    def _command(self, f: Frame, want=None, ignore=None):
+    def _command(self, f: Frame, want=None, ignore=None, file: bool = True):
         t0 = time.perf_counter()
         pose = self.pose
         c, s = math.cos(pose.theta), math.sin(pose.theta)
@@ -189,7 +190,7 @@ class Navigator:
         if self.controller == "courbe":
             return self._command_curve(f, pose, vel, m, want, ignore, t0)
         if self.controller in ("pilotes", "ancien"):             # « ancien » : le pilote ancien partout, même porté
-            return self._command_pilots(f, pose, vel, m, want, ignore, t0)
+            return self._command_pilots(f, pose, vel, m, want, ignore, t0, file)
         hits, radius = np.zeros((0, 2)), np.zeros(0)
         if f.lidar is not None:
             r = np.asarray(f.lidar, float)
@@ -231,7 +232,7 @@ class Navigator:
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])
 
-    def _command_pilots(self, f, pose, vel, m, want, ignore, t0):
+    def _command_pilots(self, f, pose, vel, m, want, ignore, t0, file: bool = True):
         if self.controller == "ancien":
             name = "ancien"
         else:
@@ -265,7 +266,7 @@ class Navigator:
                                                          for q, _ in others) >= self.gap_min):
                 v = tc.step(self, f, v, others, has_goal=self.path is not None or want is not None)
                 rule = tc.rule_now()
-            elif self.follow and not self.gap and others:        # Q « file »
+            elif self.follow and file and not self.gap and others:   # Q « file »
                 v, tc.who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d], f.t)
                 rule = "Q" if tc.who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
             if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
