@@ -40,6 +40,7 @@ PARKED_BOX_TOL = 12.0    # px : un drone arrêté à moins de ça de la zone de 
 DOOR_R = 45.0            # px : garé, un drone hors de la zone sûre à moins de ça veut entrer : je lui fais de la place
 DOOR_OUT = 4.0           # px : ... hors de la zone sûre d'au moins ça
 DOOR_V = 1.5             # px/pas : vitesse de l'écart (vers l'intérieur de la zone seulement, keep_in_box)
+DOOR_SLOW = 0.8          # px/pas : ... et presque arrêté (il attend d'entrer ; un drone qui passe a ses propres règles)
 
 
 def outside_box(q, box, out: float = DOOR_OUT) -> bool:
@@ -54,10 +55,10 @@ def door_push(pos, others, box):
     if box is None:
         return None
     push = np.zeros(2)
-    for q, _ in others:
+    for q, vo in others:
         d = np.asarray(pos, float) - np.asarray(q, float)
         n = float(np.linalg.norm(d))
-        if 1e-3 < n < DOOR_R and outside_box(q, box):
+        if 1e-3 < n < DOOR_R and outside_box(q, box) and float(np.linalg.norm(vo)) <= DOOR_SLOW:
             push += d / n * (1.0 - n / DOOR_R + 0.2)
     pn = float(np.linalg.norm(push))
     if pn < 1e-3:

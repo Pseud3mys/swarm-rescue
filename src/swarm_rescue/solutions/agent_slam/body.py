@@ -23,7 +23,7 @@ import time
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .base import DOOR_R, outside_box, Navigator
+from .base import DOOR_R, DOOR_SLOW, outside_box, Navigator
 from .brains.common import EndOfGameBudget
 from .config import Params
 from .gridmap import COV_SEM
@@ -793,7 +793,7 @@ class Body:
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près, ou attend dehors pour
                 q.kind == DRONE and not q.lost and f.t - q.t <= 3   # entrer : je le laisse me pousser (repos de la
                 and (float(np.linalg.norm(q.vel)) > 0.5         # conduite, règle D de base.py), je reviendrai
-                     or box is not None and outside_box(q.at(f.t), box))
+                     or box is not None and outside_box(q.at(f.t), box) and float(np.linalg.norm(q.vel)) <= DOOR_SLOW)
                 and float(np.linalg.norm(q.at(f.t) - pos)) < (40.0 if float(np.linalg.norm(q.vel)) > 0.5 else DOOR_R)
                 for q in self.slam.tracker.tracks):
             return None
@@ -877,7 +877,9 @@ class Body:
                 home = self._park_spot
             else:
                 home = pos
-            self._yield_home = np.asarray(home, float).copy()
+            if self.kind == RETURN and not self._in_safe(home):   # je rentre : jamais revenir à un point hors de la
+                home = None                                       # zone (MapDepose01 g1 : écart après écart, le point
+            self._yield_home = None if home is None else np.asarray(home, float).copy()   # de retour dérivait dehors)
             self._yield_back = None
             self.events.append((t, "écart porteur", np.round(q).astype(int).tolist()))
             self._yield_pub = -10 ** 9
