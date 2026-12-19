@@ -24,7 +24,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import motion
-from .config import ACC, ACC_CARRY, CARRIER_LEVER, DRAG, ROT_MAX, SAFE_R, V_MAX, V_MAX_CARRY   # table physique unique
+from .config import ACC, ACC_CARRY, ACC_PAIR, CARRIER_LEVER, DRAG, ROT_MAX, SAFE_R, V_MAX, V_MAX_CARRY, V_MAX_PAIR   # table physique unique
 
 ROT = ROT_MAX             # rad/pas pour une commande de rotation de 1
 END = 40.0                # px de route restante : l'approche finale est celle de l'ancien suivi
@@ -54,6 +54,7 @@ class DriveIn:
     t: int = 0
     carry: str = "devant"             # côté du blessé tenu (carry_side.py) : devant, derriere, bascule
     flip: int = 0                     # bascule : sens de rotation du cap imposé (+1 / -1), 0 : le plus court
+    pair: bool = False                # blessé porté à deux (binôme accroché) : profil ACC_PAIR / V_MAX_PAIR
 
 
 def to_body(u, theta):
@@ -73,9 +74,11 @@ def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-def push_default(v_next, vel, carrying):
-    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité."""
-    u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (ACC_CARRY if carrying else ACC)
+def push_default(v_next, vel, carrying, pair=False):
+    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité.
+    pair : blessé porté à deux (accélération ACC_PAIR)."""
+    u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (
+        (ACC_PAIR if pair else ACC_CARRY) if carrying else ACC)
     n = float(np.linalg.norm(u))
     return u / n if n > 1.0 else u
 
@@ -634,8 +637,7 @@ class Porteur(Pilot):
         return max(s.seen - SAFE - s.lever, 0.0)     # seen : mesuré depuis le drone ; le blessé est devant
 
     def want(self, s):
-        acc = ACC_CARRY
-        vmax = V_MAX_CARRY * self.ETA
+        acc, vmax = (ACC_PAIR, V_MAX_PAIR * self.ETA) if s.pair else (ACC_CARRY, V_MAX_CARRY * self.ETA)
         if s.v_cap is not None:
             vmax = min(vmax, s.v_cap)
         rot = 0.0

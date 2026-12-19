@@ -58,6 +58,7 @@ class Navigator:
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
         self.carry_side = "devant"        # côté du blessé tenu (Hand, carry_side.py) : devant -> porteur, sinon remorque
         self.carry_flip = 0               # bascule : sens de rotation du cap
+        self.pair = False                 # blessé porté à deux (binôme accroché) : profil de vitesse à deux
         self.mode = "libre"
         # Trafic entre drones (avoid.py). Par défaut (2026-12-17) : Q « file » (ne pas coller un drone qui va dans mon
         # sens) + glisser à droite (give_way) qui voit aussi les blessés portés par les autres + poussée au repos.
@@ -252,7 +253,7 @@ class Navigator:
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
-                    carry=self.carry_side, flip=self.carry_flip)
+                    carry=self.carry_side, flip=self.carry_flip, pair=self.pair and f.carrying)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
         if self.avoid or self.gap or self.follow:                # couche par défaut : les autres drones
@@ -288,7 +289,7 @@ class Navigator:
                 v = give_way(self.pos, vel, v, obst, self.room)
                 if not rule and float(np.linalg.norm(v - v0)) > 0.3:
                     rule = "G"
-        u0 = push_default(v, vel, f.carrying)                   # poussée et sécurité du défaut, pour tous
+        u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
         u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
         # après les règles de trafic, commande avant / après le filtre de sécurité, règle, bloqueur vu (B / E)

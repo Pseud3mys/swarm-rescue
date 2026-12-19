@@ -15,6 +15,8 @@ ACC = 0.55                 # px/pas² pour une poussée de 1, à vide
 ACC_CARRY = 0.18           # px/pas² en portant (drone 50 + blessé 100 : 0,55 / 3 arrondi par défaut, prudent)
 V_MAX = 11.0               # px/pas : vitesse limite à vide (ACC / (1 - DRAG))
 V_MAX_CARRY = 3.6          # px/pas : vitesse limite en portant (ACC_CARRY / (1 - DRAG))
+ACC_PAIR = 0.275           # px/pas² : blessé porté à deux (2 x 0,55 x 50 / 200, perf/portage2/ETAT.md)
+V_MAX_PAIR = 5.5           # px/pas : vitesse limite à deux porteurs
 ROT_MAX = 0.176            # rad/pas pour une commande de rotation de 1
 # Géométrie (px)
 DRONE_R = 14.0             # corps du drone (12 px sur les côtés, 17 aux coins)
