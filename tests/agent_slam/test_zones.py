@@ -349,15 +349,24 @@ def test_v2_vivant_arrete_puis_repart_pas_de_rouge(monkeypatch):
     assert not z.discs                                   # repart : l'orange est levé
 
 
-def test_v2_arret_sans_preuve_orange_puis_rouge_lent(monkeypatch):
+def test_v2_arret_sans_preuve_orange_puis_rouge_par_immobilite(monkeypatch):
+    """Décision d'Alexandre (2026-12-19) : sans radio, l'immobilité seule donne le rouge après RED_STILL_OBS pas
+    observés ; l'orange vient après ORANGE_OBS pas."""
     pts = [(100.0, 0.0)] * (Z.RED_STILL_OBS + 40)
-    z = _v2_run(monkeypatch, pts[:40])
-    assert z.discs and not z.discs[0][3]                 # orange (doute) après ORANGE_OBS pas
+    z = _v2_run(monkeypatch, pts[:Z.ORANGE_OBS + 15])
+    assert z.discs and not z.discs[0][3] and not any(w.confirmed for w in z.wrecks)    # orange (doute)
     z2 = _v2_run(monkeypatch, pts)
-    assert not any(w.confirmed for w in z2.wrecks) and z2.discs   # immobilité seule : orange, jamais rouge
-    monkeypatch.setattr(Z, "RED_BY_STILL", True)                 # (l'ancien réglage, gardé derrière l'option)
+    assert any(w.confirmed for w in z2.wrecks)
+    monkeypatch.setattr(Z, "RED_BY_STILL", False)                # l'ancien réglage : orange seulement
     z3 = _v2_run(monkeypatch, pts)
-    assert any(w.confirmed for w in z3.wrecks)
+    assert not any(w.confirmed for w in z3.wrecks)
+
+
+def test_v2_immobile_avec_radio_sans_muet_jamais_rouge(monkeypatch):
+    """Avec radio, l'immobilité ne donne le rouge que s'il manque quelqu'un (règle d'essaim) : un drone garé dans une
+    zone sans radio, vu par un drone qui a la radio, reste orange."""
+    z = _v2_run(monkeypatch, [(100.0, 0.0)] * (Z.RED_STILL_OBS + 40), comm=True)
+    assert not any(w.confirmed for w in z.wrecks)
 
 
 def test_v2_preuve_de_vie_leve_une_epave_parmi_plusieurs(monkeypatch):
@@ -400,9 +409,9 @@ def test_v2_temoin_reste_pour_valider_un_orange_sans_radio(monkeypatch):
 
 
 def test_v2_orange_vite_sur_un_drone_immobile_vu_en_arrivant(monkeypatch):
-    """Une épave déjà immobile vue pour la première fois : orange en quelques pas (arrivée à 8 px/pas : 15 pas
-    d'attente = 120 px, on entrait dans la zone avant)."""
-    z = _v2_run(monkeypatch, [(100.0, 0.0)] * 8)
+    """Une épave déjà immobile vue pour la première fois : orange après ORANGE_OBS pas observés (10 depuis le
+    2026-12-19, choix d'Alexandre contre la mitraillette d'oranges ; 1 avant)."""
+    z = _v2_run(monkeypatch, [(100.0, 0.0)] * (Z.ORANGE_OBS + 8))      # 4 mesures pour juger une piste neuve
     assert any(w.orange for w in z.wrecks)
 
 

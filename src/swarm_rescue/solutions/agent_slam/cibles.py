@@ -140,6 +140,11 @@ YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si el
 # dans le champ à 2,5 px/pas était pris pour arrêté (orange) le temps de faire 12 px.
 YOUNG2 = 4              # mesures avant de juger une piste jeune
 YOUNG2_D = 5.0          # px : piste jeune en mouvement au-delà (depuis sa première mesure)
+ANCHOR_D = 8.0          # px : arrêt en cours rompu quand la moyenne des SEG dernières positions s'écarte de son ancre
+#                         de plus (banc : déplacement apparent d'un drone immobile p90 2,3 à 7 px selon la distance ;
+#                         à 6 et 8 px, aucun vivant sans radio n'est resté 40 pas ; 8 laisse finir une glissade)
+ANCHOR_START = 1.5      # px : l'ancre n'est posée que quand deux tronçons de SEG pas sont aussi proches (fin de
+#                         glissade : 0,95^n, encore ~13 px à faire quand l'écart passe sous STOP_D = 4)
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
 BEACON_KEEP = 10        # pas : la balise d'un drone immobile reste valable ça (piste mesurée par intermittence) ;
@@ -151,7 +156,7 @@ CONTACT_R = 40.0        # px : un autre drone collé : le compte d'observation s
 
 
 class _Vie:
-    __slots__ = ("hist", "etat", "t_proof", "t_still", "obs", "qui", "glide_t", "glide_n", "death", "moved_t")
+    __slots__ = ("hist", "etat", "t_proof", "t_still", "obs", "qui", "glide_t", "glide_n", "death", "moved_t", "anchor", "reanchored")
 
     def __init__(self):
         self.hist = []          # [(pas, x, y)] positions mesurées (pas consécutifs ou non)
@@ -164,6 +169,8 @@ class _Vie:
         self.glide_n = 0        # pas de suite où les tronçons ressemblent à une glissade
         self.death = None       # point de mort estimé (début de la glissade)
         self.moved_t = None     # dernier pas où je l'ai vue rouler (None : toujours vue immobile)
+        self.anchor = None      # suivi v2 : position moyenne au début de l'arrêt en cours
+        self.reanchored = False     # ... déjà reposée une fois pendant cet arrêt
 
 
 class VieDrones:
@@ -264,6 +271,17 @@ class VieDrones:
                 a = np.mean([h[1:] for h in v.hist[-SEG:]], axis=0)
                 b = np.mean([h[1:] for h in v.hist[-2 * SEG:-SEG]], axis=0)
                 moved = float(np.linalg.norm(a - b)) >= STOP_D
+                if DRONES_V2:                               # arrêt en cours : comparé à son ANCRE (moyenne du début
+                    if v.anchor is not None:                # de l'arrêt), pas aux 6 pas d'avant : un écart de bruit
+                        far = float(np.linalg.norm(a - v.anchor)) >= ANCHOR_D       # ne remet plus le compte à zéro
+                        if far and not moved and not v.reanchored:
+                            v.anchor, v.reanchored = a, True    # une fois par arrêt : ancre posée trop tôt (fin de
+                        else:                                   # glissade encore lente, bruit)
+                            moved = moved or far
+                    if moved:
+                        v.anchor, v.reanchored = None, False
+                    elif v.anchor is None and float(np.linalg.norm(a - b)) < ANCHOR_START:
+                        v.anchor = a                        # ancre posée une fois la fin de glissade passée
             elif len(v.hist) < (YOUNG2 if DRONES_V2 else YOUNG):     # piste toute neuve : on ne sait pas encore
                 moved = True
             else:                                           # jeune : déplacement depuis la première mesure
