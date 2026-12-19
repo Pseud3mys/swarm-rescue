@@ -384,6 +384,22 @@ contre 77, mêmes pv ; parties complètes M02 (graines 3, 7, 11, toutes zones), 
 1499, 1240 -> 1190 ; F02 (graines 7, 11), dernier dépôt 5548 -> 5024, 5291 -> 4678, somme des portages -20 % et -8 %,
 19/20 des deux côtés. Une partie par graine : la partie entière diverge dès la première saisie. Outils : `perf/portage2/outils/` (lots, comparaison, `portages.py` sur les boîtes noires).
 
+**Saisie sur la face avant** (19/12). La liaison de la pince se fige dans le repère du drone au moment de la saisie
+(simulateur, `grasper.py` : pivot à 0,7 du chemin drone -> blessé) : un blessé pris de biais reste sur un coin du drone
+tout le portage, la charge est de travers et la chaîne à deux fait un V. `Hand._grasp` ne ferme donc la pince que nez
+face au blessé (`GRASP_ALIGN` 0,2 rad), et tourne à distance (`HOLD_OFF` 40 px) tant que ce n'est pas le cas. Le
+relèvement est lu sur les rayons sémantiques du pas (`sem_bearing`) : la piste du blessé lisse et traîne de 10 à 20° au
+contact. `hand_bench` 4 cartes x 5 graines : angle de prise médian 13° -> 4°, p90 22° -> 10°, pire 61° -> 19° ; approche
++0,4 pas en moyenne.
+
+**Portage à deux** (`SLAM_PAIR=1`, `pair.py`, plan `conception/portage_deux_drones_plan_2026-12-18.md`) : un drone au
+repos (idle ou retour) près d'un porteur se propose ; le porteur prend le mieux placé (derrière lui dans la file d'abord) ;
+l'aide saisit le blessé par l'arrière, dans l'axe de la route, nez face à lui (mêmes règles que ci-dessus), et pousse ;
+le porteur passe au profil à deux (`ACC_PAIR`, `V_MAX_PAIR`). Le porteur garde le blessé en remorque pour laisser son
+côté libre à l'aide ; à 110 px de la fin il lâche et s'écarte, l'aide finit **en poussant**, sans tourner devant le
+centre. Une aide qui n'a pas accroché à 260 px de la fin est rendue : le porteur seul bascule avant le centre. Banc :
+`perf/portage2/pair_bench.py --real --side auto` (les deux drones = l'agent).
+
 ---
 
 ## 9. Collisions et sécurité

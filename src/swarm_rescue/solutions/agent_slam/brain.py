@@ -8,5 +8,6 @@ from .config import Params
 
 
 class Brain(Body):
-    def __init__(self, size_area, t_limit=None, params: Params | None = None, side=None, turn="arrivee"):
-        super().__init__(size_area, SoloBrain(), t_limit=t_limit, params=params, side=side, turn=turn)
+    def __init__(self, size_area, t_limit=None, params: Params | None = None, side=None, turn="arrivee",
+                 me: int = 0):
+        super().__init__(size_area, SoloBrain(), t_limit=t_limit, params=params, side=side, turn=turn, me=me)

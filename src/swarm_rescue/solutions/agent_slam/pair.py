@@ -20,11 +20,11 @@ Radio (flux « etat », relayé mais de courte durée de vie) :
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
 
 from .carry_side import route_dir
+from .handling import sem_bearing
 from .config import ACC, DRAG
 from .missions import IDLE, RETURN
 from .pilots import push_default, secure_default
@@ -49,7 +49,9 @@ OK_LEN = 200.0
 SLIDE_MAX = 120           # pas de glissement sans saisie : on recommence
 ASIDE_N = 35              # pas d'écart du porteur après avoir lâché
 LOST = 8                  # pas sans nouvelle du partenaire : fin du binôme
-PAIR_ROT0 = os.environ.get("PAIR_ROT0", "1") == "1"   # en main : pas de couple de visée (le pivot suit)
+GRASP_ALIGN = 0.2         # rad : pince fermée seulement nez face au blessé (handling.GRASP_ALIGN) ...
+AXIS_TOL = 8.0            # px : ... et dans l'axe de la route derrière lui (chaîne droite, pas de prise sur un coin)
+AXIS_K = 0.08             # en main : retour latéral vers l'axe de la route (par px d'écart)
 PASS = "normal"           # help_step : ce pas, la conduite normale du drone (brain, écarts) ; je reste l'aide
 
 
@@ -134,6 +136,7 @@ class Pair:
         self.crumbs: list = []
         self._t_slide = 0
         self._w_last = None
+        self.h_off = 0.0                # aide : angle de prise (blessé / nez) figé à la saisie
         self._offer_t = -10 ** 9
         self.log: list = []             # (pas, événement) : mesure
         self.n_join = 0
@@ -174,6 +177,9 @@ class Pair:
             self.partner = min(offers, key=lambda o: (not offers[o][2], offers[o][3]))
             self.log.append((t, f"aide {self.partner} choisie"))
         holding = self.partner is not None and int(offers[self.partner][4]) == 2
+        if self.partner is not None and not holding and left < LATE:   # elle n'accrochera plus : je redeviens seul
+            self.log.append((t, f"aide {self.partner} trop tard"))      # assez tôt pour basculer le blessé devant
+            self._carrier_end(t)                                          # avant le centre (pas devant lui)
         nav.pair = holding
         h.pair_hold = self.partner is not None and left > HANDOFF
         if holding and left < HANDOFF and h.handoff is None:
@@ -299,6 +305,7 @@ class Pair:
         grasp = 0
         if held and self.state != "tient":
             self.state = "tient"
+            self.h_off = _wrap(math.atan2(W[1] - H[1], W[0] - H[0]) - th)   # angle de prise (≈ 0 : face avant)
             self.n_join += 1
             if self.t_join is None:
                 self.t_join = t
@@ -311,10 +318,17 @@ class Pair:
         if self.state == "tient":
             self._say(t, 2)
             lever = W - H
-            lever = lever / (float(np.linalg.norm(lever)) + 1e-9)
-            u = lever * float(np.clip(lever @ m, -1.0, 1.0))    # le long du levier seulement : pas de couple
+            D = float(np.linalg.norm(lever))
+            lever = lever / (D + 1e-9)
+            u = lever * float(np.clip(lever @ m, -1.0, 1.0))    # pousser le long du levier (pas de couple)...
+            e = (W - m * D) - H                                 # ... et revenir dans l'axe de la route derrière lui
+            u = u + AXIS_K * (e - (e @ m) * m)
+            nu = float(np.linalg.norm(u))
+            if nu > 1.0:
+                u = u / nu
             fwd, lat = to_body(u, th)
-            return fwd, lat, (0.0 if PAIR_ROT0 else rot), 1
+            rot = float(np.clip(1.5 * _wrap(math.atan2(W[1] - H[1], W[0] - H[0]) - self.h_off - th), -1, 1))
+            return fwd, lat, rot, 1                             # la face de prise reste sur le blessé
         if self.state in ("approche", "detache"):
             P = behind(self.crumbs, W, back, WAIT if self.state == "approche" else WAIT + 20.0)
             e = P - H
@@ -332,12 +346,26 @@ class Pair:
                 u = secure_default(u, vel, th, f.lidar, f.angles, None, False)
             fwd, lat = to_body(u, th)
             return fwd, lat, rot, 0
-        # glisse : contact en douceur par l'arrière
-        P = W + back * CONTACT
+        # glisse : contact en douceur par l'arrière, dans l'axe de la route derrière le blessé, nez face à lui
+        ax = -m                                              # derrière le blessé, sur la route qu'il vient de faire
+        P = W + ax * CONTACT
         e = P - H
         n = float(np.linalg.norm(e))
-        v_des = vw + e / (n + 1e-9) * min(SLIDE + 0.08 * n, 3.0)
-        grasp = int(float(np.linalg.norm(W - H)) < 45.0)
+        dW = W - H
+        rel = _wrap(math.atan2(dW[1], dW[0]) - th)
+        sb = sem_bearing(f.sem, rel, float(np.linalg.norm(dW)), carried=True)   # le rayon du pas (handling)
+        if sb is not None:
+            rel = sb
+            rot = float(np.clip(1.5 * rel, -1, 1))
+        err = abs(rel)
+        off_axis = abs(float((H - W) @ np.array((-ax[1], ax[0]))))
+        ok = err < GRASP_ALIGN and off_axis < AXIS_TOL
+        if ok:
+            v_des = vw + e / (n + 1e-9) * min(SLIDE + 0.08 * n, 3.0)
+        else:                                                # pas aligné : se placer dans l'axe à distance, sans toucher
+            Q = W + ax * (CONTACT + 14.0)
+            v_des = vw + (Q - H) * 0.15
+        grasp = int(float(np.linalg.norm(dW)) < 45.0 and ok)
         if t - self._t_slide > SLIDE_MAX:
             self.state = "approche"
         self._say(t, 1)

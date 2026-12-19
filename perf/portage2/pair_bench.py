@@ -25,6 +25,9 @@ import sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REAL = "--real" in sys.argv          # aide ET porteur = le vrai agent (SLAM_PAIR=1, pair.py) ; l'aide reste au repos
+if REAL:
+    os.environ["SLAM_PAIR"] = "1"
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.dirname(os.path.abspath(__file__))]
 
 from swarm_rescue.solutions.agent_slam.brain import Brain  # noqa: E402
@@ -145,7 +148,7 @@ class PairDrone(SlamDrone):
     """Drone 0 : porteur agent_slam. Drone 1 : aide (pose agent_slam, loi d'accroche du banc)."""
 
     def _make_brain(self):
-        return Brain(self.size_area, t_limit=self._t_limit, side=CFG["side"])
+        return Brain(self.size_area, t_limit=self._t_limit, side=CFG["side"], me=int(self.identifier or 0))
 
     # ------------------------------------------------------------------ mesure (vérité, hors lois)
     def collide_drone(self):
@@ -177,7 +180,63 @@ class PairDrone(SlamDrone):
                             path=None if nav.path is None else np.asarray(nav.path, float).copy())
         return pk
 
+    def _real(self):
+        """--real : le vrai agent des deux côtés (pair.py). L'aide n'a pas de mission (cerveau coupé : IDLE)."""
+        if self.identifier == 1 and CFG["solo"]:
+            self._t += 1
+            return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
+        cmd = super().control()
+        b = self._brain
+        if b is None:
+            return cmd
+        if self.identifier == 1 and not getattr(self, "_idle_patched", False):
+            self._idle_patched = True
+            b.brain.decide = lambda body, f, pos: (body.go_idle(), False)[1]
+            b.go_idle()
+        held = len(self.grasped_wounded_persons()) > 0
+        tv = np.array(self.true_velocity(), float)
+        if os.environ.get("PB_SEM") and self.identifier == 0 and REC.get("wp") is not None:
+            wpp = REC["wp"]._pm_body.position
+            dp = np.array((wpp[0], wpp[1])) - np.array(self.true_position(), float)
+            M["w_true"] = (round(float(np.linalg.norm(dp))), round(math.degrees(_wrap(math.atan2(dp[1], dp[0]) - self.true_angle())), 1))
+        if held and ("off_%d" % self.identifier) not in M:          # angle de prise vrai (blessé / nez), distance
+            wb = self.grasped_wounded_persons()[0]._pm_body.position
+            dp = np.array((wb[0], wb[1])) - np.array(self.true_position(), float)
+            M["off_%d" % self.identifier] = (self._t, round(math.degrees(_wrap(math.atan2(dp[1], dp[0]) - self.true_angle()))),
+                                              round(float(np.linalg.norm(dp)), 1))
+        if os.environ.get("PB_SEM") and self.identifier == 0 and b.hand.state == "saisie":
+            wb = b.hand.track.at(self._t) if b.hand.track is not None else None
+            W0 = self._map_w if hasattr(self, "_map_w") else None
+            sv = [(round(d.distance), round(math.degrees(d.angle), 1)) for d in (self.semantic_values() or [])
+                  if "WOUND" in str(getattr(d.entity_type, "name", d.entity_type)).upper()]
+            print("SEM", self._t, "vrai", M.get("w_true"), "sem", sv, "agent", None if wb is None else
+                  round(math.degrees(_wrap(math.atan2(wb[1] - b.nav.pos[1], wb[0] - b.nav.pos[0]) - b.nav.pose.theta)), 1),
+                  "th_err", round(math.degrees(_wrap(b.nav.pose.theta - self.true_angle())), 1), flush=True)
+        if self.identifier == 0:
+            if held and "t_grasp" not in M:
+                M["t_grasp"] = self._t
+            if held:
+                M.setdefault("v_carrier", []).append((self._t, float(np.linalg.norm(tv))))
+            if b.hand.state == "ecart" and "t_handoff" not in M:
+                M["t_handoff"] = self._t
+        else:
+            if held and M.get("t_join") is None:
+                M["t_join"] = self._t
+            P = b.pair
+            if P is not None and P.state is not None:
+                M["h_state"] = P.state
+        if TRACE and self._t % TRACE == 0:
+            P = b.pair
+            print("TR", self._t, self.identifier, np.round(self.true_position()).astype(int).tolist(),
+                  round(math.degrees(self.true_angle())), "hand", b.hand.state, "kind", b.kind, "held", held,
+                  "pair", None if P is None else (P.helping, P.state, P.partner, sorted(P.carriers), sorted(P.offers)),
+                  "comm", b._frame.comm_ok if getattr(b, "_frame", None) is not None else None,
+                  "bc", sorted(b.net.beacons), "rx", len(self.communicator.received_messages), "dis", self.communicator_is_disabled(), flush=True)
+        return cmd
+
     def control(self):
+        if REAL:
+            return self._real()
         if self.identifier == 1:
             return self._help()
         cmd = super().control()
@@ -393,6 +452,7 @@ def run(layout, width, steps, seed, solo, side, video=None):
     gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True)
     the_map.explored_map.reset()
     REC.clear()
+    REC["wp"] = w0
     if video:
         import render
         walls = [] if layout.startswith("libre") else lab.solid_from_free(L[0])
@@ -415,6 +475,7 @@ def run(layout, width, steps, seed, solo, side, video=None):
                 v_avant=vmean((tj or 10 ** 9) - 60, (tj or 10 ** 9)) if tj else None,
                 v_apres=vmean(tj, (M.get("t_handoff") or 10 ** 9)) if tj else None,
                 v_solo=vmean(tg or 0, 10 ** 9) if not tj else None,
+                prise_porteur=M.get("off_0"), prise_aide=M.get("off_1"),
                 chocs_drones=M.get("dd", 0), vie_perdue=hp0 - hp, sauve_blesse=bool(w0 is None or t_res)), vc
 
 
@@ -429,6 +490,7 @@ if __name__ == "__main__":
     ap.add_argument("--start", default="derriere", help="aide partie derrière le blessé ou devant (vers la base)")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--video", help="chemin sans extension")
+    ap.add_argument("--real", action="store_true", help="l'aide = le vrai agent (pair.py), pas la loi du banc")
     a = ap.parse_args()
     CFG["start"] = a.start
     os.chdir(ROOT)

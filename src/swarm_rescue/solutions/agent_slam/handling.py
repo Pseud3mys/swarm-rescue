@@ -50,6 +50,10 @@ LEVER = 20.0            # px : centre du drone -> centre du blessé tenu (27,7 a
 DEEP = 35.0             # px : dépose au centre, on vise au-delà de la surface vue
 STAND = 50.0            # px : point d'attente devant le blessé avant la saisie
 GRASP_AT = 42.0         # px : pince fermée à cette distance du centre du blessé
+GRASP_ALIGN = float(__import__("os").environ.get("SLAM_GRASP_ALIGN", "0.2"))   # rad : pince fermée seulement nez face au blessé (la liaison se fige dans le repère du drone à
+                        # la saisie : prise de biais = blessé sur un coin, chaîne de travers tout le portage ; Alexandre,
+                        # 19/12 : « le prendre sur un bord plat du drone »)
+HOLD_OFF = 40.0         # px : pas aligné, on reste à ça du centre du blessé (contact ~30 px + portée de la pince 5)
 SLIDE = 1.6             # px/pas : vitesse finale de la saisie (ne pas le pousser)
 TAKE_MAX = 160          # pas de saisie au plus (dès qu'on est à STAND)
 APPROACH_MAX = 200      # pas d'approche au plus (900 avant : trop pour un blessé à 150 px de route)
@@ -102,6 +106,23 @@ DROP_HYST_T = 80          # pas après le début du portage où cette retenue jo
 CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")   # états où le blessé est en main
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")
 ASIDE_N = 35            # pas : porteur qui a lâché pour son aide (binôme, pair.py) : il s'écarte de la route
+
+
+def sem_bearing(sem, rel0, n, carried: bool = False):
+    """Relèvement (rad, repère du drone) du blessé visé, lu sur les rayons sémantiques du pas : ceux du blessé
+    (porté ou pas selon `carried`) à moins d'un radian de `rel0` (relèvement attendu) et pas plus loin que n + 20 px ;
+    moyenne des rayons de sa face la plus proche (distance minimale + 6 px). La piste (tracks.py) lisse et traîne de
+    10 à 20° au contact (banc pair_bench, 19/12) : pour fermer la pince nez face à lui, le rayon du pas. None sinon."""
+    if sem is None or len(sem) == 0:
+        return None
+    S = np.asarray(sem, float)
+    k = (S[:, 0] == WOUNDED) & ((S[:, 3] > 0.5) == carried) & (S[:, 1] < n + 20.0)
+    k &= np.abs((S[:, 2] - rel0 + math.pi) % (2 * math.pi) - math.pi) < 1.0
+    if not k.any():
+        return None
+    S = S[k]
+    near = S[S[:, 1] <= S[:, 1].min() + 6.0, 2]
+    return float(math.atan2(np.sin(near).mean(), np.cos(near).mean()))
 
 
 def _wrap(a):
@@ -572,12 +593,23 @@ class Hand(WallDrop):
         if n > STAND + 40.0:                               # il s'est éloigné : nouvelle approche
             self._set("approche")
             return self._approach(f)
+        rel = _wrap(math.atan2(d[1], d[0]) - nav.pose.theta)
+        sb = sem_bearing(f.sem, rel, n) if n < STAND + 20.0 else None
+        if sb is not None:                                 # tout près : le relèvement vu ce pas, pas la piste
+            rel = sb
+            a = nav.pose.theta + rel
+            d = n * np.array((math.cos(a), math.sin(a)))
+        err = abs(rel)
+        aligned = err < GRASP_ALIGN
         aim = n - (GRASP_AT - 12.0)                        # on vise le contact, pas le centre
-        sp = min(SLIDE + 0.08 * max(aim, 0.0), 3.0)
+        if aligned:
+            sp = min(SLIDE + 0.08 * max(aim, 0.0), 3.0)
+        else:                                              # nez pas encore face au blessé : on tourne à distance
+            sp = float(np.clip(0.1 * (n - HOLD_OFF), -0.6, 3.0))
         v_body = getattr(q, "vel", np.zeros(2))
         want = d / max(n, 1e-6) * sp + v_body             # un blessé mobile : on suit sa vitesse
         fwd, lat = nav.command(f, want=want, ignore=self._on_target(f))
-        return fwd, lat, self._face(w), int(n < GRASP_AT + 10.0)
+        return fwd, lat, self._turn_to(nav.pose.theta + rel), int(n < GRASP_AT + 10.0 and aligned)
 
     def _on_target(self, f):
         """Rayons sur le blessé visé : le filtre de sécurité ne doit pas le fuir (mais garde les murs derrière)."""
