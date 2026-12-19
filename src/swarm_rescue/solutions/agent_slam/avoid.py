@@ -128,9 +128,9 @@ def keep_gap(pos, want, drones, room=None):
 #    retenus à 0-1,5 px/pas devant un drone lent ou un drone qui l'attend sur le côté, F02 2026-12-17).
 SAME_COS = 0.5          # cos 60°
 HEADING_MEM = 300       # pas : un sens de marche retenu sert encore ce temps après l'arrêt (drone lent qui avance)
-STOP_MEM = int(os.environ.get("SLAM_STOP_MEM", "60"))      # pas : un drone ARRÊTÉ (plus de LEAD_V) depuis plus que ça
-                                                           # n'est plus une tête de file : garé, idle, ou bloqué ; la file
-                                                           # ne l'attend pas sans fin (glisser à droite le contourne)
+STOP_MEM = int(os.environ.get("SLAM_STOP_MEM", "300"))     # pas : un drone ARRÊTÉ depuis plus que ça n'est plus une tête
+                                                           # de file. Essai à 60 (2026-12-19) : la file contourne plus tôt,
+                                                           # mais plus de contacts (MapDepose01 g3 : 18 pv perdus contre 9)
 BEHIND_D = float(os.environ.get("SLAM_BEHIND_D", "12"))   # px : je dois être au moins ça derrière lui, mesuré dans SON
                                                            # sens ; côte à côte, deux drones ne s'attendent pas l'un l'autre
 LEAD_V = float(os.environ.get("SLAM_LEAD_V", "0.3"))       # px/pas ; essai 0.8 (porteur coincé qui tourne)

@@ -25,13 +25,19 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
 
 1. **Places.** Une grille fixe dans l'emprise des places de départ (`Body._home_spots`), la même chez tous. Une place
    trouvée hors zone (capteur) est rentrée de 12 px vers le centre (`_spot_nudge`, inchangé).
-2. **Qui va où.** Chaque drone qui rentre annonce par radio (flux `etat`, clé `("spot",)`, tous les 10 pas, durée de
-   vie 40 pas) sa place et le pas où il l'a prise. Une place est à celui qui l'a prise le premier (égalité : le plus
-   petit numéro) ; un drone écarté pour un porteur garde la sienne (clé `("park",)`). Je garde ma place tant qu'elle
-   est à moi. Sinon j'en prends une libre :
-   - **dehors** : la plus loin de moi. On arrive du même côté, la zone se remplit par le fond, et l'entrée reste
-     libre pour les suivants (les premiers garés ne bouchent pas le passage vers le fond) ;
-   - **dedans** : la plus proche (je ne traverse pas les garés).
+2. **Qui va où.** Chaque drone qui rentre annonce par radio (flux `etat`, clé `("spot",)`, tous les 10 pas et à
+   chaque changement, durée de vie 40 pas) sa place, le pas et la distance où il l'a prise, et sa position.
+   - Une place est à celui qui l'a prise le premier ; prises dans la même fenêtre de 20 pas (fin de partie : tous
+     rentrent ensemble), au plus proche ; puis au plus petit numéro. Un drone écarté pour un porteur garde la sienne
+     (clé `("park",)`).
+   - Je garde ma place tant qu'elle est à moi et qu'aucune place libre n'est plus proche de moi d'un pas de grille.
+     Sinon je prends la place libre la plus proche.
+   - **Échange (glissement).** Garé, si un drone qui rentre, à moins de 80 px, vise une place voisine de la mienne
+     et que la mienne est sur son chemin (plus proche de lui de 10 px), je prends sa place avec sa priorité, un poil
+     devant ; il voit la sienne prise et prend la plus proche libre : la mienne. Je glisse d'une place, il se gare,
+     personne ne traverse un garé.
+   - Essayé puis retiré : « la plus loin de moi » pour remplir la zone par le fond. MapDepose01 a deux entrées (nord
+     et sud) : les drones traversaient toute la zone en longeant les garés et le centre de secours.
 3. **Conduite.** Loin de ma place : la route. À moins de 40 px : approche directe, attirée par la place
    (2 px/pas au plus) et repoussée par tout drone à moins de 36 px entre centres. Garé (à moins de 8 px de ma place
    et dans la zone, capteur officiel) : rien, le repos de la conduite laisse passer les autres (`idle_push`). Cette
@@ -41,11 +47,15 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
 
 ## File (règle Q, `avoid.follow_file`)
 
-- Un drone arrêté depuis plus de `STOP_MEM = 60` pas n'est plus une tête de file : glisser à droite et le filtre de
-  sécurité le contournent (`SLAM_STOP_MEM` pour essayer une autre valeur).
-- `BEHIND_D = 12` px : je ne suis un drone que si je suis derrière lui dans SON sens de marche ; deux drones côte à
-  côte ne s'attendent plus l'un l'autre (`SLAM_BEHIND_D=0` : ancien comportement).
+- `BEHIND_D = 12` px (essai de 8375c20, devenu le défaut) : je ne suis un drone que si je suis derrière lui dans SON
+  sens de marche ; deux drones presque côte à côte ne s'attendent plus l'un l'autre (`SLAM_BEHIND_D=0` : ancien
+  comportement). MapDepose01 g3 : 2 pv perdus au lieu de 8, g5 : 14 au lieu de 17.
+- Essayé puis laissé coupé : ne plus suivre un drone arrêté depuis plus de 60 pas (`SLAM_STOP_MEM=60`, défaut 300 =
+  comme avant). La file contournait plus tôt, mais avec plus de contacts (g3 : 18 pv perdus contre 9). Avec le
+  parking réécrit, la file ne bute plus sur un garé : l'approche de place n'applique pas Q, et plus personne ne
+  ressort de la zone à contresens.
 
 ## Journal
 
-`garé`, `place perdue` (ma place était à un autre qui l'avait prise avant : rare, annonces croisées), `place hors zone`.
+`garé`, `échange` (j'ai pris la place voisine d'un drone qui rentre, il prend la mienne), `place perdue` (ma place
+était à un autre qui l'avait prise avant, ou une place libre bien plus proche), `place hors zone`.
