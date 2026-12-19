@@ -106,6 +106,10 @@ RED_MUTE_OBS = int(os.environ.get("SLAM_MUTE_OBS", "40"))      # avec radio, s'i
 #                         À 15 (OBS_KILL) : 2 à 7 faux rouges par partie sur M02 ; sans cette branche, MapKill04 g7 n'a plus
 #                         aucun rouge et deux porteurs meurent en traversant la zone (2/4 sauvés). Sûr avec le battement
 #                         (body.BEAT_T = 30 : un vivant ne reste pas 40 pas immobile)
+OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
+#                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
+#                         moins de 40 pas, jamais rouge). Il repart de zéro quand la piste bouge (battement d'un vivant).
+OBS_CARRY_R = 8.0       # px : la piste refaite est au même point (cibles.ANCHOR_D) ; un battement déplace de 22 px
 ORANGE_LIFE = 150       # pas : un orange plus revu tombe (il a pu repartir) ; un rouge reste
 ORANGE_GLIDE_LIFE = 600 
 RESCUE_FREE = 150.0     # px : V2, pas d'épave possible à moins de ça du centre de secours (drones garés)
@@ -148,6 +152,7 @@ class Wreck:
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
     seen_moving: bool = False           # V2 : sa piste a été vue rouler avant l'arrêt (orange plus lent)
     qid: Optional[int] = None           # V2 : piste qui l'a posée (levée par SA preuve de vie, même partie loin)
+    vobs: int = 0                       # V2 : dernier compte de la piste qid (le compte de l'épave le cumule)
 
 
 class NoComModel:
@@ -551,7 +556,15 @@ class Zones:
                 self.wrecks.append(w)
             if w.confirmed:
                 continue
-            w.pos, w.t_last, w.obs = q.pos.copy(), t, int(v.obs)
+            if w.qid == q.id or not OBS_CARRY:
+                w.obs = int(v.obs) if (v.obs < w.vobs or not OBS_CARRY) else w.obs + int(v.obs) - w.vobs
+            elif math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) < OBS_CARRY_R:
+                w.obs += int(v.obs)                         # même épave, piste refaite (perdue de vue) : le compte suit
+                w.qid = q.id
+            else:
+                w.obs, w.qid = int(v.obs), q.id             # une autre piste un peu plus loin : on repart
+            w.vobs = int(v.obs)
+            w.pos, w.t_last = q.pos.copy(), t
             w.seen_moving = v.moved_t is not None
             w.had_comm = w.had_comm or comm_fresh
             w.glide = v.glide_t is not None
