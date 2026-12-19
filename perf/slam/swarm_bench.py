@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--n", type=int, default=0, help="drones gardés (0 : tous)")
     ap.add_argument("--steps", type=int, default=800)
     ap.add_argument("--idle-stop", type=int, default=200, help="arrêt anticipé : tous les drones sans mission depuis "
-                    "ce nombre de pas (où qu'ils soient) ; 0 = jamais")
+                    "ce nombre de pas, et tous dans la zone de retour ; sinon jusqu.au bout ; 0 = jamais")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
@@ -85,11 +85,15 @@ def main():
                                                  and getattr(d._brain, "_yield_back", None) is None
                                                  and (getattr(d._brain, "kind", None) != "home"     # qui rentre : garé
                                                       or getattr(d._brain, "parked", True)) for d in ds)  # (pas en approche)
-                R["idle"] = R["idle"] + 1 if all_parked else 0
-                R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle else 0
+                # Arrêt anticipé seulement quand plus rien ne peut changer le score : tous les vivants DANS la zone de
+                # retour (capteur officiel), sans tâche ni manœuvre. Sinon la partie va au bout de ses pas, comme une
+                # vraie : avant, un arrêt « tous sans mission depuis 700 pas » comptait dehors un drone encore en file.
+                all_in = all(bool(getattr(d, "is_inside_return_area", False)) for d in ds)
+                R["idle"] = R["idle"] + 1 if all_parked and all_in else 0
+                R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle and all_in else 0
                 if a.idle_stop and (R["idle"] >= a.idle_stop or R["idle_any"] >= a.idle_stop + 500) \
                         and R["gui"] is not None and not R["gui"]._terminate:
-                    print(f"ARRET ANTICIPE pas {R['t']} : tous rentrés/sans mission", flush=True)
+                    print(f"ARRET ANTICIPE pas {R['t']} : tous dans la zone de retour, sans mission", flush=True)
                     checkpoint()
                     R["gui"]._terminate = True
             return cmd
