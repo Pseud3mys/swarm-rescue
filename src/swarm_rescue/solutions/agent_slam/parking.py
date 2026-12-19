@@ -9,6 +9,10 @@ Trois règles simples, les mêmes chez tous, sans plan global (docs/parking.md) 
    plus de main, personne ne se la dispute en route. Je garde ma place tant qu'elle est à moi. Sinon je prends la
    place libre la plus PROCHE de moi (essayé : « la plus loin » pour remplir par le fond ; avec deux entrées,
    MapDepose01 nord et sud, les drones traversaient toute la zone et perdaient des pv en longeant les garés).
+   Échange (glissement) : garé, si un drone qui rentre vise une place VOISINE de la mienne et que la mienne est sur son
+   chemin (il est plus près de ma place que de la sienne), à moins de SWAP_R px de moi, je prends la sienne avec sa
+   priorité (sa clé, un poil devant) : il voit sa place prise et prend la plus proche libre, la mienne. Je glisse
+   d'une place vers le fond, il se gare à l'entrée ; personne ne traverse un garé.
 3. Conduite près de la place (approche finale, sans route) : vitesse vers la place, plus une répulsion des drones
    à moins de REP_R px (distance respectable, même entre deux drones qui visent des places voisines). Le filtre
    de sécurité lidar reste le dernier mot.
@@ -19,6 +23,10 @@ import numpy as np
 
 CLAIM_R = 20.0          # px : une place annoncée est la place de la grille la plus proche, à moins de ça
 CLAIM_WIN = 20          # pas : deux places prises dans la même fenêtre : au plus proche
+NEIGH = 1.6             # x pas de la grille : places voisines (échange)
+SWAP_R = 80.0           # px : un drone qui rentre à moins de ça de moi peut m'échanger ma place
+SWAP_GAIN = 10.0        # px : ma place est sur son chemin si elle est plus proche de lui que la sienne d'au moins ça
+PARKED_R = 22.0         # px : un drone à moins de ça de sa place y est garé (pas d'échange avec lui)
 REP_R = 36.0            # px entre centres : en deçà, deux drones se repoussent (corps 2 x 14 + 8)
 REP_V = 1.5             # px/pas de répulsion au contact
 V_MAX = 2.0             # px/pas au plus en approche finale (le contact coûte 1 pv, quelle que soit la vitesse)
@@ -65,6 +73,38 @@ def choose(me: int, pos, S, claims: dict, current=None) -> int | None:
         return None
     d = np.linalg.norm(S - np.asarray(pos, float)[:2], axis=1)
     return int(np.nanargmin(np.where(taken, np.nan, d)))
+
+
+def grid_step(S) -> float:
+    """Pas de la grille : distance médiane d'une place à sa plus proche voisine."""
+    S = np.asarray(S, float)
+    if len(S) < 2:
+        return 45.0
+    D = np.linalg.norm(S[:, None, :] - S[None, :, :], axis=2)
+    np.fill_diagonal(D, np.inf)
+    return float(np.median(D.min(axis=1)))
+
+
+def swap(pos, mine: int, S, claims: dict, where: dict):
+    """Échange (règle 2) vu du garé : -> (place, pas, distance) à reprendre (la clé de l'autre, un poil devant), ou
+    None. claims : autre -> (place, pas, distance) ; where : autre -> sa position."""
+    S = np.asarray(S, float)
+    pos = np.asarray(pos, float)[:2]
+    step = grid_step(S)
+    best = None
+    for o, (j, t0, d0) in claims.items():
+        p = where.get(o)
+        if j is None or j == mine or p is None or not 0 <= j < len(S):
+            continue
+        p = np.asarray(p, float)[:2]
+        if float(np.linalg.norm(S[j] - S[mine])) > NEIGH * step or float(np.linalg.norm(p - S[j])) <= PARKED_R:
+            continue                                       # pas une voisine, ou il y est déjà
+        if float(np.linalg.norm(p - pos)) > SWAP_R:
+            continue
+        gain = float(np.linalg.norm(p - S[j])) - float(np.linalg.norm(p - S[mine]))
+        if gain >= SWAP_GAIN and (best is None or gain > best[0]):
+            best = (gain, (int(j), int(t0), float(d0) - 1.0))
+    return None if best is None else best[1]
 
 
 def magnet(pos, spot, others, v_max: float = V_MAX) -> np.ndarray:

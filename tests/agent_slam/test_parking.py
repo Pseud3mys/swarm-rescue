@@ -52,3 +52,18 @@ def test_magnet_pulls_to_the_place_and_pushes_close_drones():
     v2 = P.magnet((0.0, 0.0), (30.0, 0.0), [(5.0, 20.0)])
     assert v2[1] < 0                                               # repoussé loin du voisin
     assert np.linalg.norm(P.magnet((0.0, 0.0), (300.0, 0.0), [(1.0, 0.0)])) <= P.V_MAX + 1e-9
+
+
+def test_parked_drone_on_the_way_swaps_with_the_arriving_one():
+    # je suis garé en (40, 80) (place 5) ; il arrive de (90, 80) et vise (0, 80) (place 2), derrière moi
+    sw = P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (90.0, 80.0)})
+    assert sw == (2, 300, 89.0)                                   # je prends sa place avec sa clé, un poil devant
+    mine = (2, 300, 90.0)                                         # chez lui : sa place est prise, il prend la mienne
+    assert P.choose(1, (90.0, 80.0), S, {0: sw}, mine) == 5
+
+
+def test_no_swap_when_my_place_is_not_on_his_way_or_he_is_far_or_parked():
+    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (-60.0, 80.0)}) is None   # il arrive par le fond
+    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (300.0, 80.0)}) is None   # loin
+    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (5.0, 80.0)}) is None     # déjà garé
+    assert P.swap((40.0, 0.0), 3, S, {1: (2, 300, 90.0)}, {1: (90.0, 80.0)}) is None     # pas une voisine

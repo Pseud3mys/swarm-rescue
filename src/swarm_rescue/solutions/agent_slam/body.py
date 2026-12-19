@@ -625,7 +625,7 @@ class Body:
         """Places annoncées par les autres (règle 2 de parking.py) : autre -> (indice de place, pas où il l'a prise, sa
         distance à elle alors). Un drone écarté pour un porteur (clé « park ») garde sa place, quoi qu'il arrive."""
         out = {}
-        for o, (t, p, t0, d0) in self._spot_heard.items():
+        for o, (t, p, t0, d0, _) in self._spot_heard.items():
             if o != self.me and t_now - t <= SPOT_TTL:
                 out[o] = (pk.claim_index(S, p), t0, d0)
         for o, (t, p) in self._park_told.items():
@@ -635,14 +635,20 @@ class Body:
                     out[o] = (j, -10 ** 9, 0.0)
         return out
 
+    def _spot_where(self, t_now: int) -> dict:
+        """Où sont ceux qui annoncent une place (position jointe à l'annonce, au plus SPOT_EVERY pas)."""
+        return {o: v[4] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL}
+
     def _heard_spot(self, it) -> None:
         """Place annoncée par un drone qui rentre (parking.py, règle 2). None : il ne rentre plus."""
         if it.data is None:
             self._spot_heard.pop(it.origin, None)
             return
-        x, y, t0, d0 = it.data
+        x, y, t0, d0, px, py = it.data
         p = self.slam.to_mine(it.origin, (x, y))
-        self._spot_heard[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))), int(t0), float(d0))
+        q = self.slam.to_mine(it.origin, (px, py))
+        self._spot_heard[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))), int(t0), float(d0),
+                                       np.array((float(q[0]), float(q[1]))))
 
     def _announce_spot(self, t: int, pos) -> None:
         """Ma place, tous les SPOT_EVERY pas tant que je rentre (ou dès qu'elle change) ; une annonce vide ensuite."""
@@ -656,8 +662,9 @@ class Body:
                 and float(np.linalg.norm(self._spot_pub[1] - spot)) < 1.0:
             return
         self._spot_pub = (t, np.asarray(spot, float).copy())
-        self.net.publish("etat", ("spot",), (float(spot[0]), float(spot[1]), int(self._spot_t0[0]),
-                                                  float(self._spot_t0[1])), t=t, ttl=SPOT_TTL)
+        data = (float(spot[0]), float(spot[1]), int(self._spot_t0[0]), float(self._spot_t0[1]),
+                float(pos[0]), float(pos[1]))                # place, (pas, distance) de la prise, ma position
+        self.net.publish("etat", ("spot",), data, t=t, ttl=SPOT_TTL)
 
     def go_home(self) -> bool:
         """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester (parking.py, aimants).
@@ -686,10 +693,16 @@ class Body:
         cj = pk.claim_index(S, old) if old is not None and self.kind == RETURN else None
         if self.parked and (old is None or float(np.linalg.norm(pos - old)) > PARK_KEEP or inside is False):
             self.parked = False
-        sj = pk.choose(self.me, pos, S, self._claims(t_now, S), None if cj is None else (cj, *self._spot_t0))
+        claims = self._claims(t_now, S)
+        sj = pk.choose(self.me, pos, S, claims, None if cj is None else (cj, *self._spot_t0))
         if sj is None:                                     # aucune place libre : la plus proche de moi
             sj = int(np.argmin(np.linalg.norm(S - pos, axis=1)))
-        if sj != cj:                                       # nouvelle place : prise maintenant, à cette distance
+        sw = pk.swap(pos, sj, S, claims, self._spot_where(t_now)) if self.parked and sj == cj else None
+        if sw is not None:                                 # garé sur le chemin d'un qui rentre : je prends sa place
+            sj, self._spot_t0 = sw[0], (sw[1], sw[2])
+            self.parked = False
+            self.events.append((t_now, "échange", np.round(S[sj]).astype(int).tolist()))
+        elif sj != cj:                                     # nouvelle place : prise maintenant, à cette distance
             self._spot_t0 = (t_now, round(float(np.linalg.norm(pos - S[sj])), 1))
             self.parked = False
             if cj is not None:
