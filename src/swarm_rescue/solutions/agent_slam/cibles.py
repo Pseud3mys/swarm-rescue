@@ -30,7 +30,7 @@ import math
 import numpy as np
 
 from .config import CARRIER_MATCH_R
-from .tracks import DRONE, HEADING_V, WOUNDED
+from .tracks import DRONE, DRONES_V2, HEADING_V, WOUNDED
 
 VU = 3                  # pas : une piste de drone vue depuis au plus ça est « là » (trafic, ligne, décoincement)
 VU_FOULE = 5            # pas : idem pour la foule au centre de secours (handling.py)
@@ -135,6 +135,11 @@ STOP_D = 4.0            # px : moyennes de deux tronçons de SEG pas plus proche
 YOUNG = 2               # piste plus jeune (mesures) : ni arrêtée ni en mouvement, on attend
 YOUNG_D = 12.0          # px : piste jeune en mouvement au-delà (le centre d'un drone vu à 190 px saute de 8 px)
 YOUNG_V = 1.0           # px/pas : piste jeune (< 2 SEG mesures) arrêtée si elle s'est déplacée moins que ça
+# Suivi des drones v2 (tracks.DRONES_V2) : une piste par drone, saut d'un pas p90 2 px sur un drone immobile (banc
+# hors ligne, M02 g11) ; avant, 12 px de tolérance et une piste neuve « arrêtée » dès 2 mesures : un drone qui entre
+# dans le champ à 2,5 px/pas était pris pour arrêté (orange) le temps de faire 12 px.
+YOUNG2 = 4              # mesures avant de juger une piste jeune
+YOUNG2_D = 5.0          # px : piste jeune en mouvement au-delà (depuis sa première mesure)
 ALIVE_R = 35.0          # px : balise compatible avec une piste (zones.ALIVE_R)
 ALIVE_NOGPS_R = 95.0
 BEACON_KEEP = 10        # pas : la balise d'un drone immobile reste valable ça (piste mesurée par intermittence) ;
@@ -259,12 +264,12 @@ class VieDrones:
                 a = np.mean([h[1:] for h in v.hist[-SEG:]], axis=0)
                 b = np.mean([h[1:] for h in v.hist[-2 * SEG:-SEG]], axis=0)
                 moved = float(np.linalg.norm(a - b)) >= STOP_D
-            elif len(v.hist) < YOUNG:                       # piste toute neuve : on ne sait pas encore
+            elif len(v.hist) < (YOUNG2 if DRONES_V2 else YOUNG):     # piste toute neuve : on ne sait pas encore
                 moved = True
             else:                                           # jeune : déplacement depuis la première mesure
                 d = float(np.linalg.norm(np.subtract(v.hist[-1][1:], v.hist[0][1:])))
-                moved = d >= max(YOUNG_D, YOUNG_V * (len(v.hist) - 1))
-            if moved and len(v.hist) >= YOUNG:
+                moved = d >= (YOUNG2_D if DRONES_V2 else max(YOUNG_D, YOUNG_V * (len(v.hist) - 1)))
+            if moved and len(v.hist) >= (YOUNG2 if DRONES_V2 else YOUNG):
                 v.moved_t = t                               # vue rouler : un drone qui bougeait est vivant
             if moved:
                 v.t_still, v.obs = None, 0
