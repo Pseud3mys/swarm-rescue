@@ -89,8 +89,9 @@ HEAD_LOOK = 75.0        # px : lancée regardée par heading_into (DRONE_EVERY p
 # --- chaîne unique orange / rouge sur l'état de vie des pistes (cibles.VieDrones), option SLAM_CIBLES=2
 V2 = os.environ.get("SLAM_CIBLES", "1") == "2"
 ORANGE_OBS_MOVED = 25   # ... si je l'ai vue rouler avant (un drone qui bougeait est vivant : témoin, bouchon)
-ORANGE_OBS = 10         # pas observés arrêté sans preuve, jamais vue rouler (1 avant le suivi des drones v2 : 117
-#                         oranges sur des vivants sur M02 g11, 36 seulement tenaient 10 pas ; choix d'Alexandre)
+ORANGE_OBS = 1          # pas observés arrêté sans preuve, jamais vue rouler : orange tout de suite. Gardé à 1 : essayé à 5 et
+#                         à 10 le 2026-12-19, MapKill04 g7 passe de 2-5 morts à 7-9 (les drones qui arrivent à 8-9 px/pas
+#                         ne voient l'épave que 6 à 10 pas) ; M02 g11 : oranges sur vivants 72 (orange 1), 41 (5), 30 (10)
 RED_GLIDE_OBS = 40      # glissade vue puis arrêtée sans preuve ça : rouge (20 : faux rouges sur des vivants freinés
 #                         sans commande, MapKill04 g8 ; la glissade seule n'est qu'un déclencheur d'orange)
 RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : un drone qui bougeait est vivant
@@ -575,9 +576,10 @@ class Zones:
                     self.log.append((t, f"orange ({why})", tuple(np.round(w.pos).astype(int))))
                 still_red = RED_BY_STILL and tracks.DRONES_V2 and w.obs >= RED_STILL_OBS and (not comm_fresh or reach)
                 ok = (w.glide and w.obs >= RED_GLIDE_OBS) or still_red
-                if not ok and comm_fresh and w.had_comm and t == w.t_last:     # « muet inexpliqué » à OBS_KILL pas :
-                    ok = (w.obs >= OBS_SEEN                                     # retiré (faux rouges M02, zone sans
-                          and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))   # radio pas encore connue)
+                if not ok and comm_fresh and w.had_comm and t == w.t_last:
+                    ok = ((w.obs >= OBS_SEEN
+                           and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
+                          or (reach and w.obs >= OBS_KILL))      # gardé (essayé sans : MapKill04 perd 1 confirmation sur 3)
                 if ok:                                      # rouge : l'épave et, si sa glissade a été vue, tout le
                     w.confirmed = True                      # trait depuis son début (w.cut, _wrecks_v2). Un soupçon
                     #                                         radio ne donne jamais de rouge : il reste un orange au
