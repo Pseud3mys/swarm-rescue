@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--n", type=int, default=0, help="drones gardés (0 : tous)")
     ap.add_argument("--steps", type=int, default=800)
     ap.add_argument("--idle-stop", type=int, default=200, help="arrêt anticipé : tous les drones sans mission depuis "
-                    "ce nombre de pas, et tous dans la zone de retour ; sinon jusqu.au bout ; 0 = jamais")
+                    "ce nombre de pas, et tous dans la zone de retour ; sinon jusqu'au bout ; 0 = jamais")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
