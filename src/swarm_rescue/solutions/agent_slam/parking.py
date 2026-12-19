@@ -6,8 +6,9 @@ Trois règles simples, les mêmes chez tous, sans plan global (docs/parking.md) 
 2. Qui va où (radio, clé ("spot",)). Chaque drone qui rentre annonce sa place, le pas où il l'a prise et sa distance
    à elle à ce moment. Une place est à celui qui l'a prise le premier ; pris dans la même fenêtre de CLAIM_WIN pas
    (fin de partie : tous rentrent ensemble), au plus proche ; puis au plus petit numéro. Une place prise ne change
-   plus de main, personne ne se la dispute en route. Je garde ma place tant qu'elle est à moi. Sinon je prends la
-   place libre la plus PROCHE de moi (essayé : « la plus loin » pour remplir par le fond ; avec deux entrées,
+   plus de main, personne ne se la dispute en route. Je garde ma place tant qu'elle est à moi et qu'aucune place libre
+   n'est plus proche de moi d'au moins un pas de grille (écarté pour un porteur, poussé : l'aimant le plus proche
+   gagne, pas de traversée de la zone). Sinon je prends la place libre la plus PROCHE de moi (essayé : « la plus loin » pour remplir par le fond ; avec deux entrées,
    MapDepose01 nord et sud, les drones traversaient toute la zone et perdaient des pv en longeant les garés).
    Échange (glissement) : garé, si un drone qui rentre vise une place VOISINE de la mienne et que la mienne est sur son
    chemin (il est plus près de ma place que de la sienne), à moins de SWAP_R px de moi, je prends la sienne avec sa
@@ -67,12 +68,14 @@ def choose(me: int, pos, S, claims: dict, current=None) -> int | None:
     if len(S) == 0:
         return None
     taken = taken_mask(me, len(S), claims, current)
-    if current is not None and current[0] is not None and not taken[current[0]]:
-        return int(current[0])                             # ma place est toujours à moi : je la garde
     if taken.all():
         return None
     d = np.linalg.norm(S - np.asarray(pos, float)[:2], axis=1)
-    return int(np.nanargmin(np.where(taken, np.nan, d)))
+    best = int(np.nanargmin(np.where(taken, np.nan, d)))
+    c = None if current is None else current[0]
+    if c is not None and not taken[c] and d[c] < d[best] + grid_step(S):
+        return int(c)                                      # ma place est toujours à moi et pas bien plus loin : je la garde
+    return best
 
 
 def grid_step(S) -> float:

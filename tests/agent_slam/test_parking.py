@@ -13,18 +13,20 @@ def test_i_take_the_nearest_free_place():
 
 
 def test_a_place_belongs_to_whoever_took_it_first():
-    far = int(np.argmax(np.linalg.norm(S - (140.0, 40.0), axis=1)))
-    j = P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, None)
+    far = 1                                                        # (0, 40)
+    j = P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, None)
     assert j != far                                                # prise par un autre : j'en prends une autre
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 60, 150.0)) == far    # prise avant : à moi
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 150.0)) != far   # même fenêtre : au plus proche
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 50.0)) == far
-    assert P.choose(0, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) == far    # égalité : plus petit numéro
-    assert P.choose(2, (140.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) != far
+    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 60, 150.0)) == far    # prise avant : à moi
+    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 150.0)) != far   # même fenêtre : au plus proche
+    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 50.0)) == far
+    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) == far    # égalité : plus petit numéro
+    assert P.choose(2, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) != far
 
 
-def test_i_keep_my_place_while_it_is_mine():
+def test_i_keep_my_place_while_it_is_mine_unless_a_free_one_is_much_closer():
     assert P.choose(0, (500.0, 500.0), S, {}, (4, 10, 600.0)) == 4
+    assert P.choose(0, (60.0, 40.0), S, {}, (5, 10, 60.0)) == 5     # (40, 40) plus proche de 20 px seulement : je garde
+    assert P.choose(0, (-60.0, 0.0), S, {}, (5, 10, 60.0)) == 0     # poussé loin : la plus proche libre
 
 
 def test_no_double_booking_after_a_few_rounds():
