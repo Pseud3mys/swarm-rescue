@@ -1,3 +1,7 @@
+> **2026-12-18** : les points sur la fusion des blessés cités plus bas (`STALE_FROM/TO`, `R_TAKE = 1,5 x GATE`,
+> catégorie « la plus prudente ») sont remplacés par la fusion de `docs/FUSION_BLESSES.md` (lire ce fichier d'abord). Reste à revoir : `world._merge_gate`
+> (groupement jusqu'à 100 px de deux annonces de mobiles).
+
 # Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14, revu le 2026-12-16 après les étapes 1 à 7)
 
 > Revu le 2026-12-16 sur `main` @ `a9b7a90` : tests `tests/agent_slam` 81/81, M02 graines 7 et 11 rejouées
@@ -94,6 +98,8 @@
   README : c'est exactement ce que compte le score), approche finale directe des 40 derniers px (la route s'arrêtait
   à 25 px), hystérésis 22 px, place hors zone rentrée de 12 px vers le centre, et si le passage est fermé par des garés
   (80 pas sans avance) : garé sur place s'il est déjà dans la zone, sinon droit vers le centre (les garés s'écartent).
+  **Remplacé le 2026-12-19** par le parking « aimants » (`docs/parking.md`) : plus d'affectation globale ni de
+  « garé sur place ».
 - **Partie qui ne s'arrêtait pas** (banc, `--idle-stop`) : des drones garés à 17-19 px de leur place franchissaient le
   seuil de 18 px et relançaient un but de 5 pas, ce qui remettait le compteur d'arrêt à zéro (F01 : +600 pas, F03 :
   +700 pas). Corrigé par ce qui précède. Reste (hors étape 7) : un drone qui explore encore des frontières en zone sans

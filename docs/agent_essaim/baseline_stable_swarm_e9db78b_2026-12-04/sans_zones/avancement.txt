@@ -1,0 +1,8 @@
+04/12 18:04 en attente d'une place
+04/12 18:12 F01_sans_zones_s11 : début
+04/12 18:52 F02_sans_zones_s7 : début
+07/12 12:18 F01_sans_zones_s11 : fin, code 0
+07/12 12:18 F03_sans_zones_s7 : début
+07/12 12:21 F02_sans_zones_s7 : fin, code 0
+07/12 12:31 F03_sans_zones_s7 : fin, code 0
+07/12 12:31 série terminée

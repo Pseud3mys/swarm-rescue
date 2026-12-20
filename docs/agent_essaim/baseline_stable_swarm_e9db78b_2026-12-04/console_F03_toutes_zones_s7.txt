@@ -1,0 +1,45 @@
+c:\Users\alexa\OneDrive\Documents\Python Projects\Drone Swarm\swarm-rescue\.venv312\Scripts\python.exe -u perf/record_debug.py --map MapFinal_2025_26_03 --seed 7 --tag F03_toutes_zones_s7 --out debug_export\run_e9db78b_2026-12-04 --steps 0 --idle 200 --every 4 --bb --zones NO_COM_ZONE NO_GPS_ZONE KILL_ZONE
+c:\Users\alexa\OneDrive\Documents\Python Projects\Drone Swarm\swarm-rescue\src\swarm_rescue\solutions\swarm\pathing.py:434: RuntimeWarning: overflow encountered in multiply
+  deep = unknown & (wall_d * self.m.res > self.p.frontier_wall_px)
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+count_reachable v3 = 1703778
+DONE F03_toutes_zones_s7 steps 3801 rescued 21.0 wall_events 41 mission_changes 538 explo 99.2

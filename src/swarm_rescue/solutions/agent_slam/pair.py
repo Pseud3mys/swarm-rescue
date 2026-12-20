@@ -10,8 +10,10 @@ Règles (choix d'Alexandre, 19/12) :
     la route, laisse passer la chaîne et revient par derrière ;
   - mission de basse priorité : seulement un drone IDLE ou RETURN, main libre, radio directe avec le porteur
     (balise entendue, < RADIO px), jamais en zone sans radio ; elle s'arrête si la radio tombe ;
-  - jamais les deux ne lâchent : l'aide ne lâche (virage serré, fin) que si le porteur tient encore ; si le porteur
-    lâche (fin de portage) l'aide reprend le portage avec la main normale.
+  - jamais les deux ne lâchent : l'aide ne lâche (demi-tour, chaîne pliée) que si le porteur tient encore ; à la fin
+    le porteur lâche et l'aide finit avec la main normale (le porteur lâche aussi si l'aide qui tenait vient de se
+    retirer : jamais deux drones sur le même blessé) ;
+  - virages : l'aide reste accrochée et suit la trace du porteur (Alexandre, 20/12).
 
 Radio (flux « etat », relayé mais de courte durée de vie) :
   - porteur, clé ("binome",) : (t, x, y, vx, vy, wx, wy, reste, cx, cy, aide choisie, route courte) ; repère du porteur ;
@@ -187,7 +189,7 @@ class Pair:
         self.n_fold = 0
         self._aside, self._aside_t = None, -10 ** 9
         self._goal, self._goal_t = np.zeros(2), -1
-        self._queue_n = 0     # aide loin : but de route (point derrière le blessé)   # aide devant la chaîne : place d'attente hors de sa route
+        self._queue_n = 0               # aide : pas de suite derrière une autre chaîne (file de couloir)
         self._fold_n = 0
         self.t_join = None
         self._hold_t, self._hold_who = -10 ** 9, None   # porteur : dernier pas où mon aide tenait, et elle

@@ -3,6 +3,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
+  `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
+
+### Added
+- `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `devant` par défaut, `derriere`, `auto`) ;
+  en `auto`, saisie du côté qui évite de tourner, puis bascule en marche (remorque -> poussée) avant le centre. Saisie
+  nez face au blessé, sur un bord plat (relèvement lu aux rayons sémantiques, `SLAM_GRASP_ALIGN`).
+- `agent_slam` : portage à deux (`pair.py`, `SLAM_PAIR=1`, **coupé par défaut**, demande `SLAM_CARRY_SIDE=auto`) : un
+  drone au repos près d'un porteur saisit le blessé par l'arrière et pousse, accroché aussi dans les virages ; relais à
+  110 px de la fin, l'aide livre en poussant. Banc `perf/portage2/pair_bench.py` ; plan et mesures dans le README de
+  l'agent (MapPortage01 : dernier sauvetage 925 -> 843 en moyenne sur 5 graines ; F02 : 2 graines sur 3 plus rapides).
+- `agent_slam` : nouvelle fusion des détections de blessés (`wfusion.py`), **par défaut** ; l'ancienne fusion est
+  retirée (tracks, world, body, enchère : plus de `SLAM_FUSION`, de `CAT_RANK`, de baisse de priorité des mobiles).
+  Les drones suivis gardent l'ancien suivi. Seuils tirés des capteurs du simulateur (blessé = disque de 12 px, sémantique à
+  34 directions, bruit sur la distance seulement, distance jusqu'au bord) :
+  centre = bord + ~9 px et points lidar de mur exclus ; covariance par mesure ; association de Mahalanobis globale ;
+  fixe / mobile par test de vitesse (un blessé vu bouger de plus de 25 px reste mobile, seule une étiquette fausse se
+  corrige) ; catégorie de groupe = annonce classée la plus fraîche ; fantôme seulement si la place est vue vide au
+  lidar à moins de 130 px (ligne de vue) ; saisie retirant les annonces du groupe saisi (plus de rayon de 60 px) ;
+  un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
+
 ## [6.0.0] - 2026-10-19
 
 ### Added

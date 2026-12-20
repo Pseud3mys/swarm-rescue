@@ -48,7 +48,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .tracks import CAT_RANK, FIXED, GATE, KEEP_N, MOBILE, V_WOUNDED, WOUNDED
+from . import wfusion as wf
+from .tracks import FIXED, GATE, KEEP_N, MOBILE, UNKNOWN, V_WOUNDED, WOUNDED
 
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
@@ -57,9 +58,7 @@ STALE = 60              # pas sans nouvelle d'un drone (direct ou relayé) : mue
 CLOSED_Q = 20.0         # px : case d'une frontière fermée ou d'une ouverture (clé de publication)
 OPEN_R = 120.0          # px : une ouverture plus récente rouvre les frontières fermées à moins de ça
 ABS_Q = 20.0            # px : case d'un Absent (clé de publication, index)
-R_TAKE = 1.5 * GATE     # px : rayon d'un Absent « taken » à ma saisie : toute annonce à moins de GATE est lui (fusion), plus
-                        # une marge : un blessé tenu par la pince est ~30 px de la piste d'avant (F02 : annonce d'un autre à
-                        # 40,3 px, ratée de 0,3 px, restée en fantôme 900 pas)
+R_TAKE = wf.R_TAKE        # px : rayon d'un Absent « taken » à ma saisie (annonces du groupe saisi retirées à part, wfusion)
 MERGE_MAX = 100.0       # px : écart au plus entre deux annonces d'un même blessé mobile (il a marché V_WOUNDED x ecart de pas)
 R_TAKEN_SEEN = 25.0     # px : rayon d'un Absent « taken » vu (blessé porté par un autre, sur ma piste)
 R_EMPTY_FAR = 30.0      # px : rayon d'un Absent « empty_far » (place vue vide de loin, multi-rayons)
@@ -228,7 +227,24 @@ class World:
     def taken(self, t, pos) -> None:
         """Je viens de saisir un blessé en `pos` : Absent « taken » là (mon annonce sous le nom de sa piste est
         retirée à part, _presents_out)."""
-        self.apply_absent(t, pos, R_TAKE, "taken")
+        # le blessé saisi est le groupe (wounded()) le plus proche de pos ; ses annonces sont retirées une à une
+        # (petit Absent sur chacune), plus un Absent de wf.R_TAKE px là où il était. Plus de grand rayon qui effaçait
+        # un voisin.
+        p = (float(pos[0]), float(pos[1]))
+        best, best_d = None, 1e9
+        for g in self.wounded([], None):
+            d = math.hypot(g.pos[0] - p[0], g.pos[1] - p[1])
+            if d < best_d:
+                best, best_d = g, d
+        pts = []
+        if best is not None and best_d < wf.TAKE_GROUP_R:
+            for src in best.sources:
+                v = self.wounded_rx.get(src)
+                if v is not None and math.hypot(v[1] - p[0], v[2] - p[1]) > wf.R_TAKE - wf.R_TAKE_SRC:
+                    pts.append((v[1], v[2]))
+        self.apply_absent(t, p, wf.R_TAKE, "taken")
+        for q in pts:
+            self.apply_absent(t, q, wf.R_TAKE_SRC, "taken")
 
     def cancelled(self, t_p, p, cat) -> bool:
         """Un Present (t_p, p, cat) est-il annulé par un Absent connu ? (cases voisines seulement)"""
@@ -396,7 +412,7 @@ class World:
             g.sources.append(src)
             if q is not None and g.mine is None:
                 g.mine = q
-            if CAT_RANK.get(cat, 0) > CAT_RANK.get(g.cat, 0):
+            if g.cat == UNKNOWN and cat != UNKNOWN:       # l'annonce classée la plus fraîche (tri ci-dessus)
                 g.cat = cat
         if key is not None:
             self._wcache = (key, groups)
