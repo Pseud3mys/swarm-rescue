@@ -114,7 +114,9 @@ MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la de
 MUTE_STALE = int(os.environ.get("SLAM_MUTE_STALE", "25"))   # pas sans nouvelle (positions relayées tous les 10 pas) :
 #                         M02 g13, un 2e drone meurt 37 pas après le 1er au même endroit (STALE = 60 trop tard)
 MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
-MUTE_NEAR_R = 150.0     # px : un drone resté relié était à moins de ça de lui quand il s'est tu (portée radio 250 px)
+MUTE_NEAR_R = 230.0     # px : un drone resté relié était à moins de ça de lui quand il s'est tu (portée radio 250 px ;
+#                         150 : F02, personne assez près de l'épave cachée, 2 morts)
+MUTE_NEAR_T = 15        # pas après sa dernière nouvelle pendant lesquels on regarde qui était près (un vivant s'éloigne)
 MUTE_AHEAD = 60.0       # px : 2e disque devant elle (positions annoncées tous les 10 pas ; un mort glisse encore)
 OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
 #                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
@@ -685,7 +687,7 @@ class Zones:
         autre) était à moins de MUTE_NEAR_R de sa dernière position : il était donc à portée radio (250 px) de
         quelqu'un relié à l'essaim, son silence n'est pas une sortie de portée (MapKill04 g7 : un porteur loin des
         autres, vivant, pris pour muet 750 pas)."""
-        t0, t1 = int(d0[0]), int(d0[0]) + MUTE_STALE
+        t0, t1 = int(d0[0]), int(d0[0]) + MUTE_NEAR_T
         for tt, q, comm in self._my_hist:
             if t0 <= tt <= t1 and comm and math.hypot(q[0] - p[0], q[1] - p[1]) < MUTE_NEAR_R:
                 return True
