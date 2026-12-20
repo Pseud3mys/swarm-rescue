@@ -110,6 +110,8 @@ SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "1") != "0"   # oranges parta
 #                         sans ça, un drone qui n'a pas vu l'épave lui-même fonce dedans (M02 : 2e mort au même endroit)
 ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas observés avant de partager un orange
 #                         d'immobilité seule (M02 : la plupart des oranges sur des vivants tombent avant)
+MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la dernière position d'un muet inexpliqué
+MUTE_AHEAD = 60.0       # px : 2e disque devant elle (positions annoncées tous les 10 pas ; un mort glisse encore)
 OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
 #                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
 #                         moins de 40 pas, jamais rouge). Il repart de zéro quand la piste bouge (battement d'un vivant).
@@ -259,6 +261,8 @@ class Zones:
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
         self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
+        self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
+        self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
         self.watch = None                              # témoin : {pt, t0, s (origine) | w (épave)} ; body y reste
@@ -584,6 +588,7 @@ class Zones:
         mute_set = set(raw_mute)
         unexp = self._unexplained_mute(raw_mute)
         self._mute = bool(unexp)
+        self._track_mute(t, unexp)
         sus = list(self.live_suspects.items())
         keep = []
         for w in self.wrecks:
@@ -623,6 +628,32 @@ class Zones:
                     self.log.append((t, "épave confirmée", tuple(np.round(w.pos).astype(int))))
             keep.append(w)
         self.wrecks = keep
+
+    def _track_mute(self, t, unexp) -> None:
+        """Orange « il manque quelqu'un » (2026-12-20, F02 : une épave cachée dans la zone mortelle n'est vue par
+        personne pendant 900 pas, un 2e drone y meurt). Un drone muet que la zone sans radio n'explique pas : disque
+        orange à sa dernière position annoncée et devant elle, dans son dernier sens de marche. Jamais rouge (règle
+        d'Alexandre : un soupçon radio reste orange), levé dès qu'on a de ses nouvelles."""
+        drones = self.remote.drones if self.remote is not None else {}
+        for o, d in drones.items():                     # deux dernières positions annoncées : sens de marche
+            h = self._last_pos.get(o)
+            p = (float(d[1]), float(d[2]))
+            if h is None or h[1] != p:
+                self._last_pos[o] = (h[1] if h is not None else None, p)
+        out = []
+        if MUTE_ORANGE:
+            for o in unexp:
+                h = self._last_pos.get(o)
+                if h is None:
+                    continue
+                prev, p = h
+                out.append((p[0], p[1]))
+                if prev is not None:
+                    u = np.subtract(p, prev)
+                    n = float(np.linalg.norm(u))
+                    if n > 3.0:
+                        out.append((p[0] + MUTE_AHEAD * u[0] / n, p[1] + MUTE_AHEAD * u[1] / n))
+        self._mute_pts = out
 
     def confirmed_points(self) -> list:
         """Ce que je publie comme épaves confirmées : chaque épave et les disques de sa capsule de glissade."""
@@ -799,5 +830,8 @@ class Zones:
                     or (seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)):
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
         d += [(*s.ahead(), KILL_R, False) for s in self.live_suspects.values()]
+        reds = [(x, y) for x, y, _, c in d if c] + (list(self.remote.wrecks()) if self.remote is not None else [])
+        d += [(x, y, KILL_R, False) for x, y in self._mute_pts      # muet déjà expliqué par un rouge : rien
+              if not any(math.hypot(x - a, y - b) < WRECK_CLUSTER for a, b in reds)]
         self.discs = d
         self.shared = sh if SHARE_ORANGE else []
