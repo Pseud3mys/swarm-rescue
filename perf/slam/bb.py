@@ -205,7 +205,7 @@ def read(name):
 def deaths(steps):
     out = {}
     for s in steps:
-        for i, x, y, a, dead, hp, c in s["dr"]:
+        for i, x, y, a, dead, hp, c, *_ in s["dr"]:
             if dead and i not in out:
                 out[i] = (s["t"], round(x), round(y))
     return out
@@ -228,8 +228,8 @@ def chocs(steps):
     """Perturbations de santé (pv perdus hors mort) : [(pas, drone, x, y, dpv, mission, main, cause)]."""
     prev, out = {}, []
     for s in steps:
-        pos = {i: (x, y) for i, x, y, _, dead, _, _ in s["dr"] if not dead and x is not None}
-        for i, x, y, _, dead, hp, c in s["dr"]:
+        pos = {i: (x, y) for i, x, y, _, dead, _, _, *__ in s["dr"] if not dead and x is not None}
+        for i, x, y, _, dead, hp, c, *_ in s["dr"]:
             if not dead and i in prev and hp < prev[i]:
                 r = s["ag"].get(i, {})
                 d_dr = min((math.hypot(x - ox, y - oy) for oi, (ox, oy) in pos.items() if oi != i), default=1e9)
@@ -357,7 +357,7 @@ def cmd_video(a):
         for me, src, e in events([s]):
             recent.append(f"{e[0]} D{me} {'z ' if src == 'zl' else ''}{e[1]} {e[2] if len(e) > 2 else ''}"[:70])
         alive_ids = set()
-        for i, x, y, _, dead, hp, _ in s["dr"]:
+        for i, x, y, _, dead, hp, _, *__ in s["dr"]:
             if not dead:
                 alive_ids.add(i)
                 if i in hp_prev and hp < hp_prev[i]:
@@ -382,7 +382,7 @@ def cmd_video(a):
             cv2.circle(img, px(x, y), 90, (0, 0, 230), 2)
         for x, y, gr in s["wo"]:
             cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
-        for i, x, y, th, dead, hp, c in s["dr"]:
+        for i, x, y, th, dead, hp, c, *_ in s["dr"]:
             if x is None:
                 continue
             p = px(x, y)
