@@ -53,6 +53,7 @@ BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
 BEAT_OK = 12.0          # px : un battement qui m'a déplacé de moins est raté : autre direction aussitôt
 BEAT_CLEAR = 35.0       # px : point de battement loin des autres drones vus
+_ZDBG = os.environ.get("SLAM_MUTE_DBG") == "1"
 ORANGE_ME_R = 30.0      # px : un orange reçu centré à moins de ça de moi est posé sur moi (je suis vivant) : ignoré
 BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
 #                         (M02 g7 : un idle avec radio, vu depuis la zone sans radio, confirmé rouge)
@@ -249,7 +250,7 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
+        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "oranges", "home", "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
         for k in ("bloc", "zcell", "reg"):
@@ -560,6 +561,9 @@ class Body:
         rx = [o for o in self.world.oranges(f.t)                               # oranges reçus (pas sur un rouge connu,
               if math.hypot(o[0] - pos[0], o[1] - pos[1]) > ORANGE_ME_R       # ni sur moi : c'est moi qu'on a vu
               and not any(math.hypot(o[0] - x, o[1] - y) < KILL_R for x, y in reds)]   # immobile, je suis vivant)
+        if _ZDBG and f.t % 50 == 0:
+            print("ORDBG", f.t, self.me, "rx", [tuple(round(v) for v in o) for o in rx],
+                  "brut", {o: l for o, l in self.world.oranges_rx.items()}, "partage", z.shared)
         self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf] + rx   # ralentir (base.py)
         discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
                  + [(x, y, KILL_R) for x, y in self.world.wrecks()] + rx)

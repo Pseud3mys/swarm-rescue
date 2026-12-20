@@ -22,6 +22,8 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
                                                                        fermée plus ancienne à moins de OPEN_R px (net.py,
                                                                        patron P3 : fait / anti-fait horodatés, permanents)
   ("soupcons",)         [(origine, x, y, ux, uy, pas)]                 mes soupçons en cours, remplacés à chaque changement
+  ("oranges",)          [(x, y, r, pas, muet)]                         mes disques orange partagés (zones.shared), remplacés
+                                                                       à chaque changement ; muet : drone muet, ou -1
 
 Blessés (docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 4.3, patron P3) : au sol, un blessé est présent (Present) ou absent
 (Absent) ; porté, il n'est nulle part au sol (le porteur l'a retiré de ses pistes et l'annonce dans `carrying`).
@@ -457,7 +459,13 @@ class World:
                     d = self.drones.get(m)              # auteur peut être hors de portée longtemps : F02 g13)
                     if m != self.me and (d is None or t - d[0] > MUTE_RX_STALE):
                         out.append((x, y, r))
-        return out
+        seen, uniq = set(), []                          # le même orange posé par plusieurs : une fois
+        for x, y, r in out:
+            k = (round(x / 10.0), round(y / 10.0), round(r))
+            if k not in seen:
+                seen.add(k)
+                uniq.append((x, y, r))
+        return uniq
 
     def gates(self, kind) -> list:
         """Passages que d'autres ont annoncés (sans doublon avec les miens : c'est Zones qui fusionne)."""
