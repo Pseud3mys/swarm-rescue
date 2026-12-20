@@ -52,6 +52,12 @@ class Field:
             self.levels = _Levels(g.hits, self.p)
         return self.levels
 
+    def clear(self) -> None:
+        self.levels = None
+        self.origin = None
+        self.res = None
+        self.version = -10 ** 9
+
 
 class _Levels:
     """levels[0] : grossier (lissage 2 x sm_blur_cells), levels[1] : fin ; tableaux (W, H, 3) = (M, gx, gy)."""
@@ -63,6 +69,8 @@ class _Levels:
     def __getitem__(self, lvl):
         if self._c[lvl] is None:
             self._c[lvl] = _build(self.hits, (2.0 if lvl == 0 else 1.0) * self.p.sm_blur_cells, self.p)
+            if self._c[0] is not None and self._c[1] is not None:
+                self.hits = None
         return self._c[lvl]
 
 

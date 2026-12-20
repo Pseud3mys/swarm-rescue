@@ -68,4 +68,6 @@ class SubmapSet:
         for s in list(self.active):
             if len(self.active) > 1 and (s.dist(x, y) > p.submap_half / 3 or s.n_scans >= 2 * p.submap_scans):
                 s.finished = True
+                s.grid.compact()
+                s.field.clear()
                 self.active.remove(s)

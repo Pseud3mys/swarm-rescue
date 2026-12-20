@@ -53,7 +53,7 @@ def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarra
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
     c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
-    return np.where(occ | (clear < BODY), TIGHT, c)
+    return np.where(occ | (clear < BODY), TIGHT, c).astype(np.float32, copy=False)
 
 
 def _block_graph():
@@ -72,7 +72,7 @@ def _block_graph():
     order = np.argsort(src * B * B + dst)
     src, dst, length = src[order], dst[order], length[order]
     indptr = np.concatenate(([0], np.cumsum(np.bincount(src, minlength=B * B)))).astype(np.int32)
-    G = csr_matrix((np.ones(len(src)), dst.astype(np.int32), indptr), shape=(B * B, B * B))
+    G = csr_matrix((np.ones(len(src), dtype=np.float64), dst.astype(np.int32), indptr), shape=(B * B, B * B))
     return G, src, dst, 0.5 * length
 
 
@@ -375,9 +375,11 @@ class RoutePlanner:
         p = len(cells)
         if p:
             dist, pred = dijkstra(G, indices=cells, return_predecessors=True)
+            dist = dist.astype(np.float32, copy=False)
+            pred = pred.astype(np.int16, copy=False)
         else:
-            dist, pred = np.zeros((0, B * B)), np.zeros((0, B * B), int)
-        m["intra"][k] = dict(cells=cells, ids=ids, dist=dist, pred=pred, data=G.data,
+            dist, pred = np.zeros((0, B * B), np.float32), np.zeros((0, B * B), np.int16)
+        m["intra"][k] = dict(cells=cells, ids=ids, dist=dist, pred=pred,
                              rows=np.repeat(ids, p), cols=np.tile(ids, p), vals=dist[:, cells].ravel())
         self.stats["blocs"] += 1
 
@@ -409,7 +411,7 @@ class RoutePlanner:
         rows, cols, vals = (np.concatenate([p[i] for p in parts]) for i in range(3))
         off_diag = rows != cols
         n = self.nb[0] * self.nb[1] * 4 * K
-        m["graph"] = csr_matrix((vals[off_diag], (rows[off_diag], cols[off_diag])), shape=(n, n))
+        m["graph"] = csr_matrix((vals[off_diag].astype(np.float64, copy=False), (rows[off_diag], cols[off_diag])), shape=(n, n))
 
     def _flush(self) -> None:
         for m in self._mode:
@@ -439,8 +441,9 @@ class RoutePlanner:
         self._sb = (sx // B, sy // B)
         self._sc = (sx % B) * B + sy % B
         blk = m["intra"][self._sb]
-        G = _NEIGH[0]
-        G.data = blk["data"]
+        G, src, dst, half = _NEIGH
+        cost = m["cost"][self._sb]
+        G.data = half * (cost[src] + cost[dst])
         self._sd, self._sp = dijkstra(G, indices=self._sc, return_predecessors=True)
         S = m["graph"]
         n = S.shape[0]

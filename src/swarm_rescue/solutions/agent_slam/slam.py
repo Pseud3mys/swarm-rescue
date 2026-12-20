@@ -15,8 +15,8 @@ ce pas mesure).
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 import math
-import zlib
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .config import Params
-from .gridmap import COV_BODY, COV_SCALE, COV_SEM, Grid, mask_bodies, mask_rescue
+from .gridmap import COV_BODY, COV_SCALE, COV_SEM, Grid, _used_box, mask_bodies, mask_rescue
 from .isolated import IsolatedFilter
 from .posegraph import PoseGraph, compose, inverse, relative, wrap
 from .predict import PoseEKF, PX, PY, TH, VX, VY
@@ -34,7 +34,7 @@ from .schema import Pose
 from .submap import SubmapSet
 from .tracks import Tracker
 from .map_events import MapEvents
-from .slam_comm import SlamComm, _used_box
+from .slam_comm import SlamComm, _decode_crop
 
 
 @dataclass
@@ -91,18 +91,20 @@ class Slam(MapEvents, SlamComm):
         self.cov_cls = np.zeros(cshape, np.uint8)   # couche couverture 6 px : 0=non vu, 1=lidar, 2=sémantique, 3=corps
         self.cov_t = np.zeros(cshape, np.int32)     # dernier pas vu à portée sémantique / traversé (t+1, 0=jamais)
         self._rend: dict = {}
-        # couverture plaquée, par source (sid ou ("r", origine, sid)) : arguments de _plaque_cov + boîte globale
-        # touchée. La fusion est par maximum : quand une source bouge, on efface sa vieille boîte (ROI) et on y
-        # replaque toutes les sources qui la recoupent (cov_cls ne garde pas de fantôme après une boucle).
+        # couverture plaquée, par source (sid ou ("r", origine, sid)) : descripteur léger (sans tableaux bruts)
+        # + boîte globale touchée. La fusion est par maximum : quand une source bouge, on efface sa vieille boîte (ROI)
+        # et on y replaque toutes les sources qui la recoupent (cov_cls ne garde pas de fantôme après une boucle).
         self._cov_src: dict = {}
+        self._field_lru: OrderedDict = OrderedDict()  # cache LRU des champs lissés de sous-cartes finies
+        self._field_lru_max: int = 8
         # boîtes (ix0, ix1, iy0, iy1) changées, par lecteur (route, sémantique...) : chacun a sa liste, vidée par son
         # take_dirty(who). Avant, une seule liste : le premier lecteur la vidait pour l'autre.
         self._dirty: dict = {}              # lecteur -> ([mes boîtes], [boîtes des sous-cartes reçues])
         # carte dessinée gardée pour le pas : route, sémantique, lecteur de signes et pose au mur la lisent au même pas
         self._render_key = self._render_out = None
         self.remote_rev = 0                 # compteur des données de carte reçues (redessiner après une réception)
-        # com (README § 10.3) : sous-cartes reçues des autres drones, gardées compressées, plaquées dans la même carte
-        self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (octets), C)
+        # com (README § 10.3) : sous-cartes reçues des autres drones, crops serrés read-only partagés par référence
+        self.remote: dict = {}              # (origine, sid) -> dict(origin, box, q (ndarray read-only), scale, C)
         # 4c.3 : recalage croisé. (origine, sid) -> dict(ok, mine = sid de ma sous-carte, z = repère local de l'autre
         # dans mon repère local) ; file des sous-cartes reçues à recaler ; décalages par origine (triés par sid)
         self.xreg: dict = {}
@@ -294,6 +296,21 @@ class Slam(MapEvents, SlamComm):
         self._last_node_t = f.t
         return k
 
+    def _get_field(self, s):
+        """Champ lissé d'une sous-carte : cache LRU borné pour les sous-cartes finies."""
+        if not s.finished:
+            return s.field.get(s.grid)
+        lru = self._field_lru
+        if s.id in lru:
+            lru.move_to_end(s.id)
+            return s.field.get(s.grid)
+        lv = s.field.get(s.grid)
+        lru[s.id] = s
+        while len(lru) > self._field_lru_max:
+            _, old = lru.popitem(last=False)
+            old.field.clear()
+        return lv
+
     def _try_loop(self, k: int, pts) -> bool:
         """Recalage du scan du nœud k sur la plus proche des anciennes sous-cartes (repère global)."""
         p, G = self.p, self.graph
@@ -314,7 +331,7 @@ class Slam(MapEvents, SlamComm):
         self.stats["loop_try"] += 1
         La, Xa = G.nodes[a].local, G.nodes[a].x
         prior = compose(La, relative(Xa, X))                  # pose du nœud dans le repère de la sous-carte
-        levels = s.field.get(s.grid)
+        levels = self._get_field(s)
         res = search(levels, s.grid.origin, p.res, pts, prior, p, win_xy=p.loop_xy, win_th=p.loop_th)
         if res is None:
             return False
@@ -396,25 +413,48 @@ class Slam(MapEvents, SlamComm):
             return self._render_out
         G = self.graph
         dirty = []
-        cov_todo = []                                        # (source, arguments de _plaque_cov ou None, a bougé)
+        cov_todo = []                                        # (source, descripteur ou None, a bougé)
         for s in self.submaps.all:
             a = getattr(s, "node", None)
             C = compose(G.nodes[a].x, inverse(G.nodes[a].local)) if (p.use_graph and a is not None) else np.zeros(3)
             old = self._rend.get(s.id)
             if old is not None and old["version"] == s.grid.version and self._same_place(old["C"], C):
+                if s.finished and old["L"] is not None:
+                    old["L"] = None
                 continue
-            if old is not None:
-                dirty.append(self._plaque(old["L"] if old["L"] is not None else s.grid.L, s.grid.origin, old["C"],
-                                          old["box"], -1.0))
-            box = _used_box(s.grid.L)
-            if box is None:
-                continue
-            dirty.append(self._plaque(s.grid.L, s.grid.origin, C, box, 1.0))
-            if s.grid.cov_cls is not None:
-                moved = old is not None and not self._same_place(old["C"], C)
-                cov_todo.append((s.id, (s.grid.cov_cls, s.grid.cov_t, s.grid.origin, C.copy(), None, 0, False), moved))
-            self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box,
-                                    L=None if s.finished else s.grid.L.copy())
+            if s.finished:
+                lc = s.grid.L_crop()
+                crop_f32 = None
+                if old is not None:
+                    if old["L"] is not None:
+                        dirty.append(self._plaque(old["L"], s.grid.origin, old["C"], old["box"], -1.0, cropped=True))
+                    elif lc is not None:
+                        crop_f32 = _decode_crop(lc[1], lc[2], lc[0])
+                        dirty.append(self._plaque(crop_f32, s.grid.origin, old["C"], old["box"], -1.0, cropped=True))
+                if lc is None:
+                    self._rend.pop(s.id, None)
+                    continue
+                box, q, scale = lc
+                if crop_f32 is None:
+                    crop_f32 = _decode_crop(q, scale, box)
+                dirty.append(self._plaque(crop_f32, s.grid.origin, C, box, 1.0, cropped=True))
+                if s.grid.has_cov:
+                    moved = old is not None and not self._same_place(old["C"], C)
+                    cov_todo.append((s.id, ("own", s.id, s.grid.origin, C.copy(), 0), moved))
+                self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box, L=None)
+            else:
+                if old is not None:
+                    dirty.append(self._plaque(old["L"], s.grid.origin, old["C"], old["box"], -1.0, cropped=True))
+                L_act = s.grid._L
+                box = _used_box(L_act)
+                if box is None:
+                    continue
+                crop = np.ascontiguousarray(L_act[box[0]:box[1], box[2]:box[3]])
+                dirty.append(self._plaque(crop, s.grid.origin, C, box, 1.0, cropped=True))
+                if s.grid.has_cov:
+                    moved = old is not None and not self._same_place(old["C"], C)
+                    cov_todo.append((s.id, ("own", s.id, s.grid.origin, C.copy(), 0), moved))
+                self._rend[s.id] = dict(version=s.grid.version, C=C.copy(), box=box, L=crop)
         self._index_offsets()
         rdirty = []
         for k, r in self.remote.items():                     # sous-cartes des autres drones
@@ -424,23 +464,26 @@ class Slam(MapEvents, SlamComm):
             old = self._rend.get(("r",) + k)
             if old is not None and old["q"] is r["q"] and old["w"] == w and self._same_place(old["C"], C):
                 continue
-            if old is not None:                               # retirer ce qui avait été plaqué (sans redécompresser)
-                rdirty.append(self._plaque(old["crop"], old["origin"], old["C"], old["box"], -old["w"], cropped=True))
             same_q = old is not None and old["q"] is r["q"]
-            crop = old["crop"] if same_q else self._remote_crop(r)
-            ccrop, cbox = (old["ccrop"], old["cbox"]) if same_q else self._remote_cov(r)
-            moved = old is not None and (old["w"] != w or not self._same_place(old["C"], C))
+            new_crop = None
+            if old is not None:                               # retirer ce qui avait été plaqué (sans crop en cache)
+                old_crop = _decode_crop(old["q"], old["scale"], old["box"])
+                rdirty.append(self._plaque(old_crop, old["origin"], old["C"], old["box"], -old["w"], cropped=True))
+                if same_q:
+                    new_crop = old_crop
             if w > 0:
-                rdirty.append(self._plaque(crop, r["origin"], C, r["box"], w, cropped=True))
-            if w > 0 and ccrop is not None:
+                if new_crop is None:
+                    new_crop = _decode_crop(r["q"], r.get("scale", 0.1), r["box"])
+                rdirty.append(self._plaque(new_crop, r["origin"], C, r["box"], w, cropped=True))
+            moved = old is not None and (old["w"] != w or not self._same_place(old["C"], C))
+            if w > 0 and r.get("cov_q") is not None:
                 t_scan = r.get("scan_t", -1)
                 t_stamp = int(t_scan if t_scan is not None and t_scan >= 0 else r.get("C_t", 0)) + 1
-                cov_todo.append((("r",) + k, (ccrop, None, r["origin"], np.array(C, float), cbox, t_stamp, True),
-                                 moved))
+                cov_todo.append((("r",) + k, ("rem", k, r["origin"], np.array(C, float), t_stamp), moved))
             else:
                 cov_todo.append((("r",) + k, None, True))     # plus plaquée : effacer son empreinte
-            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], box=r["box"], origin=r["origin"], w=w,
-                                          crop=crop, ccrop=ccrop, cbox=cbox)
+            self._rend[("r",) + k] = dict(C=np.array(C, float), q=r["q"], scale=r.get("scale", 0.1),
+                                          box=r["box"], origin=r["origin"], w=w)
         if cov_todo:
             self._update_cov(cov_todo)
         out = Grid(self.grid.origin, self.grid.shape, p, alloc_hits=False, empty_L=True)
@@ -479,29 +522,57 @@ class Slam(MapEvents, SlamComm):
         poids) ou disparu laisse sa vieille boîte (ROI) : effacée, puis toutes les sources qui la recoupent y sont
         replaquées. Hors boucle (aucune ROI), simple fusion par maximum : rien à refaire."""
         roi = []
-        for key, args, moved in todo:
+        for key, meta, moved in todo:
             old = self._cov_src.get(key)
             if moved and old is not None and old[1] is not None:
                 roi.append(old[1])
-            if args is None:
+            if meta is None:
                 self._cov_src.pop(key, None)
             else:
-                self._cov_src[key] = (args, None)
+                self._cov_src[key] = (meta, None)
         for gx0, gx1, gy0, gy1 in roi:
             self.cov_cls[gx0:gx1, gy0:gy1] = 0
             self.cov_t[gx0:gx1, gy0:gy1] = 0
-        redo = {key for key, args, _ in todo if args is not None}
+        redo = {key for key, meta, _ in todo if meta is not None}
         if roi:
-            for key, (args, gb) in self._cov_src.items():
+            for key, (meta, gb) in self._cov_src.items():
                 if gb is not None and any(gb[0] < b[1] and b[0] < gb[1] and gb[2] < b[3] and b[2] < gb[3]
                                           for b in roi):
                     redo.add(key)
         for key in redo:
-            args = self._cov_src[key][0]
-            src_c, src_t, origin, C, cbox, t_stamp, cropped = args
-            if cbox is None:                                  # sous-carte à moi : boîte de sa couverture actuelle
-                cbox = _used_box(src_c)
-            self._cov_src[key] = (args, self._plaque_cov(src_c, src_t, origin, C, cbox, t_stamp, cropped))
+            meta = self._cov_src[key][0]
+            kind, ref, origin, C, t_stamp = meta
+            if kind == "own":
+                g = self.submaps.all[ref].grid
+                if not g.is_compacted:
+                    cbox = _used_box(g._cov_cls) if g._cov_cls is not None else None
+                    gb = self._plaque_cov(g._cov_cls, g._cov_t, origin, C, cbox, 0, False)
+                else:
+                    cc = g.cov_crop()
+                    if cc is None:
+                        gb = None
+                    else:
+                        cbox, src_c = cc
+                        tc = g.cov_t_crop()
+                        if tc is None:
+                            src_t = None
+                        elif tc[0] == cbox:
+                            src_t = tc[1]
+                        else:
+                            tb0, tb1, tb2, tb3 = tc[0]
+                            cb0, cb1, cb2, cb3 = cbox
+                            src_t = np.zeros(src_c.shape, tc[1].dtype)
+                            ox0, oy0 = max(tb0, cb0), max(tb2, cb2)
+                            ox1, oy1 = min(tb1, cb1), min(tb3, cb3)
+                            if ox1 > ox0 and oy1 > oy0:
+                                src_t[ox0 - cb0:ox1 - cb0, oy0 - cb2:oy1 - cb2] = \
+                                    tc[1][ox0 - tb0:ox1 - tb0, oy0 - tb2:oy1 - tb2]
+                        gb = self._plaque_cov(src_c, src_t, origin, C, cbox, 0, True)
+            else:
+                r = self.remote.get(ref)
+                src_c, cbox = self._remote_cov(r) if r is not None else (None, None)
+                gb = self._plaque_cov(src_c, None, origin, C, cbox, t_stamp, True) if src_c is not None else None
+            self._cov_src[key] = (meta, gb)
 
     def body_visited(self, xy, since_t: int = 0) -> bool:
         """Un corps de drone (moi ou une sous-carte reçue) a traversé la case couverture 6 px qui contient xy.
