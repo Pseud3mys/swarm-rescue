@@ -245,8 +245,7 @@ def main():
     if bb is not None:
         print(bb.close(pas=R["t"], sauves=rescued, total=total, vie_perdue=hp0 - hp, morts=dead,
                        score=round(sc, 2), explo=round(explo_pct, 1), sante_rendue=round(health_ret, 1),
-                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"],
-                       bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
+                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"]), flush=True)
         try:                                             # temps perdu en bouchons (les chocs ne les voient pas)
             import bouchons
             B = bouchons.analyse(bb.path)
