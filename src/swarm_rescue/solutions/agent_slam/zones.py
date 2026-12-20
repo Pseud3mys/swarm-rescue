@@ -114,7 +114,7 @@ MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la de
 MUTE_STALE = int(os.environ.get("SLAM_MUTE_STALE", "25"))   # pas sans nouvelle (positions relayées tous les 10 pas) :
 #                         M02 g13, un 2e drone meurt 37 pas après le 1er au même endroit (STALE = 60 trop tard)
 MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
-MUTE_HEARD_R = 200.0    # px : un autre drone entendu depuis à moins de ça de sa dernière position : la radio y passe
+MUTE_NEAR_R = 150.0     # px : un drone resté relié était à moins de ça de lui quand il s'est tu (portée radio 250 px)
 MUTE_AHEAD = 60.0       # px : 2e disque devant elle (positions annoncées tous les 10 pas ; un mort glisse encore)
 OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
 #                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
@@ -267,6 +267,8 @@ class Zones:
         self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
         self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
         self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
+        self._pos_hist: dict = {}                      # origine -> positions annoncées [(pas, (x, y))]
+        self._my_hist = deque(maxlen=80)               # mes positions [(pas, (x, y), radio)]
         self._mute_ok: dict = {}                       # muet -> (pas de sa dernière nouvelle, centres des oranges)
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
@@ -642,7 +644,7 @@ class Zones:
     def _track_mute(self, t, unexp) -> None:
         """Orange « il manque quelqu'un » (2026-12-20, F02 : une épave cachée dans la zone mortelle n'est vue par
         personne pendant 900 pas, un 2e drone y meurt). Un drone muet que la zone sans radio n'explique pas, là où la
-        radio passe (moi ou un autre entendu à moins de MUTE_HEARD_R de sa dernière position) : disque orange à sa
+        radio passait quand il s'est tu (_silenced_near) : disque orange à sa
         dernière position annoncée et devant elle. Gardé jusqu'à une nouvelle de lui ; jamais rouge (règle
         d'Alexandre : un soupçon radio reste orange)."""
         drones = self.remote.drones if self.remote is not None else {}
@@ -651,6 +653,9 @@ class Zones:
             p = (float(d[1]), float(d[2]))
             if h is None or h[1] != p:
                 self._last_pos[o] = (h[1] if h is not None else None, p)
+                self._pos_hist.setdefault(o, deque(maxlen=30)).append((int(d[0]), p))
+        if self._pos is not None:
+            self._my_hist.append((int(t), (float(self._pos[0]), float(self._pos[1])), self._comm))
         for o in list(self._mute_ok):                   # nouvelles de lui : levé
             d = drones.get(o)
             if d is not None and self._mute_explained(o, d):   # entrée sans radio apprise depuis (MapKill04 : l'orange
@@ -669,14 +674,30 @@ class Zones:
                 if h is None or d0 is None or o in self._mute_ok:
                     continue
                 prev, p = h
-                me_near = self._pos is not None and math.hypot(self._pos[0] - p[0], self._pos[1] - p[1]) < MUTE_HEARD_R
-                if not me_near and not any(o2 != o and o2 not in unexp and dd[0] > d0[0]
-                                           and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
-                                           for o2, dd in drones.items()):
-                    continue                            # la radio passe-t-elle là où il s'est tu ? pas sûr : rien
+                if not self._silenced_near(o, d0, p, drones, unexp):
+                    continue                            # personne près de lui quand il s'est tu : sortie de portée
                 self._mute_ok[o] = (int(d0[0]), self._mute_centers(o))
                 self.log.append((t, "orange (muet)", (int(round(p[0])), int(round(p[1])))))
         self._mute_pts = [q for _, pts in self._mute_ok.values() for q in pts]
+
+    def _silenced_near(self, o, d0, p, drones, unexp) -> bool:
+        """Quand il s'est tu (pas d0[0] .. + MUTE_STALE), un drone qui parlait encore ensuite (moi avec la radio, ou un
+        autre) était à moins de MUTE_NEAR_R de sa dernière position : il était donc à portée radio (250 px) de
+        quelqu'un relié à l'essaim, son silence n'est pas une sortie de portée (MapKill04 g7 : un porteur loin des
+        autres, vivant, pris pour muet 750 pas)."""
+        t0, t1 = int(d0[0]), int(d0[0]) + MUTE_STALE
+        for tt, q, comm in self._my_hist:
+            if t0 <= tt <= t1 and comm and math.hypot(q[0] - p[0], q[1] - p[1]) < MUTE_NEAR_R:
+                return True
+        for o2, hist in self._pos_hist.items():
+            if o2 == o or o2 in unexp:
+                continue
+            last = drones.get(o2)
+            if last is None or last[0] <= t1:
+                continue                                # il doit avoir parlé après le silence
+            if any(t0 - 10 <= tt <= t1 and math.hypot(q[0] - p[0], q[1] - p[1]) < MUTE_NEAR_R for tt, q in hist):
+                return True
+        return False
 
     def _mute_centers(self, o) -> list:
         """Centres des oranges d'un muet : sa dernière position annoncée et MUTE_AHEAD px devant (sens de marche)."""
