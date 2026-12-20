@@ -653,11 +653,13 @@ class Zones:
                 prev, p = h
                 if o not in self._mute_ok:              # la radio passe là où il s'est tu (un autre y est entendu) :
                     d0 = drones.get(o)                  # ce n'est pas une sortie de portée
-                    if not any(o2 != o and o2 not in unexp and (d0 is None or dd[0] > d0[0])
-                               and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
-                               for o2, dd in drones.items()):
+                    me_near = self._pos is not None and math.hypot(self._pos[0] - p[0], self._pos[1] - p[1]) < MUTE_HEARD_R
+                    if not me_near and not any(o2 != o and o2 not in unexp and (d0 is None or dd[0] > d0[0])
+                                               and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
+                                               for o2, dd in drones.items()):
                         continue
                     self._mute_ok.add(o)
+                    self.log.append((t, "orange (muet)", (int(round(p[0])), int(round(p[1])))))
                 out.append((p[0], p[1]))
                 if prev is not None:
                     u = np.subtract(p, prev)
