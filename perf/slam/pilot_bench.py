@@ -80,10 +80,16 @@ def run(a, pilot_name):
 
     S = dict(t=0, k=1, path=None, planner=None, done=False, contacts=0, rub=0, off=[], speed=[], ms=[], near=[],
              noise=np.zeros(3), lerr=[], slam_ms=[], perr=[], ms_track=[], grasped_at=None, lost=False, legs=None, hp0=None, log=[])
-    pilot = pilots.PILOTS[pilot_name]()
-    for kv in a.set:                                     # réglage du pilote : NOM=valeur
+    from swarm_rescue.solutions.agent_slam import carry_side
+    auto = pilot_name == "auto"                          # côté du blessé choisi (carry_side.py) : remorque puis bascule
+    pilot = pilots.PILOTS["porteur" if auto else pilot_name]()
+    duo = {"porteur": pilot, "remorque": pilots.Remorque()} if auto else None
+    S.update(side=None, flip=0, flips=[])
+    for kv in a.set:                                     # réglage du pilote : NOM=valeur (auto : les deux pilotes)
         k_, v_ = kv.split("=")
-        setattr(pilot, k_, type(getattr(pilot, k_))(eval(v_)))
+        for p_ in (duo.values() if auto else (pilot,)):
+            if hasattr(p_, k_):
+                setattr(p_, k_, type(getattr(p_, k_))(eval(v_)))
     rng = np.random.default_rng(a.seed + 1)
 
     class Probe(DroneAbstract):
@@ -144,6 +150,7 @@ def run(a, pilot_name):
         return (int(np.clip(Hh / 2 - p[1], 0, Hh - 1)), int(np.clip(p[0] + W / 2, 0, W - 1)))
 
     def policy(dr):
+        nonlocal pilot
         t = S["t"]
         S["t"] += 1
         b = dr.base._pm_body
@@ -214,10 +221,29 @@ def run(a, pilot_name):
             S["path"] = p
         lid = np.array(dr.lidar_values(), float)
         ang = np.array(dr.lidar_rays_angles(), float)
+        side = "derriere" if pilot_name == "remorque" else "devant"
+        if auto:                                         # comme handling.Hand._carry_side
+            ld = S.get("load")
+            off = ld.pivot_off if ld is not None else 0.0
+            P_ = S["path"]
+            left = float(np.linalg.norm(np.diff(np.vstack((est, P_[1:])), axis=0), axis=1).sum())
+            if S["side"] is None:
+                S["side"] = carry_side.side_at_grasp(th_e, off, P_, est)
+                S["flips"].append((t, "saisie " + S["side"]))
+            if S["side"] == "derriere" and t % 5 == 0:
+                ok, sgn, why = carry_side.flip_place(P_, est, planner.clear, planner.origin, 6.0)
+                if ok or left < a.flip_late:
+                    S["side"], S["flip"] = "bascule", sgn
+                    S["flips"].append((t, "bascule " + why + f" {round(left)}"))
+            if S["side"] == "bascule" and carry_side.front_reached(th_e, off, P_, est):
+                S["side"] = "devant"
+                S["flips"].append((t, "devant"))
+            side = S["side"]
+            pilot = duo["porteur" if side == "devant" else "remorque"]
         s = pilots.DriveIn(pos=est, theta=th_e, vel=vel_e,
                            path=S["path"], lidar=lid, angles=ang, carrying=a.carry, clear=planner.clear,
                            origin=planner.origin, cell=6.0, t=t, lever=26.0,
-                           load=S.get("load") if a.carry and not a.noload else None)
+                           load=S.get("load") if a.carry and not a.noload else None, carry=side, flip=S["flip"])
         t0 = time.perf_counter()
         if a.nosafe:                                     # sans la couche de sécurité (pour voir ce qu'elle coûte)
             pilot.secure = lambda u, s_: u
@@ -328,7 +354,7 @@ def run(a, pilot_name):
           + (" | |W-P| p5/50/95 {:.1f}/{:.1f}/{:.1f}, angle à la traîne p50/p90 {:.0f}/{:.0f}°, blessé dans le repère drone p5/50/95 {:.0f}/{:.0f}/{:.0f}°".format(
               *np.nanpercentile(np.array(S['geo'])[:, 0], (5, 50, 95)), *np.nanpercentile(np.array(S['geo'])[:, 1], (50, 90)),
               *np.nanpercentile(np.array(S['geo'])[:, 2], (5, 50, 95))) if S.get('geo') else "") + (" | cap/marche p50/p90 {:.0f}/{:.0f}°".format(*np.percentile(S['hd'], (50, 90))) if S.get('hd') else "")
-          + f" | passages {S['log']}", flush=True)
+          + f" | passages {S['log']}" + (f" | côté {S['flips']}" if S['flips'] else ""), flush=True)
 
 
 if __name__ == "__main__":
@@ -347,6 +373,7 @@ if __name__ == "__main__":
     ap.add_argument("--noload", action="store_true", help="porteur sans le modèle du blessé (levier fixe)")
     ap.add_argument("--slam", action="store_true", help="pose du SLAM de l'agent (pas la vraie)")
     ap.add_argument("--every", type=int, default=0)
+    ap.add_argument("--flip-late", type=float, default=150.0, help="pilote auto : bascule forcée à ça de la fin")
     a = ap.parse_args()
     for name in a.pilot:
         run(a, name)

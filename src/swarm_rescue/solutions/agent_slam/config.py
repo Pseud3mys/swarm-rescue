@@ -5,6 +5,7 @@ Unités : px, rad, pas de simulation.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 
 # ====================================================================== TABLE PHYSIQUE UNIQUE (importée partout)
@@ -14,6 +15,8 @@ ACC = 0.55                 # px/pas² pour une poussée de 1, à vide
 ACC_CARRY = 0.18           # px/pas² en portant (drone 50 + blessé 100 : 0,55 / 3 arrondi par défaut, prudent)
 V_MAX = 11.0               # px/pas : vitesse limite à vide (ACC / (1 - DRAG))
 V_MAX_CARRY = 3.6          # px/pas : vitesse limite en portant (ACC_CARRY / (1 - DRAG))
+ACC_PAIR = 0.275           # px/pas² : blessé porté à deux (2 x 0,55 x 50 / 200, perf/portage2/ETAT.md)
+V_MAX_PAIR = 5.5           # px/pas : vitesse limite à deux porteurs
 ROT_MAX = 0.176            # rad/pas pour une commande de rotation de 1
 # Géométrie (px)
 DRONE_R = 14.0             # corps du drone (12 px sur les côtés, 17 aux coins)
@@ -22,6 +25,22 @@ WOUNDED_R = 12.0           # rayon d'un blessé (obstacle de route, pas dans la 
 CARRIER_LEVER = 26.0       # centre du drone -> centre du blessé tenu
 CARRIER_MATCH_R = 45.0     # un blessé porté vu à moins de ça d'un drone : ce drone est porteur
 DRONE_SPAN = 2.0 * 13.0    # deux demi-largeurs de drone (deux drones côte à côte)
+
+# ====================================================================== CÔTÉ DU BLESSÉ EN PORTANT (carry_side.py)
+# « devant » : blessé devant, le drone pousse (défaut historique, demi-tour sur place après la saisie si besoin) ;
+# « derriere » : remorque (le drone avance à reculons, nez vers le blessé) jusqu'à la fin, bancs ;
+# « auto » : à la saisie le côté sans rotation, puis bascule derrière -> devant en marche dès que la place le permet.
+CARRY_SIDE = os.environ.get("SLAM_CARRY_SIDE", "devant")
+FLIP_SWEEP = CARRIER_LEVER + WOUNDED_R + 2.0   # px : rayon balayé par le blessé pendant la bascule (40)
+FLIP_WIDTH = float(os.environ.get("SLAM_FLIP_WIDTH", "70"))   # px : largeur de couloir (mur à mur) minimale
+FLIP_LEN = float(os.environ.get("SLAM_FLIP_LEN", "100"))      # px de route presque droite devant pour basculer
+FLIP_CROWD_R = float(os.environ.get("SLAM_FLIP_CROWD_R", "80"))   # px : autres drones comptés autour
+FLIP_CROWD = int(os.environ.get("SLAM_FLIP_CROWD", "1"))      # autant ou plus d'autres drones : bascule retardée
+FLIP_RELAX = float(os.environ.get("SLAM_FLIP_RELAX", "350"))  # px de route restante : en deçà, tronçon plus court et
+                                                              # virage permis (pas de bascule forcée à l'étroit)
+PAIR = os.environ.get("SLAM_PAIR", "0") == "1"   # binôme (pair.py) : une aide au repos pousse le blessé d'un porteur
+FLIP_AT = float(os.environ.get("SLAM_FLIP_AT", "0"))          # px de route restante : bascule cherchée seulement
+                                                              # en deçà (0 : au plus tôt, demande d'Alexandre)
 
 
 @dataclass

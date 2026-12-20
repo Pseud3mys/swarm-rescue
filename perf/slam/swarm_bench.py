@@ -231,6 +231,12 @@ def main():
     health_ret = 100.0 * the_map.compute_score_health_returned() if hasattr(the_map, "compute_score_health_returned") else 0.0
     full_t = getattr(gui, "_full_rescue_timestep", 0) or (R["last_rescue"] if rescued >= total and total > 0 else off_steps)
     sc, pr, st = sm.compute_score(rescued, explo_pct, health_ret, full_t if full_t else off_steps)
+    hands = [(i, getattr(d._brain, "hand", None)) for i, d in enumerate(the_map.drones) if d._brain is not None]
+    sides = {i: [(t, w) for t, w in h.log if isinstance(w, str) and w.split()[0] in ("côté", "bascule", "devant")]
+             for i, h in hands if h is not None and getattr(h, "side", "") == "auto"}
+    if sides:                                            # côté du blessé porté (SLAM_CARRY_SIDE=auto, carry_side.py)
+        print(f"COTE : bascules {sum(h.n_flip for _, h in hands if h is not None)} ; "
+              + " ; ".join(f"d{i} {v}" for i, v in sides.items() if v), flush=True)
     print(f"SCORE OFFICIEL : {sc:.2f} (sauvés {pr:.1f}%, explo {explo_pct:.1f}%, santé rendue {health_ret:.1f}%, "
           f"vitesse {st:.1f}%, dernier sauvetage pas {R['last_rescue']})", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
@@ -239,8 +245,7 @@ def main():
     if bb is not None:
         print(bb.close(pas=R["t"], sauves=rescued, total=total, vie_perdue=hp0 - hp, morts=dead,
                        score=round(sc, 2), explo=round(explo_pct, 1), sante_rendue=round(health_ret, 1),
-                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"],
-                       bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
+                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"]), flush=True)
         try:                                             # temps perdu en bouchons (les chocs ne les voient pas)
             import bouchons
             B = bouchons.analyse(bb.path)

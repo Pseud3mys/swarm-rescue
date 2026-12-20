@@ -10,6 +10,7 @@ rot = None : le pilote ne choisit pas le cap (l'appelant garde le sien, « face 
 | ancien | référence | suivi de route + filtre de sécurité (motion.py), sans rien changer |
 | rapide | drone seul, suivi précis | ligne de course dans la place libre autour de la route, profil de vitesse exact |
 | porteur | blessé tenu devant | la route pour le drone ET le blessé, cap tenu sur la route, filtre avec le blessé |
+| remorque | blessé tenu derrière | même ligne ; le drone avance à reculons, nez vers le blessé qui traîne ; jamais d'arrêt pour le cap ; bascule vers devant en marche |
 | sprint | drone seul, zone connue, grands trajets | route tirée en droites (vue directe), mêmes lignes, marge plus faible |
 
 Physique (simulateur, mesurée) : v' = 0,95 v + a u, |u| <= 1 ; a = 0,55 à vide, 0,55 / 3 en portant (masse 150 au lieu
@@ -23,7 +24,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from . import motion
-from .config import ACC, ACC_CARRY, CARRIER_LEVER, DRAG, ROT_MAX, SAFE_R, V_MAX, V_MAX_CARRY   # table physique unique
+from .config import ACC, ACC_CARRY, ACC_PAIR, CARRIER_LEVER, DRAG, ROT_MAX, SAFE_R, V_MAX, V_MAX_CARRY, V_MAX_PAIR   # table physique unique
 
 ROT = ROT_MAX             # rad/pas pour une commande de rotation de 1
 END = 40.0                # px de route restante : l'approche finale est celle de l'ancien suivi
@@ -51,6 +52,9 @@ class DriveIn:
     lever: float = CARRIER_LEVER      # px : centre du drone -> centre du blessé tenu
     load: object = None               # Load du blessé tenu (le plus juste) ; sinon lever et load_off
     t: int = 0
+    carry: str = "devant"             # côté du blessé tenu (carry_side.py) : devant, derriere, bascule
+    flip: int = 0                     # bascule : sens de rotation du cap imposé (+1 / -1), 0 : le plus court
+    pair: bool = False                # blessé porté à deux (binôme accroché) : profil ACC_PAIR / V_MAX_PAIR
 
 
 def to_body(u, theta):
@@ -70,9 +74,11 @@ def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-def push_default(v_next, vel, carrying):
-    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité."""
-    u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (ACC_CARRY if carrying else ACC)
+def push_default(v_next, vel, carrying, pair=False):
+    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité.
+    pair : blessé porté à deux (accélération ACC_PAIR)."""
+    u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (
+        (ACC_PAIR if pair else ACC_CARRY) if carrying else ACC)
     n = float(np.linalg.norm(u))
     return u / n if n > 1.0 else u
 
@@ -590,49 +596,63 @@ class Porteur(Pilot):
     def reset(self):
         self.line = self._path = None
 
+    def _line(self, s, acc, vmax):
+        if self.line is None or s.path is not self._path or s.t - self._t >= 5 or self.err > 12.0:
+            P, ended = smooth_line(s.pos, s.vel, s.path, s.clear, s.origin, s.cell, reach=300.0,
+                                   r_line=self.R_LINE, band=self.BAND, sigma=2.0, from_pos=False)
+            V = profile(P, acc, vmax, 0.0 if ended else vmax, w_max=self.W_MAX, eta=self.ETA)
+            self.line = Line(P, V, ended)
+            self._path, self._t = s.path, s.t
+        return self.line
+
+    def _off(self, s):
+        """(levier, angle du blessé par rapport au cap)."""
+        lever, off = s.lever, s.load_off
+        if s.load is not None and self.AIM_PIVOT:    # la liaison sur la route devant (mesuré plus lent : 495
+            lever, off = float(np.linalg.norm(s.load.p_loc)), s.load.pivot_off   # pas contre 454 en créneaux)
+        elif s.load is not None:                     # le côté de la saisie seulement
+            off = s.load.pivot_off
+        return lever, off
+
+    def _front_err(self, s, L, sp, t0):
+        """Erreur de cap pour mettre le blessé sur la route, `lever` devant."""
+        lever, off = self._off(s)
+        aim, _, _ = L.at(sp + lever)
+        if L.ended and L.s[-1] - sp < lever:
+            aim = L.P[-1] + t0 * (lever - (L.s[-1] - sp))
+        d = aim - s.pos
+        return _wrap(math.atan2(d[1], d[0]) - off - s.theta)
+
+    def _steer(self, s, L, sp, t0, va):
+        """-> (commande de rotation, vitesse le long de la ligne, erreur de cap)."""
+        err = self._front_err(s, L, sp, t0)
+        rot = float(np.clip(self.K_ROT * err / (1.0 if abs(err) > 0.05 else 2.0), -1.0, 1.0))
+        if abs(err) > self.ALIGN:                    # tourner d'abord : le blessé passe devant
+            va = 0.0
+        else:
+            va *= max(0.0, math.cos(err)) ** 2
+        return rot, va, err
+
+    def _room(self, s):
+        return max(s.seen - SAFE - s.lever, 0.0)     # seen : mesuré depuis le drone ; le blessé est devant
+
     def want(self, s):
-        acc = ACC_CARRY
-        vmax = V_MAX_CARRY * self.ETA
+        acc, vmax = (ACC_PAIR, V_MAX_PAIR * self.ETA) if s.pair else (ACC_CARRY, V_MAX_CARRY * self.ETA)
         if s.v_cap is not None:
             vmax = min(vmax, s.v_cap)
-        th = s.theta
         rot = 0.0
         if s.want is not None or s.path is None:
             v_next = np.zeros(2) if s.want is None else np.asarray(s.want, float)
             rot = None
         else:
-            if self.line is None or s.path is not self._path or s.t - self._t >= 5 or self.err > 12.0:
-                P, ended = smooth_line(s.pos, s.vel, s.path, s.clear, s.origin, s.cell, reach=300.0,
-                                       r_line=self.R_LINE, band=self.BAND, sigma=2.0, from_pos=False)
-                V = profile(P, acc, vmax, 0.0 if ended else vmax, w_max=self.W_MAX, eta=self.ETA)
-                self.line = Line(P, V, ended)
-                self._path, self._t = s.path, s.t
-            L = self.line
+            L = self._line(s, acc, vmax)
             sp = L.locate(s.pos)
             speed = float(np.linalg.norm(s.vel))
             p0, t0, _ = L.at(sp)
             _, ta, va = L.at(sp + 0.5 * max(speed, 1.0) + 1.0)
-            # cap : le blessé sur la route, à `lever` devant
-            lever, off = s.lever, s.load_off
-            if s.load is not None and self.AIM_PIVOT:    # la liaison sur la route devant (mesuré plus lent : 495
-                lever, off = float(np.linalg.norm(s.load.p_loc)), s.load.pivot_off   # pas contre 454 en créneaux)
-            elif s.load is not None:                     # le côté de la saisie seulement
-                off = s.load.pivot_off
-            aim, _, _ = L.at(sp + lever)
-            if L.ended and L.s[-1] - sp < lever:
-                aim = L.P[-1] + t0 * (lever - (L.s[-1] - sp))
-            d = aim - s.pos
-            head = math.atan2(d[1], d[0]) - off
-            err = _wrap(head - th)
-            kap_ff = 0.0
-            rot = float(np.clip(self.K_ROT * err / (1.0 if abs(err) > 0.05 else 2.0), -1.0, 1.0))
-            if abs(err) > self.ALIGN:                    # tourner d'abord : le blessé passe devant
-                va = 0.0
-            else:
-                va *= max(0.0, math.cos(err)) ** 2
+            rot, va, err = self._steer(s, L, sp, t0, va)
             if s.seen is not None:
-                room = max(s.seen - SAFE - s.lever, 0.0)  # seen : mesuré depuis le drone
-                va = min(va, math.sqrt(2.0 * 0.6 * acc * room))
+                va = min(va, math.sqrt(2.0 * 0.6 * acc * self._room(s)))
             if L.ended and L.s[-1] - sp < 3.0:
                 va = 0.0
             nrm = np.array((-t0[1], t0[0]))
@@ -641,8 +661,36 @@ class Porteur(Pilot):
             v_next = va * ta + float(np.clip(self.KP * e, -0.6, 0.6)) * nrm
             self.dbg = dict(va=round(va, 2), Vline=round(float(L.at(sp)[2]), 2), cap_err=round(math.degrees(err)),
                             e=round(e, 1), Vmin=round(float(L.V[:12].min()), 2))
-            del kap_ff
         return v_next, rot
 
 
-PILOTS = {"ancien": Ancien, "rapide": Rapide, "sprint": Sprint, "porteur": Porteur}
+class Remorque(Porteur):
+    """Blessé tenu derrière (remorque) : même ligne et même profil que `Porteur` (le drone pousse aussi fort dans tous
+    les sens : la remorque va aussi vite), mais le drone avance à reculons, nez vers le blessé, qui traîne sur la route
+    faite. Le cap suit la route à l'envers (blessé derrière, sur la tangente) et n'arrête JAMAIS la marche : le blessé
+    suit seul. `s.carry == "bascule"` : rotation de 180° en continuant d'avancer, le blessé passe devant par le côté
+    `s.flip` (carry_side.flip_place) ; finie, la main repasse au pilote `porteur`."""
+    name = "remorque"
+    K_ROT = 1.5
+    FLIP_ROT = 1.0        # commande de rotation pendant la bascule (pleine : ~0,1 rad/pas mesuré avec la charge)
+    FLIP_V = 1.0          # part de la vitesse de la ligne gardée pendant la bascule
+
+    def _steer(self, s, L, sp, t0, va):
+        lever, off = self._off(s)
+        if s.carry == "bascule":
+            err = self._front_err(s, L, sp, t0)
+            if abs(err) > math.pi / 2 and s.flip:   # le sens choisi (côté libre), même si l'autre est plus court
+                rot = float(s.flip) * self.FLIP_ROT
+            else:
+                rot = float(np.clip(self.K_ROT * err, -1.0, 1.0))
+            return rot, va * self.FLIP_V, err
+        back = math.atan2(-t0[1], -t0[0])            # le blessé sur la route faite, derrière
+        err = _wrap(back - off - s.theta)
+        rot = float(np.clip(self.K_ROT * err / (1.0 if abs(err) > 0.05 else 2.0), -1.0, 1.0))
+        return rot, va, err
+
+    def _room(self, s):
+        return max(s.seen - SAFE, 0.0)              # rien devant le drone
+
+
+PILOTS = {"ancien": Ancien, "rapide": Rapide, "sprint": Sprint, "porteur": Porteur, "remorque": Remorque}
