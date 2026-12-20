@@ -53,7 +53,8 @@ BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
 BEAT_OK = 12.0          # px : un battement qui m'a déplacé de moins est raté : autre direction aussitôt
 BEAT_CLEAR = 35.0       # px : point de battement loin des autres drones vus
-RX_WRECK_FORBID = os.environ.get("SLAM_RX_WRECK_FORBID", "0") == "1"   # orange d'épave reçu : interdit (1) ou ralentir
+RX_WRECK_FORBID = os.environ.get("SLAM_RX_WRECK_FORBID", "0") == "1"
+RX_MUTE_FORBID = os.environ.get("SLAM_RX_MUTE_FORBID", "1") == "1"   # orange muet reçu : interdit (1) ou ralentir   # orange d'épave reçu : interdit (1) ou ralentir
 _ZDBG = os.environ.get("SLAM_MUTE_DBG") == "1"
 ORANGE_ME_R = 30.0      # px : un orange reçu centré à moins de ça de moi est posé sur moi (je suis vivant) : ignoré
 BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
@@ -567,8 +568,12 @@ class Body:
                    if not z.nocom.heading_into(o[:2], None)]                    # sauf près de la zone sans radio que je
         #                                                                         connais (MapKill04 : 2/4 sauvés sinon)
         rx_wreck = _rx("epave") if RX_WRECK_FORBID else []                     # épave vue par un autre : seulement
+        if not RX_MUTE_FORBID:
+            rx_mute_slow, rx_mute = rx_mute, []
+        else:
+            rx_mute_slow = []
         rx = rx_mute + rx_wreck                                                 # ralentir (MapKill04 g9 : 0/4 sauvés,
-        slow_only = [] if RX_WRECK_FORBID else _rx("epave")                    # le passage bouché)
+        slow_only = ([] if RX_WRECK_FORBID else _rx("epave")) + rx_mute_slow  # le passage bouché)
         if _ZDBG and f.t % 50 == 0:
             print("ORDBG", f.t, self.me, "rx", [tuple(round(v) for v in o) for o in rx],
                   "brut", {o: l for o, l in self.world.oranges_rx.items()}, "partage", z.shared)

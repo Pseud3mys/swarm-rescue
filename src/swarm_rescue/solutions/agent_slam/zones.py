@@ -107,8 +107,10 @@ RED_MUTE_OBS = int(os.environ.get("SLAM_MUTE_OBS", "40"))      # avec radio, s'i
 #                         À 15 (OBS_KILL) : 2 à 7 faux rouges par partie sur M02 ; sans cette branche, MapKill04 g7 n'a plus
 #                         aucun rouge et deux porteurs meurent en traversant la zone (2/4 sauvés). Sûr avec le battement
 #                         (body.BEAT_T = 30 : un vivant ne reste pas 40 pas immobile)
-SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "1") != "0"   # oranges partagés par radio (Alexandre, 2026-12-20) :
-#                         sans ça, un drone qui n'a pas vu l'épave lui-même fonce dedans (M02 : 2e mort au même endroit)
+SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "0") == "1"   # oranges partagés par radio (demandé le 2026-12-20),
+#                         coupé par défaut : M02 ×3 et F02 ×2 font 1 mort avec ou sans (le 1er drone qui entre), mais
+#                         MapKill04 tombe à 1-3/4 sauvés avec (porteurs bloqués devant les oranges, même en simple
+#                         ralentissement) contre 4/4 sans. SLAM_SHARE_ORANGE=1 pour le remettre
 ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas observés avant de partager un orange
 #                         d'immobilité seule (M02 : la plupart des oranges sur des vivants tombent avant)
 MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la dernière position d'un muet inexpliqué
