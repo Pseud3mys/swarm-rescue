@@ -418,7 +418,10 @@ de 0,9 rad. L'aide ne lâche plus que pour un demi-tour (2 rad sur 120 px). Pris
 avant : jamais sur les créneaux), dans l'axe de la trace du blessé. Le porteur retire son annonce en fin de portage :
 l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio » étaient ça). Banc, saisie -> sauvé seul /
 à deux : droit 322 -> 259, coude 370 -> 340, pièce 239 -> 208, créneaux 472 -> 441, 0 décrochage. MapPortage01 :
-9 aides sur 10 accrochées jusqu'au relais.
+9 aides sur 10 accrochées jusqu'au relais ; dernier sauvetage 858 / 817 / 902 / 834 / 806 (seul 905 / 889 / 915 / 959 /
+955). F02 g7 / g11 / g3 : 4355 / 4671 / 4952 (seul 4547 / 5413 / 4131). Relais : le porteur lâche aussi si l'aide qui
+tenait vient de se retirer (sinon les deux tenaient le même blessé devant le centre). Aide hors de la route d'un porteur
+qui pousse encore : elle le suit sur sa trace (90 px) au lieu d'attendre. Chaîne tassée : l'aide recule.
 
 ---
 
