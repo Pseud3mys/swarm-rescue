@@ -27,10 +27,10 @@ CARRIER_MATCH_R = 45.0     # un blessé porté vu à moins de ça d'un drone : c
 DRONE_SPAN = 2.0 * 13.0    # deux demi-largeurs de drone (deux drones côte à côte)
 
 # ====================================================================== CÔTÉ DU BLESSÉ EN PORTANT (carry_side.py)
-# « devant » : blessé devant, le drone pousse (défaut historique, demi-tour sur place après la saisie si besoin) ;
+# « devant » : blessé devant, le drone pousse (ancien défaut, demi-tour sur place après la saisie si besoin) ;
 # « derriere » : remorque (le drone avance à reculons, nez vers le blessé) jusqu'à la fin, bancs ;
-# « auto » : à la saisie le côté sans rotation, puis bascule derrière -> devant en marche dès que la place le permet.
-CARRY_SIDE = os.environ.get("SLAM_CARRY_SIDE", "devant")
+# « auto » (défaut depuis le 20/12) : à la saisie le côté sans rotation, puis bascule derrière -> devant en marche dès que la place le permet.
+CARRY_SIDE = os.environ.get("SLAM_CARRY_SIDE", "auto")
 FLIP_SWEEP = CARRIER_LEVER + WOUNDED_R + 2.0   # px : rayon balayé par le blessé pendant la bascule (40)
 FLIP_WIDTH = float(os.environ.get("SLAM_FLIP_WIDTH", "70"))   # px : largeur de couloir (mur à mur) minimale
 FLIP_LEN = float(os.environ.get("SLAM_FLIP_LEN", "100"))      # px de route presque droite devant pour basculer
@@ -38,7 +38,7 @@ FLIP_CROWD_R = float(os.environ.get("SLAM_FLIP_CROWD_R", "80"))   # px : autres 
 FLIP_CROWD = int(os.environ.get("SLAM_FLIP_CROWD", "1"))      # autant ou plus d'autres drones : bascule retardée
 FLIP_RELAX = float(os.environ.get("SLAM_FLIP_RELAX", "350"))  # px de route restante : en deçà, tronçon plus court et
                                                               # virage permis (pas de bascule forcée à l'étroit)
-PAIR = os.environ.get("SLAM_PAIR", "0") == "1"   # binôme (pair.py) : une aide au repos pousse le blessé d'un porteur
+PAIR = os.environ.get("SLAM_PAIR", "1") == "1"   # binôme (pair.py) : une aide au repos pousse le blessé d'un porteur
 FLIP_AT = float(os.environ.get("SLAM_FLIP_AT", "0"))          # px de route restante : bascule cherchée seulement
                                                               # en deçà (0 : au plus tôt, demande d'Alexandre)
 
