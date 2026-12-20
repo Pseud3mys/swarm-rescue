@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
+  `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
+
 ### Added
 - `agent_slam` : nouvelle fusion des détections de blessés (`wfusion.py`), **par défaut** ; l'ancienne fusion est
   retirée (tracks, world, body, enchère : plus de `SLAM_FUSION`, de `CAT_RANK`, de baisse de priorité des mobiles).

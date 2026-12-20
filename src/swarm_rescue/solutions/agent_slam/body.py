@@ -467,8 +467,8 @@ class Body:
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:
-        if self.nav._lane is not None or self.kind in ("temoin", RETURN, IDLE, "depart"):
-            self._progress = (t, pos.copy())               # attente volontaire (couloir S, témoin, maison)
+        if self.kind in ("temoin", RETURN, IDLE, "depart"):
+            self._progress = (t, pos.copy())               # attente volontaire (témoin, maison)
             return
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
