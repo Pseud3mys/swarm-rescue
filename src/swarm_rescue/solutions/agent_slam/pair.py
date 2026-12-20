@@ -67,12 +67,16 @@ FOLD_D = 38.0             # px : porteur plus près que ça de moi, même dans l
 FOLD_N = 4                # ... autant de pas de suite : chaîne pliée, je lâche et je reviens derrière
 DRONE_EDGE = 13.0         # px : face du drone vue aux rayons -> son centre
 TENSE = (42.0, 52.0)      # px porteur -> moi : poussée nulle en deçà du premier, pleine au-delà du second
+BACK_K = 0.6              # en deçà du premier : recul vers lui (commande, pleine 10 px plus près)
 FAR = 90.0                # px : aide plus loin que ça de sa place derrière le blessé (ou sans vue) : par la route
 RADIO_OFFER = 200.0       # px : offre seulement à un porteur plus près que ça (marge sur la portée radio, 250)
 QUEUE_W = 40.0            # px : un autre porteur à moins de ça de la ligne moi -> mon porteur, et plus près ...
 QUEUE_N = 25              # ... autant de pas de suite : je suis derrière une autre chaîne, j'arrête d'aider celle-là
 ASIDE_CLEAR = 48.0        # px : aide devant la chaîne, sa place d'attente au moins à ça de la route ...
 ASIDE_WALL = 20.0         # ... et des murs
+FOLLOW_D = 90.0           # px : porteur qui pousse encore, l'aide le suit à ça derrière lui, sur sa trace
+ON_ROUTE = 80.0           # px : aide devant le porteur à moins de ça de sa route : la chaîne passera par elle (sinon,
+                          # elle attendait à l'écart d'une route qui s'éloignait, jusqu'à perdre la radio : F02 g3 20/12)
 PASS = "normal"           # help_step : ce pas, la conduite normale du drone (brain, écarts) ; je reste l'aide
 
 
@@ -186,6 +190,9 @@ class Pair:
         self._queue_n = 0     # aide loin : but de route (point derrière le blessé)   # aide devant la chaîne : place d'attente hors de sa route
         self._fold_n = 0
         self.t_join = None
+        self._hold_t, self._hold_who = -10 ** 9, None   # porteur : dernier pas où mon aide tenait, et elle
+        self._pub = False               # porteur : mon état est publié (à retirer en fin de portage)
+        self._last_left = 1e9           # aide : dernière route restante entendue du porteur
 
     # ------------------------------------------------------------------ radio
     def heard_carrier(self, it) -> None:
@@ -212,6 +219,9 @@ class Pair:
         if not (f.carrying and h.state in ("porte", "depose") and h.mode == "secours" and nav.pose is not None):
             if self.partner is not None or h.pair_hold:
                 self._carrier_end(t)
+            if self._pub:                                      # fin de portage (posé, lâché) : je le dis, l'aide
+                b.net.publish("etat", ("binome",), None, t=t, ttl=TTL)   # ne m'attend pas jusqu'à LOST
+                self._pub = False
             return
         left = h._route_left()[0] if nav.path is not None else 1e9
         offers = {o: v for o, v in self.offers.items() if t - int(v[0]) <= PICK_KEEP and v[1] == b.me}
@@ -222,12 +232,18 @@ class Pair:
             self.partner = min(offers, key=lambda o: (not offers[o][2], offers[o][3]))
             self.log.append((t, f"aide {self.partner} choisie"))
         holding = self.partner is not None and int(offers[self.partner][4]) == 2
+        if holding:
+            self._hold_t, self._hold_who = t, self.partner
+        gone = (self._hold_who is not None and self._hold_who not in self.offers
+                and t - self._hold_t <= PICK_KEEP)              # elle tenait, puis s'est retirée (relais vu par elle)
         if self.partner is not None and not holding and left < LATE:   # elle n'accrochera plus : je redeviens seul
             self.log.append((t, f"aide {self.partner} trop tard"))      # assez tôt pour basculer le blessé devant
             self._carrier_end(t)                                          # avant le centre (pas devant lui)
         nav.pair = holding
         h.pair_hold = self.partner is not None and left > HANDOFF
-        if holding and left < HANDOFF and h.handoff is None:
+        if (holding or gone) and left < HANDOFF and h.handoff is None:
+            # (ou elle tenait il y a peu : à la fin, elle peut se retirer un pas avant que je ne voie HANDOFF ; sans
+            # lâcher, nous tenions tous deux le même blessé devant le centre, 1800 pas : F02 g7 20/12)
             h.hand_off(t)                                      # je lâche (devant), l'aide finit
             self.log.append((t, "lâché pour l'aide"))
         pose = nav.pose
@@ -239,10 +255,12 @@ class Pair:
                                             None if tgt is None else float(tgt[0]), None if tgt is None else float(tgt[1]),
                                             self.partner, tuple((float(p[0]), float(p[1])) for p in pts)),
                       t=t, ttl=TTL)
+        self._pub = True
 
     def _carrier_end(self, t) -> None:
         h = self.body.hand
         self.partner = None
+        self._hold_who = None
         h.pair_hold = False
         self.body.nav.pair = False
 
@@ -361,6 +379,7 @@ class Pair:
         self.body.net.publish("etat", ("aide",), None, t=t, ttl=TTL)
         self.helping, self.state = None, None
         self._queue_n = 0
+        self._last_left = 1e9
         self.body.nav.request_replan(t)
 
     def help_step(self, f):
@@ -375,8 +394,18 @@ class Pair:
             return None
         c = self.carriers.get(self.helping)
         fresh = c is not None and t - c["t"] <= LOST
+        if c is not None:
+            self._last_left = c["left"]
         if not fresh or not f.comm_ok or (c is not None and c["partner"] not in (None, b.me) and not held):
-            self.stop_helping(t, "radio" if not fresh or not f.comm_ok else "pas choisie")
+            if fresh and f.comm_ok:
+                why = "pas choisie"
+            elif self._last_left < LATE:                       # il a fini (posé au centre) : plus d'annonce, la
+                why = "porteur arrivé"                         # radio n'a pas coupé (F02 20/12 : la plupart des
+            elif c is None:                                    # « radio » étaient ça)
+                why = "porteur a fini"
+            else:
+                why = "radio"
+            self.stop_helping(t, why)
             return None if not held else (0.0, 0.0, 0.0, 1)    # en main sans porteur : la main reprend (livrer)
         if not held and self._queued(t, H, c):                  # une autre chaîne entre mon porteur et moi (file de
             self.stop_helping(t, "file")                        # couloir) : je ne le rejoindrai pas ; je me
@@ -416,7 +445,9 @@ class Pair:
         straight = (turn_ahead(path, C, OK_LEN) < TURN_OK
                     and abs(float(dC @ rd)) / (float(np.linalg.norm(dC)) + 1e-9) > math.cos(0.35))
         late = c["left"] < LATE
-        ahead_chain = not held and float((H - C) @ m) > -20.0
+        ahead_chain = (not held and float((H - C) @ m) > -20.0           # devant le porteur, et sur sa route (elle
+                       and (path is None or len(path) < 2                # passera par moi) ; à côté d'une route qui
+                            or _seg_dist(np.asarray(path, float), H) < ON_ROUTE))   # s'éloigne : je viens derrière
         if not held and late:                                   # trop tard pour accrocher : conduite normale
             self._say(t, 0)
             return PASS
@@ -424,7 +455,17 @@ class Pair:
             if self.state in ("glisse",):                       # je m'écarte de sa route, j'attends qu'elle passe,
                 self.state = "approche"                         # puis je reviens derrière (Alexandre, 19/12 : la
             self._say(t, 0)                                     # conduite normale m'envoyait devant lui dans le
-            return self._aside_step(f, H, C, m, path, t)        # couloir, ou le bloquait à l'entrée)
+            if ahead_chain:                                     # couloir, ou le bloquait à l'entrée)
+                return self._aside_step(f, H, C, m, path, t)
+            # porteur qui pousse encore (il va basculer), moi pas sur sa route : je le suis à distance sur sa trace,
+            # sans attendre sur place (F02 g3 20/12 : l'aide attendait, le porteur s'éloignait, radio perdue)
+            P = behind(self.ccrumbs, C, -m, FOLLOW_D)
+            if nav.due(t) or self._goal_t < 0 or float(np.linalg.norm(P - self._goal)) > 40.0:
+                nav.replan(t, False)
+                nav.set_goal(P, 40.0)
+                self._goal, self._goal_t = P.copy(), t
+            fwd, lat = nav.command(f)
+            return fwd, lat, nav.rotation(), 0
         if self.state == "detache" and not held and straight:
             self.state = "approche"
         grasp = 0
@@ -484,14 +525,16 @@ class Pair:
                 fwd, lat = thrust(vw - back * 0.5, vel, th)
                 return fwd, lat, 0.0, 0
             self._say(t, 2)
-            tense = float(np.clip((dist - TENSE[0] + (8.0 if curve else 0.0)) / (TENSE[1] - TENSE[0]), 0.0, 1.0))
+            tense = float(np.clip((dist - TENSE[0] + (8.0 if curve else 0.0)) / (TENSE[1] - TENSE[0]), -1.0, 1.0))
+            back_off = k * min(tense, 0.0) * BACK_K             # chaîne tassée (le porteur freine) : je recule, sinon
+            tense = max(tense, 0.0)                             # mon élan la plie en V (F02 g7 20/12 : 4 pliées)
             if curve:
                 e = Pt - H
                 corr = PATH_K * e
                 nc = float(np.linalg.norm(corr))
                 if nc > PATH_MAX:
                     corr = corr * PATH_MAX / nc
-                u = g * max(math.cos(bend), 0.0) ** 2 * tense + corr + self._wall_push(f, th, th + self.h_off)
+                u = g * max(math.cos(bend), 0.0) ** 2 * tense + back_off + corr + self._wall_push(f, th, th + self.h_off)
                 nu = float(np.linalg.norm(u))
                 if nu > 1.0:
                     u = u / nu
@@ -505,7 +548,7 @@ class Pair:
             # Pousser moins que le porteur ne tire : chaîne tendue (porteur à ~2 x CONTACT de moi). Trop poussée, elle
             # se tasse en V (porteur et aide côte à côte, contacts : MapPortage01 g11, 13 pv perdus).
             u = k * max(cb, 0.0) ** 2 * tense - AXIS_K * CONTACT * side   # dans l'axe (moins si de biais) et me
-            u = u + self._wall_push(f, th, th + self.h_off)     # décaler pour redresser la chaîne, loin des murs
+            u = u + back_off + self._wall_push(f, th, th + self.h_off)   # redresser la chaîne, loin des murs
             nu = float(np.linalg.norm(u))
             if nu > 1.0:
                 u = u / nu

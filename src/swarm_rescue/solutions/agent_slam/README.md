@@ -410,6 +410,16 @@ porteur à moins de 38 px, 4 pas de suite). Mesures (19/12) : banc, portage sais
 267, coude 370 -> 342, pièce 239 -> 230, créneaux pas d'accroche ; MapPortage01 graines 1, 3, 7, 11, 13 : dernier
 sauvetage 905 -> 893, 889 -> 855, 915 -> 884, 959 -> 918, 955 -> 844, score meilleur sur les 5, mêmes pv.
 
+Virages accrochée (20/12). La distance et la direction du porteur sont lues aux rayons sémantiques (le blessé tenu ne
+les arrête pas : face du porteur + 13 px) ; les positions des deux SLAM différaient de 5 à 12 px et la poussée
+s'éteignait après chaque virage. Quand la trace du porteur (ses positions tous les 4 px) tourne à ma place de plus de
+0,15 rad, loi « virage » : face de prise le long de la trace, retour doux vers ma place sur elle, pliée seulement au-delà
+de 0,9 rad. L'aide ne lâche plus que pour un demi-tour (2 rad sur 120 px). Prise permise à 80 px d'un virage (200
+avant : jamais sur les créneaux), dans l'axe de la trace du blessé. Le porteur retire son annonce en fin de portage :
+l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio » étaient ça). Banc, saisie -> sauvé seul /
+à deux : droit 322 -> 259, coude 370 -> 340, pièce 239 -> 208, créneaux 472 -> 441, 0 décrochage. MapPortage01 :
+9 aides sur 10 accrochées jusqu'au relais.
+
 ---
 
 ## 9. Collisions et sécurité
