@@ -1,6 +1,6 @@
 """Portage à deux (binôme) : une aide au repos (IDLE ou RETURN) saisit par l'arrière le blessé d'un porteur proche, en
 mouvement, et pousse ; près de la fin, le porteur (devant) lâche et s'écarte, l'aide finit la dépose. Option
-`config.PAIR` (variable SLAM_PAIR=1), coupée par défaut. Plan : conception/portage_deux_drones_plan_2026-12-18.md (§ 8),
+`config.PAIR` (variable SLAM_PAIR, active par défaut, SLAM_PAIR=0 la coupe). Plan : conception/portage_deux_drones_plan_2026-12-18.md (§ 8),
 banc : perf/portage2/pair_bench.py (mêmes lois).
 
 Règles (choix d'Alexandre, 19/12) :

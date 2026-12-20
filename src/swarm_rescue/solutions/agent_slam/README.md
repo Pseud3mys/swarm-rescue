@@ -130,7 +130,7 @@ Fichiers (un rôle par fichier) :
 | `base.py` | réunit SLAM, route et conduite |
 | `explore.py`, `brain.py` | mission d'essai (explorer, revoir) ; `brain.py` = base + cerveau solo (compatibilité) |
 | `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
-| `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, coupée par défaut ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
+| `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, `auto` par défaut depuis le 20/12 ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
 | `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
@@ -392,7 +392,7 @@ relèvement est lu sur les rayons sémantiques du pas (`sem_bearing`) : la piste
 contact. `hand_bench` 4 cartes x 5 graines : angle de prise médian 13° -> 4°, p90 22° -> 10°, pire 61° -> 19° ; approche
 +0,4 pas en moyenne.
 
-**Portage à deux** (`SLAM_PAIR=1`, `pair.py`, plan `conception/portage_deux_drones_plan_2026-12-18.md`) : un drone au
+**Portage à deux** (`SLAM_PAIR`, **actif par défaut depuis le 20/12**, `SLAM_PAIR=0` le coupe ; `pair.py`, plan `conception/portage_deux_drones_plan_2026-12-18.md`) : un drone au
 repos (idle ou retour) près d'un porteur se propose ; le porteur prend le mieux placé (derrière lui dans la file d'abord) ;
 l'aide saisit le blessé par l'arrière, dans l'axe de la route, nez face à lui (mêmes règles que ci-dessus), et pousse ;
 le porteur passe au profil à deux (`ACC_PAIR`, `V_MAX_PAIR`). Le porteur garde le blessé en remorque pour laisser son
@@ -422,6 +422,14 @@ l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio »
 955). F02 g7 / g11 / g3 : 4355 / 4671 / 4952 (seul 4547 / 5413 / 4131). Relais : le porteur lâche aussi si l'aide qui
 tenait vient de se retirer (sinon les deux tenaient le même blessé devant le centre). Aide hors de la route d'un porteur
 qui pousse encore : elle le suit sur sa trace (90 px) au lieu d'attendre. Chaîne tassée : l'aide recule.
+
+
+**À faire : un pilote dédié au portage à deux** (demande d'Alexandre, 20/12). Aujourd'hui le porteur à deux garde le
+pilote de remorque avec un profil de vitesse « à deux » (`ACC_PAIR` 0,275, `V_MAX_PAIR` 5,5 : seule la physique est
+changée) et l'aide ne fait que pousser dans l'axe. Un pilote écrit pour la chaîne (porteur + blessé + aide : trajectoire
+suivie par la chaîne entière, virages pris à la vitesse de la chaîne, freinage commun) pourrait aller théoriquement
+jusqu'à 30 % plus vite. Mesuré aujourd'hui, saisie -> sauvé sur le banc : droit 322 -> 259, coude 370 -> 347, créneaux
+472 -> 436 ; sur F02, dernier portage 1667 -> 1519 (g7) et 1566 -> 1386 (g11) pas.
 
 ---
 

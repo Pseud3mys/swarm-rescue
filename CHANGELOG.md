@@ -8,10 +8,10 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
-- `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `devant` par défaut, `derriere`, `auto`) ;
+- `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `auto` par défaut, `devant`, `derriere`) ;
   en `auto`, saisie du côté qui évite de tourner, puis bascule en marche (remorque -> poussée) avant le centre. Saisie
   nez face au blessé, sur un bord plat (relèvement lu aux rayons sémantiques, `SLAM_GRASP_ALIGN`).
-- `agent_slam` : portage à deux (`pair.py`, `SLAM_PAIR=1`, **coupé par défaut**, demande `SLAM_CARRY_SIDE=auto`) : un
+- `agent_slam` : portage à deux (`pair.py`, `SLAM_PAIR`, **actif par défaut**, `SLAM_PAIR=0` le coupe ; il demande le côté `auto`) : un
   drone au repos près d'un porteur saisit le blessé par l'arrière et pousse, accroché aussi dans les virages ; relais à
   110 px de la fin, l'aide livre en poussant. Banc `perf/portage2/pair_bench.py` ; plan et mesures dans le README de
   l'agent (MapPortage01 : dernier sauvetage 925 -> 843 en moyenne sur 5 graines ; F02 : 2 graines sur 3 plus rapides).
