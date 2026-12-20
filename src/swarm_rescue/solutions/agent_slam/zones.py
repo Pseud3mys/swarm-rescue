@@ -111,6 +111,8 @@ SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "1") != "0"   # oranges parta
 ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas observés avant de partager un orange
 #                         d'immobilité seule (M02 : la plupart des oranges sur des vivants tombent avant)
 MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la dernière position d'un muet inexpliqué
+MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
+MUTE_HEARD_R = 200.0    # px : un autre drone entendu depuis à moins de ça de sa dernière position : la radio y passe
 MUTE_AHEAD = 60.0       # px : 2e disque devant elle (positions annoncées tous les 10 pas ; un mort glisse encore)
 OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
 #                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
@@ -263,6 +265,7 @@ class Zones:
         self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
         self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
         self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
+        self._mute_ok: set = set()                     # muets dont le silence n'est pas une sortie de portée
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
         self.watch = None                              # témoin : {pt, t0, s (origine) | w (épave)} ; body y reste
@@ -641,12 +644,20 @@ class Zones:
             if h is None or h[1] != p:
                 self._last_pos[o] = (h[1] if h is not None else None, p)
         out = []
-        if MUTE_ORANGE:
-            for o in unexp:
+        self._mute_ok &= set(unexp)                     # nouvelles de lui : levé
+        if MUTE_ORANGE and len(unexp) <= MUTE_MAX:      # beaucoup de muets d'un coup : c'est moi qui suis coupé
+            for o in unexp:                             # (F02 : un drone loin du réseau voyait tous les autres muets)
                 h = self._last_pos.get(o)
                 if h is None:
                     continue
                 prev, p = h
+                if o not in self._mute_ok:              # la radio passe là où il s'est tu (un autre y est entendu) :
+                    d0 = drones.get(o)                  # ce n'est pas une sortie de portée
+                    if not any(o2 != o and o2 not in unexp and (d0 is None or dd[0] > d0[0])
+                               and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
+                               for o2, dd in drones.items()):
+                        continue
+                    self._mute_ok.add(o)
                 out.append((p[0], p[1]))
                 if prev is not None:
                     u = np.subtract(p, prev)
