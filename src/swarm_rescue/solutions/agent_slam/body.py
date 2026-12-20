@@ -563,7 +563,9 @@ class Body:
             return [o for o in self.world.oranges(f.t, kind)                   # ni sur moi : c'est moi qu'on a vu
                     if math.hypot(o[0] - pos[0], o[1] - pos[1]) > ORANGE_ME_R  # immobile, je suis vivant)
                     and not any(math.hypot(o[0] - x, o[1] - y) < KILL_R for x, y in reds)]
-        rx_mute = _rx("muet")                                                   # muet : interdit (F02, l'épave cachée)
+        rx_mute = [o for o in _rx("muet")                                       # muet : interdit (F02, l'épave cachée),
+                   if not z.nocom.heading_into(o[:2], None)]                    # sauf près de la zone sans radio que je
+        #                                                                         connais (MapKill04 : 2/4 sauvés sinon)
         rx_wreck = _rx("epave") if RX_WRECK_FORBID else []                     # épave vue par un autre : seulement
         rx = rx_mute + rx_wreck                                                 # ralentir (MapKill04 g9 : 0/4 sauvés,
         slow_only = [] if RX_WRECK_FORBID else _rx("epave")                    # le passage bouché)
