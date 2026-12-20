@@ -267,7 +267,7 @@ class Zones:
         self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
         self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
         self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
-        self._mute_ok: set = set()                     # muets dont le silence n'est pas une sortie de portée
+        self._mute_ok: dict = {}                       # muet -> (pas de sa dernière nouvelle, centres des oranges)
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
         self.watch = None                              # témoin : {pt, t0, s (origine) | w (épave)} ; body y reste
@@ -641,39 +641,41 @@ class Zones:
 
     def _track_mute(self, t, unexp) -> None:
         """Orange « il manque quelqu'un » (2026-12-20, F02 : une épave cachée dans la zone mortelle n'est vue par
-        personne pendant 900 pas, un 2e drone y meurt). Un drone muet que la zone sans radio n'explique pas : disque
-        orange à sa dernière position annoncée et devant elle, dans son dernier sens de marche. Jamais rouge (règle
-        d'Alexandre : un soupçon radio reste orange), levé dès qu'on a de ses nouvelles."""
+        personne pendant 900 pas, un 2e drone y meurt). Un drone muet que la zone sans radio n'explique pas, là où la
+        radio passe (moi ou un autre entendu à moins de MUTE_HEARD_R de sa dernière position) : disque orange à sa
+        dernière position annoncée et devant elle. Gardé jusqu'à une nouvelle de lui ; jamais rouge (règle
+        d'Alexandre : un soupçon radio reste orange)."""
         drones = self.remote.drones if self.remote is not None else {}
         for o, d in drones.items():                     # deux dernières positions annoncées : sens de marche
             h = self._last_pos.get(o)
             p = (float(d[1]), float(d[2]))
             if h is None or h[1] != p:
                 self._last_pos[o] = (h[1] if h is not None else None, p)
-        out = []
-        self._mute_ok &= set(unexp)                     # nouvelles de lui : levé
+        for o in list(self._mute_ok):                   # nouvelles de lui : levé
+            d = drones.get(o)
+            if d is not None and d[0] > self._mute_ok[o][0]:
+                del self._mute_ok[o]
+                self.log.append((t, "orange muet levé", o))
         if MUTE_ORANGE and len(unexp) <= MUTE_MAX:      # beaucoup de muets d'un coup : c'est moi qui suis coupé
             for o in unexp:                             # (F02 : un drone loin du réseau voyait tous les autres muets)
-                h = self._last_pos.get(o)
-                if h is None:
+                h, d0 = self._last_pos.get(o), drones.get(o)
+                if h is None or d0 is None or o in self._mute_ok:
                     continue
                 prev, p = h
-                if o not in self._mute_ok:              # la radio passe là où il s'est tu (un autre y est entendu) :
-                    d0 = drones.get(o)                  # ce n'est pas une sortie de portée
-                    me_near = self._pos is not None and math.hypot(self._pos[0] - p[0], self._pos[1] - p[1]) < MUTE_HEARD_R
-                    if not me_near and not any(o2 != o and o2 not in unexp and (d0 is None or dd[0] > d0[0])
-                                               and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
-                                               for o2, dd in drones.items()):
-                        continue
-                    self._mute_ok.add(o)
-                    self.log.append((t, "orange (muet)", (int(round(p[0])), int(round(p[1])))))
-                out.append((p[0], p[1]))
+                me_near = self._pos is not None and math.hypot(self._pos[0] - p[0], self._pos[1] - p[1]) < MUTE_HEARD_R
+                if not me_near and not any(o2 != o and o2 not in unexp and dd[0] > d0[0]
+                                           and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
+                                           for o2, dd in drones.items()):
+                    continue                            # la radio passe-t-elle là où il s'est tu ? pas sûr : rien
+                pts = [p]
                 if prev is not None:
                     u = np.subtract(p, prev)
                     n = float(np.linalg.norm(u))
                     if n > 3.0:
-                        out.append((p[0] + MUTE_AHEAD * u[0] / n, p[1] + MUTE_AHEAD * u[1] / n))
-        self._mute_pts = out
+                        pts.append((p[0] + MUTE_AHEAD * u[0] / n, p[1] + MUTE_AHEAD * u[1] / n))
+                self._mute_ok[o] = (int(d0[0]), pts)
+                self.log.append((t, "orange (muet)", (int(round(p[0])), int(round(p[1])))))
+        self._mute_pts = [q for _, pts in self._mute_ok.values() for q in pts]
 
     def confirmed_points(self) -> list:
         """Ce que je publie comme épaves confirmées : chaque épave et les disques de sa capsule de glissade."""
