@@ -111,6 +111,8 @@ SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "1") != "0"   # oranges parta
 ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas observés avant de partager un orange
 #                         d'immobilité seule (M02 : la plupart des oranges sur des vivants tombent avant)
 MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la dernière position d'un muet inexpliqué
+MUTE_STALE = int(os.environ.get("SLAM_MUTE_STALE", "25"))   # pas sans nouvelle (positions relayées tous les 10 pas) :
+#                         M02 g13, un 2e drone meurt 37 pas après le 1er au même endroit (STALE = 60 trop tard)
 MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
 MUTE_HEARD_R = 200.0    # px : un autre drone entendu depuis à moins de ça de sa dernière position : la radio y passe
 MUTE_AHEAD = 60.0       # px : 2e disque devant elle (positions annoncées tous les 10 pas ; un mort glisse encore)
@@ -591,7 +593,12 @@ class Zones:
         mute_set = set(raw_mute)
         unexp = self._unexplained_mute(raw_mute)
         self._mute = bool(unexp)
-        self._track_mute(t, unexp)
+        if comm_fresh and self.remote is not None:   # muets pour l'orange : délai plus court que world.STALE (60)
+            me = getattr(self.remote, "me", None)
+            short = [o for o, d in self.remote.drones.items() if o != me and t - d[0] > MUTE_STALE]
+            self._track_mute(t, self._unexplained_mute(short))
+        else:
+            self._track_mute(t, [])
         sus = list(self.live_suspects.items())
         keep = []
         for w in self.wrecks:
