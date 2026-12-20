@@ -106,6 +106,10 @@ RED_MUTE_OBS = int(os.environ.get("SLAM_MUTE_OBS", "40"))      # avec radio, s'i
 #                         À 15 (OBS_KILL) : 2 à 7 faux rouges par partie sur M02 ; sans cette branche, MapKill04 g7 n'a plus
 #                         aucun rouge et deux porteurs meurent en traversant la zone (2/4 sauvés). Sûr avec le battement
 #                         (body.BEAT_T = 30 : un vivant ne reste pas 40 pas immobile)
+SHARE_ORANGE = os.environ.get("SLAM_SHARE_ORANGE", "1") != "0"   # oranges partagés par radio (Alexandre, 2026-12-20) :
+#                         sans ça, un drone qui n'a pas vu l'épave lui-même fonce dedans (M02 : 2e mort au même endroit)
+ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas observés avant de partager un orange
+#                         d'immobilité seule (M02 : la plupart des oranges sur des vivants tombent avant)
 OBS_CARRY = os.environ.get("SLAM_OBS_CARRY", "1") != "0"   # le compte d'observation reste sur l'épave quand sa piste est
 #                         perdue puis refaite (diagnostic du 2026-12-19, P1 n° 7 : MapKill04, le tas est vu par morceaux de
 #                         moins de 40 pas, jamais rouge). Il repart de zéro quand la piste bouge (battement d'un vivant).
@@ -254,6 +258,7 @@ class Zones:
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
+        self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
         self.watch = None                              # témoin : {pt, t0, s (origine) | w (épave)} ; body y reste
@@ -770,7 +775,7 @@ class Zones:
         drone immobile et muet vu sans radio HORS de la NoComZone connue ; soupçons en cours. Jamais d'orange pour une
         épave possible dans la NoComZone connue."""
         comm_fresh = self._comm_fresh(t)
-        d = []
+        d, sh = [], []
         for w in self.wrecks:
             if w.confirmed:
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
@@ -780,9 +785,12 @@ class Zones:
             if V2 and self.vie is not None:
                 if w.orange:                                # immobile sans glissade : disque plus petit (on ne
                     r = KILL_R if w.glide else ORANGE_STILL_R   # bouche pas un couloir pour un drone garé)
-                    d.append((float(w.pos[0]), float(w.pos[1]), r, False))
+                    mine = [(float(w.pos[0]), float(w.pos[1]), r, False)]
                     if w.cut is not None:                   # glissade vue : la mort est au début du trait,
-                        d += [(float(c[0]), float(c[1]), KILL_R, False) for c in self._capsule(w.cut, w.pos)]
+                        mine += [(float(c[0]), float(c[1]), KILL_R, False) for c in self._capsule(w.cut, w.pos)]
+                    d += mine
+                    if w.glide or w.obs >= ORANGE_SHARE_OBS:    # partagé : glissade, ou immobile assez longtemps
+                        sh += [(x, y, r_, int(w.t_last)) for x, y, r_, _ in mine]   # (pas les oranges d'un pas)
                 continue
             if w.inside:
                 continue
@@ -792,3 +800,4 @@ class Zones:
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
         d += [(*s.ahead(), KILL_R, False) for s in self.live_suspects.values()]
         self.discs = d
+        self.shared = sh if SHARE_ORANGE else []

@@ -54,6 +54,8 @@ from .tracks import FIXED, GATE, KEEP_N, MOBILE, UNKNOWN, V_WOUNDED, WOUNDED
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
 WOUNDED_EVERY = 100     # pas : une piste inchangée est republiée (preuve qu'elle tient)
 MOVE = 15.0             # px : un blessé (ou le centre) qui a bougé d'autant est republié
+ORANGE_PUB_Q = 25       # pas : le dernier pas vu d'un orange partagé est publié arrondi à ça (pas un paquet par pas)
+ORANGE_RX_LIFE = 150    # pas : un orange reçu sans nouvelle depuis ça tombe (zones.ORANGE_LIFE)
 STALE = 60              # pas sans nouvelle d'un drone (direct ou relayé) : muet, pour le crochet Zones.missing
 CLOSED_Q = 20.0         # px : case d'une frontière fermée ou d'une ouverture (clé de publication)
 OPEN_R = 120.0          # px : une ouverture plus récente rouvre les frontières fermées à moins de ça
@@ -133,6 +135,8 @@ class World:
         self._closed_cache = None       # (version, points) : closed_points
         self._cver = 0                  # version de closed_rx / open_rx
         self.suspects_rx: dict = {}     # origine de l'annonceur -> [(suspect, x, y, ux, uy, pas)], en mon repère
+        self.oranges_rx: dict = {}      # origine -> [(x, y, r, pas)] : ses disques orange partagés, en mon repère
+        self._pub_o = None
         self._pub_g: set = set()
         self._pub_s = None
         self._last_drone = -10 ** 9
@@ -192,6 +196,8 @@ class World:
             x, y, size = it.data
             self.open_rx[(it.origin, *it.key[1:])] = (int(it.t), *move(x, y), float(size))
             self._cver += 1
+        elif k == "oranges":
+            self.oranges_rx[it.origin] = [(*move(x, y), float(r), int(tt)) for x, y, r, tt in it.data]
         elif k == "soupcons":
             self.suspects_rx[it.origin] = [(o, *gate(x, y, ux, uy), t) for o, x, y, ux, uy, t in it.data]
         else:
@@ -378,6 +384,11 @@ class World:
                 if key not in self._pub_g:
                     self._pub_g.add(key)
                     out.append(("etat", key, tuple(g)))
+        oc = tuple(sorted((int(round(x)), int(round(y)), int(r), int(tt) // ORANGE_PUB_Q * ORANGE_PUB_Q)
+                          for x, y, r, tt in getattr(z, "shared", ())))
+        if oc != self._pub_o:                          # oranges partagés : liste remplacée quand elle change
+            self._pub_o = oc
+            out.append(("etat", ("oranges",), [tuple(c) for c in oc]))
         cur = tuple(sorted((o, *s) for o, s in z.suspects.items()))
         if cur != self._pub_s:
             self._pub_s = cur
@@ -427,6 +438,11 @@ class World:
 
     def wrecks(self) -> list:
         return [(x, y) for _, x, y in self.wrecks_rx.values()]
+
+    def oranges(self, t) -> list:
+        """Disques orange reçus des autres (x, y, r), encore frais (vus il y a moins de ORANGE_RX_LIFE pas)."""
+        return [(x, y, r) for o, lst in self.oranges_rx.items() if o != self.me
+                for x, y, r, tt in lst if t - tt <= ORANGE_RX_LIFE]
 
     def gates(self, kind) -> list:
         """Passages que d'autres ont annoncés (sans doublon avec les miens : c'est Zones qui fusionne)."""

@@ -53,6 +53,7 @@ BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
 BEAT_OK = 12.0          # px : un battement qui m'a déplacé de moins est raté : autre direction aussitôt
 BEAT_CLEAR = 35.0       # px : point de battement loin des autres drones vus
+ORANGE_ME_R = 30.0      # px : un orange reçu centré à moins de ça de moi est posé sur moi (je suis vivant) : ignoré
 BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
 #                         (M02 g7 : un idle avec radio, vu depuis la zone sans radio, confirmé rouge)
 BEAT_RESCUE = 120.0     # px : pas de battement près du centre de secours (on s'y gare ; zones.RESCUE_FREE = 150 : pas d'épave)
@@ -545,7 +546,8 @@ class Body:
                self.slam.cibles.all_drones(), carrying=f.carrying)
         sus = ({("s", o) for o in z.live_suspects}
                | {("d", round(x / 20), round(y / 20), conf) for x, y, _, conf in z.discs}
-               | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()})
+               | {("w", round(x / 20), round(y / 20)) for x, y in self.world.wrecks()}
+               | {("o", round(x / 20), round(y / 20)) for x, y, _ in self.world.oranges(f.t)})
         if sus - self._sus_seen:                           # nouvelle bulle (coupure) ou épave (provisoire ou rouge) :
             self.request_replan()                 # route refaite tout de suite, la bulle est un mur
         self._sus_seen = sus
@@ -554,9 +556,13 @@ class Body:
             G = self.slam.render_map()
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
-        self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf]   # ralentir à l'approche (base.py)
+        reds = [(x, y) for x, y, _, conf in z.discs if conf] + list(self.world.wrecks())
+        rx = [o for o in self.world.oranges(f.t)                               # oranges reçus (pas sur un rouge connu,
+              if math.hypot(o[0] - pos[0], o[1] - pos[1]) > ORANGE_ME_R       # ni sur moi : c'est moi qu'on a vu
+              and not any(math.hypot(o[0] - x, o[1] - y) < KILL_R for x, y in reds)]   # immobile, je suis vivant)
+        self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf] + rx   # ralentir (base.py)
         discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
-                 + [(x, y, KILL_R) for x, y in self.world.wrecks()])
+                 + [(x, y, KILL_R) for x, y in self.world.wrecks()] + rx)
         if diffuse.enabled():                         # zones diffusées (goutte d'eau, murs, passages sûrs) : diffuse.py
             pl = self.nav.planner
             if self.zfield is None:
