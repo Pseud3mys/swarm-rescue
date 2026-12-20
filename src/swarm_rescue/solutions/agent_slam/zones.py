@@ -114,6 +114,7 @@ MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la de
 MUTE_STALE = int(os.environ.get("SLAM_MUTE_STALE", "25"))   # pas sans nouvelle (positions relayées tous les 10 pas) :
 #                         M02 g13, un 2e drone meurt 37 pas après le 1er au même endroit (STALE = 60 trop tard)
 _DBG = os.environ.get("SLAM_MUTE_DBG") == "1"
+SEEN_ALIVE_LIFTS = os.environ.get("SLAM_SEEN_ALIVE_LIFTS", "0") == "1"
 MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
 MUTE_NEAR_R = 230.0     # px : un drone resté relié était à moins de ça de lui quand il s'est tu (portée radio 250 px ;
 #                         150 : F02, personne assez près de l'épave cachée, 2 morts)
@@ -833,9 +834,20 @@ class Zones:
         return any(v.qui == o and v.t_proof > since for v in self.vie.state.values())
 
     def _resolved(self, s, t, o) -> bool:
-        return (self._seen_alive(o, s.t) or t - s.t > PROV_LIFE or (self.news is not None and self.news(o) > s.t)
-                or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
-                or self._body_ahead(s) or self._has_confirmed_on(s))
+        return self._why_resolved(s, t, o) is not None
+
+    def _why_resolved(self, s, t, o):
+        # « vu vivant » (_seen_alive : une piste marquée de son émetteur a une preuve de vie) ne lève plus un soupçon
+        # (2026-12-20, F02 g11 : levé 6 pas après la mort, l'étiquette passée à un autre drone, le voisin meurt 30 pas
+        # plus tard au même endroit). Sa radio (« nouvelle ») reste la preuve.
+        for why, f in (("vu vivant", lambda: SEEN_ALIVE_LIFTS and self._seen_alive(o, s.t)), ("vieux", lambda: t - s.t > PROV_LIFE),
+                       ("nouvelle", lambda: self.news is not None and self.news(o) > s.t),
+                       ("vivant devant", lambda: self.alive_ahead(s, t)),
+                       ("sans radio", lambda: self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))),
+                       ("corps passé", lambda: self._body_ahead(s)), ("confirmé", lambda: self._has_confirmed_on(s))):
+            if f():
+                return why
+        return None
 
     def _body_ahead(self, s) -> bool:
         """Un corps de drone (vivant ensuite : une KillZone tue à l'entrée) est déjà passé au point devant le soupçon,
@@ -845,9 +857,11 @@ class Zones:
 
     def _refresh_suspects(self, t) -> None:
         for o, s in list(self.suspects.items()):
-            if self._resolved(s, t, o):
+            why = self._why_resolved(s, t, o)
+            if why is not None:
                 self.suspects.pop(o)                   # trop vieux, nouvelles relayées, preuve de vie, entrée ou déjà confirmé
                 self.log.append((t, "soupçon levé", o))
+                self.log.append((t, f"soupçon levé ({why})", o))
         live = dict(self.suspects)
         if self.remote is not None:                    # soupçons des autres : le plus récent par origine
             for lst in self.remote.suspects_rx.values():
