@@ -267,7 +267,7 @@ class Zones:
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
-        self.shared: list = []                         # oranges que je partage par radio : [(x, y, r, dernier pas vu)]
+        self.shared: list = []                         # oranges que je partage : [(x, y, r, dernier pas vu, muet ou -1)]
         self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
         self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
         self._pos_hist: dict = {}                      # origine -> positions annoncées [(pas, (x, y))]
@@ -883,7 +883,7 @@ class Zones:
                         mine += [(float(c[0]), float(c[1]), KILL_R, False) for c in self._capsule(w.cut, w.pos)]
                     d += mine
                     if w.glide or w.obs >= ORANGE_SHARE_OBS:    # partagé : glissade, ou immobile assez longtemps
-                        sh += [(x, y, r_, int(w.t_last)) for x, y, r_, _ in mine]   # (pas les oranges d'un pas)
+                        sh += [(x, y, r_, int(w.t_last), -1) for x, y, r_, _ in mine]   # (pas les oranges d'un pas)
                 continue
             if w.inside:
                 continue
@@ -897,5 +897,6 @@ class Zones:
               if not any(math.hypot(x - a, y - b) < WRECK_CLUSTER for a, b in reds)]
         self.discs = d
         if SHARE_ORANGE:                                # oranges « muet » partagés aussi : seul le témoin, isolé avec le
-            sh += [(x, y, KILL_R, int(t)) for x, y in self._mute_pts]   # mort au moment du silence, peut les poser
+            sh += [(x, y, KILL_R, int(t), int(o)) for o, (_, pts) in self._mute_ok.items()   # mort au moment du
+                   for x, y in pts]                                                         # silence, peut les poser
         self.shared = sh if SHARE_ORANGE else []
