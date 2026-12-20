@@ -113,6 +113,7 @@ ORANGE_SHARE_OBS = int(os.environ.get("SLAM_ORANGE_SHARE_OBS", "10"))   # pas ob
 MUTE_ORANGE = os.environ.get("SLAM_MUTE_ORANGE", "1") != "0"   # orange à la dernière position d'un muet inexpliqué
 MUTE_STALE = int(os.environ.get("SLAM_MUTE_STALE", "25"))   # pas sans nouvelle (positions relayées tous les 10 pas) :
 #                         M02 g13, un 2e drone meurt 37 pas après le 1er au même endroit (STALE = 60 trop tard)
+_DBG = os.environ.get("SLAM_MUTE_DBG") == "1"
 MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
 MUTE_NEAR_R = 230.0     # px : un drone resté relié était à moins de ça de lui quand il s'est tu (portée radio 250 px ;
 #                         150 : F02, personne assez près de l'épave cachée, 2 morts)
@@ -270,7 +271,8 @@ class Zones:
         self._last_pos: dict = {}                      # origine -> (avant-dernière, dernière) position annoncée
         self._mute_pts: list = []                      # centres des oranges « il manque quelqu'un »
         self._pos_hist: dict = {}                      # origine -> positions annoncées [(pas, (x, y))]
-        self._my_hist = deque(maxlen=80)               # mes positions [(pas, (x, y), radio)]
+        self._my_hist = deque(maxlen=800)              # mes positions [(pas, (x, y), radio)] (F02 g7 : le témoin, seul
+        #                                                avec le mort, ne retrouve l'essaim que des centaines de pas après)
         self._mute_ok: dict = {}                       # muet -> (pas de sa dernière nouvelle, centres des oranges)
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
         self._silenced: dict = {}                      # origine -> pas de la dernière balise déjà jugée (un silence, une fois)
@@ -600,6 +602,9 @@ class Zones:
         if comm_fresh and self.remote is not None:   # muets pour l'orange : délai plus court que world.STALE (60)
             me = getattr(self.remote, "me", None)
             short = [o for o, d in self.remote.drones.items() if o != me and t - d[0] > MUTE_STALE]
+            if _DBG and short and t % 5 == 0:
+                print("MUTEDBG", t, me, short, self._unexplained_mute(short),
+                      [(o, self._mute_explained(o, self.remote.drones[o])) for o in short], self._confirmed_clusters())
             self._track_mute(t, self._unexplained_mute(short))
         else:
             self._track_mute(t, [])
@@ -891,4 +896,6 @@ class Zones:
         d += [(x, y, KILL_R, False) for x, y in self._mute_pts      # muet déjà expliqué par un rouge : rien
               if not any(math.hypot(x - a, y - b) < WRECK_CLUSTER for a, b in reds)]
         self.discs = d
+        if SHARE_ORANGE:                                # oranges « muet » partagés aussi : seul le témoin, isolé avec le
+            sh += [(x, y, KILL_R, int(t)) for x, y in self._mute_pts]   # mort au moment du silence, peut les poser
         self.shared = sh if SHARE_ORANGE else []
