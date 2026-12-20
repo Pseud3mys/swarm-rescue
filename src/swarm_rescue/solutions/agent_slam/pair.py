@@ -24,7 +24,7 @@ import math
 import numpy as np
 
 from .carry_side import route_dir
-from .handling import sem_bearing
+from .handling import sem_bearing, sem_drone
 from .config import ACC, DRAG
 from .missions import IDLE, RETURN
 from .pilots import push_default, secure_default
@@ -43,10 +43,11 @@ WAIT = 70.0               # px : point d'attente derrière le blessé, sur le ch
 CONTACT = 27.0            # px : aide -> centre du blessé, accrochée
 SLIDE = 1.5               # px/pas : vitesse relative finale vers le blessé
 V_JOIN = 7.0              # px/pas : vitesse relative maximale pour rejoindre
-TURN_DET = 0.7            # rad sur DET_LEN px devant le porteur : l'aide lâche
+TURN_DET = 2.0            # rad sur DET_LEN px devant le porteur : l'aide lâche (demi-tour seulement ; les
+                          # virages se passent accrochée, sur la trace du porteur : Alexandre, 20/12)
 DET_LEN = 120.0
-TURN_OK = 0.35            # rad sur OK_LEN px et chaîne alignée : (r)accrocher
-OK_LEN = 200.0
+TURN_OK = 0.35            # rad sur OK_LEN px et chaîne alignée (moi -> blessé -> porteur) : (r)accrocher ; court,
+OK_LEN = 80.0             # la prise dure ~40 px, les virages se passent accrochée (zig : jamais 200 px droits)
 SLIDE_MAX = 120           # pas de glissement sans saisie : on recommence
 ASIDE_N = 35              # pas d'écart du porteur après avoir lâché
 LOST = 15                 # pas sans nouvelle du partenaire : fin du binôme
@@ -57,8 +58,14 @@ WALL_R = 32.0             # px (centre du drone) : en main, mur plus près que �
 WALL_K = 0.6              # ... de cette force (commande) au plus ...
 WALL_CONE = 0.8           # ... hors de ce cône (rad) autour de ma face de prise
 FOLD = 0.5                # rad entre ma face de prise et la direction du porteur ...
+LINK_C = 28.0             # px : porteur -> centre du blessé (levier du porteur), sur sa trace
+CURVE = 0.15              # rad entre la trace (à ma place) et la direction du porteur : chaîne en virage
+FOLD_CURVE = 0.9          # rad : en virage, pliée au-delà (plus permissif qu'en ligne)
+PATH_K = 0.08             # en virage : retour vers ma place sur la trace (par px) ...
+PATH_MAX = 0.6            # ... borné
 FOLD_D = 38.0             # px : porteur plus près que ça de moi, même dans l'axe : chaîne tassée en V (pliée)
 FOLD_N = 4                # ... autant de pas de suite : chaîne pliée, je lâche et je reviens derrière
+DRONE_EDGE = 13.0         # px : face du drone vue aux rayons -> son centre
 TENSE = (42.0, 52.0)      # px porteur -> moi : poussée nulle en deçà du premier, pleine au-delà du second
 FAR = 90.0                # px : aide plus loin que ça de sa place derrière le blessé (ou sans vue) : par la route
 RADIO_OFFER = 200.0       # px : offre seulement à un porteur plus près que ça (marge sur la portée radio, 250)
@@ -165,6 +172,7 @@ class Pair:
         self.helping = None             # aide : le porteur aidé
         self.state = None               # aide : approche, glisse, tient, detache
         self.crumbs: list = []
+        self.ccrumbs: list = []         # aide : trace du porteur
         self._t_slide = 0
         self._w_last = None
         self.h_off = 0.0                # aide : angle de prise (blessé / nez) figé à la saisie
@@ -279,7 +287,7 @@ class Pair:
         c = self.carriers[best[0]]
         if c["partner"] == b.me:                              # choisie : on y va
             self.helping, self.state = best[0], "approche"
-            self.crumbs, self._w_last = [], None
+            self.crumbs, self._w_last, self.ccrumbs = [], None, []
             self.log.append((t, f"aide le porteur {best[0]}"))
             b.events.append((t, "aide", int(best[0])))
 
@@ -394,10 +402,17 @@ class Pair:
         if not self.crumbs or float(np.linalg.norm(self.crumbs[-1] - W)) > 4.0:
             self.crumbs.append(np.asarray(W, float).copy())
             del self.crumbs[:-60]
+        if not self.ccrumbs or float(np.linalg.norm(self.ccrumbs[-1] - c["pos"])) > 4.0:
+            self.ccrumbs.append(np.asarray(c["pos"], float).copy())   # trace du porteur (pose SLAM, ~3 px) : la
+            del self.ccrumbs[:-80]                                  # chaîne la suit, virages compris
         rot = float(np.clip(1.5 * _wrap(math.atan2(W[1] - H[1], W[0] - H[0]) - th), -1, 1))
         front = float(back @ m) > 0.0                          # le porteur porte devant : il retourne le blessé
-        rd = m
         dC = C - H
+        rd = m                                                 # direction de la chaîne : la trace du blessé (à la
+        if len(self.crumbs) >= 4:                              # sortie d'un virage, la route au porteur n'est plus
+            q = W - behind(self.crumbs, W, back, 30.0)          # la sienne), sinon la route au porteur
+            if float(np.linalg.norm(q)) > 10.0:
+                rd = q / float(np.linalg.norm(q))
         straight = (turn_ahead(path, C, OK_LEN) < TURN_OK
                     and abs(float(dC @ rd)) / (float(np.linalg.norm(dC)) + 1e-9) > math.cos(0.35))
         late = c["left"] < LATE
@@ -437,7 +452,27 @@ class Pair:
             a_c = math.atan2(dC[1], dC[0])
             bend = _wrap(a_c - (th + self.h_off))               # angle de la chaîne en moi
             dist = float(np.linalg.norm(dC))
-            if (abs(bend) > FOLD or dist < FOLD_D) and c["left"] > HANDOFF + 60.0:
+            sd = sem_drone(f.sem, _wrap(a_c - th))             # le porteur vu aux rayons (le blessé tenu ne les
+            self._sd = None                                     # arrête pas) : distance et direction vraies de la
+            if sd is not None:                                  # chaîne ; sinon les deux SLAM (5 à 12 px d'écart)
+                dist, a_c = sd[0] + DRONE_EDGE, th + sd[1]
+                dC = dist * np.array((math.cos(a_c), math.sin(a_c)))
+                bend = _wrap(a_c - (th + self.h_off))
+                self._sd = round(sd[0], 1)
+            k = dC / (float(np.linalg.norm(dC)) + 1e-9)
+            # Virage : la chaîne suit la trace du porteur. Ma place est sur cette trace, CONTACT px derrière le point
+            # où passe le blessé ; ma face de prise tournée le long de la trace. En ligne droite : loi d'axe ci-dessous.
+            curve = False
+            if len(self.ccrumbs) >= 4:
+                Wt = behind(self.ccrumbs, Cn, -k, LINK_C)
+                Pt = behind(self.ccrumbs, Cn, -k, LINK_C + CONTACT)
+                g = Wt - Pt
+                g = g / (float(np.linalg.norm(g)) + 1e-9)
+                curve = abs(_wrap(math.atan2(g[1], g[0]) - a_c)) > CURVE
+            if curve:
+                bend = _wrap(math.atan2(g[1], g[0]) - (th + self.h_off))
+            fold = FOLD_CURVE if curve else FOLD
+            if (abs(bend) > fold or dist < FOLD_D - (6.0 if curve else 0.0)) and c["left"] > HANDOFF + 60.0:
                 self._fold_n += 1
             else:
                 self._fold_n = 0
@@ -449,13 +484,26 @@ class Pair:
                 fwd, lat = thrust(vw - back * 0.5, vel, th)
                 return fwd, lat, 0.0, 0
             self._say(t, 2)
-            k = dC / (float(np.linalg.norm(dC)) + 1e-9)
+            tense = float(np.clip((dist - TENSE[0] + (8.0 if curve else 0.0)) / (TENSE[1] - TENSE[0]), 0.0, 1.0))
+            if curve:
+                e = Pt - H
+                corr = PATH_K * e
+                nc = float(np.linalg.norm(corr))
+                if nc > PATH_MAX:
+                    corr = corr * PATH_MAX / nc
+                u = g * max(math.cos(bend), 0.0) ** 2 * tense + corr + self._wall_push(f, th, th + self.h_off)
+                nu = float(np.linalg.norm(u))
+                if nu > 1.0:
+                    u = u / nu
+                fwd, lat = to_body(u, th)
+                rot = float(np.clip(2.0 * bend, -1.0, 1.0))
+                self.dbg = ("virage", self._sd, round(math.degrees(bend)), round(dist), np.round(u, 2).tolist(), round(rot, 2))
+                return fwd, lat, rot, 1
             lever = np.array((math.cos(th + self.h_off), math.sin(th + self.h_off)))
             cb = math.cos(bend)
             side = lever - cb * k                               # écart de mon levier à l'axe, en travers
             # Pousser moins que le porteur ne tire : chaîne tendue (porteur à ~2 x CONTACT de moi). Trop poussée, elle
             # se tasse en V (porteur et aide côte à côte, contacts : MapPortage01 g11, 13 pv perdus).
-            tense = float(np.clip((dist - TENSE[0]) / (TENSE[1] - TENSE[0]), 0.0, 1.0))
             u = k * max(cb, 0.0) ** 2 * tense - AXIS_K * CONTACT * side   # dans l'axe (moins si de biais) et me
             u = u + self._wall_push(f, th, th + self.h_off)     # décaler pour redresser la chaîne, loin des murs
             nu = float(np.linalg.norm(u))
@@ -465,7 +513,7 @@ class Pair:
             # Pousser une charge accrochée par le nez est instable (caddie poussé par une corde) : je garde ma face
             # de prise tournée vers le porteur, la poussée passe par la liaison.
             rot = float(np.clip(2.0 * bend, -1.0, 1.0))
-            self.dbg = (round(math.degrees(th)), round(math.degrees(self.h_off)), round(math.degrees(bend)),
+            self.dbg = (self._sd, round(math.degrees(th)), round(math.degrees(self.h_off)), round(math.degrees(bend)),
                         round(dist), np.round(u, 2).tolist(), round(rot, 2))
             return fwd, lat, rot, 1
         if self.state in ("approche", "detache"):
@@ -495,6 +543,10 @@ class Pair:
             return fwd, lat, rot, 0
         # glisse : contact en douceur par l'arrière, dans l'axe de la route derrière le blessé, nez face à lui
         ax = -m                                              # derrière le blessé, sur la route qu'il vient de faire
+        if len(self.crumbs) >= 4:                            # (sa trace : à la sortie d'un virage, la route au porteur
+            q = behind(self.crumbs, W, back, CONTACT) - W    # n'est plus celle du blessé)
+            if float(np.linalg.norm(q)) > 10.0:
+                ax = q / float(np.linalg.norm(q))
         P = W + ax * CONTACT
         e = P - H
         n = float(np.linalg.norm(e))

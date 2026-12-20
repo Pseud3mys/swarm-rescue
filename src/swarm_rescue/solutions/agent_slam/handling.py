@@ -125,6 +125,23 @@ def sem_bearing(sem, rel0, n, carried: bool = False):
     return float(math.atan2(np.sin(near).mean(), np.cos(near).mean()))
 
 
+def sem_drone(sem, rel0, max_d=90.0, cone=0.6):
+    """Drone vu aux rayons sémantiques du pas près du relèvement `rel0` (rad, repère du drone), à moins de `max_d` px :
+    (distance de sa face la plus proche, relèvement moyen de ces rayons) ; None sinon. En portage à deux, le blessé
+    tenu est invisible à mes capteurs : les rayons passent et touchent le porteur. Mesure directe de la chaîne (les
+    positions des deux drones viennent de deux SLAM différents : 5 à 12 px d'écart, banc coude 20/12)."""
+    if sem is None or len(sem) == 0:
+        return None
+    S = np.asarray(sem, float)
+    k = (S[:, 0] == DRONE) & (S[:, 1] < max_d)
+    k &= np.abs((S[:, 2] - rel0 + math.pi) % (2 * math.pi) - math.pi) < cone
+    if not k.any():
+        return None
+    S = S[k]
+    near = S[S[:, 1] <= S[:, 1].min() + 6.0]
+    return float(np.median(near[:, 1])), float(math.atan2(np.sin(near[:, 2]).mean(), np.cos(near[:, 2]).mean()))
+
+
 def _wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
