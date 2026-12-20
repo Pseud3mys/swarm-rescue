@@ -53,6 +53,7 @@ BEAT_V = 3.0            # px/pas au plus
 BEAT_MAX = 20           # pas : un battement qui n'arrive pas s'arrête
 BEAT_OK = 12.0          # px : un battement qui m'a déplacé de moins est raté : autre direction aussitôt
 BEAT_CLEAR = 35.0       # px : point de battement loin des autres drones vus
+RX_WRECK_FORBID = os.environ.get("SLAM_RX_WRECK_FORBID", "0") == "1"   # orange d'épave reçu : interdit (1) ou ralentir
 _ZDBG = os.environ.get("SLAM_MUTE_DBG") == "1"
 ORANGE_ME_R = 30.0      # px : un orange reçu centré à moins de ça de moi est posé sur moi (je suis vivant) : ignoré
 BEAT_ALL = os.environ.get("SLAM_BEAT_ALL", "1") != "0"   # avec radio aussi : un observateur SANS radio ne m'entend pas
@@ -558,13 +559,18 @@ class Body:
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
         reds = [(x, y) for x, y, _, conf in z.discs if conf] + list(self.world.wrecks())
-        rx = [o for o in self.world.oranges(f.t)                               # oranges reçus (pas sur un rouge connu,
-              if math.hypot(o[0] - pos[0], o[1] - pos[1]) > ORANGE_ME_R       # ni sur moi : c'est moi qu'on a vu
-              and not any(math.hypot(o[0] - x, o[1] - y) < KILL_R for x, y in reds)]   # immobile, je suis vivant)
+        def _rx(kind):                                                          # oranges reçus (pas sur un rouge connu,
+            return [o for o in self.world.oranges(f.t, kind)                   # ni sur moi : c'est moi qu'on a vu
+                    if math.hypot(o[0] - pos[0], o[1] - pos[1]) > ORANGE_ME_R  # immobile, je suis vivant)
+                    and not any(math.hypot(o[0] - x, o[1] - y) < KILL_R for x, y in reds)]
+        rx_mute = _rx("muet")                                                   # muet : interdit (F02, l'épave cachée)
+        rx_wreck = _rx("epave") if RX_WRECK_FORBID else []                     # épave vue par un autre : seulement
+        rx = rx_mute + rx_wreck                                                 # ralentir (MapKill04 g9 : 0/4 sauvés,
+        slow_only = [] if RX_WRECK_FORBID else _rx("epave")                    # le passage bouché)
         if _ZDBG and f.t % 50 == 0:
             print("ORDBG", f.t, self.me, "rx", [tuple(round(v) for v in o) for o in rx],
                   "brut", {o: l for o, l in self.world.oranges_rx.items()}, "partage", z.shared)
-        self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf] + rx   # ralentir (base.py)
+        self.nav.orange_discs = [(x, y, r) for x, y, r, conf in z.discs if not conf] + rx + slow_only   # ralentir
         discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
                  + [(x, y, KILL_R) for x, y in self.world.wrecks()] + rx)
         if diffuse.enabled():                         # zones diffusées (goutte d'eau, murs, passages sûrs) : diffuse.py

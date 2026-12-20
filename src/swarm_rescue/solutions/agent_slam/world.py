@@ -445,13 +445,16 @@ class World:
     def wrecks(self) -> list:
         return [(x, y) for _, x, y in self.wrecks_rx.values()]
 
-    def oranges(self, t) -> list:
-        """Disques orange reçus des autres (x, y, r), encore frais (vus il y a moins de ORANGE_RX_LIFE pas)."""
+    def oranges(self, t, kind=None) -> list:
+        """Disques orange reçus des autres (x, y, r), encore frais (vus il y a moins de ORANGE_RX_LIFE pas).
+        kind : None tous, "muet" seulement ceux d'un drone muet, "epave" seulement ceux d'une épave vue."""
         out = []
         for o, lst in self.oranges_rx.items():
             if o == self.me:
                 continue
             for x, y, r, tt, m in lst:
+                if (kind == "muet" and m < 0) or (kind == "epave" and m >= 0):
+                    continue
                 if m < 0:
                     if t - tt <= ORANGE_RX_LIFE:
                         out.append((x, y, r))
