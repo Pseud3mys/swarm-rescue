@@ -653,9 +653,16 @@ class Zones:
                 self._last_pos[o] = (h[1] if h is not None else None, p)
         for o in list(self._mute_ok):                   # nouvelles de lui : levé
             d = drones.get(o)
+            if d is not None and self._mute_explained(o, d):   # entrée sans radio apprise depuis (MapKill04 : l'orange
+                del self._mute_ok[o]                    # bouchait l'entrée de la zone sans radio 90 pas)
+                self.log.append((t, "orange muet levé", o))
+                continue
             if d is not None and d[0] > self._mute_ok[o][0]:
                 del self._mute_ok[o]
-                self.log.append((t, "orange muet levé", o))
+                if t - d[0] <= MUTE_STALE:              # vraie nouvelle : levé. Une vieille, relayée en retard
+                    self.log.append((t, "orange muet levé", o))   # (F02 g7), n'est pas une preuve de vie :
+                elif o in unexp:                        # l'orange est reposé aussitôt à cette dernière position
+                    self._mute_ok[o] = (int(d[0]), self._mute_centers(o))
         if MUTE_ORANGE and len(unexp) <= MUTE_MAX:      # beaucoup de muets d'un coup : c'est moi qui suis coupé
             for o in unexp:                             # (F02 : un drone loin du réseau voyait tous les autres muets)
                 h, d0 = self._last_pos.get(o), drones.get(o)
@@ -667,15 +674,20 @@ class Zones:
                                            and math.hypot(dd[1] - p[0], dd[2] - p[1]) < MUTE_HEARD_R
                                            for o2, dd in drones.items()):
                     continue                            # la radio passe-t-elle là où il s'est tu ? pas sûr : rien
-                pts = [p]
-                if prev is not None:
-                    u = np.subtract(p, prev)
-                    n = float(np.linalg.norm(u))
-                    if n > 3.0:
-                        pts.append((p[0] + MUTE_AHEAD * u[0] / n, p[1] + MUTE_AHEAD * u[1] / n))
-                self._mute_ok[o] = (int(d0[0]), pts)
+                self._mute_ok[o] = (int(d0[0]), self._mute_centers(o))
                 self.log.append((t, "orange (muet)", (int(round(p[0])), int(round(p[1])))))
         self._mute_pts = [q for _, pts in self._mute_ok.values() for q in pts]
+
+    def _mute_centers(self, o) -> list:
+        """Centres des oranges d'un muet : sa dernière position annoncée et MUTE_AHEAD px devant (sens de marche)."""
+        prev, p = self._last_pos[o]
+        pts = [p]
+        if prev is not None:
+            u = np.subtract(p, prev)
+            n = float(np.linalg.norm(u))
+            if n > 3.0:
+                pts.append((p[0] + MUTE_AHEAD * u[0] / n, p[1] + MUTE_AHEAD * u[1] / n))
+        return pts
 
     def confirmed_points(self) -> list:
         """Ce que je publie comme épaves confirmées : chaque épave et les disques de sa capsule de glissade."""
