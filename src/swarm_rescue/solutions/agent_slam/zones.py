@@ -92,8 +92,9 @@ ORANGE_OBS_MOVED = 25   # ... si je l'ai vue rouler avant (un drone qui bougeait
 ORANGE_OBS = 1          # pas observés arrêté sans preuve, jamais vue rouler : orange tout de suite. Gardé à 1 : essayé à 5 et
 #                         à 10 le 2026-12-19, MapKill04 g7 passe de 2-5 morts à 7-9 (les drones qui arrivent à 8-9 px/pas
 #                         ne voient l'épave que 6 à 10 pas) ; M02 g11 : oranges sur vivants 72 (orange 1), 41 (5), 30 (10)
-RED_GLIDE_OBS = 40      # glissade vue puis arrêtée sans preuve ça : rouge (20 : faux rouges sur des vivants freinés
-#                         sans commande, MapKill04 g8 ; la glissade seule n'est qu'un déclencheur d'orange)
+RED_GLIDE_OBS = 50      # glissade vue puis arrêtée sans preuve ça : rouge (20 : faux rouges sur des vivants freinés
+#                         sans commande, MapKill04 g8 ; la glissade seule n'est qu'un déclencheur d'orange). 40 -> 50
+#                         (2026-12-20, M02 g11 : un vivant arrêté en douceur, rouge 2 pas avant son battement)
 RED_STILL_OBS_MOVED = 90    # ... si je l'ai vue rouler avant (sans glissade) : un drone qui bougeait est vivant
 RED_BY_STILL = True     # V2 + suivi des drones v2 : rouge par immobilité (choix d'Alexandre, banc du 2026-12-19) :
 #                         sans radio fraîche, RED_STILL_OBS pas observés immobile (ancre cibles.ANCHOR_D) suffisent ;

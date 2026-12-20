@@ -317,7 +317,7 @@ def _v2_run(monkeypatch, path, comm=False, inside_cells=()):
     return z
 
 
-def _glide_path(v0=5.0, before=25, n=90):
+def _glide_path(v0=5.0, before=25, n=100):
     pts, x, v = [], 0.0, v0
     for _ in range(before):
         x += v0
