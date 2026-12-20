@@ -35,7 +35,6 @@ QUIET = 60              # pas sans aucune offre active avant de dire l'essaim fi
 LOST_N = 2              # décisions de suite sans tâche avant de s'arrêter (IDLE) : je finis d'abord ma route en cours
 REACHED = 35.0          # px : cible atteinte qui reste une frontière : fermée pour tous
 CLOSED_R = 45.0
-START_CALM = 30         # pas après mon départ sans règles de tas (E, F) : on sort de la base, ce n'est pas un bouchon
 TAKE_R = 150.0          # px de route : en deçà, et rien entre lui et moi (mur, drone), je saisis le blessé
 
 LEASE = 60              # pas : une offre de frontière non renouvelée vaut ça (republiée tous les ~5-10 pas)
@@ -135,8 +134,6 @@ class EnchereBrain(AuctionBase):
         t = f.t
         nav = body.nav
         self.budget = getattr(body, "budget", None)
-        slot = self.start.slot
-        nav.calm = slot is None or t < slot + START_CALM     # départ : pas de E / F (pas de tas)
         self.closed = body.world.own_closed()                # vue (débogage, vidéo) : mes fermées encore valables
         if not f.carrying and self.start(body, t, pos):
             self.state = "depart"
