@@ -1,0 +1,26 @@
+count_reachable v3 = 608342
+pas   500 | explo  96.9 % | carte connue / essaim : moy  88 % pire  78 % | murs faux méd  3.2 % pire  4.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.8 données max 271 | reçus 27680 |   8.6 ms/pas/drone (radio 0.39) | explore 5 idle 2 temoin 1 wounded 1
+count_reachable v3 = 608342
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  98 % pire  90 % | murs faux méd  2.1 % pire  3.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.0 données max 523 | reçus 41456 |  10.2 ms/pas/drone (radio 0.29) | explore 1 home 5 wounded 3
+count_reachable v3 = 608342
+pas  1500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.7 données max 627 | reçus 64900 |  11.9 ms/pas/drone (radio 0.43) | home 9
+count_reachable v3 = 608342
+pas  2000 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.4 données max 627 | reçus 80265 |  11.3 ms/pas/drone (radio 0.37) | home 9
+count_reachable v3 = 608342
+pas  2500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.8 données max 627 | reçus 95308 |  12.0 ms/pas/drone (radio 0.38) | home 9
+count_reachable v3 = 608342
+pas  3000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.3 données max 627 | reçus 109714 |  11.8 ms/pas/drone (radio 0.38) | home 9
+count_reachable v3 = 608342
+pas  3500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   2.0 données max 627 | reçus 124022 |  11.0 ms/pas/drone (radio 0.33) | home 9
+count_reachable v3 = 608342
+pas  4000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   1.8 données max 627 | reçus 138225 |  11.2 ms/pas/drone (radio 0.34) | home 9
+count_reachable v3 = 608342
+pas  4500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   1.7 données max 627 | reçus 152463 |  11.4 ms/pas/drone (radio 0.34) | home 9
+count_reachable v3 = 608342
+pas  5000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   1.5 données max 627 | reçus 167044 |  12.2 ms/pas/drone (radio 0.40) | home 9
+count_reachable v3 = 608342
+COTE : bascules 8 ; d0 [(616, 'côté derriere'), (970, 'bascule ok 448'), (996, 'devant')] ; d2 [(455, 'côté devant')] ; d3 [(183, 'côté derriere')] ; d4 [(146, 'côté derriere'), (176, 'bascule ok 350'), (196, 'bascule annulée (aide)'), (207, 'bascule fin ok 263'), (227, 'devant')] ; d5 [(552, 'côté devant'), (933, 'bascule fin ok 258'), (966, 'devant')] ; d8 [(64, 'côté derriere'), (69, 'bascule tard 57'), (407, 'côté derriere'), (412, 'bascule ok 1044'), (441, 'bascule annulée (aide)'), (758, 'bascule ok 468'), (782, 'devant'), (889, 'bascule ok 266'), (920, 'devant')]
+SCORE OFFICIEL : 93.56 (sauvés 100.0%, explo 100.0%, santé rendue 79.8%, vitesse 76.1%, dernier sauvetage pas 1193)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 5000 pas en 707 s, sauvés 6/6, vie perdue 1, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/main_maj/M02_g1.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 6379 (porteurs 103), hors base 179 en 4 épisodes (plus long 61 pas), contacts sans pv drone-drone 5 / drone-blessé porté 128
