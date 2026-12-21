@@ -27,7 +27,9 @@ mesures) ; elle prend la catégorie la plus prudente des deux (mobile > fixe > ?
 """
 from __future__ import annotations
 
+import collections
 import math
+import os
 
 import numpy as np
 
@@ -52,6 +54,25 @@ FRONT = 12.0            # px : rayons lidar d'une détection : à moins de ça d
 LIDAR_ONLY_T = {WOUNDED: 100, DRONE: 10}    # pas : recalé au lidar seul au plus autant après le sémantique
 EMPTY_MARGIN = 25.0     # px : place vue vide si les rayons qui la visent vont au moins autant plus loin
 
+# ---- drones v2 (SLAM_DRONES=2, défaut) : une détection par drone, centre par sa face lidar, affectation globale, Kalman
+# Le sémantique renvoie UNE LIGNE PAR RAYON qui touche un corps : un drone à moins de 100 px est touché par 2 à 6 rayons
+# (35 rayons, 10,3° d'écart). Avant (SLAM_DRONES=1), chaque rayon était une détection : le 1er mettait la piste à jour,
+# les autres créaient des pistes neuves ou prenaient celle d'un voisin, chacun avec sa propre portion de face lidar
+# (M02 : jusqu'à 63 pistes en 100 pas pour un drone immobile, sauts de 10 à 20 px d'un pas à l'autre).
+DRONES_V2 = os.environ.get("SLAM_DRONES", "2") == "2"
+DRONE_R = 10.0          # px : rayon d'un drone (simulateur : drone_abstract, radius=10)
+SEM_STEP = 2.0 * math.pi / 35.0     # rad : écart entre deux rayons sémantiques
+HIT_R = 20.0            # px : un impact lidar va au point touché (rayon sémantique) le plus proche, à moins de ça
+SAME_HIT = 2.0 * DRONE_R + 3.0      # px : deux rayons voisins dont les points touchés sont plus proches : même drone
+OBJ_MAX = 2.0 * DRONE_R + 8.0       # px : points touchés d'un groupe plus étalés que ça : deux drones, coupés
+DRONE_ACC = 0.5         # px/pas² : écart-type de l'accélération d'un drone (vérité M02 : médiane 0,32, p90 0,61)
+DRONE_ALONG = 2.0       # px : bruit de la face lidar le long du rayon
+DRONE_ANG = 0.02        # rad : en travers
+DRONE_POSE = 1.0        # px : bruit de pose d'un pas à l'autre (l'erreur de pose est surtout un biais lent)
+DRONE_GATE = 30.0       # px : jamais d'affectation plus loin de la prévision
+DRONE_GATE_MIN = 8.0    # px : toujours acceptée plus près
+DRONE_COAST_RESET = 10  # pas sans mesure : la vitesse n'est plus crue (repart de la mesure)
+
 
 def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN, half_px: float = 10.0) -> bool:
     """Place `target` vue vide au lidar depuis `pos` : TOUS les rayons du cône que couvrirait un corps là
@@ -71,6 +92,75 @@ def lidar_sees_empty(r0, a_abs, pos, target, margin: float = EMPTY_MARGIN, half_
 def _n(v) -> float:
     """Norme d'un vecteur de 2 valeurs (même résultat que np.linalg.norm, sans son coût d'appel)."""
     return math.hypot(v[0], v[1])
+
+
+def drone_objects(px0, py0, th0, rays, r0, hit, Px, Py, angles, wall) -> list:
+    """Drones v2 : rayons sémantiques sur des drones [(d, angle relatif)] -> une détection par drone [(centre, R)].
+
+    1. Rayons regroupés : deux rayons voisins (au plus 1,5 écart) dont les points touchés sont à moins de SAME_HIT sont
+       le même drone ; un groupe qui s'étale sur plus d'OBJ_MAX est coupé au plus grand écart (drones proches, tas
+       d'épaves). Banc hors ligne : découper les corps dans le lidar (sauts de portée, largeur en angle) coupait trop de
+       drones seuls en deux sur les parties réelles (M02, MapKill04) ; les rayons sémantiques font mieux.
+    2. Impacts lidar hors murs connus : chacun va au point touché (rayon sémantique) le plus proche, à moins de HIT_R ;
+       face d'un groupe : ses impacts, à FRONT du plus proche (fenêtre en angle, ou 16 / 20 px : pareil au banc).
+    3. Centre : wf.center_from_face (rayon DRONE_R) ; sans impact lidar : wf.center_from_edge sur le rayon médian.
+    Limite connue : deux drones COLLÉS (moins de ~5 px entre eux) à la même distance peuvent faire une seule détection."""
+    two_pi = 2.0 * math.pi
+
+    def adiff(a, b):
+        return abs((a - b + math.pi) % two_pi - math.pi)
+
+    def far(i, j):
+        return math.hypot(hits[i][0] - hits[j][0], hits[i][1] - hits[j][1])
+    n = len(rays)
+    hits = [(px0 + d * math.cos(th0 + a), py0 + d * math.sin(th0 + a)) for d, a in rays]
+    order = sorted(range(n), key=lambda i: rays[i][1] % two_pi)
+    groups, cur = [], [order[0]]
+    for i in order[1:]:
+        j = cur[-1]
+        if adiff(rays[i][1], rays[j][1]) <= 1.5 * SEM_STEP and far(i, j) < SAME_HIT:
+            cur.append(i)
+        else:
+            groups.append(cur)
+            cur = [i]
+    groups.append(cur)
+    if len(groups) > 1:                         # le premier et le dernier se touchent peut-être (angle ±π)
+        i, j = groups[-1][-1], groups[0][0]
+        if adiff(rays[i][1], rays[j][1]) <= 1.5 * SEM_STEP and far(i, j) < SAME_HIT:
+            groups[0] = groups.pop() + groups[0]
+    parts = []
+    while groups:
+        g = groups.pop()
+        if len(g) >= 2 and max(far(a, b) for a in g for b in g) > OBJ_MAX:
+            c = int(np.argmax([far(g[k], g[k + 1]) for k in range(len(g) - 1)])) + 1
+            groups += [g[:c], g[c:]]
+        else:
+            parts.append(g)
+    owner = np.full(len(r0), -1, np.intp)
+    cand = np.flatnonzero(hit)
+    if len(cand):
+        hx = np.array([h[0] for h in hits])
+        hy = np.array([h[1] for h in hits])
+        dh = np.hypot(Px[cand, None] - hx[None, :], Py[cand, None] - hy[None, :])    # impacts x rayons
+        best = np.argmin(dh, axis=1)
+        keep = dh[np.arange(len(cand)), best] < HIT_R
+        cand, best = cand[keep], best[keep]
+        if len(cand):
+            wl = np.asarray(wall(np.column_stack((Px[cand], Py[cand]))), bool)
+            owner[cand[~wl]] = best[~wl]
+    out = []
+    for g in parts:
+        idx = np.flatnonzero(np.isin(owner, g))
+        if len(idx):
+            idx = idx[r0[idx] < float(r0[idx].min()) + FRONT]
+            z, R = wf.center_from_face(px0, py0, Px[idx], Py[idx], DRONE_R)
+            v = (float(z[0]) - px0, float(z[1]) - py0)
+            R = wf.meas_cov(v[0], v[1], DRONE_ALONG, DRONE_ANG) - np.eye(2) * (wf.POSE_SIG ** 2 - DRONE_POSE ** 2)
+        else:
+            d, a = rays[g[len(g) // 2]]
+            z, R = wf.center_from_edge(px0, py0, d, th0 + a, DRONE_R)
+        out.append((np.asarray(z, float), R))
+    return out
 
 
 HEADING_V = 0.8         # px/pas : au-delà, le sens de marche d'une piste est retenu (Track.heading)
@@ -98,6 +188,8 @@ class Track:
         self.P = np.eye(2) * 64.0       # fusion v2 (wfusion.py) : covariance de la position (px²)
         self.mob_sure = False           # fusion v2 : vu bouger franchement (jamais remis fixe)
         self.hist: list = []            # fusion v2 : [(pas, x, y, σ)] mesures de la fenêtre wf.HIST_T
+        self.Pk = None                  # drones v2 : covariance 4x4 de (x, y, vx, vy) ; l'état est (pos, vel)
+        self.z = None                   # drones v2 : dernière mesure brute (centre de la face)
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -188,9 +280,75 @@ class Track:
                 return MOBILE
         return FIXED
 
+    def _measure_drone(self, z, t, R) -> None:
+        """Drones v2 : Kalman à vitesse constante (accélération blanche DRONE_ACC). L'état est (pos, vel) lui-même :
+        une écriture directe de pos / vel ailleurs reste valable. Fixe : vitesse nulle, position seule."""
+        z = np.asarray(z, float)
+        if self.lost or self.Pk is None or t - self.t > DRONE_COAST_RESET:
+            self.pos, self.vel = z.copy(), np.zeros(2)
+            self.Pk = np.diag((R[0, 0], R[1, 1], 4.0, 4.0))
+            self.lost = False
+        else:
+            dt = float(max(t - self.t, 1))
+            F = np.eye(4)
+            F[0, 2] = F[1, 3] = dt
+            g = np.array((0.5 * dt * dt, 0.5 * dt * dt, dt, dt))
+            q2 = DRONE_ACC ** 2
+            Q = np.zeros((4, 4))
+            for i in range(4):
+                for j in range(4):
+                    if i % 2 == j % 2:
+                        Q[i, j] = g[i] * g[j] * q2
+            x = np.concatenate((self.pos, self.vel))
+            x = F @ x
+            P = F @ self.Pk @ F.T + Q
+            S = P[:2, :2] + R
+            K = P[:, :2] @ np.linalg.inv(S)
+            x = x + K @ (z - x[:2])
+            P = P - K @ P[:2, :]
+            self.pos, self.vel, self.Pk = x[:2].copy(), x[2:].copy(), 0.5 * (P + P.T)
+        self.z = z
+        self.t, self.empty = t, 0
+        self.n += 1
+        if _n(self.pos - self.path[-1]) > PATH_STEP:
+            self.path.append(self.pos.copy())
+        home_n = 8
+        if self.n <= home_n:
+            self.home += (z - self.home) / self.n
+        away = float(_n(self.pos - self.home))
+        if away > self._max_away:
+            self._max_away = away
+        if self.cat != MOBILE and away > MOVED:
+            self.cat = MOBILE
+        elif self.cat == UNKNOWN:
+            if away > STILL_R:
+                self.since = t
+            elif t - self.since > STILL_T and self.n > 20:
+                self.cat = FIXED
+        n = float(_n(self.vel))
+        if n > VMAX[DRONE]:
+            self.vel *= VMAX[DRONE] / n
+            n = VMAX[DRONE]
+        if n > HEADING_V:
+            self.heading, self.heading_t = self.vel / n, t
+
+    def p_drone(self, t) -> np.ndarray:
+        """Drones v2 : covariance (2x2) de la position prévue au pas t."""
+        if self.Pk is None:
+            return np.eye(2) * 100.0
+        dt = float(max(t - self.t, 0))
+        P = self.Pk
+        return (P[:2, :2] + dt * (P[:2, 2:] + P[2:, :2]) + dt * dt * P[2:, 2:]
+                + np.eye(2) * (DRONE_ACC * 0.5 * dt * dt) ** 2)
+
     def measure(self, z, t, trust=1.0, R=None):
         if self.kind == WOUNDED:
             self._measure_v2(z, t, R)
+            return
+        if DRONES_V2:
+            if R is None:
+                R = np.eye(2) * (wf.BODY_SIG ** 2 / max(trust, 0.1))
+            self._measure_drone(z, t, R)
             return
         dt = max(t - self.t, 1)
         pred = self.at(t)
@@ -295,6 +453,58 @@ class Tracker:
                 used.add(len(self.tracks) - 1)
                 q.t_sem = t
 
+    def _assoc_drones(self, objs, t, used) -> None:
+        """Drones v2 : une détection par drone (drone_objects) -> pistes. Affectation globale, la plus petite distance
+        de Mahalanobis d'abord (porte χ² wf.GATE_CHI2, ou moins de DRONE_GATE_MIN px ; jamais au-delà de DRONE_GATE) ;
+        sinon une piste perdue proche ; sinon une piste neuve."""
+        cands = []
+        for i, q in enumerate(self.tracks):
+            if q.kind != DRONE or i in used or q.lost:
+                continue
+            P = q.p_drone(t) if q.Pk is not None else np.eye(2) * 15.0 ** 2
+            cands.append((i, q.at(t), P, DRONE_GATE))
+        pairs = []
+        for j, (z, R) in enumerate(objs):
+            for i, pred, P, cap in cands:
+                e = z - pred
+                dist = math.hypot(float(e[0]), float(e[1]))
+                if dist >= cap:
+                    continue
+                m2 = wf.maha2(e, P + R)
+                if dist < DRONE_GATE_MIN or m2 < wf.GATE_CHI2:
+                    pairs.append((m2, dist, i, j))
+        pairs.sort()
+        ui, done = set(), set()
+        for _, _, i, j in pairs:
+            if i in ui or j in done:
+                continue
+            ui.add(i)
+            done.add(j)
+            q = self.tracks[i]
+            q.measure(objs[j][0], t, R=objs[j][1])
+            q.t_sem = t
+            used.add(i)
+        for j, (z, R) in enumerate(objs):
+            if j in done:
+                continue
+            best_d, best_i = 1e9, -1
+            for i, q in enumerate(self.tracks):
+                if q.kind == DRONE and i not in used and q.lost:
+                    dq = q.near(z)
+                    if dq < best_d:
+                        best_d, best_i = dq, i
+            if best_d < GATE:
+                q = self.tracks[best_i]
+                q.measure(z, t, R=R)
+                q.t_sem = t
+                used.add(best_i)
+            else:
+                q = self._new(DRONE, z, t)
+                q.Pk = np.diag((R[0, 0], R[1, 1], 4.0, 4.0))
+                q.z = np.asarray(z, float).copy()
+                q.t_sem = t
+                used.add(len(self.tracks) - 1)
+
     @staticmethod
     def _segments(r, hit):
         """Groupes de rayons voisins sur un même objet : [(indices, isolé)]."""
@@ -358,11 +568,15 @@ class Tracker:
         dets = sorted(sem, key=lambda e: e[3] > 0.5) if (sem is not None and len(sem)) else ()
         two_pi = 2.0 * math.pi
         pending = []                     # fusion v2 : blessés vus libres ce pas, (z, R), associés ensemble (_assoc_v2)
+        drone_rays = []                  # drones v2 : (d, angle relatif) de chaque rayon sémantique sur un drone
         for row in dets:                 # vues libres ce pas sont déjà prises (used), jamais effacées
             k, d, ang, grasped = row[0], row[1], row[2], row[3]
             if (k != WOUNDED and k != DRONE) or d <= 0:
                 continue
             d, ang = float(d), float(ang)
+            if DRONES_V2 and k == DRONE:
+                drone_rays.append((d, ang))
+                continue
             th_a = float(pose[2]) + ang
             z = np.array((px0 + d * math.cos(th_a), py0 + d * math.sin(th_a)))
             near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
@@ -434,6 +648,9 @@ class Tracker:
                 q_new.t_sem = t     # vu par le sémantique (reconnu) ce pas
         if pending:
             self._assoc_v2(pending, t, used)
+        if drone_rays:
+            objs = drone_objects(px0, py0, float(pose[2]), drone_rays, r0, hit, Px, Py, angles, wall)
+            self._assoc_drones(objs, t, used)
 
         # ---- pistes non reconnues ce pas : un petit groupe à leur place les recale (portage au-delà de 200 px)
         drones_now = [(float(q.pos[0]), float(q.pos[1])) for i, q in enumerate(self.tracks)
