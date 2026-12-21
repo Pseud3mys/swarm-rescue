@@ -193,7 +193,7 @@ class Body:
             if d >= wf.GHOST_R:         # place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
                 continue
             clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
-            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R)
+            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R, margin=None if fixed else wf.GHOST_MOB_MARGIN)
                      and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
             need = EMPTY_N if fixed else MOBILE_N
             if not empty:
