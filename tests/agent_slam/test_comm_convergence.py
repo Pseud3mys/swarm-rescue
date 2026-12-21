@@ -249,3 +249,19 @@ def test_zcell_keys_are_bounded_and_received_cells_feed_the_other_drone():
     z = Zones(b)
     z.nocom.sync()
     assert z.nocom.contains((85.0, 60.0)) and not z.nocom.contains((85.0, 300.0))
+
+
+def test_world_ignores_stale_relayed_drone_position():
+    """Une position de drone relayée en retard ne remplace pas une plus récente (world.py)."""
+    from swarm_rescue.solutions.agent_slam.world import World
+
+    w = World(me=0)
+    w.comm_in(Item(2, "etat", ("drone",), 2, (200, 100.0, 20.0, "explore", False, True), 200, None))
+    assert w.drones[2][:3] == (200, 100.0, 20.0)
+    # Relais tardif (t=150 < 200) : ignoré
+    w.comm_in(Item(2, "etat", ("drone",), 1, (150, -50.0, 0.0, "explore", False, True), 150, None))
+    assert w.drones[2][:3] == (200, 100.0, 20.0)
+    # Position plus récente (t=210) : acceptée
+    w.comm_in(Item(2, "etat", ("drone",), 3, (210, 120.0, 25.0, "rescue", True, True), 210, None))
+    assert w.drones[2][:5] == (210, 120.0, 25.0, "rescue", True)
+

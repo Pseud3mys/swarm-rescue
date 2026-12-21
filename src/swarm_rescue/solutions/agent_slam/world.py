@@ -157,6 +157,9 @@ class World:
 
         if k == "drone":
             t, x, y, kind, carrying, *rest = it.data
+            old = self.drones.get(it.origin)
+            if old is not None and old[0] > t:          # relais en retard : une nouvelle plus ancienne ne remplace pas
+                return True                             # la dernière (zones.py : faux « nouvelle de lui »)
             self.drones[it.origin] = (t, *move(x, y), kind, carrying, bool(rest[0]) if rest else True)
         elif k == "w_pres":
             src = (it.origin, it.key[1])

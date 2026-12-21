@@ -148,3 +148,19 @@ def test_inconnu_perdu_classe_fixe_sans_preuve_de_mouvement():
     q = tr._new(WOUNDED, (100.0, 0.0), 0)
     q.hist = [(t, 100.0 + (3.0 if t % 2 else -3.0), 0.0, 6.0) for t in range(10)]
     assert q.cat == UNKNOWN and q.lost_cat() == FIXED
+
+
+def test_fantome_mobile_couloir_etroit():
+    """Dans un couloir de 44 px (murs à y = ±22, blessé à 18 px du mur), un rayon du bord du cône touche le mur
+    à ~94 px (< d + 25 mais > d + 6) : la marge fixe échoue, GHOST_MOB_MARGIN (6 px) voit la place vide."""
+    angles = np.linspace(-math.pi, math.pi, 181, endpoint=False)
+    pos = np.array((0.0, 0.0))
+    target = np.array((80.0, 4.0))
+    r0 = np.full_like(angles, 1e4)
+    for k, a in enumerate(angles):
+        sa = abs(math.sin(a))
+        if sa > 1e-6:
+            r0[k] = min(r0[k], 22.0 / sa)
+    assert not wf.sees_empty(r0, angles, pos, target, wf.WOUNDED_R)
+    assert wf.sees_empty(r0, angles, pos, target, wf.WOUNDED_R, margin=wf.GHOST_MOB_MARGIN)
+

@@ -51,6 +51,8 @@ AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier poi
 # --- épaves
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
 STILL_R = 25.0          # px : ... et elle est restée immobile si elle n'a pas bougé de plus (hystérésis < MATCH_R)
+STILL_R_V2 = 12.0       # px : suivi drones v2 (Kalman) : dérive max d'une vraie épave (saut p90 = 2,1 px)
+STILL_V = 0.65          # px/pas : suivi drones v2 (n >= 5) : au-delà, le drone roule visiblement (pas une épave)
 SEEN_GAP = 20           # pas : perdue de vue plus longtemps, l'immobilité recommence à zéro (un drone vivant a pu
                         # partir et un autre, ou lui, revenir là : sinon « vu immobile » comptait toute l'absence)
 SEEN_MIN = 10           # pas : épave possible vue au moins ça : confirmable par une bulle de soupçon
@@ -76,6 +78,7 @@ ALIVE_NOGPS_R = 95.0    # px : preuve de vie élargie quand moi ou le voisin som
 SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
 SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
 MUTE_OWN = 30           # pas : un voisin que J'AI entendu se taire, sans nouvelle relayée depuis : muet (sans attendre STALE)
+MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
 WRECK_CLUSTER = 110.0   # px : épaves confirmées plus proches (de proche en proche) = une seule mort
 # --- NoComZone connue
 NOCOM_BACK = 35.0       # px : le lobe commence ça avant le passage (dernière position avec radio)
@@ -351,7 +354,8 @@ class Zones:
                 continue                               # ma radio s'est coupée depuis : son silence ne prouve rien
             self._silenced[o] = tl
             sp = float(np.linalg.norm(v))
-            if sp > 0.3 and d < NEAR_HEARD and not self.nocom.heading_into(p, v):
+            d_proj = math.hypot(p[0] + (t - tl) * v[0] - pos[0], p[1] + (t - tl) * v[1] - pos[1])
+            if sp > 0.3 and (d < NEAR_HEARD or (d < 235.0 and d_proj < 225.0)) and not self.nocom.heading_into(p, v):
                 self.suspects[o] = Suspect(float(p[0]), float(p[1]), float(v[0] / sp), float(v[1] / sp), int(t))
                 self.log.append((t, "soupçon", o))
 
@@ -405,7 +409,7 @@ class Zones:
                     if math.hypot(d[1] - at[0], d[2] - at[1]) > max(0, t_seen - d[0]) * 7.5 + 140.0:
                         continue                       # trop loin lors de sa dernière balise pour être arrivé là
             unexp.append(o)
-        if not unexp:
+        if not unexp or (at is None and len(unexp) > MUTE_MAX):
             return []
         return unexp if len(unexp) > self._confirmed_clusters() else []
 
@@ -421,13 +425,17 @@ class Zones:
         for q in drone_tracks:
             if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
                 continue                                       # lidar seul n'en est pas la preuve)
+            v2 = getattr(q, "Pk", None) is not None and getattr(q, "n", 0) >= 5
+            moving = v2 and math.hypot(float(q.vel[0]), float(q.vel[1])) > STILL_V
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             if w is None or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) >= MATCH_R:
-                self.wrecks.append(Wreck(q.pos.copy(), t, t, 1, comm_fresh))
+                if not moving:
+                    self.wrecks.append(Wreck(q.pos.copy(), t, t, 1, comm_fresh))
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
-            if (math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R or t - w.t_last > SEEN_GAP
+            still_r = STILL_R_V2 if v2 else STILL_R
+            if (moving or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > still_r or t - w.t_last > SEEN_GAP
                     or (self._comm and self.alive_at(q.pos, t))):
                 w.t_first, w.pos, w.obs, w.had_comm, w.alert = t, q.pos.copy(), 1, comm_fresh, False
             else:
@@ -526,7 +534,10 @@ class Zones:
             return
         for o, s in self.suspects.items():
             if s.t == t and self._nearest((s.x, s.y), t, pos, o):
-                p = np.array((s.x - WATCH_BACK * s.ux, s.y - WATCH_BACK * s.uy))
+                c = np.array(s.ahead(), float)              # de MON côté de la bulle, hors d'elle : derrière la coupure
+                d = pos - c                                 # (WATCH_BACK) envoyait le témoin à travers la zone quand
+                n = float(np.linalg.norm(d))                # il arrivait de l'autre côté (M02 g11 : D9 mort en témoin)
+                p = c + d / n * (KILL_R + WATCH_BACK) if n > 1.0 else pos.copy()
                 self.watch = dict(pt=p, t0=t, s=o)
                 self.log.append((t, "témoin", o))
                 return

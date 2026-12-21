@@ -297,3 +297,55 @@ def test_a_suspect_is_lifted_when_a_drone_body_already_crossed_the_point_ahead()
         return z
     assert 1 in run(lambda xy: xy[0] < 50.0).suspects            # corps passés jusqu'au point de coupure + 25 px
     assert 1 not in run(lambda xy: True).suspects                # corps déjà passé devant : levé
+
+
+def test_witness_waits_on_its_own_side_of_bubble():
+    """Le témoin d'une coupure attend de SON côté de la bulle, sans la traverser (d1f0d0f)."""
+    z = Zones(FakeSem())
+    wire(z, FakeWorld())
+    # Drone 1 avance vers +x et se tait en (25, 0) -> bulle centrée en (75, 0).
+    # Moi je suis de l'autre côté, en (150, 0) : je dois attendre vers +x (> 75), pas en (-35, 0) !
+    for t in range(1, 12):
+        if t <= 5:
+            z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0))
+        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True)
+    assert z.watch is not None
+    c = np.array(z.suspects[1].ahead(), float)
+    assert z.watch["pt"][0] > c[0] + Z.KILL_R
+
+
+def test_radio_partition_does_not_confirm_wrecks():
+    """Plus de MUTE_MAX drones muets en même temps = partition radio (drone isolé), pas des morts."""
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    for o in (1, 2, 3, 4):
+        w.drones[o] = (10, -200.0, 0.0, "explore", False, True)
+    assert z._unexplained_mute([1, 2, 3, 4]) == []
+    assert z._unexplained_mute([1]) == [1]
+
+
+def test_silence_at_220px_still_suspect_when_closing_within_radio_range():
+    """Un voisin entendu à 220 px qui se tait en se rapprochant (portée radio 250 px) déclenche un soupçon."""
+    z = Zones(FakeSem())
+    wire(z, FakeWorld())
+    for t in range(1, 12):
+        if t <= 5:
+            z.heard(1, t, (0.0, 0.0), (5.0, 0.0))          # avance vers +x (vers moi)
+        z.step(t, (220.0 - 3.0 * t, 0.0), comm_ok=True, gps_ok=True)
+    assert 1 in z.suspects
+
+
+def test_drones_v2_moving_track_gets_no_orange_disc():
+    """Une piste DRONES_V2 avec vitesse Kalman > STILL_V ne produit pas de disque orange même sans radio."""
+    z = Zones(FakeSem())
+    for t in range(1, 40):
+        q = SimpleNamespace(
+            pos=np.array((0.8 * t, 0.0)), vel=np.array((0.8, 0.0)),
+            t=t, t_sem=t, lost=False, Pk=np.eye(4), n=t,
+        )
+        z.step(t, (-100.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[q])
+    assert not orange(z) and not any(wr.confirmed for wr in z.wrecks)
+
+
+
