@@ -526,7 +526,10 @@ class Zones:
             return
         for o, s in self.suspects.items():
             if s.t == t and self._nearest((s.x, s.y), t, pos, o):
-                p = np.array((s.x - WATCH_BACK * s.ux, s.y - WATCH_BACK * s.uy))
+                c = np.array(s.ahead(), float)              # de MON côté de la bulle, hors d'elle : derrière la coupure
+                d = pos - c                                 # (WATCH_BACK) envoyait le témoin à travers la zone quand
+                n = float(np.linalg.norm(d))                # il arrivait de l'autre côté (M02 g11 : D9 mort en témoin)
+                p = c + d / n * (KILL_R + WATCH_BACK) if n > 1.0 else pos.copy()
                 self.watch = dict(pt=p, t0=t, s=o)
                 self.log.append((t, "témoin", o))
                 return
