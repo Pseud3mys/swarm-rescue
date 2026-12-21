@@ -76,6 +76,7 @@ ALIVE_NOGPS_R = 95.0    # px : preuve de vie élargie quand moi ou le voisin som
 SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
 SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
 MUTE_OWN = 30           # pas : un voisin que J'AI entendu se taire, sans nouvelle relayée depuis : muet (sans attendre STALE)
+MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
 WRECK_CLUSTER = 110.0   # px : épaves confirmées plus proches (de proche en proche) = une seule mort
 # --- NoComZone connue
 NOCOM_BACK = 35.0       # px : le lobe commence ça avant le passage (dernière position avec radio)
@@ -405,7 +406,7 @@ class Zones:
                     if math.hypot(d[1] - at[0], d[2] - at[1]) > max(0, t_seen - d[0]) * 7.5 + 140.0:
                         continue                       # trop loin lors de sa dernière balise pour être arrivé là
             unexp.append(o)
-        if not unexp:
+        if not unexp or (at is None and len(unexp) > MUTE_MAX):
             return []
         return unexp if len(unexp) > self._confirmed_clusters() else []
 

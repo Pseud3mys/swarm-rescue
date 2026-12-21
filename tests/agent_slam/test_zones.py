@@ -313,3 +313,15 @@ def test_witness_waits_on_its_own_side_of_bubble():
     c = np.array(z.suspects[1].ahead(), float)
     assert z.watch["pt"][0] > c[0] + Z.KILL_R
 
+
+def test_radio_partition_does_not_confirm_wrecks():
+    """Plus de MUTE_MAX drones muets en même temps = partition radio (drone isolé), pas des morts."""
+    z = Zones(FakeSem())
+    w = FakeWorld()
+    wire(z, w)
+    for o in (1, 2, 3, 4):
+        w.drones[o] = (10, -200.0, 0.0, "explore", False, True)
+    assert z._unexplained_mute([1, 2, 3, 4]) == []
+    assert z._unexplained_mute([1]) == [1]
+
+
