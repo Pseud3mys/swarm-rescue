@@ -325,3 +325,27 @@ def test_radio_partition_does_not_confirm_wrecks():
     assert z._unexplained_mute([1]) == [1]
 
 
+def test_silence_at_220px_still_suspect_when_closing_within_radio_range():
+    """Un voisin entendu à 220 px qui se tait en se rapprochant (portée radio 250 px) déclenche un soupçon."""
+    z = Zones(FakeSem())
+    wire(z, FakeWorld())
+    for t in range(1, 12):
+        if t <= 5:
+            z.heard(1, t, (0.0, 0.0), (5.0, 0.0))          # avance vers +x (vers moi)
+        z.step(t, (220.0 - 3.0 * t, 0.0), comm_ok=True, gps_ok=True)
+    assert 1 in z.suspects
+
+
+def test_drones_v2_moving_track_gets_no_orange_disc():
+    """Une piste DRONES_V2 avec vitesse Kalman > STILL_V ne produit pas de disque orange même sans radio."""
+    z = Zones(FakeSem())
+    for t in range(1, 40):
+        q = SimpleNamespace(
+            pos=np.array((0.8 * t, 0.0)), vel=np.array((0.8, 0.0)),
+            t=t, t_sem=t, lost=False, Pk=np.eye(4), n=t,
+        )
+        z.step(t, (-100.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[q])
+    assert not orange(z) and not any(wr.confirmed for wr in z.wrecks)
+
+
+

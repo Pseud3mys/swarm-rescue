@@ -51,6 +51,8 @@ AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier poi
 # --- épaves
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
 STILL_R = 25.0          # px : ... et elle est restée immobile si elle n'a pas bougé de plus (hystérésis < MATCH_R)
+STILL_R_V2 = 12.0       # px : suivi drones v2 (Kalman) : dérive max d'une vraie épave (saut p90 = 2,1 px)
+STILL_V = 0.65          # px/pas : suivi drones v2 (n >= 5) : au-delà, le drone roule visiblement (pas une épave)
 SEEN_GAP = 20           # pas : perdue de vue plus longtemps, l'immobilité recommence à zéro (un drone vivant a pu
                         # partir et un autre, ou lui, revenir là : sinon « vu immobile » comptait toute l'absence)
 SEEN_MIN = 10           # pas : épave possible vue au moins ça : confirmable par une bulle de soupçon
@@ -352,7 +354,8 @@ class Zones:
                 continue                               # ma radio s'est coupée depuis : son silence ne prouve rien
             self._silenced[o] = tl
             sp = float(np.linalg.norm(v))
-            if sp > 0.3 and d < NEAR_HEARD and not self.nocom.heading_into(p, v):
+            d_proj = math.hypot(p[0] + (t - tl) * v[0] - pos[0], p[1] + (t - tl) * v[1] - pos[1])
+            if sp > 0.3 and (d < NEAR_HEARD or (d < 235.0 and d_proj < 225.0)) and not self.nocom.heading_into(p, v):
                 self.suspects[o] = Suspect(float(p[0]), float(p[1]), float(v[0] / sp), float(v[1] / sp), int(t))
                 self.log.append((t, "soupçon", o))
 
@@ -422,13 +425,17 @@ class Zones:
         for q in drone_tracks:
             if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
                 continue                                       # lidar seul n'en est pas la preuve)
+            v2 = getattr(q, "Pk", None) is not None and getattr(q, "n", 0) >= 5
+            moving = v2 and math.hypot(float(q.vel[0]), float(q.vel[1])) > STILL_V
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             if w is None or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) >= MATCH_R:
-                self.wrecks.append(Wreck(q.pos.copy(), t, t, 1, comm_fresh))
+                if not moving:
+                    self.wrecks.append(Wreck(q.pos.copy(), t, t, 1, comm_fresh))
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
-            if (math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R or t - w.t_last > SEEN_GAP
+            still_r = STILL_R_V2 if v2 else STILL_R
+            if (moving or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > still_r or t - w.t_last > SEEN_GAP
                     or (self._comm and self.alive_at(q.pos, t))):
                 w.t_first, w.pos, w.obs, w.had_comm, w.alert = t, q.pos.copy(), 1, comm_fresh, False
             else:
