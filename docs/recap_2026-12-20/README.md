@@ -1,63 +1,65 @@
-# Récapitulatif général — Fusion `agent_slam` × modèle réel & montée vers l'état de l'art (2026-12-20)
+# Récapitulatif de session — Fusion `agent_slam` × modèle réel & montée vers l'état de l'art (2026-12-20)
 
-> **Branche de travail** : `plan-global-fusion-modele` (issue de `main` @ `d7483a5`, analyse & planification seule — aucun code modifié sur cette branche à ce stade).
-
----
-
-## 1. État du projet au 2026-12-20
-
-Deux agents et un modèle rapide hors simulateur coexistent :
-- **Ancien agent stable [`swarm/`](../../src/swarm_rescue/solutions/swarm/)** : toujours branché dans `my_drone_eval.py` comme référence officielle long terme (`docs/agent_essaim/README.md` : M02 `95,08`, F01 sans radio `93,68`, F02 mortelle `85,22`, F03 sans GPS `94,68`).
-- **Nouvel agent [`agent_slam/`](../../src/swarm_rescue/solutions/agent_slam/)** : socle propre unifié (étapes 1 à 7 de `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` terminées sur `main`), avec SLAM 3 px par sous-cartes, couverture native 6 px (`cov_cls`, `cov_t`), carte sémantique par blocs + régions fusionnées et graphe depuis la base (`semantic_regions.py`), bus convergent `net.py`, fusion blessés v2 (`wfusion.py`), zones diffusées (`diffuse.py`), `Hand` propriétaire unique, portage `auto`, portage à deux actif par défaut (`pair.py`), parking aimants (`parking.py`), et cerveau de base `EnchereBrain` sur `AuctionBase`.
-- **Modèle réel [`perf/modele/`](../../perf/modele/)** : inchangé depuis le 10–12/12 (`V8` stable ; `V9mf2` meilleure piste avec relais topologique, validée aussi en mode restreint `modele_restreint.py` : dernier/oracle `1,232` vs `1,312`).
+> **Statut** : tout le socle préparatoire (correction OOM Étapes A + B, cherry-picks P0/P1, suivi drones V2 et correctifs zones `NoCom`/`KillZone`) est **fusionné et validé sur `main`**. La prochaine session attaque directement la **fusion cerveau / modèle réel**.
 
 ---
 
-## 2. But global & cadrage retenu (réponses utilisateur du 2026-12-20)
+## 1. Objectif global & cadrage retenu
 
-- **But** : fusionner le socle d'exécution propre d'`agent_slam` avec un cerveau stratégique issu du modèle réel et hissé au niveau de l'état de l'art de la recherche, capable de passer à l'échelle sur **de grandes cartes inconnues avec portes dynamiques, blessés mobiles et zones spéciales**.
+- **But** : fusionner le socle d'exécution propre d'[`agent_slam/`](../../src/swarm_rescue/solutions/agent_slam/) avec un cerveau stratégique issu du modèle réel ([`perf/modele/`](../../perf/modele/)) et hissé au niveau de l'état de l'art de la recherche, capable de passer à l'échelle sur **de grandes cartes inconnues avec portes dynamiques, blessés mobiles et zones spéciales**.
 - **Arbitrages fixés** :
-  1. **Priorité immédiate** : corriger proprement l'OOM (après validation de l'architecture sous-cartes sans `zlib`), puis passer directement à la **fusion cerveau / modèle**.
-  2. **Juge de paix** : score officiel du concours, mais évalué sur **grosses cartes avec portes dynamiques et zones** (les cartes finales actuelles étant déjà presque résolues).
-  3. **Portage à deux & signes physiques** : le portage à deux reste secondaire / opportuniste au niveau `Body` (pas besoin de l'intégrer au cerveau pour l'instant). Les **signes par blessé posé** seront évalués proprement au sein d'un cerveau enchère.
-  4. **Zones spéciales** : au plus **un type de zone spéciale à la fois** sur les finales (pas de superposition `NoCom + KillZone`), et stratégie d'exploration isolée ponctuelle (`NoCom`) à trancher à partir de la fiche dédiée.
-  5. **Portes & `walltime`** : pas de la dernière porte et `walltime` (~0,2 s × pas max) fournis à l'agent ; la machine d'évaluation est plus rapide que la nôtre, donc le budget CPU n'est pas bloquant à court terme (même si réduire la dérive $O(S)$ reste bénéfique sur très longues parties).
-  - *Note soumission relevée au passage* : `tests/test_participant_api.py` signale que `SlamDrone.define_message_for_all()` lit `self.is_dead` (hors `PARTICIPANT_API`) — à nettoyer lors de la bascule officielle dans `my_drone_eval.py`.
+  1. **Juge de paix** : score officiel du concours sur **grosses cartes avec portes dynamiques et zones** (les cartes finales actuelles étant déjà presque résolues par [`swarm/`](../../src/swarm_rescue/solutions/swarm/)).
+  2. **Zones spéciales** : au plus **un type de zone spéciale à la fois** sur les finales (pas de superposition `NoCom + KillZone`).
+  3. **Portage à deux & signes physiques** : `pair.py` reste opportuniste au niveau `Body` ; les **signes par blessé posé** seront évalués proprement dans le futur cerveau enchère.
+  4. **Portes & `walltime`** : pas de la dernière porte et `walltime` (~0,2 s × pas max) fournis à l'agent ; la machine d'évaluation est plus rapide que notre VM.
 
 ---
 
-## 3. Plan très général
+## 2. Ce qui a été livré et fusionné sur `main`
 
-1. **Corriger l'OOM et simplifier le stockage/partage des sous-cartes** (Option 2 zéro `zlib` + `Field` LRU 8–12 + allègement `RoutePlanner._mode["intra"]`, puis si besoin Option 3 anti-redondance des sous-cartes).
-2. **Cherry-picks ciblés depuis les branches distantes non fusionnées** :
-   - P0 : fix `perf/slam/bb.py` (`e1489d8`), fix `world.py` (`34734f5`), `GHOST_MOB_MARGIN = 6.0` (`wty3ak`).
-   - P1 : **Suivi des drones V2** (`126f217` sur `8mdqmp`/`bc19dz` : doublons 22,6 % → 0,9 %, erreur p90 18,4 → 8,0 px).
-   - P2 : correctifs ciblés `bc19dz` utiles sur zone seule (`d1f0d0f` témoin du bon côté, `orange_cap`, `MUTE_ORANGE`, `249e1a8`), sans activer la chaîne complète `SLAM_CIBLES=2` / `BEAT_ALL`.
-3. **Monter en gamme le cerveau stratégique (fusion modèle réel → état de l'art)** :
-   - Architecture hybride 3 couches (inspirée **RACER / C²-Explorer 2026 + FUEL + ACBBA/SSI**) :
-     - Allocation par **régions/grappes contiguës** sur `semantic_regions.py` + coût de tournée courte + finition locale (tuer le « syndrome des derniers 5 % »).
-     - Gestion des **portes dynamiques** comme arêtes temporisées avec TTL de ré-inspection basé sur `cov_t` / `wall_seen` jusqu'au pas de la dernière porte.
-     - Exploration isolée ponctuelle en `NoCom` : étendre `_leave_nocom` sur non-progrès/budget adaptatif + bail long/quota souple avant coupure + dispersion par ID / pénalité passive M5.
-     - Transport direct par défaut (porteurs = mules de données gratuites) + évaluation propre des relais / signes posés sur grandes cartes (`MapGrande01`, `MapGrande02`, grandes cartes à portes).
-4. **Validation multi-graines & bascule officielle** : valider sur grosses cartes (avec portes, mobiles, zones) et cartes finales, nettoyer `is_dead` dans `SlamDrone`, basculer `my_drone_eval.py`.
+### 2.1 Correction OOM & refonte mémoire/CPU des sous-cartes (Étapes A + B)
+- **Étape A** (`c6a6212`) : suppression de `zlib` et de la quantification radio `comm_q=0,4` au profit de crops serrés en lecture seule (`writeable=False`) partagés par référence (`L` en `int8 × 0,1` exact, `hits` en COO `i32+u16`, `cov_cls` `u8`, `cov_t` `u16`), `Field.clear()` + cache LRU 8 dans `slam.py`, zéro crop dupliqué dans `_rend`/`_cov_src`, allègement de `RoutePlanner._mode["intra"]` (avec graphes CSR conservés en `float64` pour SciPy).
+- **Étape B** (`4d71b34`) : filtrage anti-redondance des sous-cartes finies (`skip` / `loop_only`, composante connexe ≥ 4 et $L_g < -1{,}0$ borné par `_open_seen` pour la détection propre des portes) et indexation incrémentale en $O(S)$ dans `render_map()` / `comm_out()`.
+- **Résultats mesurés** (détails complets dans [`analyse_oom_sous_cartes.md`](analyse_oom_sous_cartes.md)) :
+  - **`MapMedium02`** (3 zones, graines 3, 7, 11) : pic RSS divisé par 3 (**1 862 → 610–620 MiB**, **−65 % à −67 %**), 15,6–16,5 % de sous-cartes filtrées, score en hausse sur les 3 graines (+0,08 à +0,53 pt) et dernier sauvetage plus rapide (−67 à −119 pas).
+  - **`MapGrande01` sans zones** (10 drones, graine 7, 2 100 pas) : RSS contenu à **1 280,6 MiB à `t=1 800`** et **1 307,5 MiB en fin de partie** (vs ~5,4 Go projetés sur l'ancien `main` et OOM ~15 Go vers `t=6 000`), pente RAM divisée par **44×** (`+0,051 MiB/pas` vs `+2,25 Mo/pas`), CPU **strictement plat** à **18,0–20,7 ms/pas/drone** sur `t=300..1 800` (vs dérive `8,2 → 36,2 ms/pas`).
 
----
-
-## 4. Points bloquants restants (synthèse)
-
-1. **OOM sur `MapGrande01` sans zones (~15 Go à `t=6 000`)** — **diagnostiqué à 100 %**, prêt à corriger proprement (~1,65 Go visés sans `zlib`).
-2. **Dérive CPU sur parties très longues** (`8,2 → 36,2 ms/pas/drone` sur `G01` à 9 729 pas) — causée par l'empilement de 3 000–5 000 sous-cartes redondantes (traitable par Option 3).
-3. **Relecture des boîtes noires cassée sur `main`** (`perf/slam/bb.py` à 8 champs) — fix déjà prêt sur `mkf67m` (`e1489d8`).
-4. **Portes dynamiques & blessés mobiles perdus** — détection d'ouverture et `cov_t` existent, mais la ré-exploration périodique jusqu'à la dernière porte n'est pas encore branchée dans le cerveau.
-5. **Arbitrage stratégique grande carte** — `EnchereBrain` est encore un glouton local sur frontières isolées (pas encore d'allocation par régions contiguës, ni de gestion `NoCom` bornée, ni d'évaluation sur grandes cartes à portes).
+### 2.2 Cherry-picks P0/P1, suivi drones V2 & correctifs zones (`cherry-picks-p0-p1-drones-v2`)
+7 commits atomiques fusionnés sur `main` :
+- **`perf/slam/bb.py`** : relecture corrigée des lignes `dr` à 8 champs (boîtes noires à nouveau exploitables).
+- **`world.py`** : une position de drone relayée en retard ne remplace plus une plus récente.
+- **`wfusion.py` / `body.py`** : marge `GHOST_MOB_MARGIN = 6 px` pour effacer un fantôme mobile en couloir étroit.
+- **`tracks.py` + `perf/slam/banc_drones/` (`SLAM_DRONES=2`)** : **Suivi des drones V2** actif par défaut (regroupement rayons sémantiques, centre face lidar, affectation globale, filtre de Kalman).
+- **`zones.py` & `diffuse.py`** : témoin d'une coupure attendant de son côté de la bulle, correction du rognage de lobe `NoCom`, garde partition radio `MUTE_MAX = 2`, portée projetée dans `_silences` et vitesse Kalman (`STILL_V` / `STILL_R_V2`) dans `_wrecks`.
+- **Résultats mesurés sur `MapMedium02`** (3 zones, graines 3, 7, 11) :
+  - Score moyen **94,98 → 95,32 (+0,34 pt)**, santé moyenne **89,4 % → 89,9 %**, dernier sauvetage **1 446 → 1 323 (−123 pas)**, 18/18 sauvés, 100 % explo.
+  - Morts en `KillZone` : **1 / 1 / 1** (≤ 1).
+  - Fausses validations rouges en `NoComZone` : **3 → 0** (−100 %).
+  - Disques orange sur drones vivants (×10 pas) : **374 → 39** (−90 %, **0 hors `NoComZone`**) ; sur drones vivants mobiles : **252 → 39** (−85 %).
 
 ---
 
-## 5. Fiches détaillées des 4 sous-agents
+## 3. Suite du plan — Prochaine session (fusion cerveau / modèle)
+
+### Reste à faire (par ordre de priorité)
+1. **Monter en gamme le cerveau stratégique (`agent_slam`)** sur une architecture hybride 3 couches (voir [`etat_art_exploration_essaim.md`](etat_art_exploration_essaim.md)) :
+   - **Allocation par régions/grappes contiguës** sur `semantic_regions.py` (inspirée **RACER / C²-Explorer 2026**) + coût de tournée courte / finition locale (**FUEL / SSI / ACBBA**) pour tuer le « syndrome des derniers 5 % ».
+   - **Portes dynamiques** : modéliser les portes comme arêtes temporisées avec TTL de ré-inspection basé sur `cov_t` / `wall_seen` jusqu'au pas de la dernière porte.
+   - **Exploration isolée ponctuelle en `NoCom`** (voir [`exploration_isolee_nocom.md`](exploration_isolee_nocom.md)) : étendre `_leave_nocom` sur non-progrès/budget adaptatif + bail long/quota souple avant coupure + dispersion par ID / pénalité passive M5.
+   - **Transport & signes** : transport direct par défaut (porteurs = mules de données) + évaluation propre des relais / signes posés sur grandes cartes (`MapGrande01`, `MapGrande02`, grandes cartes à portes).
+2. **Validation multi-graines & bascule officielle** :
+   - Valider sur grosses cartes (portes, mobiles, zones) et cartes finales (F01/F02/F03).
+   - Nettoyer la lecture de `self.is_dead` dans `SlamDrone.define_message_for_all()` (signalée hors `PARTICIPANT_API` par `tests/test_participant_api.py`).
+   - Basculer `my_drone_eval.py` de `swarm/` vers `agent_slam/`.
+
+---
+
+## 4. Fiches détaillées de recherche et d'audit
 
 | # | Fiche | Sujet | Conclusion clé |
 |---|---|---|---|
-| 1 | [`audit_branches_zones_suivi.md`](audit_branches_zones_suivi.md) | Audit `swarm/` vs `agent_slam` (`main`) vs les 10 branches distantes non fusionnées | Chaîne `fhmam7 ⊂ 8mdqmp ⊂ bc19dz`. Cherry-picker `bb.py`, `world.py`, `GHOST_MOB_MARGIN` et surtout **Suivi drones V2 (`126f217`)** ; ne pas activer `SLAM_CIBLES=2`/`BEAT_ALL` par défaut (incompatible avec `pair.py` et inutile sans superposition `NoCom+KillZone`). |
-| 2 | [`etat_art_exploration_essaim.md`](etat_art_exploration_essaim.md) | Optimal carte connue (mCPP/VRP), courants de pensée & état de l'art 2024–2026 | L'état de l'art pratique gagnant est un **hybride hiérarchique 3 couches** : graphe topologique/régions (**RACER / C²-Explorer 2026**) + enchères min-max avec contiguïté & ATSP/2-opt fin de carte (**FUEL / SSI / ACBBA**) + portes comme arêtes temporisées + porteurs comme mules de données (pas de MARL end-to-end). |
-| 3 | [`exploration_isolee_nocom.md`](exploration_isolee_nocom.md) | Stratégies d'essaim avec bascule ponctuelle en exploration isolée (`NoCom`) | Combiner **sortie sur non-progrès/budget (`_leave_nocom`)** + **bail long & quota souple avant coupure** + **biais ID & pénalité M5 passive** ; éviter guetteur permanent, ILP périodique et M1/M2. |
-| 4 | [`analyse_oom_sous_cartes.md`](analyse_oom_sous_cartes.md) | Diagnostic OOM (`MapGrande01`) & utilité de `zlib` avec radio à débit infini | OOM = `Field` jamais vidé (2,16 Mo) + crops décompressés ×9 dans `_rend` + `Grid` plein = **4,55 Mo/sous-carte** (~15 Go à `t=6000`), + `RoutePlanner._mode["intra"]` (760 Mo plafonnés). **`zlib` inutile** : passer en **crops serrés `read-only` partagés par référence** (`L` `int8`×0,1 exact, `hits` COO 4,3 ko, `cov_cls` `u8`, `cov_t` `u16`) + LRU 8 + `route.py` allégé → **~1,65 Go à `t=6 000`**, 15× plus rapide et code simplifié. |
+| 1 | [`audit_branches_zones_suivi.md`](audit_branches_zones_suivi.md) | Audit `swarm/` vs `agent_slam` vs les 10 branches distantes | Chaîne `fhmam7 ⊂ 8mdqmp ⊂ bc19dz`. Les cherry-picks P0/P1 + `DRONES_V2` sont désormais **fusionnés sur `main`** ; `SLAM_CIBLES=2`/`BEAT_ALL` volontairement écartés (incompatibles avec `pair.py` et inutiles sans superposition `NoCom+KillZone`). |
+| 2 | [`etat_art_exploration_essaim.md`](etat_art_exploration_essaim.md) | Optimal carte connue (mCPP/VRP) & état de l'art 2024–2026 | L'état de l'art gagnant est un **hybride hiérarchique 3 couches** : régions topologiques (**RACER / C²-Explorer 2026**) + enchères min-max contiguës & ATSP/2-opt fin de carte (**FUEL / SSI / ACBBA**) + portes temporisées + porteurs mules de données (pas de MARL end-to-end). |
+| 3 | [`exploration_isolee_nocom.md`](exploration_isolee_nocom.md) | Stratégies d'essaim avec bascule ponctuelle en `NoCom` | Combiner **sortie sur non-progrès/budget (`_leave_nocom`)** + **bail long & quota souple avant coupure** + **biais ID & pénalité M5 passive** ; éviter guetteur permanent, ILP périodique et M1/M2. |
+| 4 | [`analyse_oom_sous_cartes.md`](analyse_oom_sous_cartes.md) | Diagnostic OOM (`MapGrande01`), architecture sans `zlib` & mesures A+B | **Résolu et fusionné sur `main`**. Crops serrés `read-only` partagés sans `zlib` + LRU 8 + `route.py` allégé + anti-redondance $O(S)$ → pic RSS **−67 %** sur M02, pente RAM **44× plus faible** et CPU **plat** sur G01. |
+

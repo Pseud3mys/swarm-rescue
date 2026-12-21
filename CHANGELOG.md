@@ -26,20 +26,25 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Changed
-- `agent_slam` (Étape A, commit `45aaf92`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
+- `agent_slam` (Étape A, `c6a6212`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
   Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
   `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
   (`slam_comm.py`, retrait de `zlib` et de `comm_q=0,4`), `Field.clear()` à la fermeture + cache LRU de taille 8 dans
   `Slam._get_field`, suppression des crops dupliqués dans `_rend` et `_cov_src`, et allègement de
   `RoutePlanner._mode[m]["intra"]` (`data` retiré et recalculé pour le seul bloc courant `self._sb`, `dist`/`cost` en
   `float32`, `pred` en `int16`, graphes CSR conservés en `float64` pour SciPy).
-- `agent_slam` (Étape B) : filtrage anti-redondance des sous-cartes et indexation incrémentale dans `slam.py`,
+- `agent_slam` (Étape B, `4d71b34`) : filtrage anti-redondance des sous-cartes et indexation incrémentale dans `slam.py`,
   `slam_comm.py`, `submap.py` et `gridmap.py`. Les sous-cartes redondantes (aucune nouvelle case au-delà de ±6 px,
   aucun flip mur↔libre confirmé avec composante connexe ≥ 4 et `L_g < -1,0` borné par `_open_seen` à 2 sous-cartes par
   bucket de 12 px sur 600 pas, aucune nouvelle couverture `COV_SEM`/`COV_BODY` ni rafraîchissement `cov_t > 600` pas) ne
   sont ni publiées ni empilées dans `_sum`/`_rend` (une ancre locale par demi-rayon de boucle reste conservée pour
   `NoGpsZone`). `render_map()` et `comm_out()` ne parcourent plus que les sous-cartes actives ou modifiées. Mesures :
   `docs/recap_2026-12-20/analyse_oom_sous_cartes.md` § 5. Tests : `tests/agent_slam/test_slam_memory.py` (15 tests).
+- `agent_slam` (suivi drones V2 & correctifs P0/P1/zones) :
+  - Suivi des drones V2 (`tracks.py`, `SLAM_DRONES=2` actif par défaut, banc `perf/slam/banc_drones/`, tests `tests/agent_slam/test_drones_v2.py`) : regroupement des rayons sémantiques, centre face lidar, affectation globale et filtre de Kalman.
+  - Correctifs zones (`zones.py`, `diffuse.py`) : témoin d'une coupure attendant de son côté de la bulle, lobe `NoCom` non rogné par cellule de rebond + garde partition radio `MUTE_MAX = 2` (0 fausse validation rouge sur `MapMedium02`), portée projetée dans `_silences` et vitesse Kalman (`STILL_V`/`STILL_R_V2`) dans `_wrecks` (−90 % de disques orange sur drones vivants).
+  - Robustesse & outillage : relecture des boîtes noires `dr` à 8 champs (`perf/slam/bb.py`), rejet des positions de drones relayées en retard (`world.py`), marge `GHOST_MOB_MARGIN = 6 px` pour effacer un fantôme mobile en couloir étroit (`wfusion.py`/`body.py`).
+  - Récapitulatif de session & fiches de recherche dans `docs/recap_2026-12-20/README.md`.
 
 ## [6.0.0] - 2026-10-19
 
