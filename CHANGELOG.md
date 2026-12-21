@@ -25,6 +25,22 @@ All notable changes to this project will be documented in this file.
   lidar à moins de 130 px (ligne de vue) ; saisie retirant les annonces du groupe saisi (plus de rayon de 60 px) ;
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
+### Changed
+- `agent_slam` (Étape A, commit `45aaf92`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
+  Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
+  `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
+  (`slam_comm.py`, retrait de `zlib` et de `comm_q=0,4`), `Field.clear()` à la fermeture + cache LRU de taille 8 dans
+  `Slam._get_field`, suppression des crops dupliqués dans `_rend` et `_cov_src`, et allègement de
+  `RoutePlanner._mode[m]["intra"]` (`data` retiré et recalculé pour le seul bloc courant `self._sb`, `dist`/`cost` en
+  `float32`, `pred` en `int16`, graphes CSR conservés en `float64` pour SciPy).
+- `agent_slam` (Étape B) : filtrage anti-redondance des sous-cartes et indexation incrémentale dans `slam.py`,
+  `slam_comm.py`, `submap.py` et `gridmap.py`. Les sous-cartes redondantes (aucune nouvelle case au-delà de ±6 px,
+  aucun flip mur↔libre confirmé avec composante connexe ≥ 4 et `L_g < -1,0` borné par `_open_seen` à 2 sous-cartes par
+  bucket de 12 px sur 600 pas, aucune nouvelle couverture `COV_SEM`/`COV_BODY` ni rafraîchissement `cov_t > 600` pas) ne
+  sont ni publiées ni empilées dans `_sum`/`_rend` (une ancre locale par demi-rayon de boucle reste conservée pour
+  `NoGpsZone`). `render_map()` et `comm_out()` ne parcourent plus que les sous-cartes actives ou modifiées. Mesures :
+  `docs/recap_2026-12-20/analyse_oom_sous_cartes.md` § 5. Tests : `tests/agent_slam/test_slam_memory.py` (15 tests).
+
 ## [6.0.0] - 2026-10-19
 
 ### Added

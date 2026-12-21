@@ -138,7 +138,7 @@ def main():
             for j, dj in enumerate(ds):
                 if i == j or find(i) != find(j):
                     continue
-                subs = [sm for sm in dj._brain.slam.submaps.all if sm.finished]        # finies : toujours publiées
+                subs = [sm for sm in dj._brain.slam.submaps.all if sm.finished and not getattr(sm, "redundant", False)]
                 if not subs:
                     continue
                 rem = di._brain.slam.remote

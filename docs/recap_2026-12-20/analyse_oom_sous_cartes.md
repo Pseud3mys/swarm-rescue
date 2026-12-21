@@ -72,3 +72,50 @@ Un profilage `tracemalloc` sur un patch préliminaire (compaction + LRU 4 + 0 cr
    - **Allègement `RoutePlanner._mode["intra"]`** (`route.py:380` : retrait de `data`, `dist` `f32`, `pred` `i16`) → **−510 Mo**.
 2. **Étape B — Réduction à la source du nombre de sous-cartes (Option 3, pour CPU + grandes cartes + portes)** :
    - Ne pas publier ni empiler une sous-carte finie redondante (≥ 95 % déjà identique à la carte globale sans nouveauté de couverture/ouverture), et éventuellement augmenter le pas d'ouverture (`submap_half / 6 = 75 px` → `~110 px`) + figer (*baker*) les très vieilles sous-cartes convergées.
+
+---
+
+## 5. Résultats mesurés (Étapes A et B, branche `plan-global-fusion-modele`)
+
+Simulations lancées avec `SWARM_RESCUE_USE_SHADERS=false` sous `xvfb-run -a`, `--brain enchere --walltime 100000 --bb non` et mesure RSS/HWM via `/proc/self/status`.
+
+### 5.1 `MapMedium02` (`NO_COM_ZONE NO_GPS_ZONE KILL_ZONE`, 10 drones, graines 3, 7, 11)
+
+| Graine | Version | Score | Sauvés | Explo | Santé rendue | Vitesse | Dernier sauv. | Pas fin | `ms/pas/drone` (500 / 1000 / 1500 / 2000 / fin) | `own` / `pub` / `skip`+`loop_only` | `rem_avg` (`max`) | Pic RSS (`HWM`) |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---:|
+| **3** | Avant (`acea0e5`) | 94,57 | 6/6 | 100,0 % | 89,2 % | 67,2 % | 1641 | 2292 | 20,0 / 20,8 / 26,1 / 31,4 / 28,6 | 421 / 421 / 0 | 344,0 (383) | **1861,9 MiB** |
+| **3** | Étape A (`45aaf92`* ) | 94,49 | 6/6 | 100,0 % | 89,8 % | 65,4 % | 1727 | 2165 | 18,3 / 21,2 / 25,7 / 46,2* / 50,6* | 323 / 323 / 0 | 265,1 (302) | **647,6 MiB** |
+| **3** | **Étape B** | **94,65** | 6/6 | 100,0 % | 89,0 % | **68,5 %** | **1574** | 2190 | 34,8 / 36,5 / 30,9 / 30,7 / 29,9 | 415 / 345 / 60+5 | 281,9 (314) | **619,9 MiB** |
+| **7** | Avant (`acea0e5`) | 95,18 | 6/6 | 100,0 % | 89,5 % | 72,8 % | 1359 | 1929 | 19,9 / 22,9 / 26,2 / — / 29,6 | 436 / 436 / 0 | 355,4 (396) | **1876,0 MiB** |
+| **7** | Étape A (`45aaf92`* ) | 94,88 | 6/6 | 100,0 % | 89,5 % | 69,8 % | 1511 | 2162 | 18,7 / 23,5 / 27,1 / 47,4* / 46,2* | 392 / 392 / 0 | 319,0 (360) | **655,5 MiB** |
+| **7** | **Étape B** | **95,37** | 6/6 | 100,0 % | 89,2 % | **75,2 %** | **1240** | 1815 | 31,4 / 35,3 / 32,6 / — / 30,5 | 367 / 308 / 47+7 | 250,6 (282) | **612,5 MiB** |
+| **11** | Avant (`acea0e5`) | 94,71 | 6/6 | 100,0 % | 88,2 % | 70,6 % | 1468 | 2258 | 20,0 / 25,4 / 28,3 / 31,3 / 31,5 | 389 / 389 / 0 | 316,7 (358) | **1755,6 MiB** |
+| **11** | Étape A (`45aaf92`* ) | 94,53 | 6/6 | 100,0 % | 89,0 % | 67,3 % | 1633 | 2232 | 18,5 / 22,6 / 25,2 / 45,5* / 44,9* | 349 / 349 / 0 | 286,1 (323) | **649,1 MiB** |
+| **11** | **Étape B** | **95,24** | 6/6 | 100,0 % | 89,8 % | **72,9 %** | **1353** | 1897 | 28,8 / 34,9 / 32,4 / — / 27,3 | 343 / 287 / 44+8 | 235,9 (267) | **610,3 MiB** |
+
+\* *Notes de mesure* :
+- **Divergence effet papillon (`comm_q=0,4 → 0,1`)** : la suppression de la quantification radio `0,4` au profit de `int8 × 0,1` exact (4× plus précis) décale légèrement les trajectoires ; les scores restent équivalents en Étape A et progressent sur les 3 graines en Étape B (+0,08 à +0,53 pt ; dernier sauvetage −67 à −119 pas vs baseline).
+- **Correctif `route.py` (`float64` CSR)** : les runs M02 d'Étape A ci-dessus ont été mesurés juste avant le retour de `G.data`/`half`/`m["graph"]` en `float64` intégré au commit `45aaf92` (SciPy `dijkstra` convertissait le `float32` en `float64` à chaque appel, 2× plus lent, d'où le pic à 45–50 ms à `t=2000`). En Étape B (3 runs en parallèle sur 4 vCPU, d'où ~30–36 ms de temps mur partagé ; en solo `s=11` tourne à 20,7–27,9 ms), le pic disparaît et `ms/pas/drone` reste plat voire décroissant.
+- **Filtrage Étape B sur M02** : **15,6 % à 16,5 %** des sous-cartes finies filtrées sur toute la partie (`20–24 %` sur `t=1000..1500` après la phase d'exploration), `pub` réduit de **−18 % à −29 %** vs baseline, connectivité `reliés : 100 % (pire 100 %)` sur les 3 graines, et pic RSS réduit de **−65 % à −67 %** (`+6,4 MiB` seulement entre `t=1500` et `t=2000` sur `s=3`).
+- **Réglage clé de `real_open`** : un premier essai sans seuil strict gardait 95 % des sous-cartes après `t=500` à cause de pixels fantômes isolés et de sous-cartes actives à 2–3 scans (`Lg ≈ -0,68`, 1 010 buckets `_open_seen`). Exiger `L_g < -1,0` (≥ 3 scans libres, compatible avec une porte de 30 px qui laisse une composante `(4, 4, 1)`), une composante connexe 8-voisinage d'aire ≥ 4 et un plafond `_open_seen` de 2 sous-cartes par bucket de 12 px sur 600 pas a supprimé ces faux déclenchements sans perdre la détection de porte.
+
+### 5.2 `MapGrande01` sans zones (10 drones, graine 7, solo, 2 100 pas)
+
+| Pas | Explo | RSS (`HWM`) | `own` (`fin`) | `pub` | `skip` + `loop_only` (`%` de `fin`) | `rem_avg` (`max`) | `rend_sum` | `ms/pas/drone` (radio) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 300 | 22,4 % | **1002,9 MiB** | 156 (132) | 116 | 13 + 6 (**14,4 %**) | 59,4 (71) | 731 | **19,0** (1,11) |
+| 600 | 35,0 % | **1114,1 MiB** | 311 (291) | 233 | 53 + 12 (**22,3 %**) | 115,2 (156) | 1398 | **18,0** (0,81) |
+| 900 | 42,4 % | **1184,0 MiB** | 459 (438) | 354 | 77 + 16 (**21,2 %**) | 173,1 (215) | 2097 | **20,3** (1,31) |
+| 1200 | 53,1 % | **1250,0 MiB** | 609 (588) | 456 | 111 + 26 (**23,3 %**) | 191,1 (233) | 2383 | **20,7** (1,01) |
+| 1500 | 56,2 % | **1264,7 MiB** | 740 (720) | 543 | 149 + 33 (**25,3 %**) | 231,5 (285) | 2873 | **20,5** (1,20) |
+| 1800 | 60,8 % | **1280,6 MiB** | 863 (841) | 642 | 169 + 36 (**24,4 %**) | 297,5 (409) | 3633 | **20,3** (1,09) |
+| 2100 | 65,2 % | **1412,3 MiB**\* | 1012 (990) | 757 | 204 + 38 (**24,4 %**) | 560,5 (604) | 6375 | **30,6**\* (3,36) |
+
+\* *Entre `t=1800` et `t=2100`, les 10 drones se retrouvent à portée radio (`carte connue moy` 62 % → 85 %, `reçus` 45 540 → 66 960, `reliés` 100 %), provoquant une rafale ponctuelle de synchronisation et d'expansion `RoutePlanner` (RSS retombe à **1307,5 MiB** en fin de simulation, score 37,62, 14/31 sauvés, 0 mort, 653 s).*
+
+**Comparaison avec `main` (`d7483a5`)** :
+- **RAM** : `main` était à **1379 Mo dès `t=300`** avec une pente de **`+2,25 Mo/pas`** (OOM vers `t=6 000` à ~15 Go). Avec les Étapes A+B, la RAM n'est qu'à **1002,9 MiB à `t=300`**, **1280,6 MiB à `t=1800`** (pente **`+0,051 MiB/pas`** sur `t=1200..1800`, **44× plus faible**) et **1307,5 MiB** (`HWM 1412,3 MiB`) à `t=2100` après synchronisation complète de l'essaim (vs ~5,4 Go projetés sur `main` à `t=2100`).
+- **Sous-cartes** : malgré seulement 65 % d'exploration (drones encore en découverte active), **24,4 %** des sous-cartes finies (`242/990`) sont déjà filtrées (publiées : 757 au lieu de ~1012).
+- **CPU** : `ms/pas/drone` reste **strictement plat** sur `t=300..1800` (**18,0 → 20,7 → 20,3 ms/pas/drone**, dérive nulle hors rafale radio ponctuelle de `t=2100`), contrairement à la dérive `8,2 → 36,2 ms/pas` mesurée sur `main`.
+- La hausse de `submap_half / 6` n'a pas été nécessaire à ce stade ; elle pourra être réévaluée seulement si un gain supplémentaire est recherché sur de très longues parties (> 6 000 pas).
+

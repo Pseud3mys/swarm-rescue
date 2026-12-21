@@ -298,6 +298,18 @@ class Grid:
         _, q = _pack_cov_t_crop(self._cov_t[tbox[0]:tbox[1], tbox[2]:tbox[3]])
         return tbox, q
 
+    def clear_data(self) -> None:
+        """Libère toutes les données stockées d'une sous-carte finie écartée (redondante)."""
+        self._L = None
+        self._hits = None
+        self._cov_cls = None
+        self._cov_t = None
+        self._L_pack = None
+        self._hits_pack = ("empty",) if self._hits_pack is not None else None
+        self._cov_cls_pack = None
+        self._cov_t_pack = None
+        self._compacted = True
+
     # ------------------------------------------------------------------ coordonnées
     @property
     def shape(self):

@@ -36,18 +36,25 @@ class SlamComm:
 
     def comm_out(self, t: int, neighbors: bool = False) -> list:
         """Ce que ce drone publie [(flux, clé, données, octets)] :
-          - chaque sous-carte finie, une fois (crop serré read-only partagé par référence, avec sa correction) ;
-          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé, au plus tous les
-            `comm_active_period` pas : deux drones qui se parlent n'ont pas d'écart de carte (même clé : la version
-            suivante remplace la précédente) ;
+          - chaque sous-carte finie non redondante, une fois (crop serré read-only partagé par référence) ;
+          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé et apportent
+            de la nouveauté (ou déjà publiées), au plus tous les `comm_active_period` pas ;
           - les corrections qui ont bougé, tous les `comm_pose_period` pas."""
+        self._drain_finished(t)
         p, out = self.p, []
         active_ok = neighbors and t - self._last_active_pub >= p.comm_active_period
         if active_ok:
             self._last_active_pub = t
-        for s in self.submaps.all:
+        cands = list(self._fin_unpub)
+        self._fin_unpub.clear()
+        if active_ok:
+            cands.extend(self.submaps.active)
+        for s in cands:
             v = self._pub_ver.get(s.id)
             if v == ("fin",) or (not s.finished and (not active_ok or v == s.grid.version)):
+                continue
+            if not s.finished and s.id not in self._pub and not self._has_novelty(s, t, record=True):
+                self._pub_ver[s.id] = s.grid.version
                 continue
             self._pub_ver[s.id] = ("fin",) if s.finished else s.grid.version
             lc = s.grid.L_crop()
@@ -62,14 +69,14 @@ class SlamComm:
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
             self._last_pose_pub = t
-            for s in self.submaps.all:
-                if s.id not in self._pub:
-                    continue
-                C, old = self._correction(s), self._pub[s.id]
+            all_s = self.submaps.all
+            for sid, old in self._pub.items():
+                s = all_s[sid]
+                C = self._correction(s)
                 if math.hypot(C[0] - old[0], C[1] - old[1]) > p.comm_pose_px or \
                         abs(wrap(C[2] - old[2])) > math.radians(p.comm_pose_deg):
                     out.append(("petit", ("pose", s.id), tuple(float(v) for v in C) + (t,), 20))
-                    self._pub[s.id] = C
+                    self._pub[sid] = C
         return out
 
     def comm_in(self, it) -> None:
@@ -93,6 +100,7 @@ class SlamComm:
                 C, C_t = r["C"], r["C_t"]
             self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, scale=scale, C=np.asarray(C, float),
                                   C_t=C_t, scan_t=tc, cov_q=cov)
+            self._remote_dirty.add(k)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
@@ -101,6 +109,7 @@ class SlamComm:
                                                cov_q=None))
             if it.data[3] >= r["C_t"]:
                 r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
+                self._remote_dirty.add(k)
 
     # ------------------------------------------------------------------ décalage par drone (étape 4c.3)
     def _index_offsets(self) -> None:
@@ -244,6 +253,8 @@ class SlamComm:
                 keep.append(k)
                 continue
             self.xreg[k] = dict(ok=True, mine=res[0], z=res[1], score=res[2], T0=res[3])
+            self._xreg_mines.add(res[0])
+            self._xreg_rev += 1
             self.stats["xreg_ok"] = self.stats.get("xreg_ok", 0) + 1
         self._xq += keep
         return done

@@ -195,14 +195,14 @@ def test_rend_and_cov_src_retain_no_crops_and_handle_move():
     for meta, _ in a._cov_src.values():
         assert not any(isinstance(x, np.ndarray) and x.ndim >= 2 for x in meta)
     s0.finished = True
-    s0.grid.compact()
-    s0.field.clear()
+    a._finalize_submap(s0, 0)
     a.traj.append((1, 0.0, 0.0, 0.0))
     a.render_map()
     assert a._rend[0]["L"] is None
     # boucle sur une sous-carte propre compactée (avec tbox != cbox : COV_LIDAR loin sans cov_t)
     assert s0.grid.cov_crop()[0] != s0.grid.cov_t_crop()[0] and (s0.grid.cov_cls == COV_LIDAR).any()
     a.graph.nodes[0].x = np.array((42.0, 0.0, 0.0))
+    a._graph_rev += 1
     a.traj.append((2, 42.0, 0.0, 0.0))
     a.render_map()
     assert a.cov_cls.max() == COV_BODY
@@ -253,3 +253,334 @@ def test_route_planner_lightweight_intra():
     found_c = rp.nearest_reachable(np.array((100.0, -100.0)), radius=40.0)
     assert found_c is not None and found_c[0] < TIGHT
     assert "data" not in rp._mode[1]["intra"][rp._sb]
+
+
+# ---------------------------------------------------------------------------------------------- Étape B
+def test_redundant_submap_skipped_and_not_stacked():
+    p = Params()
+    s = Slam((1200, 1200), p)
+    r = _ray_to_box(0.0, 0.0, half=140.0)
+    # s0 : première sous-carte explorant la salle
+    s.submaps.insert(10, 0.0, 0.0, 0.0, r, ANGLES, None)
+    s.submaps.all[0].node = s.graph.add_node(10, np.zeros(3), np.zeros(3))
+    s.traj.append((10, 0.0, 0.0, 0.0))
+    s.render_map()
+    out0 = s.comm_out(10, neighbors=False)
+    assert out0 == []  # active, neighbors=False
+    # Forcer fermeture de s0 via éloignement (s1 ouvre à côté), mais s0 doit être gardée
+    s0 = s.submaps.all[0]
+    s.submaps.insert(20, 0.0, 0.0, 0.0, r, ANGLES, None)
+    s.submaps.insert(30, 0.0, 0.0, 0.0, r, ANGLES, None)
+    s0.finished = True
+    s._finalize_submap(s0, 30)
+    assert not s0.redundant and s0.keep_loop
+    s.traj.append((30, 0.0, 0.0, 0.0))
+    s.render_map()
+    sum_after_s0 = s._sum.copy()
+    pub0 = s.comm_out(30, neighbors=False)
+    assert any(o[1] == ("sub", 0) for o in pub0)
+
+    # s1 : identique à s0 au même endroit -> redondante, non publiée, non empilée dans _sum
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    s1 = Submap(1, (0.0, 0.0, 0.0), p, 20)
+    s.submaps.all.append(s1)
+    for k in range(3):
+        s1.grid.insert(0.0, 0.0, 0.0, r, ANGLES, t=20 + k)
+        s1.n_scans += 1
+    s1.node = s.graph.add_node(20, np.zeros(3), np.zeros(3))
+    s1.finished = True
+    s._finalize_submap(s1, 40)
+    assert s1.redundant and not s1.keep_loop
+    assert s1.grid.L_crop() is None  # clear_data appliqué
+    pub1 = s.comm_out(40, neighbors=True)
+    assert not any(o[1] == ("sub", 1) for o in pub1)
+    assert np.allclose(s._sum, sum_after_s0)
+
+
+def test_new_exploration_kept_and_nocom_reconnection():
+    p = Params()
+    a = Slam((1400, 1400), p)
+    r_left = _ray_to_box(0.0, 0.0, half=120.0)
+    r_right = _ray_to_box(0.0, 0.0, half=120.0)
+    a.submaps.insert(0, -150.0, 0.0, 0.0, r_left, ANGLES, None)
+    a.submaps.all[0].node = a.graph.add_node(0, np.array((-150.0, 0.0, 0.0)), np.array((-150.0, 0.0, 0.0)))
+    a.traj.append((0, -150.0, 0.0, 0.0))
+    a.render_map()
+    # s1 dans une zone entièrement nouvelle (en NoCom : neighbors=False)
+    a.submaps.insert(20, 200.0, 0.0, 0.0, r_right, ANGLES, None)
+    s0, s1 = a.submaps.all[0], a.submaps.all[1]
+    s1.node = a.graph.add_node(20, np.array((200.0, 0.0, 0.0)), np.array((200.0, 0.0, 0.0)))
+    a.traj.append((20, 200.0, 0.0, 0.0))
+    a.render_map()
+    assert s0.finished and s0.finalized and not s0.redundant
+    # terminer s1 puis drainer via comm_out (reconnexion NoCom)
+    a.submaps.insert(40, 400.0, 0.0, 0.0, r_right, ANGLES, None)
+    out = a.comm_out(40, neighbors=False)
+    assert s1.finished and s1.finalized and not s1.redundant
+    keys = {o[1] for o in out if o[1][0] == "sub"}
+    assert ("sub", 0) in keys and ("sub", 1) in keys
+
+
+def test_opened_door_flip_never_filtered():
+    p = Params()
+    s = Slam((1200, 1200), p)
+    # Salle fermée par un mur vertical à x = 80
+    segs_closed = [(80.0, -150.0, 80.0, 150.0), (-150.0, -150.0, 80.0, -150.0),
+                   (-150.0, 150.0, 80.0, 150.0), (-150.0, -150.0, -150.0, 150.0)]
+    def _rays(segs):
+        out = np.full(len(ANGLES), 300.0)
+        for i, a in enumerate(ANGLES):
+            dx, dy = math.cos(a), math.sin(a)
+            for x0, y0, x1, y1 in segs:
+                ex, ey = x1 - x0, y1 - y0
+                den = dx * ey - dy * ex
+                if abs(den) < 1e-12:
+                    continue
+                t = ((x0 - 0.0) * ey - (y0 - 0.0) * ex) / den
+                u = ((x0 - 0.0) * dy - (y0 - 0.0) * dx) / den
+                if 0.0 <= u <= 1.0 and 0.0 < t < out[i]:
+                    out[i] = t
+        return out
+    r_closed = _rays(segs_closed)
+    for k in range(4):
+        s.submaps.insert(k, 0.0, 0.0, 0.0, r_closed, ANGLES, None)
+    s0 = s.submaps.all[0]
+    s0.node = s.graph.add_node(0, np.zeros(3), np.zeros(3))
+    s.traj.append((5, 0.0, 0.0, 0.0))
+    s.render_map()
+    s0.finished = True
+    s._finalize_submap(s0, 5)
+    s.render_map()
+    s.comm_out(5, neighbors=False)
+
+    # Porte ouverte au milieu du mur à x = 80 (de y=-40 à y=40), vue libre sur 3 scans
+    segs_open = [(80.0, -150.0, 80.0, -40.0), (80.0, 40.0, 80.0, 150.0),
+                 (-150.0, -150.0, 80.0, -150.0), (-150.0, 150.0, 80.0, 150.0),
+                 (-150.0, -150.0, -150.0, 150.0), (220.0, -150.0, 220.0, 150.0)]
+    r_open = _rays(segs_open)
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    s1 = Submap(1, (0.0, 0.0, 0.0), p, 20)
+    s.submaps.all.append(s1)
+    for k in range(3):
+        s1.grid.insert(0.0, 0.0, 0.0, r_open, ANGLES, t=20 + k)
+        s1.n_scans += 1
+    s1.node = s.graph.add_node(20, np.zeros(3), np.zeros(3))
+    s1.finished = True
+    s._finalize_submap(s1, 25)
+    assert not s1.redundant, "une porte ouverte ne doit jamais être filtrée comme redondante"
+    out = s.comm_out(25, neighbors=False)
+    assert any(o[1] == ("sub", 1) for o in out)
+
+
+def test_loop_anchor_kept_even_when_remote_covers_map():
+    p = Params()
+    a = Slam((1200, 1200), p)
+    b = Slam((1200, 1200), p)
+    r = _ray_to_box(0.0, 0.0, half=140.0)
+    for k in range(3):
+        a.submaps.insert(k, 0.0, 0.0, 0.0, r, ANGLES, None)
+    a.submaps.all[0].node = a.graph.add_node(0, np.zeros(3), np.zeros(3))
+    a.traj.append((5, 0.0, 0.0, 0.0))
+    a.submaps.all[0].finished = True
+    a._finalize_submap(a.submaps.all[0], 5)
+    for o in a.comm_out(5, neighbors=False):
+        if o[1][0] == "sub":
+            b.comm_in(_item(0, "carte", o[1], o[2]))
+    b.traj.append((10, 0.0, 0.0, 0.0))
+    b.render_map()
+
+    # b passe exactement dans la même zone (couverte par la sous-carte reçue de a) :
+    # redondante pour la carte globale/radio, mais gardée en local pour fermeture de boucle NoGpsZone
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    sb = Submap(0, (0.0, 0.0, 0.0), p, 15)
+    b.submaps.all.append(sb)
+    for k in range(3):
+        sb.grid.insert(0.0, 0.0, 0.0, r, ANGLES, t=15 + k)
+    sb.node = b.graph.add_node(15, np.zeros(3), np.zeros(3))
+    sb.finished = True
+    b._finalize_submap(sb, 20)
+    assert sb.redundant
+    assert sb.keep_loop
+    assert sb in b._loop_submaps
+    assert sb.grid.L_crop() is not None
+    assert not any(o[1] == ("sub", 0) for o in b.comm_out(20, neighbors=True))
+
+
+def test_gps_shifted_redundant_submap_filtered():
+    """Un décalage GPS de 6 px (2 cases) sur un mur connu ne doit pas déclencher un faux flip de porte."""
+    p = Params()
+    s = Slam((1200, 1200), p)
+    segs = [(80.0, -150.0, 80.0, 150.0), (-150.0, -150.0, 80.0, -150.0),
+            (-150.0, 150.0, 80.0, 150.0), (-150.0, -150.0, -150.0, 150.0)]
+    def _rays(ox, sg):
+        out = np.full(len(ANGLES), 300.0)
+        for i, a in enumerate(ANGLES):
+            dx, dy = math.cos(a), math.sin(a)
+            for x0, y0, x1, y1 in sg:
+                ex, ey = x1 - x0, y1 - y0
+                den = dx * ey - dy * ex
+                if abs(den) < 1e-12:
+                    continue
+                t = ((x0 - ox) * ey - (y0 - 0.0) * ex) / den
+                u = ((x0 - ox) * dy - (y0 - 0.0) * dx) / den
+                if 0.0 <= u <= 1.0 and 0.0 < t < out[i]:
+                    out[i] = t
+        return out
+    r0 = _rays(0.0, segs)
+    for k in range(4):
+        s.submaps.insert(k, 0.0, 0.0, 0.0, r0, ANGLES, None)
+    s0 = s.submaps.all[0]
+    s0.node = s.graph.add_node(0, np.zeros(3), np.zeros(3))
+    s.traj.append((5, 0.0, 0.0, 0.0))
+    s.render_map()
+    s0.finished = True
+    s._finalize_submap(s0, 5)
+    s.render_map()
+
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    # s1 décalée de 6 px (biais GPS) : mur vu en x = 86 au lieu de 80
+    segs_shift = [(x0 + 6.0 if x0 == 80.0 else x0, y0, x1 + 6.0 if x1 == 80.0 else x1, y1) for x0, y0, x1, y1 in segs]
+    r_shift = _rays(0.0, segs_shift)
+    s1 = Submap(1, (0.0, 0.0, 0.0), p, 20)
+    s.submaps.all.append(s1)
+    for k in range(3):
+        s1.grid.insert(0.0, 0.0, 0.0, r_shift, ANGLES, t=20 + k)
+        s1.n_scans += 1
+    s1.node = s.graph.add_node(20, np.zeros(3), np.zeros(3))
+    s1.finished = True
+    s._finalize_submap(s1, 25)
+    assert s1.redundant, "un décalage GPS de 6 px ne doit pas passer pour une porte ouverte"
+
+
+def test_narrow_30px_door_not_filtered():
+    """Une ouverture de porte étroite (30 px) dans un mur connu doit toujours être gardée."""
+    p = Params()
+    s = Slam((1200, 1200), p)
+    segs_closed = [(80.0, -150.0, 80.0, 150.0), (-150.0, -150.0, 80.0, -150.0),
+                   (-150.0, 150.0, 80.0, 150.0), (-150.0, -150.0, -150.0, 150.0)]
+    def _rays(sg):
+        out = np.full(len(ANGLES), 300.0)
+        for i, a in enumerate(ANGLES):
+            dx, dy = math.cos(a), math.sin(a)
+            for x0, y0, x1, y1 in sg:
+                ex, ey = x1 - x0, y1 - y0
+                den = dx * ey - dy * ex
+                if abs(den) < 1e-12:
+                    continue
+                t = ((x0 - 0.0) * ey - (y0 - 0.0) * ex) / den
+                u = ((x0 - 0.0) * dy - (y0 - 0.0) * dx) / den
+                if 0.0 <= u <= 1.0 and 0.0 < t < out[i]:
+                    out[i] = t
+        return out
+    r_closed = _rays(segs_closed)
+    for k in range(4):
+        s.submaps.insert(k, 0.0, 0.0, 0.0, r_closed, ANGLES, None)
+    s0 = s.submaps.all[0]
+    s0.node = s.graph.add_node(0, np.zeros(3), np.zeros(3))
+    s.traj.append((5, 0.0, 0.0, 0.0))
+    s.render_map()
+    s0.finished = True
+    s._finalize_submap(s0, 5)
+    s.render_map()
+
+    segs_open = [(80.0, -150.0, 80.0, -15.0), (80.0, 15.0, 80.0, 150.0),
+                 (-150.0, -150.0, 80.0, -150.0), (-150.0, 150.0, 80.0, 150.0),
+                 (-150.0, -150.0, -150.0, 150.0), (220.0, -150.0, 220.0, 150.0)]
+    r_open = _rays(segs_open)
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    s1 = Submap(1, (0.0, 0.0, 0.0), p, 20)
+    s.submaps.all.append(s1)
+    for k in range(3):
+        s1.grid.insert(0.0, 0.0, 0.0, r_open, ANGLES, t=20 + k)
+        s1.n_scans += 1
+    s1.node = s.graph.add_node(20, np.zeros(3), np.zeros(3))
+    s1.finished = True
+    s._finalize_submap(s1, 25)
+    assert not s1.redundant, "une porte de 30 px doit toujours être détectée comme nouveauté"
+
+
+def test_persistent_ghost_wall_bounded():
+    """Un faux mur fantôme saturé à +50 dans _sum ne doit déclencher au plus que 2 confirmations real_open en 600 pas."""
+    p = Params()
+    s = Slam((1200, 1200), p)
+    segs_closed = [(80.0, -150.0, 80.0, 150.0), (-150.0, -150.0, 80.0, -150.0),
+                   (-150.0, 150.0, 80.0, 150.0), (-150.0, -150.0, -150.0, 150.0)]
+    segs_open = [(80.0, -150.0, 80.0, -15.0), (80.0, 15.0, 80.0, 150.0),
+                 (-150.0, -150.0, 80.0, -150.0), (-150.0, 150.0, 80.0, 150.0),
+                 (-150.0, -150.0, -150.0, 150.0), (220.0, -150.0, 220.0, 150.0)]
+    def _rays(sg):
+        out = np.full(len(ANGLES), 300.0)
+        for i, a in enumerate(ANGLES):
+            dx, dy = math.cos(a), math.sin(a)
+            for x0, y0, x1, y1 in sg:
+                ex, ey = x1 - x0, y1 - y0
+                den = dx * ey - dy * ex
+                if abs(den) < 1e-12:
+                    continue
+                t = ((x0 - 0.0) * ey - (y0 - 0.0) * ex) / den
+                u = ((x0 - 0.0) * dy - (y0 - 0.0) * dx) / den
+                if 0.0 <= u <= 1.0 and 0.0 < t < out[i]:
+                    out[i] = t
+        return out
+    r_closed, r_open = _rays(segs_closed), _rays(segs_open)
+    for k in range(4):
+        s.submaps.insert(k, 0.0, 0.0, 0.0, r_closed, ANGLES, None)
+    s0 = s.submaps.all[0]
+    s0.node = s.graph.add_node(0, np.zeros(3), np.zeros(3))
+    s.traj.append((5, 0.0, 0.0, 0.0))
+    s.render_map()
+    s0.finished = True
+    s._finalize_submap(s0, 5)
+    s.render_map()
+    # Saturer artificiellement le mur fermé à +50 dans _sum
+    s._sum[s._sum > p.lo_occ] = 50.0
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    kept = []
+    for i in range(1, 7):
+        sm = Submap(i, (0.0, 0.0, 0.0), p, 20 + i)
+        s.submaps.all.append(sm)
+        for k in range(3):
+            sm.grid.insert(0.0, 0.0, 0.0, r_open, ANGLES, t=20 + i + k)
+            sm.n_scans += 1
+        sm.node = s.graph.add_node(20 + i, np.zeros(3), np.zeros(3))
+        sm.finished = True
+        s._finalize_submap(sm, 30 + i)
+        kept.append(not sm.redundant)
+        s.traj.append((30 + i, 0.0, 0.0, 0.0))
+        s.render_map()
+    # 1re sous-carte : découvre l'arrière de la porte (far_new) ; 2 suivantes : real_open (plafond _open_seen = 2) ; ensuite écartées
+    assert kept == [True, True, True, False, False, False]
+
+
+def test_scattered_ghost_pixels_do_not_trigger_real_open():
+    """Des pixels fantômes isolés (ou seulement 2 rayons libres à -0,8) ne doivent pas garder une sous-carte redondante."""
+    p = Params()
+    s = Slam((1200, 1200), p)
+    r = _ray_to_box(0.0, 0.0, half=140.0)
+    for k in range(4):
+        s.submaps.insert(k, 0.0, 0.0, 0.0, r, ANGLES, None)
+    s0 = s.submaps.all[0]
+    s0.node = s.graph.add_node(0, np.zeros(3), np.zeros(3))
+    s.traj.append((5, 0.0, 0.0, 0.0))
+    s.render_map()
+    s0.finished = True
+    s._finalize_submap(s0, 5)
+    s.render_map()
+    # Ajouter 6 faux points de mur isolés dans la zone libre connue (espacés de > 12 px)
+    cx, cy = int(round((0.0 - s.grid.origin[0]) / p.res)), int(round((0.0 - s.grid.origin[1]) / p.res))
+    for dx, dy in [(-20, -20), (-20, 0), (-20, 20), (20, -20), (20, 0), (20, 20)]:
+        s._sum[cx + dx, cy + dy] = 30.0
+    from swarm_rescue.solutions.agent_slam.submap import Submap
+    s1 = Submap(1, (0.0, 0.0, 0.0), p, 20)
+    s.submaps.all.append(s1)
+    for k in range(4):
+        s1.grid.insert(0.0, 0.0, 0.0, r, ANGLES, t=20 + k)
+        s1.n_scans += 1
+    s1.node = s.graph.add_node(20, np.zeros(3), np.zeros(3))
+    s1.finished = True
+    s._finalize_submap(s1, 25)
+    assert s1.redundant, "des pixels fantômes isolés ne doivent pas déclencher real_open"
+
+
+
+
