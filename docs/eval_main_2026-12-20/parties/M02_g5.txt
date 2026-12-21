@@ -1,0 +1,17 @@
+count_reachable v3 = 608340
+pas   500 | explo  90.7 % | carte connue / essaim : moy  96 % pire  83 % | murs faux méd  1.4 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.2 données max 194 | reçus 32441 |   8.5 ms/pas/drone (radio 0.45) | explore 3 idle 4 wounded 2
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  95 % pire  91 % | murs faux méd  0.7 % pire  4.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 321 | reçus 45178 |   9.8 ms/pas/drone (radio 0.36) | explore 4 home 1 wounded 4
+count_reachable v3 = 608340
+pas  1500 | explo 100.0 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  1.1 % pire  1.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 425 | reçus 58424 |  11.9 ms/pas/drone (radio 0.35) | explore 1 home 6 idle 1 wounded 1
+count_reachable v3 = 608340
+pas  2000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.8 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.1 données max 718 | reçus 84665 |  13.3 ms/pas/drone (radio 0.54) | explore 1 home 8
+ARRET ANTICIPE pas 2281 : tous dans la zone de retour, sans mission
+count_reachable v3 = 608340
+pas  2281 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.7 % pire  2.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.5 données max 718 | reçus 96529 |  12.8 ms/pas/drone (radio 0.48) | home 9
+count_reachable v3 = 608340
+COTE : bascules 8 ; d2 [(852, 'côté devant')] ; d3 [(224, 'côté derriere')] ; d4 [(126, 'côté derriere'), (161, 'bascule fin ok 341'), (173, 'bascule annulée (aide)'), (198, 'bascule fin ok 240'), (236, 'devant'), (760, 'côté derriere'), (870, 'bascule ok 916'), (896, 'devant'), (1238, 'bascule fin ok 207'), (1262, 'devant')] ; d6 [(1483, 'côté devant')] ; d7 [(973, 'côté derriere')] ; d8 [(52, 'côté derriere'), (62, 'bascule tard 91'), (391, 'côté derriere'), (396, 'bascule ok 1040'), (424, 'devant'), (950, 'bascule fin ok 276'), (961, 'bascule annulée (aide)'), (1016, 'bascule tard 150'), (1045, 'devant')]
+SCORE OFFICIEL : 94.83 (sauvés 100.0%, explo 100.0%, santé rendue 89.8%, vitesse 68.8%, dernier sauvetage pas 1557)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 2281 pas en 319 s, sauvés 6/6, vie perdue 1, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/parties/M02_g5.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2628 (porteurs 421), hors base 1012 en 18 épisodes (plus long 141 pas), contacts sans pv drone-drone 8 / drone-blessé porté 196

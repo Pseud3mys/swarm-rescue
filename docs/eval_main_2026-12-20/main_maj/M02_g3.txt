@@ -1,0 +1,15 @@
+count_reachable v3 = 608340
+pas   500 | explo  96.4 % | carte connue / essaim : moy  89 % pire  81 % | murs faux méd  2.6 % pire  6.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.2 données max 280 | reçus 25798 |   8.3 ms/pas/drone (radio 0.37) | explore 5 idle 2 wounded 2
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  97 % pire  90 % | murs faux méd  4.5 % pire  5.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 474 | reçus 33548 |  10.0 ms/pas/drone (radio 0.25) | explore 1 home 4 idle 1 wounded 3
+count_reachable v3 = 608340
+pas  1500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.0 % pire  3.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.9 données max 631 | reçus 52992 |  11.4 ms/pas/drone (radio 0.35) | home 9
+ARRET ANTICIPE pas 1938 : tous dans la zone de retour, sans mission
+count_reachable v3 = 608340
+pas  1938 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  3.8 % pire  3.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.6 données max 631 | reçus 73601 |  12.8 ms/pas/drone (radio 0.50) | home 9
+count_reachable v3 = 608340
+COTE : bascules 6 ; d1 [(468, 'côté devant')] ; d2 [(170, 'côté derriere'), (185, 'bascule ok 945'), (211, 'devant')] ; d3 [(702, 'côté devant')] ; d4 [(103, 'côté devant')] ; d5 [(368, 'côté derriere'), (373, 'bascule ok 1032'), (400, 'devant'), (786, 'bascule ok 291'), (816, 'devant')] ; d6 [(1291, 'côté devant')] ; d8 [(193, 'côté derriere'), (310, 'bascule fin ok 262'), (342, 'devant')] ; d9 [(553, 'côté derriere'), (671, 'bascule ok 914'), (706, 'devant'), (1059, 'bascule fin ok 259'), (1086, 'devant')]
+SCORE OFFICIEL : 95.01 (sauvés 100.0%, explo 100.0%, santé rendue 88.8%, vitesse 72.6%, dernier sauvetage pas 1368)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 1938 pas en 275 s, sauvés 6/6, vie perdue 5, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/main_maj/M02_g3.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 1913 (porteurs 89), hors base 527 en 12 épisodes (plus long 96 pas), contacts sans pv drone-drone 15 / drone-blessé porté 132

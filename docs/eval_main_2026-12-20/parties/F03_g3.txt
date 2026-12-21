@@ -1,0 +1,25 @@
+count_reachable v3 = 1703778
+pas   500 | explo  63.9 % | carte connue / essaim : moy  84 % pire  64 % | murs faux méd  6.7 % pire  8.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.9 données max 315 | reçus 30183 |   8.4 ms/pas/drone (radio 0.49) | explore 3 wounded 7
+count_reachable v3 = 1703778
+pas  1000 | explo  77.5 % | carte connue / essaim : moy  91 % pire  87 % | murs faux méd  3.4 % pire  4.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.5 données max 581 | reçus 55098 |   9.8 ms/pas/drone (radio 0.52) | explore 3 wounded 7
+count_reachable v3 = 1703778
+pas  1500 | explo  89.5 % | carte connue / essaim : moy  95 % pire  89 % | murs faux méd  2.4 % pire  3.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.0 données max 581 | reçus 75568 |  10.2 ms/pas/drone (radio 0.50) | explore 2 wounded 8
+count_reachable v3 = 1703778
+pas  2000 | explo  99.0 % | carte connue / essaim : moy  96 % pire  92 % | murs faux méd  2.2 % pire  2.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 797 | reçus 98513 |  12.9 ms/pas/drone (radio 0.61) | explore 2 wounded 8
+count_reachable v3 = 1703778
+pas  2500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.6 % pire  2.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 797 | reçus 129183 |  88.0 ms/pas/drone (radio 3.42) | home 2 idle 3 wounded 5
+count_reachable v3 = 1703778
+pas  3000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.1 % pire  2.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.7 données max 797 | reçus 158284 |  15.1 ms/pas/drone (radio 0.68) | home 6 idle 2 wounded 2
+count_reachable v3 = 1703778
+pas  3500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.0 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.1 données max 797 | reçus 175897 |  16.3 ms/pas/drone (radio 0.55) | home 9 wounded 1
+count_reachable v3 = 1703778
+pas  4000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 801 | reçus 208982 |  19.2 ms/pas/drone (radio 0.70) | home 10
+ARRET ANTICIPE pas 4137 : tous dans la zone de retour, sans mission
+count_reachable v3 = 1703778
+pas  4137 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.5 % pire  1.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 801 | reçus 215957 |  20.4 ms/pas/drone (radio 0.71) | home 10
+count_reachable v3 = 1703778
+COTE : bascules 23 ; d0 [(104, 'côté derriere'), (184, 'bascule fin ok 298'), (210, 'devant'), (1139, 'côté derriere'), (1144, 'bascule ok 1694'), (1172, 'devant')] ; d1 [(499, 'côté derriere'), (744, 'bascule ok 1271'), (773, 'devant'), (1786, 'côté derriere'), (1801, 'bascule ok 2110'), (1829, 'devant')] ; d2 [(242, 'côté derriere'), (602, 'bascule ok 378'), (635, 'devant'), (1123, 'côté derriere'), (1203, 'bascule ok 1919'), (1218, 'devant'), (2448, 'côté devant')] ; d3 [(42, 'côté derriere'), (97, 'bascule ok 281'), (126, 'devant'), (617, 'côté devant'), (1978, 'côté derriere'), (1983, 'bascule ok 2038'), (2012, 'devant'), (2346, 'côté derriere'), (3736, 'bascule tard 140'), (3762, 'devant')] ; d4 [(67, 'côté derriere'), (72, 'bascule fin ok 215'), (103, 'devant'), (645, 'côté derriere'), (650, 'bascule ok 1601'), (680, 'devant'), (1898, 'côté derriere')] ; d5 [(333, 'côté derriere'), (568, 'bascule ok 976'), (603, 'devant'), (1338, 'côté derriere'), (1348, 'bascule ok 2068'), (1376, 'devant')] ; d6 [(268, 'côté derriere'), (343, 'bascule ok 839'), (371, 'devant'), (586, 'côté derriere'), (666, 'bascule fin ok 340'), (698, 'devant'), (1762, 'côté derriere'), (1772, 'bascule ok 2203'), (1797, 'devant'), (2552, 'bascule fin ok 185'), (2586, 'devant')] ; d7 [(691, 'côté derriere'), (1541, 'bascule tard 92')] ; d8 [(228, 'côté derriere'), (293, 'bascule ok 580'), (318, 'devant'), (897, 'côté derriere'), (902, 'bascule ok 1499'), (929, 'devant'), (2964, 'côté devant')] ; d9 [(379, 'côté derriere'), (389, 'bascule ok 1172'), (417, 'devant'), (1676, 'côté derriere'), (1681, 'bascule ok 2125'), (1711, 'devant'), (2200, 'bascule ok 850'), (2227, 'devant')]
+SCORE OFFICIEL : 94.60 (sauvés 100.0%, explo 100.0%, santé rendue 99.5%, vitesse 47.1%, dernier sauvetage pas 3811)
+RESULTAT MapFinal_2025_26_03 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 4137 pas en 1202 s, sauvés 21/21, vie perdue 2, morts 0
+boîte noire : /mnt/project-files/eval_main_2026-12-20/parties/F03_g3.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 5856 (porteurs 2333), hors base 3967 en 24 épisodes (plus long 445 pas), contacts sans pv drone-drone 12 / drone-blessé porté 1689
