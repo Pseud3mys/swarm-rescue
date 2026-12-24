@@ -52,9 +52,9 @@ AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier poi
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
 STILL_R = 25.0          # px : ... et elle est restée immobile si elle n'a pas bougé de plus (hystérésis < MATCH_R)
 STILL_R_V2 = 12.0       # px : suivi drones v2 (Kalman) : dérive max d'une vraie épave (saut p90 = 2,1 px)
-STILL_V = 0.65          # px/pas : suivi drones v2 (n >= 5) : au-delà, un arrêt ne COMMENCE pas à être compté. Une fois
-                        # commencé, seul le déplacement le rompt : la vitesse estimée d'un drone immobile dépasse ce
-                        # seuil 15 à 19 % du temps (bruit), elle remettait le compte des vraies épaves à zéro
+STILL_V = 2.5           # px/pas : suivi drones v2 (n >= 5) : au-delà, un arrêt ne COMMENCE pas à être compté ; ensuite seul
+                        # le déplacement le rompt. Pas plus bas : en approchant d'une épave, sa vitesse estimée monte à
+                        # 1,2 à 2,5 par bruit ; à 0,65 le compte repartait de 1 pendant 20 à 35 pas (MapKill01)
 DRIFT_N = 6             # pas observés par moyenne de position (bruit de position divisé par deux environ)
 DRIFT_ROLL = 4.0        # px : deux moyennes qui se suivent plus écartées que ça : il roule (0,65 px/pas)
 DRIFT_START = 6         # pas observés : arrêt établi ; avant, la vitesse estimée suffit encore à le rompre
