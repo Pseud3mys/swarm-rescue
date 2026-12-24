@@ -5,7 +5,8 @@ import math
 
 import numpy as np
 from swarm_rescue.solutions.agent_slam import wfusion as wf
-from swarm_rescue.solutions.agent_slam.tracks import FIXED, MOBILE, UNKNOWN, WOUNDED, Tracker
+from swarm_rescue.solutions.agent_slam.tracks import (DRONE, FIXED, KEEP_N, MOBILE, UNKNOWN, WOUNDED, Track,
+                                                       Tracker)
 
 from .test_wounded_model import Drone, _step
 
@@ -70,22 +71,107 @@ def test_centre_derriere_le_bord_semantique():
     assert abs(tr.tracks[0].pos[0] - 100.0) < 3.0
 
 
-def test_points_lidar_sur_un_mur_ignores():
-    """Blessé collé à un mur, vu de biais : les impacts du mur ne tirent plus le centre (F01 g11 : annonce sur le mur)."""
-    n = 181
-    angles = np.linspace(-math.pi, math.pi, n)
-    lidar = np.full(n, np.inf)
-    # blessé centré en (100, 0) : face à ~88 px ; mur à x = 120 sur les rayons voisins
+def _wall_scene(stub=True):
+    """Blessé en (100, 0) et bout de mur juste à côté (105 px, 7 à 15° à droite) ; lidar vu de l'origine."""
+    angles = np.linspace(-math.pi, math.pi, 181)
+    lidar = np.full(181, np.inf)
+    for i, a in enumerate(angles):
+        if abs(a) < math.asin(12.0 / 100.0):
+            lidar[i] = 100.0 * math.cos(a) - math.sqrt(144.0 - (100.0 * math.sin(a)) ** 2)
+        elif stub and -0.26 < a < -0.125:
+            lidar[i] = 105.0
+    return lidar, angles
+
+
+def test_blesse_grave_comme_un_mur_garde_ses_points():
+    """La carte a gravé le blessé comme un mur, pas le bout de mur d'à côté : le centre reste sur le blessé (avant : ses
+    points étaient jetés et la piste naissait sur le bout de mur, F01 g2 et F03 g1)."""
+    lidar, angles = _wall_scene()
+    tr = Tracker()
+    tr.update(0, (0.0, 0.0, 0.0), lidar, angles, _sem(88.0, 0.0), lambda P: P[:, 1] > -13.0)
+    (q,) = tr.tracks
+    assert math.hypot(q.pos[0] - 100.0, q.pos[1]) < 5.0
+
+
+def test_le_mur_derriere_ne_tire_pas_le_centre():
+    """Blessé collé à un mur : les impacts du mur ne tirent pas le centre, même si la carte ne connaît pas ce mur."""
+    angles = np.linspace(-math.pi, math.pi, 181)
+    lidar = np.full(181, np.inf)
     for i, a in enumerate(angles):
         if abs(a) < 0.12:
             lidar[i] = 88.0 + 6.0 * abs(a) / 0.12
-        elif abs(a) < 0.15:
-            lidar[i] = 120.0 / math.cos(a)
-    is_wall = lambda P: P[:, 0] > 105.0
+        elif abs(a) < 0.4:
+            lidar[i] = 113.0 / math.cos(a)
     tr = Tracker()
-    tr.update(0, (0.0, 0.0, 0.0), lidar, angles, _sem(88.0, 0.0), is_wall)
-    q = [q for q in tr.tracks if q.kind == WOUNDED][0]
-    assert abs(q.pos[0] - 100.0) < 5.0
+    tr.update(0, (0.0, 0.0, 0.0), lidar, angles, _sem(88.0, 0.0), lambda P: np.zeros(len(P), bool))
+    assert abs(tr.tracks[0].pos[0] - 100.0) < 5.0 and abs(tr.tracks[0].pos[1]) < 5.0
+
+
+def test_le_lidar_seul_ne_confirme_pas():
+    """Une seule vue sémantique, puis un petit groupe lidar isolé à sa place : suivie, jamais confirmée."""
+    lidar, angles = _wall_scene(stub=False)
+    tr = Tracker()
+    for t in range(30):
+        tr.update(t, (0.0, 0.0, 0.0), lidar, angles, _sem(88.0, 0.0) if t == 0 else np.zeros((0, 4)),
+                  lambda P: np.zeros(len(P), bool))
+    (q,) = tr.tracks
+    assert q.t == 29 and q.n < KEEP_N
+
+
+def test_absence_au_semantique_contre_un_mur():
+    """Place collée à un mur : le lidar s'arrête au mur, le sémantique ne rend rien -> vide. Un blessé vu là : non.
+    Un obstacle devant, un drone dessus, trop loin : on ne sait pas."""
+    angles = np.linspace(-math.pi, math.pi, 181)
+    r0 = np.full(181, 105.0)                             # mur 5 px derrière le centre supposé
+    target, no = np.array((100.0, 0.0)), np.zeros((0, 4))
+    def see(r, sem, p=target):
+        return wf.sem_sees_empty(0.0, 0.0, 0.0, r, angles, sem, p)
+    assert see(r0, no) is True
+    assert see(r0, _sem(88.0, 0.0)) is False
+    assert see(np.full(181, 60.0), no) is None
+    assert see(r0, np.array([[DRONE, 90.0, 0.0, 0.0]])) is None
+    assert see(np.full(181, 1e4), no, np.array((160.0, 0.0))) is None
+    assert see(r0, None) is None
+
+
+def _ghost_body(tracks, lidar, sem):
+    """Le strict nécessaire de Body pour _ghosts."""
+    from types import SimpleNamespace as NS
+
+    from swarm_rescue.solutions.agent_slam.body import Body
+    from swarm_rescue.solutions.agent_slam.world import World
+    b = Body.__new__(Body)
+    b.slam = NS(tracker=NS(tracks=tracks))
+    b.nav, b.world = NS(pose=NS(theta=0.0)), World(0)
+    b.blacklist, b.events, b._empty = [], [], []
+    b.hand = NS(forget=lambda gone: None)
+    return b, lambda t: NS(t=t, lidar=lidar, sem=sem, angles=np.linspace(-math.pi, math.pi, 181))
+
+
+def test_piste_fantome_contre_un_mur_effacee_et_annoncee():
+    """Ma piste, encore recalée au lidar à chaque pas, sur un bout de mur : effacée et dite à tous."""
+    q = Track(WOUNDED, (100.0, 0.0), 0)
+    q.id, q.n, q.cat = 0, KEEP_N, FIXED
+    b, frame = _ghost_body([q], np.full(181, 105.0), np.zeros((0, 4)))
+    for t in range(1, 8):
+        q.t = t
+        b._ghosts(frame(t), np.zeros(2))
+        assert b.slam.tracker.tracks == [q]
+    q.t = 8
+    b._ghosts(frame(8), np.zeros(2))
+    assert b.slam.tracker.tracks == [] and len(b.world._pub_a) == 1
+
+
+def test_vrai_blesse_vu_jamais_efface():
+    q = Track(WOUNDED, (100.0, 0.0), 0)
+    q.id, q.n, q.cat = 0, KEEP_N, FIXED
+    b, frame = _ghost_body([q], np.full(181, 88.0), _sem(88.0, 0.0))
+    for t in range(1, 40):
+        f = frame(t)
+        if t % 4:                                         # trois vues vides de suite, puis revu
+            f.sem = np.zeros((0, 4))
+        b._ghosts(f, np.zeros(2))
+    assert b.slam.tracker.tracks == [q]
 
 
 def test_deux_blesses_voisins_pas_fondus():
@@ -148,19 +234,3 @@ def test_inconnu_perdu_classe_fixe_sans_preuve_de_mouvement():
     q = tr._new(WOUNDED, (100.0, 0.0), 0)
     q.hist = [(t, 100.0 + (3.0 if t % 2 else -3.0), 0.0, 6.0) for t in range(10)]
     assert q.cat == UNKNOWN and q.lost_cat() == FIXED
-
-
-def test_fantome_mobile_couloir_etroit():
-    """Dans un couloir de 44 px (murs à y = ±22, blessé à 18 px du mur), un rayon du bord du cône touche le mur
-    à ~94 px (< d + 25 mais > d + 6) : la marge fixe échoue, GHOST_MOB_MARGIN (6 px) voit la place vide."""
-    angles = np.linspace(-math.pi, math.pi, 181, endpoint=False)
-    pos = np.array((0.0, 0.0))
-    target = np.array((80.0, 4.0))
-    r0 = np.full_like(angles, 1e4)
-    for k, a in enumerate(angles):
-        sa = abs(math.sin(a))
-        if sa > 1e-6:
-            r0[k] = min(r0[k], 22.0 / sa)
-    assert not wf.sees_empty(r0, angles, pos, target, wf.WOUNDED_R)
-    assert wf.sees_empty(r0, angles, pos, target, wf.WOUNDED_R, margin=wf.GHOST_MOB_MARGIN)
-

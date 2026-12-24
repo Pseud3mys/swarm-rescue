@@ -26,6 +26,10 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Changed
+- `agent_slam` : blessés suivis d'après le sémantique seul (`tracks.py`, `wfusion.py`, `body.py`) : points lidar à moins
+  de 15 px du point touché, sans consulter la carte ; seules les vues sémantiques confirment une piste ; une place vue
+  vide 8 fois par le sémantique est effacée et annoncée (`sem_sees_empty`, remplace `sees_empty`). Corrige les blessés
+  fantômes sur les bouts de mur (F01, F03). Voir `docs/FUSION_BLESSES.md`.
 - `agent_slam` (Étape A, `c6a6212`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
   Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
   `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
