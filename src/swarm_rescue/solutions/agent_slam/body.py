@@ -50,8 +50,9 @@ MOBILE_N = 15           # idem pour un mobile, et aucun blessé vu à moins de G
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 IN_BOX = 12.0           # px : un drone à moins de ça des places de départ est dans la zone de retour
-SEE_R = 250.0           # px : place vue vide au lidar jusque-là (rayons à 2° : 9 px d'écart, un corps en arrête au moins 2)
-SEE_PAST = 20.0         # px : le rayon doit aller au moins ça plus loin que le point
+SEE_R = 250.0           # px : place vue vide au lidar jusque-là
+SEE_PAST = 10.0         # px : le rayon vers le point et ses deux voisins doivent aller au moins ça plus loin. Mesuré sur 11 700
+                        # vues de drones (M02 graine 11, 19/12) : jamais « libre » à 7 px ou moins du centre d'un drone
 WRECK_R = 80.0          # px : drone muet, annoncé pour la dernière fois à moins de ça d'une épave confirmée : c'est lui
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
@@ -469,8 +470,9 @@ class Body:
         dist = np.hypot(d[:, 0], d[:, 1])
         a = np.arctan2(d[:, 1], d[:, 0]) - pose.theta
         gap = np.abs((a[:, None] - np.asarray(f.angles)[None, :] + math.pi) % (2 * math.pi) - math.pi)
-        r = np.asarray(f.lidar, float)[np.argmin(gap, axis=1)]
-        return (dist < SEE_R) & ~np.isnan(r) & (r > dist + SEE_PAST)
+        i = np.argmin(gap, axis=1)[:, None] + np.array((-1, 0, 1))
+        r = np.asarray(f.lidar, float)[i % len(f.lidar)]
+        return (dist < SEE_R) & (r > (dist + SEE_PAST)[:, None]).all(axis=1)     # NaN : non
 
     def _watch_zones(self, f: Frame, pos) -> None:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""

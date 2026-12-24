@@ -97,7 +97,10 @@ ORANGE_T = 300          # pas : un orange non confirmé expire après ça, SI sa
                         # suffit pas : sur F02 (24/12, graines 2 et 3), l'orange est tombé à 600 pas sans que personne
                         # ait regardé, et quatre drones sont morts ensuite au même endroit
 LOOK_EVERY = 5          # pas entre deux regards sur les places orange
-LOOK_STEP = 20.0        # px : maille des points à voir vides (corps d'une épave : ~15 px de rayon)
+LOOK_STEP = 10.0        # px : maille des points à voir vides. Un rayon visant à 14 px du centre d'un drone passe à côté ; à
+                        # maille 10, un point est toujours à moins de 7 px du centre (mesure : docs/BUGS_OUVERTS.md)
+LOOK_FROM = 100         # pas après une coupure : avant, l'épave peut encore glisser dans une place déjà vue vide
+LOOK_R = 30.0           # px : autour d'un orange posé sur une épave vue, rayon à voir vide
 LOOK_LAT = 40.0         # px : demi-largeur regardée de chaque côté de la ligne de glissade
 SAME_PLACE = 25.0       # px : un « vu vide » vaut pour l'orange posé à moins de ça
 COMM_GRACE = 25         # pas après retour radio avant de se fier aux silences globaux (world.drones se rafraîchit)
@@ -620,19 +623,27 @@ class Zones:
                     out.append(((i, j), P[i, j]))
         return out
 
+    def _disc(self, xy) -> list:
+        """Points à voir vides autour d'un orange posé sur une épave vue, hors murs."""
+        A = np.arange(-LOOK_R, LOOK_R + 1.0, LOOK_STEP)
+        ij = [(i, j) for i in range(len(A)) for j in range(len(A)) if math.hypot(A[i], A[j]) <= LOOK_R]
+        P = np.array([(xy[0] + A[i], xy[1] + A[j]) for i, j in ij])
+        wall = np.asarray(self.walls(P), bool) if self.walls is not None else np.zeros(len(P), bool)
+        return [(k, p) for k, p, w in zip(ij, P, wall) if not w]
+
     def _look(self, t) -> None:
         """Places orange dans mon champ : les points que mon lidar traverse sont vides (une épave l'arrêterait). Quand
         toute la place a été vue vide, en une ou plusieurs fois, c'est un fait daté, partagé (`empties`)."""
         if self.see is None:
             return
-        places = {(s.x, s.y, s.t + MUTE_OWN): s for s in self.live_suspects.values()}
+        places = {(s.x, s.y, s.t + LOOK_FROM): s for s in self.live_suspects.values()}
         places.update({(float(w.pos[0]), float(w.pos[1]), w.t_last): None for w in self.wrecks if self._is_orange(w)})
         places.update({o: None for o in self._heard_oranges(t)})
         self._looked = {k: v for k, v in self._looked.items() if k in places}
         for k, s in places.items():
             if t <= k[2] or self.seen_empty(k[:2], k[2]):
                 continue
-            pts = self._strip(s) if s is not None else [((0, 0), np.array(k[:2]))]
+            pts = self._strip(s) if s is not None else self._disc(k[:2])
             if not pts:
                 continue
             got = self._looked.setdefault(k, set())
@@ -724,7 +735,7 @@ class Zones:
         return ((self.news is not None and self.news(o) > s.t)
                 or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
                 or self._body_ahead(s) or self._has_confirmed_on(s)
-                or (t - s.t > ORANGE_T and self.seen_empty((s.x, s.y), s.t + MUTE_OWN)))
+                or (t - s.t > ORANGE_T and self.seen_empty((s.x, s.y), s.t + LOOK_FROM)))
 
     def _body_ahead(self, s) -> bool:
         """Un corps de drone (vivant ensuite : une KillZone tue à l'entrée) est déjà passé au point devant le soupçon,

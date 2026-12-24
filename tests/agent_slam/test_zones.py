@@ -616,3 +616,25 @@ def test_world_carries_the_name_of_the_dead_the_oranges_and_the_empty_places():
     assert other.wrecks() and other.deaths()[0][1] == 1 and other.empties() == [(70, 5.0, 6.0)]
     other.drones[1] = (100, 0.0, -300.0, "explore", False, True)      # le « mort » reparle : le rouge tombe aussi ici
     assert not other.wrecks()
+
+
+def test_a_wreck_anywhere_in_the_place_is_never_seen_empty():
+    """Un corps n'arrête que les rayons passant à moins de ~8 px de son centre : la maille doit le trouver partout."""
+    z = Zones(FakeSem())
+    s = Z.Suspect(0.0, 0.0, 0.6, -0.8, 5)
+    for pts, spots in ((z._strip(s), [(a * 0.6 + b * 0.8, -a * 0.8 + b * 0.6) for a in range(0, 256, 7) for b in (-36, -13, 0, 5, 33)]),
+                       (z._disc((0.0, 0.0)), [(x, y) for x in (-17, -5, 0, 14) for y in (-16, 5, 15)])):
+        P = np.array([p for _, p in pts])
+        assert all(np.hypot(*(P - w).T).min() < 7.1 for w in spots)
+
+
+def test_see_free_needs_the_ray_and_its_neighbours_beyond_the_point():
+    from swarm_rescue.solutions.agent_slam.body import Body
+    ang = np.linspace(-np.pi, np.pi, 181)
+    r = np.full(181, 300.0)
+    b = SimpleNamespace(_frame=SimpleNamespace(lidar=r, angles=ang), _pose=SimpleNamespace(theta=np.pi / 2),
+                        nav=SimpleNamespace(pos=np.array((10.0, 0.0))))
+    front = np.array([(10.0, 100.0), (10.0, 280.0)])       # devant (cap +y), puis trop loin
+    assert Body._see_free(b, front).tolist() == [True, False]
+    r[91] = 95.0                                           # un corps arrête le rayon voisin
+    assert not Body._see_free(b, front)[0]
