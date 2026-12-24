@@ -1,0 +1,2666 @@
+{
+"loc": {
+"brains/auction.py::AuctionBase.__init__::self": [
+"EnchereBrain"
+],
+"brains/common.py::StartSpread.__init__::self": [
+"StartSpread"
+],
+"brains/enchere.py::EnchereBrain.__init__::self": [
+"EnchereBrain"
+],
+"predict.py::PoseEKF.__init__::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF.__init__::params": [
+"Params"
+],
+"submap.py::SubmapSet.__init__::self": [
+"SubmapSet"
+],
+"submap.py::SubmapSet.__init__::params": [
+"Params"
+],
+"posegraph.py::PoseGraph.__init__::self": [
+"PoseGraph"
+],
+"posegraph.py::PoseGraph.__init__::p": [
+"Params"
+],
+"tracks.py::Tracker.__init__::self": [
+"Tracker"
+],
+"isolated.py::IsolatedFilter.__init__::self": [
+"IsolatedFilter"
+],
+"gridmap.py::Grid.__init__::self": [
+"Grid"
+],
+"gridmap.py::Grid.__init__::params": [
+"Params"
+],
+"gridmap.py::Grid.shape::self": [
+"Grid"
+],
+"slam.py::Slam.__init__::self": [
+"Slam"
+],
+"slam.py::Slam.__init__::params": [
+"Params"
+],
+"slam.py::Slam.__init__::p": [
+"Params"
+],
+"route.py::RoutePlanner.__init__::self": [
+"RoutePlanner"
+],
+"pilots.py::Rapide.__init__::self": [
+"Rapide",
+"Sprint"
+],
+"pilots.py::Porteur.__init__::self": [
+"Porteur",
+"Remorque"
+],
+"base.py::Navigator.__init__::self": [
+"Navigator"
+],
+"base.py::Navigator.__init__::g": [
+"Grid"
+],
+"handling_wall.py::WallDrop._wall_reset::self": [
+"Hand"
+],
+"handling.py::Hand.__init__::self": [
+"Hand"
+],
+"handling.py::Hand.__init__::nav": [
+"Navigator"
+],
+"pair.py::Pair.__init__::self": [
+"Pair"
+],
+"pair.py::Pair.__init__::body": [
+"Body"
+],
+"brains/common.py::EndOfGameBudget.__init__::self": [
+"EndOfGameBudget"
+],
+"semantic_regions.py::RegionShare._share_init::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap.__init__::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap.__init__::params": [
+"Params"
+],
+"zones.py::NoComModel.__init__::self": [
+"NoComModel"
+],
+"zones.py::NoComModel.__init__::zones": [
+"Zones"
+],
+"zones.py::Zones.__init__::self": [
+"Zones"
+],
+"zones.py::Zones.__init__::semantic": [
+"SemanticMap"
+],
+"net.py::Net.__init__::self": [
+"Net"
+],
+"world.py::World.__init__::self": [
+"World"
+],
+"net.py::Net.subscribe::self": [
+"Net"
+],
+"body.py::Body._wire_net::self": [
+"Body"
+],
+"body.py::Body._wire_net::net": [
+"Net"
+],
+"body.py::Body._wire_net::w": [
+"World"
+],
+"routes.py::DeliveryRoutes.__init__::self": [
+"DeliveryRoutes"
+],
+"body.py::Body.__init__::self": [
+"Body"
+],
+"body.py::Body.__init__::brain": [
+"EnchereBrain"
+],
+"brains/common.py::EndOfGameBudget.observe::self": [
+"EndOfGameBudget"
+],
+"slam.py::Slam._contact::self": [
+"Slam"
+],
+"slam.py::Slam._contact::f": [
+"Frame"
+],
+"predict.py::PoseEKF._rot_increment::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF._rot_increment::p": [
+"Params"
+],
+"predict.py::PoseEKF._update::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF._apply::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF._update_odom::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF._update_odom::p": [
+"Params"
+],
+"predict.py::PoseEKF._predict_velocity::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF._predict_velocity::p": [
+"Params"
+],
+"predict.py::PoseEKF.predict::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF.predict::p": [
+"Params"
+],
+"predict.py::PoseEKF._maybe_init::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF.update_gps::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF.update_compass::self": [
+"PoseEKF"
+],
+"predict.py::PoseEKF.pose::self": [
+"PoseEKF"
+],
+"gridmap.py::mask_bodies::params": [
+"Params"
+],
+"slam.py::Slam._is_wall::self": [
+"Slam"
+],
+"tracks.py::Track.__init__::self": [
+"Track"
+],
+"tracks.py::Tracker._new::self": [
+"Tracker"
+],
+"tracks.py::Tracker._new::q": [
+"Track"
+],
+"tracks.py::Tracker._assoc_drones::self": [
+"Tracker"
+],
+"tracks.py::Tracker._assoc_drones::q": [
+"Track"
+],
+"tracks.py::Tracker.update.<lambda>::q": [
+"Track"
+],
+"tracks.py::Track.at::self": [
+"Track"
+],
+"tracks.py::Tracker.update::self": [
+"Tracker"
+],
+"tracks.py::Tracker.update::q": [
+"Track"
+],
+"tracks.py::Tracker.update::o": [
+"Track"
+],
+"tracks.py::Tracker.update::keep": [
+"*Track"
+],
+"tracks.py::Tracker.update::keep_pts": [
+"**Track"
+],
+"isolated.py::IsolatedFilter.__call__::self": [
+"IsolatedFilter"
+],
+"scanmatch.py::scan_points::p": [
+"Params"
+],
+"slam.py::Slam._lap::self": [
+"Slam"
+],
+"submap.py::SubmapSet.reference::self": [
+"SubmapSet"
+],
+"slam.py::Slam._frontend::self": [
+"Slam"
+],
+"slam.py::Slam._frontend::p": [
+"Params"
+],
+"slam.py::Slam._frontend::ekf": [
+"PoseEKF"
+],
+"slam.py::Slam._should_insert::self": [
+"Slam"
+],
+"slam.py::Slam._should_insert::pose": [
+"Pose"
+],
+"schema.py::Pose.sigma::self": [
+"Pose"
+],
+"scanmatch.py::Field.__init__::self": [
+"Field"
+],
+"scanmatch.py::Field.__init__::params": [
+"Params"
+],
+"submap.py::Submap.__init__::self": [
+"Submap"
+],
+"submap.py::Submap.__init__::params": [
+"Params"
+],
+"gridmap.py::Grid._insert_cov::self": [
+"Grid"
+],
+"gridmap.py::Grid.insert::self": [
+"Grid"
+],
+"gridmap.py::Grid.insert::p": [
+"Params"
+],
+"submap.py::SubmapSet.insert::self": [
+"SubmapSet"
+],
+"submap.py::SubmapSet.insert::p": [
+"Params"
+],
+"submap.py::SubmapSet.insert::s": [
+"Submap"
+],
+"slam.py::Slam._drain_finished::self": [
+"Slam"
+],
+"posegraph.py::PoseGraph._last_with::self": [
+"PoseGraph"
+],
+"posegraph.py::PoseGraph.add_node::self": [
+"PoseGraph"
+],
+"posegraph.py::PoseGraph.add_node::n": [
+"Node"
+],
+"slam.py::Slam._add_node::self": [
+"Slam"
+],
+"slam.py::Slam._add_node::f": [
+"Frame"
+],
+"slam.py::Slam._add_node::p": [
+"Params"
+],
+"slam.py::Slam._add_node::G": [
+"PoseGraph"
+],
+"map_events.py::MapEvents._cross_walls::self": [
+"Slam"
+],
+"map_events.py::MapEvents._cross_walls::p": [
+"Params"
+],
+"map_events.py::MapEvents._see_walls::self": [
+"Slam"
+],
+"map_events.py::MapEvents._see_walls::p": [
+"Params"
+],
+"slam.py::Slam.step::self": [
+"Slam"
+],
+"slam.py::Slam.step::f": [
+"Frame"
+],
+"slam.py::Slam.step::p": [
+"Params"
+],
+"slam.py::Slam.step::ekf": [
+"PoseEKF"
+],
+"slam.py::Slam.step::pose0": [
+"Pose"
+],
+"slam.py::Slam.step::pose": [
+"Pose"
+],
+"tracks.py::Tracker.wounded::self": [
+"Tracker"
+],
+"base.py::Navigator._lap::self": [
+"Navigator"
+],
+"base.py::Navigator.update::self": [
+"Navigator"
+],
+"base.py::Navigator.update::f": [
+"Frame"
+],
+"net.py::Net._maybe_purge::self": [
+"Net"
+],
+"net.py::Net.ingest::self": [
+"Net"
+],
+"net.py::Net.take_new::self": [
+"Net"
+],
+"net.py::Net.dispatch::self": [
+"Net"
+],
+"world.py::World.homes::self": [
+"World"
+],
+"world.py::World.wounded::self": [
+"World"
+],
+"world.py::World.wounded::tracks": [
+"*Track"
+],
+"world.py::World.wounded::q": [
+"Track"
+],
+"zones.py::Zones.confirmed_points::self": [
+"Zones"
+],
+"world.py::World.note_openings::self": [
+"World"
+],
+"net.py::Net.neighbors::self": [
+"Net"
+],
+"slam_comm.py::SlamComm.comm_out::self": [
+"Slam"
+],
+"slam_comm.py::SlamComm.comm_out::p": [
+"Params"
+],
+"slam_comm.py::SlamComm.comm_out::all_s": [
+"*Submap"
+],
+"semantic_regions.py::RegionShare.reg_out::self": [
+"SemanticMap"
+],
+"semantic_comm.py::SemanticComm.comm_out::self": [
+"SemanticMap"
+],
+"world.py::World._presents_out::self": [
+"World"
+],
+"world.py::World._presents_out::tracks": [
+"*Track"
+],
+"world.py::World._presents_out::q": [
+"Track"
+],
+"world.py::World._zones_out::self": [
+"World"
+],
+"world.py::World._zones_out::z": [
+"Zones"
+],
+"world.py::World.comm_out::self": [
+"World"
+],
+"world.py::World.comm_out::tracks": [
+"*Track"
+],
+"world.py::World.comm_out::zones": [
+"Zones"
+],
+"net.py::Net._put::self": [
+"Net"
+],
+"net.py::Net._put::it": [
+"Item"
+],
+"net.py::Net._put::d": [
+"*Item"
+],
+"net.py::Net.publish::self": [
+"Net"
+],
+"net.py::Net.publish::it": [
+"Item"
+],
+"world.py::World.meta_out::self": [
+"World"
+],
+"routes.py::DeliveryRoutes.forget_old::self": [
+"DeliveryRoutes"
+],
+"body.py::Body._announce_route::self": [
+"Body"
+],
+"body.py::Body._radio_in::self": [
+"Body"
+],
+"body.py::Body._radio_in::net": [
+"Net"
+],
+"body.py::Body._radio_in::tr": [
+"*Track"
+],
+"body.py::Body.sense::self": [
+"Body"
+],
+"body.py::Body.sense::f": [
+"Frame"
+],
+"body.py::Body._see_rescue::self": [
+"Body"
+],
+"body.py::Body._see_rescue::f": [
+"Frame"
+],
+"body.py::Body._see_rescue::pose": [
+"Pose"
+],
+"semantic_comm.py::SemanticComm.zone_inside::self": [
+"SemanticMap"
+],
+"semantic_comm.py::SemanticComm.zcells::self": [
+"SemanticMap"
+],
+"zones.py::NoComModel.sync::self": [
+"NoComModel"
+],
+"zones.py::NoComModel.sync::sem": [
+"SemanticMap"
+],
+"zones.py::Zones._silences::self": [
+"Zones"
+],
+"zones.py::Zones._refresh_suspects::self": [
+"Zones"
+],
+"zones.py::Zones._comm_fresh::self": [
+"Zones"
+],
+"zones.py::Zones._wrecks.<lambda>::w": [
+"Wreck"
+],
+"zones.py::Zones._wrecks.<lambda>::q": [
+"Track"
+],
+"world.py::World.mute::self": [
+"World"
+],
+"zones.py::Zones._unexplained_mute::self": [
+"Zones"
+],
+"zones.py::Zones._beacon_near::self": [
+"Zones"
+],
+"zones.py::Zones._alive_r::self": [
+"Zones"
+],
+"world.py::World.alive_at::self": [
+"World"
+],
+"zones.py::Zones._relayed_near::self": [
+"Zones"
+],
+"zones.py::Zones.alive_at::self": [
+"Zones"
+],
+"world.py::World.gates::self": [
+"World"
+],
+"zones.py::Zones.known::self": [
+"Zones"
+],
+"zones.py::NoComModel._in_lobe::self": [
+"NoComModel"
+],
+"zones.py::NoComModel._in_cells::self": [
+"NoComModel"
+],
+"zones.py::NoComModel.contains::self": [
+"NoComModel"
+],
+"zones.py::Zones._wrecks::self": [
+"Zones"
+],
+"zones.py::Zones._wrecks::drone_tracks": [
+"*Track"
+],
+"zones.py::Zones._wrecks::w": [
+"Wreck"
+],
+"zones.py::Zones._wrecks::keep": [
+"*Wreck"
+],
+"zones.py::Zones._wrecks::q": [
+"Track"
+],
+"zones.py::Zones._discs::self": [
+"Zones"
+],
+"zones.py::Zones._discs::w": [
+"Wreck"
+],
+"zones.py::Zones._watch::self": [
+"Zones"
+],
+"zones.py::Zones.step::self": [
+"Zones"
+],
+"zones.py::Zones.step::drone_tracks": [
+"*Track"
+],
+"world.py::World.wrecks::self": [
+"World"
+],
+"slam.py::Slam._plaque::self": [
+"Slam"
+],
+"gridmap.py::Grid.has_cov::self": [
+"Grid"
+],
+"slam_comm.py::SlamComm._index_offsets::self": [
+"Slam"
+],
+"gridmap.py::Grid.is_compacted::self": [
+"Grid"
+],
+"slam.py::Slam._cov_source_data::self": [
+"Slam"
+],
+"slam.py::Slam._cov_source_data::g": [
+"Grid"
+],
+"slam.py::Slam._plaque_cov::self": [
+"Slam"
+],
+"slam.py::Slam._update_cov::self": [
+"Slam"
+],
+"gridmap.py::Grid.L::self": [
+"Grid"
+],
+"map_events.py::MapEvents._watch_openings::self": [
+"Slam"
+],
+"isolated.py::IsolatedFilter.promote::self": [
+"IsolatedFilter"
+],
+"isolated.py::IsolatedFilter.apply::self": [
+"IsolatedFilter"
+],
+"tracks.py::Tracker.bodies::self": [
+"Tracker"
+],
+"map_events.py::MapEvents._hide_bodies::self": [
+"Slam"
+],
+"map_events.py::MapEvents._hide_bodies::p": [
+"Params"
+],
+"slam.py::Slam.render_map::self": [
+"Slam"
+],
+"slam.py::Slam.render_map::p": [
+"Params"
+],
+"slam.py::Slam.render_map::G": [
+"PoseGraph"
+],
+"slam.py::Slam.render_map::own_iter": [
+"*Submap"
+],
+"slam.py::Slam.render_map::s": [
+"Submap"
+],
+"slam.py::Slam.render_map::out": [
+"Grid"
+],
+"slam.py::Slam.take_dirty::self": [
+"Slam"
+],
+"semantic.py::SemanticMap._lap::self": [
+"SemanticMap"
+],
+"semantic_cuts.py::Cuts._critical::self": [
+"SemanticMap"
+],
+"semantic_cuts.py::Cuts._critical::p": [
+"Params"
+],
+"semantic_cuts.py::Cuts._wall_tips::self": [
+"SemanticMap"
+],
+"semantic_cuts.py::Cuts._wall_tips::p": [
+"Params"
+],
+"semantic.py::SemanticMap._window::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap._window::p": [
+"Params"
+],
+"semantic_comm.py::SemanticComm._zone_clusters::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap._inherit_regions::self": [
+"SemanticMap"
+],
+"body.py::Body.__init__.<lambda>::self": [
+"Body"
+],
+"semantic.py::SemanticMap._body_zcells::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap._inherit_passages::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._local_regions::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._local_regions::out": [
+"**Region"
+],
+"semantic_regions.py::RegionShare._local_regions::rg": [
+"Region"
+],
+"semantic_regions.py::RegionShare._after_update.<genexpr>::d": [
+"*Region"
+],
+"semantic_regions.py::RegionShare._count_conflicts::self": [
+"SemanticMap"
+],
+"body.py::Body._return_box::self": [
+"Body"
+],
+"body.py::Body._base_point::self": [
+"Body"
+],
+"semantic_regions.py::RegionShare._root::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._root::nodes": [
+"*RNode"
+],
+"semantic_regions.py::RegionGraph._from_root::self": [
+"RegionGraph"
+],
+"semantic_regions.py::RegionGraph._components::self": [
+"RegionGraph"
+],
+"semantic_regions.py::RegionGraph.__init__::self": [
+"RegionGraph"
+],
+"semantic_regions.py::RegionGraph.__init__::nodes": [
+"*RNode"
+],
+"semantic_regions.py::RegionShare._graph::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._graph::nodes": [
+"*RNode"
+],
+"semantic_regions.py::RegionShare._graph::nodes_or_items": [
+"*RNode"
+],
+"semantic_regions.py::RegionShare._fuse::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._fuse::loc": [
+"**Region"
+],
+"semantic_regions.py::RegionShare._fuse::d": [
+"*Region"
+],
+"semantic_regions.py::RegionShare._fuse::rg": [
+"Region"
+],
+"semantic_regions.py::RegionShare._fuse::nodes": [
+"*RNode"
+],
+"semantic_regions.py::RegionShare._after_update::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare._after_update::loc": [
+"**Region"
+],
+"semantic.py::SemanticMap.update::self": [
+"SemanticMap"
+],
+"semantic.py::SemanticMap.update::p": [
+"Params"
+],
+"semantic.py::SemanticMap.update::regions": [
+"*Region"
+],
+"diffuse.py::ZoneField.__init__::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._walls::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._kill::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._nocom::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField.update::self": [
+"ZoneField"
+],
+"route.py::RoutePlanner.set_zone_mask::self": [
+"RoutePlanner"
+],
+"body.py::Body._watch_zones::self": [
+"Body"
+],
+"body.py::Body._watch_zones::f": [
+"Frame"
+],
+"body.py::Body._watch_zones::z": [
+"Zones"
+],
+"body.py::Body._watch_zones::G": [
+"Grid"
+],
+"body.py::Body._watch_zones::pl": [
+"RoutePlanner"
+],
+"body.py::Body._ghosts::self": [
+"Body"
+],
+"body.py::Body._ghosts::f": [
+"Frame"
+],
+"body.py::Body._ghosts::tr": [
+"Tracker"
+],
+"pair.py::Pair.eligible::self": [
+"Pair"
+],
+"pair.py::Pair.eligible::f": [
+"Frame"
+],
+"pair.py::Pair.eligible::b": [
+"Body"
+],
+"body.py::Body._stuck::self": [
+"Body"
+],
+"base.py::Navigator.due::self": [
+"Navigator"
+],
+"route.py::RoutePlanner.set_bodies::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.update::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.cell::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._cost_block::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._node::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._border::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._block::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._refresh::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.plan::self": [
+"RoutePlanner"
+],
+"base.py::Navigator.replan::self": [
+"Navigator"
+],
+"base.py::Navigator.replan::grid": [
+"Grid"
+],
+"world.py::World.own_closed::self": [
+"World"
+],
+"brains/common.py::StartSpread.__call__::self": [
+"StartSpread"
+],
+"brains/common.py::StartSpread.__call__::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.decide::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain.decide::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.decide::f": [
+"Frame"
+],
+"brains/enchere.py::EnchereBrain.decide::nav": [
+"Navigator"
+],
+"body.py::Body._leave_nocom::self": [
+"Body"
+],
+"body.py::Body._leave_nocom::f": [
+"Frame"
+],
+"body.py::Body.goal::self": [
+"Body"
+],
+"routes.py::DeliveryRoutes.active::self": [
+"DeliveryRoutes"
+],
+"body.py::Body._yield_check::self": [
+"Body"
+],
+"body.py::Body._yield_check::f": [
+"Frame"
+],
+"body.py::Body._announce_spot::self": [
+"Body"
+],
+"body.py::Body._park_drive::self": [
+"Body"
+],
+"body.py::Body._park_drive::f": [
+"Frame"
+],
+"pilots.py::Rapide.reset::self": [
+"Rapide"
+],
+"pilots.py::Rapide.want::self": [
+"Rapide"
+],
+"pilots.py::Rapide.want::s": [
+"DriveIn"
+],
+"base.py::Navigator._command_pilots::self": [
+"Navigator"
+],
+"base.py::Navigator._command_pilots::f": [
+"Frame"
+],
+"base.py::Navigator._command_pilots::pose": [
+"Pose"
+],
+"base.py::Navigator._command_pilots::pilot": [
+"Porteur",
+"Rapide",
+"Remorque"
+],
+"base.py::Navigator._command_pilots::s": [
+"DriveIn"
+],
+"base.py::Navigator._command_pilots::seen_d": [
+"*Track"
+],
+"base.py::Navigator._command::self": [
+"Navigator"
+],
+"base.py::Navigator._command::f": [
+"Frame"
+],
+"base.py::Navigator._command::pose": [
+"Pose"
+],
+"base.py::Navigator.command::self": [
+"Navigator"
+],
+"base.py::Navigator.command::f": [
+"Frame"
+],
+"base.py::Navigator.rotation::self": [
+"Navigator"
+],
+"body.py::Body.act::self": [
+"Body"
+],
+"body.py::Body.act::f": [
+"Frame"
+],
+"body.py::Body.act::pose": [
+"Pose"
+],
+"body.py::Body.act::h": [
+"Hand"
+],
+"body.py::Body.act::P": [
+"Pair"
+],
+"body.py::Body.step::self": [
+"Body"
+],
+"body.py::Body.step::f": [
+"Frame"
+],
+"drone.py::SlamDrone.control::f": [
+"Frame"
+],
+"tracks.py::Track.p_drone::self": [
+"Track"
+],
+"tracks.py::Track._measure_drone::self": [
+"Track"
+],
+"tracks.py::Track.measure::self": [
+"Track"
+],
+"submap.py::SubmapSet.reference::s": [
+"Submap"
+],
+"slam.py::Slam._should_insert::p": [
+"Params"
+],
+"zones.py::Zones.confirmed_points::w": [
+"Wreck"
+],
+"semantic_comm.py::SemanticComm.export_block::self": [
+"SemanticMap"
+],
+"net.py::Net.build.<genexpr>::self": [
+"Net"
+],
+"net.py::Net.build::self": [
+"Net"
+],
+"net.py::Net.build::beacon": [
+"Beacon"
+],
+"body.py::Body.radio_out::self": [
+"Body"
+],
+"body.py::Body.radio_out::pose": [
+"Pose"
+],
+"body.py::Body.radio_out::b": [
+"Beacon"
+],
+"body.py::Body.radio_out::pk": [
+"Packet"
+],
+"drone.py::SlamDrone.define_message_for_all::pk": [
+"Packet"
+],
+"diffuse.py::ZoneField.cell::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField.near_nocom::self": [
+"ZoneField"
+],
+"slam.py::Slam._same_place::self": [
+"Slam"
+],
+"slam.py::Slam._same_place::p": [
+"Params"
+],
+"zones.py::NoComModel.contains::zf": [
+"ZoneField"
+],
+"net.py::Net.ingest::packets": [
+"*Packet"
+],
+"net.py::Net.ingest::pk": [
+"Packet"
+],
+"slam_comm.py::SlamComm.offset_at::self": [
+"Slam"
+],
+"zones.py::Zones.heard::self": [
+"Zones"
+],
+"slam_comm.py::SlamComm._correction::self": [
+"Slam"
+],
+"slam_comm.py::SlamComm._correction::s": [
+"Submap"
+],
+"slam_comm.py::SlamComm._correction::G": [
+"PoseGraph"
+],
+"slam.py::Slam._project_patch::self": [
+"Slam"
+],
+"slam.py::Slam._has_novelty::self": [
+"Slam"
+],
+"slam.py::Slam._has_novelty::s": [
+"Submap"
+],
+"slam.py::Slam._has_novelty::p": [
+"Params"
+],
+"gridmap.py::Grid.L_crop::self": [
+"Grid"
+],
+"gridmap.py::Grid.cov_crop::self": [
+"Grid"
+],
+"slam_comm.py::SlamComm.comm_out::cands": [
+"*Submap"
+],
+"slam_comm.py::SlamComm.comm_out::s": [
+"Submap"
+],
+"body.py::Body._radio_in::received": [
+"*Packet"
+],
+"body.py::Body._radio_in::b": [
+"Beacon"
+],
+"net.py::Net._lagging::self": [
+"Net"
+],
+"net.py::Item.expired::self": [
+"Item"
+],
+"net.py::Net._after::self": [
+"Net"
+],
+"net.py::Net._after::d": [
+"*Item"
+],
+"net.py::Net._after::out": [
+"*Item"
+],
+"net.py::Net._after::it": [
+"Item"
+],
+"net.py::Net.build::items": [
+"*Item"
+],
+"net.py::Net.build::sent": [
+"*Item"
+],
+"drone.py::SlamDrone.define_message_for_all::got": [
+"*Packet"
+],
+"slam.py::Slam._other_cov_roi::self": [
+"Slam"
+],
+"slam_comm.py::SlamComm.comm_in::self": [
+"Slam"
+],
+"slam_comm.py::SlamComm.comm_in::it": [
+"Item"
+],
+"slam_comm.py::SlamComm.to_mine::self": [
+"Slam"
+],
+"world.py::World.comm_in.move::fr": [
+"Slam"
+],
+"world.py::World.comm_in.move::it": [
+"Item"
+],
+"world.py::World.comm_in::self": [
+"World"
+],
+"world.py::World.comm_in::it": [
+"Item"
+],
+"world.py::World.comm_in::fr": [
+"Slam"
+],
+"body.py::Body._wire_net.<lambda>::it": [
+"Item"
+],
+"body.py::Body._wire_net.<lambda>::self": [
+"Body"
+],
+"body.py::Body._wire_net.<lambda>::w": [
+"World"
+],
+"semantic_comm.py::SemanticComm.import_block::self": [
+"SemanticMap"
+],
+"semantic_comm.py::SemanticComm.comm_in::self": [
+"SemanticMap"
+],
+"semantic_comm.py::SemanticComm.comm_in::it": [
+"Item"
+],
+"semantic_comm.py::SemanticComm.comm_in::fr": [
+"Slam"
+],
+"semantic_comm.py::SemanticComm.comm_in.move::fr": [
+"Slam"
+],
+"semantic_comm.py::SemanticComm.comm_in.move::it": [
+"Item"
+],
+"semantic_regions.py::RegionShare.reg_in::self": [
+"SemanticMap"
+],
+"semantic_regions.py::RegionShare.reg_in::it": [
+"Item"
+],
+"slam_comm.py::SlamComm.remote_placement::self": [
+"Slam"
+],
+"slam_comm.py::SlamComm.remote_placement::p": [
+"Params"
+],
+"slam_comm.py::SlamComm._remote_cov::self": [
+"Slam"
+],
+"base.py::Navigator.room::self": [
+"Navigator"
+],
+"route.py::RoutePlanner._field::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._costs::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.nearest_reachable::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.coarse_cells.where::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.coarse_cells::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._flush::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.center::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._fine::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._rays::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._keep_right.frame::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._safe_revert::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._straight_mouths::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._simplify_safe::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner._keep_right::self": [
+"RoutePlanner"
+],
+"route.py::RoutePlanner.path::self": [
+"RoutePlanner"
+],
+"base.py::Navigator.set_goal::self": [
+"Navigator"
+],
+"body.py::Body.set_mission::self": [
+"Body"
+],
+"base.py::Navigator.request_replan_at::self": [
+"Navigator"
+],
+"body.py::Body.request_replan_at::self": [
+"Body"
+],
+"pilots.py::Line.__init__::self": [
+"Line"
+],
+"pilots.py::Rapide._build::self": [
+"Rapide"
+],
+"pilots.py::Rapide._build::s": [
+"DriveIn"
+],
+"pilots.py::Line.locate::self": [
+"Line"
+],
+"pilots.py::Line.at::self": [
+"Line"
+],
+"pilots.py::Rapide._aim::self": [
+"Rapide"
+],
+"pilots.py::Rapide._aim::L": [
+"Line"
+],
+"pilots.py::Rapide._aim::s": [
+"DriveIn"
+],
+"submap.py::Submap.dist::self": [
+"Submap"
+],
+"gridmap.py::Grid.hits::self": [
+"Grid"
+],
+"scanmatch.py::_Levels.__init__::self": [
+"_Levels"
+],
+"scanmatch.py::_Levels.__init__::p": [
+"Params"
+],
+"scanmatch.py::Field.get::self": [
+"Field"
+],
+"scanmatch.py::Field.get::g": [
+"Grid"
+],
+"scanmatch.py::_build::p": [
+"Params"
+],
+"scanmatch.py::_Levels.__getitem__::self": [
+"_Levels"
+],
+"scanmatch.py::match::levels": [
+"_Levels"
+],
+"scanmatch.py::match::p": [
+"Params"
+],
+"predict.py::PoseEKF.update_pose::self": [
+"PoseEKF"
+],
+"semantic_regions.py::RegionShare._root.<lambda>::nodes": [
+"*RNode"
+],
+"tracks.py::Tracker._assoc_v2::self": [
+"Tracker"
+],
+"tracks.py::Tracker._assoc_v2::q": [
+"Track"
+],
+"world.py::World.cancelled::self": [
+"World"
+],
+"slam.py::Slam._frontend::ref": [
+"Submap"
+],
+"slam.py::Slam._frontend::levels": [
+"_Levels"
+],
+"slam.py::Slam._frontend::pose": [
+"Pose"
+],
+"body.py::Body.banned::self": [
+"Body"
+],
+"posegraph.py::PoseGraph.add_edge::self": [
+"PoseGraph"
+],
+"slam.py::Slam._add_node::prev": [
+"Node"
+],
+"body.py::Body.sense::received": [
+"*Packet"
+],
+"scanmatch.py::search::levels": [
+"_Levels"
+],
+"scanmatch.py::search::p": [
+"Params"
+],
+"tracks.py::Track.p_pred::self": [
+"Track"
+],
+"tracks.py::Track._measure_v2::self": [
+"Track"
+],
+"world.py::_merge_gate::g": [
+"Wounded"
+],
+"world.py::World.wounded::groups": [
+"*Wounded"
+],
+"world.py::World.wounded::g": [
+"Wounded"
+],
+"brains/common.py::EndOfGameBudget.active::self": [
+"EndOfGameBudget"
+],
+"base.py::Navigator.cost_to::self": [
+"Navigator"
+],
+"brains/common.py::EndOfGameBudget.remaining_steps::self": [
+"EndOfGameBudget"
+],
+"brains/common.py::EndOfGameBudget.must_go_home::self": [
+"EndOfGameBudget"
+],
+"brains/common.py::EndOfGameBudget.must_go_home::body": [
+"Body"
+],
+"route.py::RoutePlanner._clear_sight::self": [
+"RoutePlanner"
+],
+"brains/common.py::EndOfGameBudget.fits_time::self": [
+"EndOfGameBudget"
+],
+"brains/common.py::EndOfGameBudget.fits_time::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain._fits_time::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain._fits_time::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.priority::w": [
+"Wounded"
+],
+"world.py::World.closed_points::self": [
+"World"
+],
+"frontiers.py::_shadow_disc::planner": [
+"RoutePlanner"
+],
+"frontiers.py::pieces.<lambda>::f": [
+"Frontier"
+],
+"frontiers.py::pieces::planner": [
+"RoutePlanner"
+],
+"frontiers.py::pieces::out": [
+"*Frontier"
+],
+"base.py::Navigator.frontier_pieces::self": [
+"Navigator"
+],
+"base.py::Navigator.frontier_pieces::out": [
+"*Frontier"
+],
+"body.py::Body.frontiers::self": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks::out": [
+"**Wounded"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks::w": [
+"Wounded"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks::fr": [
+"Frontier"
+],
+"brains/enchere.py::EnchereBrain.is_held::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.beaten::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.beaten::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.auction::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.auction::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.auction::best": [
+"*Wounded"
+],
+"brains/enchere.py::EnchereBrain.lease_for::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase._publish::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase._publish::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.commit::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.commit::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.commit::best": [
+"*Wounded"
+],
+"brains/auction.py::AuctionBase.commit::_": [
+"Wounded"
+],
+"body.py::Body._ghosts::w": [
+"Wounded"
+],
+"pilots.py::Rapide.want::L": [
+"Line"
+],
+"slam.py::Slam._try_loop::self": [
+"Slam"
+],
+"slam.py::Slam._try_loop::p": [
+"Params"
+],
+"slam.py::Slam._try_loop::G": [
+"PoseGraph"
+],
+"posegraph.py::PoseGraph.optimize::self": [
+"PoseGraph"
+],
+"posegraph.py::PoseGraph.optimize::p": [
+"Params"
+],
+"posegraph.py::PoseGraph.optimize::E": [
+"*Edge"
+],
+"posegraph.py::PoseGraph.optimize::n": [
+"Node"
+],
+"slam.py::Slam._optimize::self": [
+"Slam"
+],
+"slam.py::Slam._optimize::G": [
+"PoseGraph"
+],
+"slam.py::Slam._optimize::last": [
+"Node"
+],
+"net.py::Net.purge::self": [
+"Net"
+],
+"net.py::Net.purge::d": [
+"*Item"
+],
+"brains/enchere.py::EnchereBrain.rekey_remote::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain.rekey_remote::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.is_same_task::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.on_item::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.on_item::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.on_item::it": [
+"Item"
+],
+"body.py::Body.on_item::self": [
+"Body"
+],
+"body.py::Body.on_item::it": [
+"Item"
+],
+"base.py::Navigator.request_replan::self": [
+"Navigator"
+],
+"body.py::Body.request_replan::self": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.execute_task::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain.execute_task::body": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain.execute_task::w": [
+"Wounded"
+],
+"brains/enchere.py::EnchereBrain.decide::best": [
+"*Wounded"
+],
+"brains/enchere.py::EnchereBrain.decide::w": [
+"Wounded"
+],
+"frontiers.py::piece_key::planner": [
+"RoutePlanner"
+],
+"handling.py::Hand.line_clear::self": [
+"Hand"
+],
+"handling.py::Hand.line_clear::pl": [
+"RoutePlanner"
+],
+"handling.py::Hand.line_clear::tr": [
+"Track"
+],
+"handling.py::Hand.take_ok::self": [
+"Hand"
+],
+"body.py::Body.take_ok::self": [
+"Body"
+],
+"handling.py::Hand._set::self": [
+"Hand"
+],
+"handling.py::Hand.take::self": [
+"Hand"
+],
+"handling.py::Hand.take::track": [
+"Track"
+],
+"body.py::Body.take::self": [
+"Body"
+],
+"body.py::Body.take::track": [
+"Track"
+],
+"brains/auction.py::AuctionBase.lock::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.lock::body": [
+"Body"
+],
+"handling.py::Hand._supervise::self": [
+"Hand"
+],
+"handling.py::Hand._supervise::f": [
+"Frame"
+],
+"handling.py::Hand._supervise::q": [
+"Track"
+],
+"handling.py::Hand._supervise::tr": [
+"Tracker"
+],
+"handling.py::Hand._wounded_at::self": [
+"Hand"
+],
+"handling.py::Hand._wounded_at::q": [
+"Track"
+],
+"handling.py::Hand._on_target::self": [
+"Hand"
+],
+"handling.py::Hand._on_target::f": [
+"Frame"
+],
+"handling.py::Hand._on_target::tr": [
+"Tracker"
+],
+"handling.py::Hand._turn_to::self": [
+"Hand"
+],
+"handling.py::Hand._face::self": [
+"Hand"
+],
+"handling.py::Hand._approach::self": [
+"Hand"
+],
+"handling.py::Hand._approach::f": [
+"Frame"
+],
+"handling.py::Hand._approach::nav": [
+"Navigator"
+],
+"handling.py::Hand._step::self": [
+"Hand"
+],
+"handling.py::Hand._step::f": [
+"Frame"
+],
+"handling.py::Hand._step::nav": [
+"Navigator"
+],
+"handling.py::Hand.step::self": [
+"Hand"
+],
+"handling.py::Hand.step::f": [
+"Frame"
+],
+"body.py::Body._hand_step::self": [
+"Body"
+],
+"body.py::Body._hand_step::f": [
+"Frame"
+],
+"net.py::Net.ingest::it": [
+"Item"
+],
+"net.py::Net.ingest::old": [
+"Item"
+],
+"net.py::Net.take_new::out": [
+"*Item"
+],
+"net.py::Net.dispatch::new": [
+"*Item"
+],
+"net.py::Net.dispatch::it": [
+"Item"
+],
+"brains/auction.py::AuctionBase.offer_nothing::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.offer_nothing::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.active_bids::self": [
+"EnchereBrain"
+],
+"base.py::Navigator.clear_goal::self": [
+"Navigator"
+],
+"body.py::Body.go_idle::self": [
+"Body"
+],
+"gridmap.py::Grid.compact::self": [
+"Grid"
+],
+"scanmatch.py::Field.clear::self": [
+"Field"
+],
+"slam.py::Slam._finalize_submap::self": [
+"Slam"
+],
+"slam.py::Slam._finalize_submap::s": [
+"Submap"
+],
+"gridmap.py::Grid.cov_t_crop::self": [
+"Grid"
+],
+"slam.py::Slam._try_loop.<lambda>::c": [
+"*Submap"
+],
+"slam.py::Slam._get_field::self": [
+"Slam"
+],
+"slam.py::Slam._get_field::s": [
+"Submap"
+],
+"slam.py::Slam._get_field::lru": [
+"*Submap"
+],
+"slam.py::Slam._get_field::lv": [
+"_Levels"
+],
+"slam.py::Slam._try_loop::cands": [
+"**Submap"
+],
+"slam.py::Slam._try_loop::s": [
+"Submap"
+],
+"slam.py::Slam._try_loop::levels": [
+"_Levels"
+],
+"semantic.py::SemanticMap._inherit_passages.<lambda>::q": [
+"Passage"
+],
+"semantic.py::SemanticMap._inherit_passages::passages": [
+"*Passage"
+],
+"semantic.py::SemanticMap._inherit_passages::ps": [
+"Passage"
+],
+"semantic_regions.py::RegionShare._local_regions::ps": [
+"Passage"
+],
+"semantic_regions.py::RegionGraph.__init__::edges": [
+"*REdge"
+],
+"semantic_regions.py::RegionGraph.__init__::e": [
+"REdge"
+],
+"semantic_regions.py::RegionShare._graph::out": [
+"*REdge"
+],
+"semantic.py::SemanticMap.update::passages": [
+"*Passage"
+],
+"semantic_comm.py::SemanticComm.export_block.<lambda>::q": [
+"Passage"
+],
+"handling.py::Hand._grasp::self": [
+"Hand"
+],
+"handling.py::Hand._grasp::f": [
+"Frame"
+],
+"handling.py::Hand._grasp::nav": [
+"Navigator"
+],
+"handling.py::Hand._grasp::q": [
+"Track"
+],
+"slam.py::Slam._drain_finished::todo": [
+"*Submap"
+],
+"slam.py::Slam._drain_finished::s": [
+"Submap"
+],
+"world.py::World.wounded.<genexpr>::g": [
+"Wounded"
+],
+"pair.py::Pair.carrier_step::self": [
+"Pair"
+],
+"pair.py::Pair.carrier_step::f": [
+"Frame"
+],
+"pair.py::Pair.carrier_step::b": [
+"Body"
+],
+"pair.py::Pair.carrier_step::h": [
+"Hand"
+],
+"pair.py::Pair.carrier_step::nav": [
+"Navigator"
+],
+"pilots.py::Load.__init__::self": [
+"Load"
+],
+"handling.py::Hand._grasped::self": [
+"Hand"
+],
+"handling.py::Hand._grasped::f": [
+"Frame"
+],
+"handling.py::Hand.load::self": [
+"Hand"
+],
+"handling.py::Hand._follow::self": [
+"Hand"
+],
+"handling.py::Hand._follow::f": [
+"Frame"
+],
+"handling.py::Hand._follow::tr": [
+"Tracker"
+],
+"handling.py::Hand._follow::q": [
+"Track"
+],
+"pilots.py::Porteur.reset::self": [
+"Porteur",
+"Remorque"
+],
+"pilots.py::Porteur.want::self": [
+"Porteur",
+"Remorque"
+],
+"pilots.py::Porteur.want::s": [
+"DriveIn"
+],
+"world.py::drop_cancelled::tracks": [
+"*Track"
+],
+"handling.py::Hand.forget::self": [
+"Hand"
+],
+"body.py::Body._on_absent::self": [
+"Body"
+],
+"body.py::Body._on_absent::tr": [
+"Tracker"
+],
+"world.py::World._absent::self": [
+"World"
+],
+"world.py::World.apply_absent::self": [
+"World"
+],
+"world.py::World.taken::self": [
+"World"
+],
+"world.py::World.taken::best": [
+"Wounded"
+],
+"world.py::World.taken::g": [
+"Wounded"
+],
+"brains/auction.py::AuctionBase.carry_tasks::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.carry_tasks::body": [
+"Body"
+],
+"handling.py::Hand.deliver::self": [
+"Hand"
+],
+"body.py::Body.deliver::self": [
+"Body"
+],
+"body.py::Body.deliver::h": [
+"Hand"
+],
+"brains/auction.py::AuctionBase.execute_carry::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.execute_carry::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.choose_carry::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.choose_carry::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.on_hand_event::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.on_hand_event::body": [
+"Body"
+],
+"body.py::Body._hand_event::self": [
+"Body"
+],
+"body.py::Body._on_hand::self": [
+"Body"
+],
+"body.py::Body._on_hand::h": [
+"Hand"
+],
+"routes.py::DeliveryRoutes.hear::self": [
+"DeliveryRoutes"
+],
+"body.py::Body._heard_route::self": [
+"Body"
+],
+"body.py::Body._heard_route::it": [
+"Item"
+],
+"body.py::Body._ghosts.<genexpr>::w": [
+"Wounded"
+],
+"handling.py::Hand._route_left::self": [
+"Hand"
+],
+"pilots.py::Load.pivot::self": [
+"Load"
+],
+"pilots.py::Load.center::self": [
+"Load"
+],
+"pair.py::Pair.carrier_step::pose": [
+"Pose"
+],
+"pilots.py::Load.pivot_off::self": [
+"Load"
+],
+"handling.py::Hand._carry_side::self": [
+"Hand"
+],
+"handling.py::Hand._carry_side::f": [
+"Frame"
+],
+"handling.py::Hand._carry_side::nav": [
+"Navigator"
+],
+"handling.py::Hand._unstick_step::self": [
+"Hand"
+],
+"handling.py::Hand._unstick_step::f": [
+"Frame"
+],
+"handling.py::Hand._unstick_step::nav": [
+"Navigator"
+],
+"handling.py::Hand._on_rescue::self": [
+"Hand"
+],
+"handling.py::Hand._on_rescue::f": [
+"Frame"
+],
+"pilots.py::Porteur._line::self": [
+"Porteur",
+"Remorque"
+],
+"pilots.py::Porteur._line::s": [
+"DriveIn"
+],
+"pilots.py::Porteur._off::self": [
+"Porteur",
+"Remorque"
+],
+"pilots.py::Porteur._off::s": [
+"DriveIn"
+],
+"pilots.py::Remorque._steer::self": [
+"Remorque"
+],
+"pilots.py::Remorque._steer::s": [
+"DriveIn"
+],
+"pilots.py::Remorque._steer::L": [
+"Line"
+],
+"pilots.py::Porteur.want::L": [
+"Line"
+],
+"handling.py::Hand._carry::self": [
+"Hand"
+],
+"handling.py::Hand._carry::f": [
+"Frame"
+],
+"handling.py::Hand._carry::nav": [
+"Navigator"
+],
+"handling.py::Hand.forget::gone": [
+"*Track"
+],
+"body.py::Body._on_absent::gone": [
+"*Track"
+],
+"pair.py::Pair.heard_carrier::self": [
+"Pair"
+],
+"pair.py::Pair.heard_carrier::it": [
+"Item"
+],
+"handling.py::Hand._carry_side::pl": [
+"RoutePlanner"
+],
+"gridmap.py::Grid.clear_data::self": [
+"Grid"
+],
+"slam.py::Slam._finalize_submap::other": [
+"Submap"
+],
+"semantic.py::SemanticMap._inherit_passages::old": [
+"*Passage"
+],
+"semantic.py::SemanticMap._inherit_passages::best": [
+"Passage"
+],
+"semantic.py::SemanticMap._inherit_passages::q": [
+"Passage"
+],
+"handling.py::Hand._free_turn::self": [
+"Hand"
+],
+"handling.py::Hand._free_turn::pl": [
+"RoutePlanner"
+],
+"pilots.py::Porteur._front_err::self": [
+"Porteur",
+"Remorque"
+],
+"pilots.py::Porteur._front_err::s": [
+"DriveIn"
+],
+"pilots.py::Porteur._front_err::L": [
+"Line"
+],
+"submap.py::SubmapSet.insert::done": [
+"*Submap"
+],
+"pilots.py::Porteur._steer::self": [
+"Porteur"
+],
+"pilots.py::Porteur._steer::s": [
+"DriveIn"
+],
+"pilots.py::Porteur._steer::L": [
+"Line"
+],
+"semantic_comm.py::SemanticComm.import_block::q": [
+"Passage"
+],
+"handling.py::Hand._rescue_ahead::self": [
+"Hand"
+],
+"handling.py::Hand._rescue_ahead::f": [
+"Frame"
+],
+"pair.py::Pair._direct::self": [
+"Pair"
+],
+"pair.py::Pair._direct::bc": [
+"Beacon"
+],
+"pair.py::Pair.offer::self": [
+"Pair"
+],
+"pair.py::Pair.offer::f": [
+"Frame"
+],
+"pair.py::Pair.offer::b": [
+"Body"
+],
+"body.py::Body._home_spots::self": [
+"Body"
+],
+"body.py::Body._home_spots::pl": [
+"RoutePlanner"
+],
+"body.py::Body._nudged::self": [
+"Body"
+],
+"zones.py::NoComModel.known_entry::self": [
+"NoComModel"
+],
+"semantic_comm.py::SemanticComm.zone_cross::self": [
+"SemanticMap"
+],
+"zones.py::Zones._cross::self": [
+"Zones"
+],
+"diffuse.py::ZoneField._gate_groups::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._ray::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField.gate_cut::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._gate_lines::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField.inside_ok::self": [
+"ZoneField"
+],
+"diffuse.py::ZoneField._body::self": [
+"ZoneField"
+],
+"zones.py::NoComModel.heading_into::self": [
+"NoComModel"
+],
+"zones.py::Suspect.ahead::self": [
+"Suspect"
+],
+"zones.py::Zones.alive_ahead::self": [
+"Zones"
+],
+"zones.py::Zones.alive_ahead::s": [
+"Suspect"
+],
+"slam.py::Slam.body_visited::self": [
+"Slam"
+],
+"zones.py::Zones._body_ahead::self": [
+"Zones"
+],
+"zones.py::Zones._body_ahead::s": [
+"Suspect"
+],
+"zones.py::Zones._has_confirmed_on.<genexpr>::s": [
+"Suspect"
+],
+"zones.py::Zones._has_confirmed_on.<genexpr>::self": [
+"Zones"
+],
+"zones.py::Zones._has_confirmed_on::self": [
+"Zones"
+],
+"zones.py::Zones._has_confirmed_on::s": [
+"Suspect"
+],
+"zones.py::Zones._resolved::self": [
+"Zones"
+],
+"zones.py::Zones._resolved::s": [
+"Suspect"
+],
+"slam_comm.py::SlamComm.dir_to_mine::self": [
+"Slam"
+],
+"world.py::World.comm_in.gate::fr": [
+"Slam"
+],
+"world.py::World.comm_in.gate::it": [
+"Item"
+],
+"zones.py::Zones._on_line::self": [
+"Zones"
+],
+"zones.py::Zones._on_line::s": [
+"Suspect"
+],
+"zones.py::Zones._has_confirmed_on.<genexpr>::w": [
+"Wreck"
+],
+"zones.py::Zones._refresh_suspects::s": [
+"Suspect"
+],
+"zones.py::Zones._refresh_suspects::live": [
+"*Suspect"
+],
+"zones.py::Zones._wrecks::sus": [
+"**Suspect"
+],
+"body.py::Body._home_group::self": [
+"Body"
+],
+"zones.py::Zones._nearest::self": [
+"Zones"
+],
+"brains/auction.py::AuctionBase.release::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.release::body": [
+"Body"
+],
+"brains/auction.py::AuctionBase.suspend::self": [
+"EnchereBrain"
+],
+"brains/auction.py::AuctionBase.suspend::body": [
+"Body"
+],
+"zones.py::Zones._watch.<genexpr>::s": [
+"Suspect"
+],
+"zones.py::Zones._watch.<genexpr>::self": [
+"Zones"
+],
+"pair.py::Pair.heard_helper::self": [
+"Pair"
+],
+"pair.py::Pair.heard_helper::it": [
+"Item"
+],
+"pair.py::Pair._queued.<genexpr>::self": [
+"Pair"
+],
+"pair.py::Pair._queued::self": [
+"Pair"
+],
+"pair.py::Pair._say::self": [
+"Pair"
+],
+"pair.py::_free::pl": [
+"RoutePlanner"
+],
+"pair.py::Pair._aside_step.<genexpr>::pl": [
+"RoutePlanner"
+],
+"pair.py::Pair._aside_step::self": [
+"Pair"
+],
+"pair.py::Pair._aside_step::f": [
+"Frame"
+],
+"pair.py::Pair._aside_step::nav": [
+"Navigator"
+],
+"pair.py::Pair._aside_step::pl": [
+"RoutePlanner"
+],
+"pair.py::Pair.help_step::self": [
+"Pair"
+],
+"pair.py::Pair.help_step::f": [
+"Frame"
+],
+"pair.py::Pair.help_step::b": [
+"Body"
+],
+"pair.py::Pair.help_step::nav": [
+"Navigator"
+],
+"pair.py::Pair.help_step::pose": [
+"Pose"
+],
+"pair.py::Pair._carrier_end::self": [
+"Pair"
+],
+"pair.py::Pair._carrier_end::h": [
+"Hand"
+],
+"zones.py::Zones._mute_explained::self": [
+"Zones"
+],
+"zones.py::Zones._confirmed_clusters::self": [
+"Zones"
+],
+"world.py::World._zones_out.<genexpr>::s": [
+"Suspect"
+],
+"zones.py::Zones._watch::s": [
+"Suspect"
+],
+"zones.py::Zones._mute_own::self": [
+"Zones"
+],
+"zones.py::Zones._mute_own::s": [
+"Suspect"
+],
+"pair.py::Pair._sight.<genexpr>::pl": [
+"RoutePlanner"
+],
+"pair.py::Pair._sight::self": [
+"Pair"
+],
+"pair.py::Pair._sight::pl": [
+"RoutePlanner"
+],
+"pair.py::Pair.stop_helping::self": [
+"Pair"
+],
+"world.py::World.add_closed::self": [
+"World"
+],
+"brains/enchere.py::EnchereBrain._close::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain._close::body": [
+"Body"
+],
+"pair.py::Pair._wall_push::f": [
+"Frame"
+],
+"gridmap.py::Grid.cell_center::self": [
+"Grid"
+],
+"brains/auction.py::AuctionBase.active_bids.<genexpr>::self": [
+"EnchereBrain"
+],
+"body.py::Body._claims::self": [
+"Body"
+],
+"body.py::Body.go_home::self": [
+"Body"
+],
+"brains/enchere.py::EnchereBrain._return::self": [
+"EnchereBrain"
+],
+"brains/enchere.py::EnchereBrain._return::body": [
+"Body"
+],
+"body.py::Body._free_pt::self": [
+"Body"
+],
+"body.py::Body._free_pt::pl": [
+"RoutePlanner"
+],
+"body.py::Body._heard_park::self": [
+"Body"
+],
+"body.py::Body._heard_park::it": [
+"Item"
+],
+"handling.py::Hand.hand_off::self": [
+"Hand"
+],
+"handling.py::Hand.hand_off::nav": [
+"Navigator"
+],
+"handling.py::Hand.hand_off::pl": [
+"RoutePlanner"
+],
+"body.py::Body._end_yield::self": [
+"Body"
+],
+"handling.py::Hand._let_go::self": [
+"Hand"
+],
+"handling.py::Hand._let_go::tr": [
+"Tracker"
+],
+"handling.py::Hand._let_go::q": [
+"Track"
+],
+"handling.py::Hand._ended::self": [
+"Hand"
+],
+"semantic_comm.py::SemanticComm.export_block::best": [
+"Passage"
+],
+"slam.py::Slam._get_field::old": [
+"Submap"
+],
+"zones.py::Zones._wrecks.<genexpr>::self": [
+"Zones"
+]
+},
+"attr": {
+"EnchereBrain.start": [
+"StartSpread"
+],
+"PoseEKF.p": [
+"Params"
+],
+"SubmapSet.p": [
+"Params"
+],
+"PoseGraph.p": [
+"Params"
+],
+"Grid.p": [
+"Params"
+],
+"Slam.graph": [
+"PoseGraph"
+],
+"Slam.ekf": [
+"PoseEKF"
+],
+"Slam.isolated": [
+"IsolatedFilter"
+],
+"Slam.tracker": [
+"Tracker"
+],
+"Slam.submaps": [
+"SubmapSet"
+],
+"Slam.p": [
+"Params"
+],
+"Slam.grid": [
+"Grid"
+],
+"Navigator.pilots": [
+"*Ancien",
+"*Porteur",
+"*Rapide",
+"*Sprint"
+],
+"Navigator.slam": [
+"Slam"
+],
+"Navigator.planner": [
+"RoutePlanner"
+],
+"Navigator.p": [
+"Params"
+],
+"Hand.nav": [
+"Navigator"
+],
+"Pair.body": [
+"Body"
+],
+"Body.nav": [
+"Navigator"
+],
+"Body.p": [
+"Params"
+],
+"Body.hand": [
+"Hand"
+],
+"Body.slam": [
+"Slam"
+],
+"SemanticMap.p": [
+"Params"
+],
+"NoComModel.z": [
+"Zones"
+],
+"Zones.sem": [
+"SemanticMap"
+],
+"Zones.nocom": [
+"NoComModel"
+],
+"Body.zones": [
+"Zones"
+],
+"Body.brain": [
+"EnchereBrain"
+],
+"Body.reader": [
+"LecteurCarte"
+],
+"Body.net": [
+"Net"
+],
+"Body.world": [
+"World"
+],
+"Body.pair": [
+"Pair"
+],
+"Body.sem": [
+"SemanticMap"
+],
+"Body.budget": [
+"EndOfGameBudget"
+],
+"Body.routes": [
+"DeliveryRoutes"
+],
+"Tracker.tracks": [
+"*Track"
+],
+"Field.p": [
+"Params"
+],
+"Submap.grid": [
+"Grid"
+],
+"Submap.field": [
+"Field"
+],
+"SubmapSet.active": [
+"*Submap"
+],
+"SubmapSet.all": [
+"*Submap"
+],
+"PoseGraph.nodes": [
+"*Node"
+],
+"Navigator.pose": [
+"Pose"
+],
+"Zones.remote": [
+"World"
+],
+"Body._pose": [
+"Pose"
+],
+"Zones.wrecks": [
+"*Wreck"
+],
+"Slam._render_out": [
+"Grid"
+],
+"SemanticMap.regions": [
+"*Region"
+],
+"SemanticMap.fused": [
+"*RNode"
+],
+"RegionGraph.nodes": [
+"*RNode"
+],
+"SemanticMap.graph_local": [
+"RegionGraph"
+],
+"SemanticMap.graph": [
+"RegionGraph"
+],
+"Body.zfield": [
+"ZoneField"
+],
+"Zones.field": [
+"ZoneField"
+],
+"EnchereBrain.budget": [
+"EndOfGameBudget"
+],
+"Packet.beacon": [
+"Beacon"
+],
+"Net.beacons": [
+"*Beacon"
+],
+"Packet.items": [
+"*Item"
+],
+"Net._new": [
+"*Item"
+],
+"Rapide.line": [
+"Line"
+],
+"_Levels.p": [
+"Params"
+],
+"Field.levels": [
+"_Levels"
+],
+"PoseGraph.edges": [
+"*Edge"
+],
+"World._wcache": [
+"**Wounded"
+],
+"Wounded.mine": [
+"Track"
+],
+"Hand.track": [
+"Track"
+],
+"Slam._loop_submaps": [
+"*Submap"
+],
+"Slam._map_own": [
+"*Submap"
+],
+"Slam._fin_unpub": [
+"*Submap"
+],
+"Slam._fin_dirty": [
+"*Submap"
+],
+"Slam._field_lru": [
+"*Submap"
+],
+"SemanticMap.passages": [
+"*Passage"
+],
+"RegionGraph.edges": [
+"*REdge"
+],
+"DriveIn.load": [
+"Load"
+],
+"Navigator.load": [
+"Load"
+],
+"Remorque.line": [
+"Line"
+],
+"SubmapSet.pending_fin": [
+"*Submap"
+],
+"Porteur.line": [
+"Line"
+],
+"Zones.suspects": [
+"*Suspect"
+],
+"Zones.live_suspects": [
+"*Suspect"
+]
+},
+"ret": {
+"brains/__init__.py::make": [
+"EnchereBrain"
+],
+"drone.py::SlamDrone._make_brain": [
+"Body"
+],
+"drone.py::SlamDrone._read_frame": [
+"Frame"
+],
+"predict.py::PoseEKF.pose": [
+"Pose"
+],
+"tracks.py::Tracker._new": [
+"Track"
+],
+"slam.py::Slam.step": [
+"Pose"
+],
+"base.py::Navigator.update": [
+"Pose"
+],
+"body.py::Body.sense": [
+"Pose"
+],
+"tracks.py::Tracker.bodies": [
+"*Track"
+],
+"slam.py::Slam.render_map": [
+"Grid"
+],
+"semantic_regions.py::RegionShare._local_regions": [
+"**Region"
+],
+"semantic_regions.py::RegionShare._graph": [
+"RegionGraph"
+],
+"net.py::Net.build": [
+"Packet"
+],
+"body.py::Body.radio_out": [
+"Packet"
+],
+"drone.py::SlamDrone.define_message_for_all": [
+"Packet"
+],
+"net.py::Net._after": [
+"*Item"
+],
+"scanmatch.py::Field.get": [
+"_Levels"
+],
+"submap.py::SubmapSet.reference": [
+"Submap"
+],
+"world.py::World.wounded": [
+"*Wounded"
+],
+"frontiers.py::pieces": [
+"*Frontier"
+],
+"base.py::Navigator.frontier_pieces": [
+"*Frontier"
+],
+"body.py::Body.frontiers": [
+"*Frontier"
+],
+"brains/enchere.py::EnchereBrain.generate_tasks": [
+"**Wounded"
+],
+"brains/auction.py::AuctionBase.auction": [
+"*Wounded"
+],
+"net.py::Net.take_new": [
+"*Item"
+],
+"slam.py::Slam._get_field": [
+"_Levels"
+],
+"tracks.py::Tracker.wounded": [
+"*Track"
+],
+"pilots.py::Porteur._line": [
+"Line"
+],
+"world.py::drop_cancelled": [
+"*Track"
+],
+"submap.py::SubmapSet.insert": [
+"*Submap"
+]
+}
+}

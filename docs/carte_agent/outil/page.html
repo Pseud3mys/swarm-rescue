@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Graphe de l’agent</title>
+<meta name="claude:search" content="Carte interactive du code de l’agent des drones. Une vue montre les sous-systèmes et ce qui circule entre eux, une autre montre une boîte par fonction, reliée aux autres par appels, données partagées et radio. On cherche une fonction, on clique, on lit ses liens. Fond blanc, traits de couleur façon plan de métro.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#f1f3f5);--mut:light-dark(#5b6067,#a3abb5);--line:light-dark(#d5d8dc,#2f3640);--soft:light-dark(#f3f4f5,#181d24);--box:light-dark(#fff,#1b2129);
+--a:light-dark(#111,#f1f3f5);--h:light-dark(#b36b00,#ffb400);--d:light-dark(#0a5cff,#6ea1ff);--r:light-dark(#e6261f,#ff6b64)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 380px;overflow:hidden}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;border-bottom:3px solid var(--ink)}
+h1{font-size:24px;line-height:1.05;font-weight:800;margin:0}
+button,input{font:inherit;color:inherit}
+.tabs{display:flex;gap:4px}
+.tabs button,.tool{min-height:44px;padding:0 14px;border:0;background:none;border-radius:8px;cursor:pointer;font-weight:600}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.find{position:relative;flex:1 1 220px;max-width:420px;margin-left:auto}
+input[type=search]{width:100%;height:44px;padding:0 12px;border:1px solid var(--mut);border-radius:8px;background:var(--bg)}
+:focus-visible{outline:3px solid var(--d);outline-offset:1px}
+#hits{position:absolute;z-index:9;top:48px;left:0;right:0;background:var(--box);border:1px solid var(--mut);border-radius:8px;max-height:50vh;overflow:auto;padding:4px}
+#hits:empty{display:none}
+main{position:relative;overflow:hidden}
+#ov,#fn{position:absolute;inset:0;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+#ov svg{flex:1;width:100%;min-height:0;display:block;touch-action:none;cursor:grab}
+#fn canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.steps{display:flex;flex-wrap:wrap;gap:0;padding:4px 16px;border-bottom:1px solid var(--line);align-items:center;flex:none}
+.steps b{flex:none;margin-right:12px}
+.steps button{flex:none;border:0;background:none;min-height:36px;font-size:15px;padding:0 20px 0 6px;cursor:pointer;position:relative;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.steps button:not(:last-child)::after{content:"";position:absolute;right:7px;top:14px;width:7px;height:7px;border:solid var(--mut);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.flux{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;z-index:3;max-width:calc(100% - 90px)}
+.flux button{border:0;background:none;min-height:40px;padding:0 10px;cursor:pointer;border-radius:7px;display:flex;align-items:center;gap:8px;font-size:14px;opacity:.45}
+.flux button[aria-pressed=true]{opacity:1;background:var(--soft);font-weight:600}
+.flux i{width:22px;height:0;border-top:3px solid}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:10px;z-index:3}
+.zoom.up{bottom:auto;flex-direction:row}.zoom:not(.up){top:auto!important}.zoom button{border:0;background:none;width:44px;height:44px;font-size:22px;cursor:pointer}
+aside{border-left:1px solid var(--line);overflow:auto;padding:16px;overflow-wrap:anywhere}
+aside h2{font-size:22px;line-height:1.1;margin:0 0 6px;font-weight:800}
+aside h3{font-size:15px;margin:18px 0 4px;display:flex;gap:8px;align-items:center}
+aside h3 i{width:20px;border-top:4px solid;flex:none}
+aside p{margin:0 0 8px}
+.mut{color:var(--mut);font-size:14px}
+ul{list-style:none;margin:0;padding:0}
+.go{display:block;width:100%;text-align:left;border:0;background:none;padding:6px 8px;margin:0 -8px;border-radius:6px;cursor:pointer;font-size:15px;line-height:1.3}
+.go:hover,.go:focus-visible{background:var(--soft)}
+.go small{display:block;color:var(--mut);font-size:13px}
+a{color:var(--d)}
+.act{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;border:2px solid var(--ink);background:none;font-weight:600;cursor:pointer;margin:4px 6px 4px 0}
+code{font:13px/1.4 ui-monospace,Menlo,monospace}
+svg text{font-family:Figtree,system-ui,sans-serif;fill:var(--ink)}
+.bx rect{fill:var(--box);stroke:var(--ink);stroke-width:2}
+.bx{cursor:pointer}.bx .t{font-weight:800;font-size:17px}.bx .c{font-size:14px;fill:var(--mut)}
+.bx:focus-visible{outline:none}.bx:focus-visible rect,.bx.on rect{fill:var(--ink)}.bx.on text,.bx:focus-visible text{fill:var(--bg)}
+.fl path{fill:none;stroke:var(--d);stroke-width:2.5}
+.fl polygon{fill:var(--d)}.bx .rd{font-size:14px;font-weight:600;fill:var(--r)}.bx.on .rd{fill:var(--bg)}.bx .ra{fill:none;stroke:var(--r);stroke-width:2}.bx.on .ra{stroke:var(--bg)}
+.fl text{font-size:14.5px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round;cursor:pointer}
+.fl path.hit{stroke:transparent;stroke-width:16;cursor:pointer}
+.dim{opacity:.13}
+@media(max-width:820px){body{grid-template:auto minmax(0,1fr) 38vh/minmax(0,1fr)}aside{border-left:0;border-top:3px solid var(--ink)}.find{margin:0;max-width:none}h1{font-size:20px}header{padding:8px 16px;gap:4px 10px}.steps{display:none}.flux i{width:14px}.flux button{padding:0 7px;min-height:36px}}
+</style></head><body>
+<header><h1>Graphe de l’agent</h1>
+<div class="tabs"><button id="t-ov" aria-pressed="true">Sous-systèmes</button><button id="t-fn" aria-pressed="false">Fonctions</button></div>
+<div class="find"><input id="q" type="search" placeholder="Chercher une fonction" aria-label="Chercher une fonction" autocomplete="off"><div id="hits"></div></div></header>
+<main>
+<div id="ov"><div class="steps" id="steps"><b>À chaque pas, l’agent</b></div><svg id="map" role="img" aria-label="Sous-systèmes de l’agent et ce qui circule entre eux"></svg></div>
+<div id="fn" hidden><canvas id="cv" aria-label="Graphe des fonctions"></canvas><div class="flux" id="flux"></div></div>
+<div class="zoom" id="zz"><button id="zi" aria-label="Agrandir">+</button><button id="zo" aria-label="Réduire">−</button><button id="zf" aria-label="Tout voir" style="font-size:13px;font-weight:600">Tout</button></div>
+</main>
+<aside id="side" aria-live="polite"></aside>
+<script>
+const G=/*DATA*/null;
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const FX={a:['Appel','Une fonction en exécute une autre'],h:['Rappel','Fonction confiée à une autre, qui l’exécutera'],d:['Donnée','L’une écrit un état, l’autre le lit'],r:['Radio','Émis par un drone, reçu par un autre']};
+const N=G.N.map((n,i)=>({i,n:n[0],s:n[1],d:n[2],f:n[3],l:n[4],e:n[5],sig:n[6],x:n[7],y:n[8],c:n[9],m:n[10],w:n[11],out:[],inn:[]}));
+const E=G.E.map((e,i)=>({i,a:e[0],b:e[1],t:e[2],v:e[3],c:e[4]}));
+for(const e of E){N[e.a].out.push(e);N[e.b].inn.push(e)}
+const S=G.S,sid=Object.fromEntries(S.map((s,i)=>[s.id,i]));
+const link=n=>`https://github.com/Pseud3mys/swarm-rescue/blob/${G.rev}/src/swarm_rescue/solutions/agent_slam/${n.f}#L${n.l}`;
+const on={a:1,h:1,d:0,r:1};let view='ov',sel=null,ssel=null,fsel=null,hov=null;
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v);
+/* ---------- panneau */
+const go=(i,sub)=>`<li><button class="go" data-n="${i}">${esc(N[i].n)}<small>${sub}</small></button></li>`;
+const lim=(L,f,k=60)=>L.slice(0,k).map(f).join('')+(L.length>k?`<li class="mut">et ${L.length-k} autres, visibles dans le graphe</li>`:'');
+const head=(t,s,n)=>`<h3><i style="border-color:var(--${t})"></i>${s} (${n})</h3>`;
+function sideHome(){$('side').innerHTML=view=='ov'?`<h2>${S.length-1} sous-systèmes, ${N.length} fonctions</h2>
+<p>Les traits <b style="color:var(--d)">bleus</b> montrent ce qui passe d’un sous-système à l’autre dans un même drone. Une ligne <b style="color:var(--r)">rouge</b> dans une boîte dit ce qu’elle échange par radio avec les autres drones.</p>
+<p>Clique sur une boîte pour voir tous ses liens, sur un trait pour voir les fonctions qui le portent.</p>
+<h3>Hors du jeu</h3><ul><li><button class="go" data-s="${sid.banc}">${esc(S[sid.banc].nom)}<small>${esc(S[sid.banc].but)}</small></button></li></ul>
+<h3>La boucle qui relie tout</h3><ul><li><button class="go" data-s="${sid.boucle}">${esc(S[sid.boucle].nom)}<small>${esc(S[sid.boucle].but)} Elle touche presque toutes les boîtes, elle n’est donc pas dessinée sur le plan.</small></button></li></ul>${notes()}`
+:`<h2>Une boîte par fonction</h2><p>Clique sur une fonction : ses liens s’allument, et leur détail s’affiche ici. Les quatre boutons en bas du graphe montrent ou cachent chaque flux.</p>
+<ul>${Object.entries(FX).map(([k,v])=>`<li><h3><i style="border-color:var(--${k})"></i>${v[0]}</h3><p class="mut">${v[1]} : ${E.filter(e=>e.t==k).length} liens.</p></li>`).join('')}</ul>
+<h3>Aller à un sous-système</h3><ul>${S.map((s,i)=>`<li><button class="go" data-s="${i}">${esc(s.nom)}<small>${s.n} fonctions</small></button></li>`).join('')}</ul>${notes()}`}
+const notes=()=>`<h3>D’où viennent les liens</h3><p class="mut">Lus dans le code (révision ${G.rev}), puis comparés aux appels relevés pendant /*NG*/. Une fonction marquée « pas vue » n’a pas tourné dans ces parties ; cela ne prouve pas qu’elle est inutile. Les journaux, mesures de temps et réglages fixes ne comptent pas comme données.</p>`;
+function sideFn(i){const n=N[i],by=(L,t)=>L.filter(e=>e.t==t);
+const row=(L,k)=>lim(L,e=>go(e[k],esc(S[N[e[k]].s].nom)+(e.t=='d'||e.t=='r'?' · <b>'+esc(e.v.join(', '))+'</b>':(e.v.length?' · ligne '+e.v.slice(0,6).join(', '):'')+(e.c||N[e.b].c<0?'':' · lien pas vu en partie'))));
+const sec=(L,t,s,k)=>L.length?head(t,s,L.length)+`<ul>${row(L,k)}</ul>`:'';
+$('side').innerHTML=`<h2>${esc(n.n)}</h2><p>${esc(n.d)}.</p><p class="mut"><a href="${link(n)}">${esc(n.f)}:${n.l}</a>, ${n.e-n.l+1} lignes, ${esc(S[n.s].nom)}. ${n.c<0?'Son exécution n’est pas relevée à part de la lecture.':n.c?'Vue en partie.':'Pas vue en partie.'}${n.m?' Description rédigée par l’agent, absente du code.':''}</p>${n.sig?`<p><code>(${esc(n.sig)})</code></p>`:''}
+<button class="act" data-g="1">${gather?'La situer dans le graphe':'Rassembler ses liens'}</button><button class="act" data-s="${n.s}">Son sous-système</button><button class="act" data-x="1">Fermer</button>`
++sec(by(n.inn,'a'),'a','Appelée par','a')+sec(by(n.out,'a'),'a','Appelle','b')+sec(by(n.inn,'h'),'h','Rappel reçu de','a')+sec(by(n.out,'h'),'h','Rappel vers','b')
++sec(by(n.out,'r'),'r','Émet par radio vers','b')+sec(by(n.inn,'r'),'r','Reçoit par radio de','a')+sec(by(n.inn,'d'),'d','Lit ce qu’écrit','a')+sec(by(n.out,'d'),'d','Écrit ce que lit','b')}
+const between=(a,b)=>E.filter(e=>N[e.a].s==a&&N[e.b].s==b);
+const pair=e=>`<li><button class="go" data-n="${e.a}">${esc(N[e.a].n)} → ${esc(N[e.b].n)}<small>${FX[e.t][0]}${e.t=='d'||e.t=='r'?' · <b>'+esc(e.v.join(', '))+'</b>':''}</small></button></li>`;
+function sideSub(i){const s=S[i],m=new Map();
+for(const e of E){const a=N[e.a].s,b=N[e.b].s;if(a==b||(a!=i&&b!=i))continue;const o=a==i?b:a,k=m.get(o)||m.set(o,{a:0,h:0,d:0,r:0,n:0}).get(o);k[e.t]++;k.n++}
+const L=[...m].sort((a,b)=>b[1].n-a[1].n),mine=N.filter(n=>n.s==i);
+$('side').innerHTML=`<h2>${esc(s.nom)}</h2><p>${esc(s.but)}</p><p class="mut">${s.n} fonctions, dans ${esc(s.f.join(', '))}.</p>
+<button class="act" data-open="${i}">Voir ses fonctions</button><button class="act" data-x="1">Fermer</button>
+<h3>Relié à</h3><ul>${L.map(([o,k])=>`<li><button class="go" data-p="${i},${o}">${esc(S[o].nom)}<small>${Object.keys(FX).filter(t=>k[t]).map(t=>`<span style="color:var(--${t})">${k[t]} ${FX[t][0].toLowerCase()}${k[t]>1?'s':''}</span>`).join(' · ')}</small></button></li>`).join('')}</ul>
+<h3>Ses fonctions</h3><ul>${mine.map(n=>go(n.i,esc(n.d))).join('')}</ul>`}
+function sidePair(a,b,title){const X=between(a,b),Y=between(b,a),o=t=>'rahd'.indexOf(t.t),R=title&&title.r;
+const L=R?E.filter(e=>e.t=='r'&&(N[e.a].s==a||N[e.b].s==a)):null;
+$('side').innerHTML=`<h2>${title?esc(title.t):esc(S[a].nom)+' et '+esc(S[b].nom)}</h2><p class="mut">${esc(S[a].nom)}${R?' et':' vers'} ${esc(S[b].nom)}</p><button class="act" data-s="${a}">${esc(S[a].nom)}</button><button class="act" data-s="${b}">${esc(S[b].nom)}</button>`
++(L?head('r','D’un drone à l’autre',L.length)+`<ul>${lim(L,pair)}</ul>`:'')
++[[X,a,b],[Y,b,a]].map(([Z,p,q])=>Z.length?`<h3>${esc(S[p].nom)} vers ${esc(S[q].nom)} (${Z.length})</h3><ul>${lim(Z.sort((u,v)=>o(u)-o(v)),pair)}</ul>`:'').join('')}
+/* ---------- plan des sous-systèmes */
+const ov=G.ov,BW=206,BH=104;let vb=null;
+const wrap2=t=>{if(t.length<21)return[t];const w=t.split(' ');let a='';while(w.length&&(a+w[0]).length<21)a+=w.shift()+' ';return[a.trim(),w.join(' ')]};
+const tri=(p,q)=>{const a=Math.atan2(p[1]-q[1],p[0]-q[0]),r=(d,s)=>[p[0]-d*Math.cos(a)-s*Math.sin(a),p[1]-d*Math.sin(a)+s*Math.cos(a)];return[p,r(11,5),r(11,-5)].map(v=>v.join()).join(' ')};
+function drawOv(){
+$('map').innerHTML=ov.e.map((e,k)=>{let p=e.p,d='M'+p[0]+'C'+p.slice(1).join(' ');return`<g class="fl" data-e="${k}"><path d="${d}"/><path class="hit" d="${d}"/>${e.end?`<polygon points="${tri(e.end,p[p.length-1])}"/>`:''}<text x="${e.l[0]}" y="${e.l[1]+4}">${esc(e.t)}</text></g>`}).join('')
++Object.entries(ov.n).map(([k,[x,y]])=>{const s=S[sid[k]],t=wrap2(s.nom);return`<g class="bx" tabindex="0" role="button" aria-label="${esc(s.nom)}" data-b="${sid[k]}" transform="translate(${x-BW/2},${y-BH/2})"><rect width="${BW}" height="${BH}" rx="10"/>${t.map((l,i)=>`<text class="t" x="14" y="${(t.length>1?28:36)+i*19}">${esc(l)}</text>`).join('')}<text class="c" x="14" y="${t.length>1?67:58}">${s.n} fonctions</text>${ov.radio[k]||k=='radio'?`<path class="ra" d="M15 ${91-4}a5 5 0 0 1 10 0M12 ${91-4}a8 8 0 0 1 16 0M20 87v7"/><text class="rd" x="34" y="93">${esc(k=='radio'?'vers les autres drones':ov.radio[k])}</text>`:''}</g>`}).join('');
+fitOv()}
+function fitOv(){$('zz').style.top=$('map').getBoundingClientRect().top-document.querySelector('main').getBoundingClientRect().top+12+'px';const r=$('map').getBoundingClientRect(),m=24;let w=ov.w+2*m,h=ov.h+2*m;if(r.width&&r.height){const k=Math.max(w/r.width,h/r.height);vb=[ov.x-m-(r.width*k-w)/2,ov.y-m-(r.height*k-h)/2,r.width*k,r.height*k];if(k>(r.width>600?2.3:1.7)){const z=1.7;vb=[ov.x-m,ov.y-m-(r.height*z>h?(r.height*z-h)/2:0),r.width*z,r.height*z]}}setVb()}
+const setVb=()=>{if(vb)$('map').setAttribute('viewBox',vb.join(' '))};
+function hl(){const near=new Set();if(ssel!=null&&(S[ssel].id=='radio'||ov.radio[S[ssel].id])){if(S[ssel].id=='radio')for(const k in ov.radio)near.add(sid[k]);else near.add(sid.radio)}for(const g of $('map').querySelectorAll('.fl')){const e=ov.e[g.dataset.e],h=fsel==g.dataset.e||(ssel!=null&&(sid[e.a]==ssel||sid[e.b]==ssel));if(h){near.add(sid[e.a]);near.add(sid[e.b])}g.classList.toggle('dim',(ssel!=null||fsel!=null)&&!h)}
+for(const g of $('map').querySelectorAll('.bx')){const b=+g.dataset.b;g.classList.toggle('on',b===ssel);g.classList.toggle('dim',(ssel!=null&&S[ssel].id!='boucle'&&S[ssel].id!='banc'||fsel!=null)&&!near.has(b)&&b!==ssel)}}
+/* ---------- graphe des fonctions */
+const cv=$('cv'),cx=cv.getContext('2d'),H=24;let T={k:.1,x:0,y:0},C={},vw=1,vh=1,anim=0;
+const WB=S.reduce((m,s)=>[Math.max(m[0],s.box[0]+s.box[2]),Math.max(m[1],s.box[1]+s.box[3])],[0,0]);
+function colors(){for(const k of['bg','ink','mut','line','soft','box','a','h','d','r']){cx.canvas.style.color=`var(--${k})`;C[k]=getComputedStyle(cv).color}cv.style.color=''}
+function size(){const r=$('fn').getBoundingClientRect(),d=devicePixelRatio||1;if(!r.width)return;vw=r.width;vh=r.height;cv.width=vw*d;cv.height=vh*d;draw()}
+function fitBox(b,p=30){const k=Math.min((vw-2*p)/b[2],(vh-2*p-50)/b[3],1.5);T={k,x:(vw-b[2]*k)/2-b[0]*k,y:(vh-50-b[3]*k)/2-b[1]*k};draw()}
+const onE={a:1,h:1,d:1,r:1},st=()=>ego?onE:on,vis=e=>st()[e.t],flux=()=>{for(const b of $('flux').children)b.setAttribute('aria-pressed',!!st()[b.dataset.t])};
+function curve(e){const a=N[e.a],b=N[e.b];let x1=a.x+a.w/2,y1=a.y,x2=b.x-b.w/2,y2=b.y;
+if(b.x-b.w/2<a.x+a.w/2+4&&b.x+b.w/2>a.x-a.w/2-4){const s=a.w<b.w?a:b;x1=x2=s.x;const u=b.y>a.y?1:-1;y1=a.y+u*H/2;y2=b.y-u*H/2;const o=Math.min(40,Math.abs(y2-y1)/2);return[x1,y1,x1+(Math.abs(y2-y1)>40?26:0),y1+u*o,x2+(Math.abs(y2-y1)>40?26:0),y2-u*o,x2,y2]}
+if(b.x<a.x){x1=a.x-a.w/2;x2=b.x+b.w/2}
+const m=(x2-x1)/2,o=e.t=='d'?5:e.t=='r'?-5:0;return[x1,y1+o,x1+m,y1+o,x2-m,y2+o,x2,y2+o]}
+for(const e of E)e.c4=curve(e);
+function line(e,al,w){const c=e.c4;cx.globalAlpha=al;cx.strokeStyle=C[e.t];cx.lineWidth=w/T.k;cx.setLineDash(e.t=='h'?[6/T.k,4/T.k]:[]);cx.beginPath();cx.moveTo(c[0],c[1]);cx.bezierCurveTo(c[2],c[3],c[4],c[5],c[6],c[7]);cx.stroke();
+if(T.k>.35||w>1.5){const t=Math.min(9/T.k,14),a=Math.atan2(c[7]-c[5],c[6]-c[4]);cx.setLineDash([]);cx.fillStyle=C[e.t];cx.beginPath();cx.moveTo(c[6],c[7]);cx.lineTo(c[6]-t*Math.cos(a-.4),c[7]-t*Math.sin(a-.4));cx.lineTo(c[6]-t*Math.cos(a+.4),c[7]-t*Math.sin(a+.4));cx.fill()}}
+function draw(){if(anim)return;anim=requestAnimationFrame(()=>{anim=0;paint()})}
+function paint(){flux();const d=devicePixelRatio||1,k=T.k;cx.setTransform(d,0,0,d,0,0);cx.globalAlpha=1;cx.fillStyle=C.bg;cx.fillRect(0,0,vw,vh);cx.setTransform(d*k,0,0,d*k,d*T.x,d*T.y);
+const x0=-T.x/k,y0=-T.y/k,x1=x0+vw/k,y1=y0+vh/k,foc=sel!=null?sel:hov;
+const nb=new Set(),hot=[];if(foc!=null){nb.add(foc);for(const e of[...N[foc].out,...N[foc].inn])if(sel!=null?(vis(e)||e.t=='d'):vis(e)){hot.push(e);nb.add(e.a);nb.add(e.b)}}
+if(ego){paintEgo();return}
+for(const[i,s]of S.entries()){const b=s.box;cx.globalAlpha=1;cx.fillStyle=C.soft;cx.beginPath();cx.roundRect(...b,14);cx.fill();if(i===ssel){cx.strokeStyle=C.ink;cx.lineWidth=3/k;cx.setLineDash([]);cx.stroke()}
+if(!ego){let fs=Math.max(26,Math.min(15/k,74));cx.font=`800 ${fs}px Figtree,sans-serif`;const w=cx.measureText(s.nom).width,M=b[2]-40;if(w>M){fs*=M/w;cx.font=`800 ${fs}px Figtree,sans-serif`}cx.fillStyle=C.ink;cx.textBaseline='middle';cx.textAlign='left';cx.fillText(s.nom,b[0]+24,b[1]+50)}}
+const base=foc!=null?.05:null;
+for(const e of E){if(!vis(e))continue;const A=N[e.a],B=N[e.b],c=e.c4;if(Math.max(c[0],c[6])<x0||Math.min(c[0],c[6])>x1||Math.max(c[1],c[7])<y0||Math.min(c[1],c[7])>y1)continue;const same=A.s==B.s;if(ssel!=null&&foc==null){const p=A.s==ssel,q=B.s==ssel;if(p||q)line(e,p&&q?.75:.22,p&&q?1.3:1);continue}line(e,base??(same?(e.t=='d'?.35:.5):(e.t=='r'?.55:.1)),1)}
+for(const e of hot)line(e,.95,2);
+cx.setLineDash([]);cx.textBaseline='middle';cx.textAlign='center';cx.font='600 12px Figtree,sans-serif';
+for(const n of N){if(n.x+n.w/2<x0||n.x-n.w/2>x1||n.y+H<y0||n.y-H>y1)continue;const h=foc==null?ssel==null||n.s==ssel:nb.has(n.i);cx.globalAlpha=h?1:.28;const me=n.i===foc;cx.fillStyle=me?C.ink:C.box;cx.strokeStyle=C.ink;cx.lineWidth=n.c?1.2:1;cx.setLineDash(n.c?[]:[4,3]);cx.beginPath();cx.roundRect(n.x-n.w/2,n.y-H/2,n.w,H,6);cx.fill();cx.stroke();if(k>.3){cx.fillStyle=me?C.bg:C.ink;cx.fillText(n.n,n.x,n.y+.5,n.w-8)}}
+cx.setLineDash([]);
+cx.globalAlpha=1}
+const at=(px,py)=>{const x=(px-T.x)/T.k,y=(py-T.y)/T.k,m=T.k<.4?6:1;if(ego){for(const n of ego.L)if(Math.abs(x-n.x)<n.w/2+2&&Math.abs(y-n.y)<H/2+3)return n.i;return null}for(const n of N)if(Math.abs(x-n.x)<n.w/2+m&&Math.abs(y-n.y)<H/2+m)return n.i;return null};
+const subAt=(px,py)=>{const x=(px-T.x)/T.k,y=(py-T.y)/T.k,i=S.findIndex(s=>x>s.box[0]&&x<s.box[0]+s.box[2]&&y>s.box[1]&&y<s.box[1]+s.box[3]);return i<0?null:i};
+/* une fonction et ses voisines, rassemblées */
+let ego=null,gather=true,back=null;
+function mkEgo(i){const f=N[i],side=new Map(),pr={a:4,h:3,r:2,d:1};
+for(const e of[...f.out,...f.inn]){const o=e.a==i?e.b:e.a,q=e.a==i?1:-1,v=pr[e.t]*10+(q>0?1:0),m=side.get(o);if(!m||v>m.v)side.set(o,{v,q,call:e.t!='d'||(m&&m.call)});else if(e.t!='d')m.call=true}
+const L=[{i,n:f.n,x:0,y:0,w:Math.max(f.w*1.15,120)}],Hd=[],Pp={[i]:L[0]};
+for(const q of[-1,1]){const g=new Map();for(const[o,m]of side)if(m.q==q){const n=N[o];g.has(n.s)||g.set(n.s,[]);g.get(n.s).push(n)}
+const G2=[...g].sort((a,b)=>b[1].length-a[1].length),tot=G2.reduce((a,b)=>a+b[1].length+1.4,0),nc=Math.max(1,Math.ceil(tot/24)),per=tot/nc;let c=0,y=0,cols=[[]],cw=[0];
+for(const[s,A]of G2){if(y>0&&y+A.length*.5>per&&c<nc+2){c++;cols[c]=[];cw[c]=0;y=0}cols[c].push({s,y});y+=1;for(const n of A.sort((a,b)=>a.n<b.n?-1:1)){if(y>30){c++;cols[c]=[{s,y:0}];cw[c]=0;y=1}cols[c].push({n,y});cw[c]=Math.max(cw[c],n.w);y+=1}y+=.4}
+let x=q*(L[0].w/2+190);cols.forEach((K,c)=>{const h=(Math.max(...K.map(k=>k.y))+1)*30;for(const k of K){const yy=k.y*30-h/2+15;if(k.n){const o={i:k.n.i,n:k.n.n,w:k.n.w,x:q>0?x+k.n.w/2:x-k.n.w/2,y:yy};L.push(o);Pp[o.i]=o}else Hd.push({t:S[k.s].nom,x,y:yy+3,q})}x+=q*(Math.max(cw[c],150)+44)})}
+const es=[...f.out,...f.inn].map(e=>({t:e.t,c4:0,e}));for(const z of es){const a=Pp[z.e.a],b=Pp[z.e.b],u=b.x>a.x?1:-1,o={a:0,h:3,d:5,r:-5}[z.t],x1=a.x+u*a.w/2,x2=b.x-u*b.w/2,m=(x2-x1)/2;z.c4=[x1,a.y+o,x1+m,a.y+o,x2-m,b.y+o,x2,b.y+o]}
+ego={i,L,Hd,es}}
+function fitEgo(){const X=ego.L.flatMap(n=>[n.x-n.w/2,n.x+n.w/2]),Y=[...ego.L,...ego.Hd].map(n=>n.y),x0=Math.min(...X),x1=Math.max(...X),y0=Math.min(...Y)-20,y1=Math.max(...Y)+20,k=Math.max(.5,Math.min((vw-40)/(x1-x0),(vh-90)/(y1-y0),1.35)),wide=(x1-x0)*k>vw-20;T={k,x:wide?vw/2:vw/2-(x0+x1)/2*k,y:(vh-50)/2-(y1-y0>(vh-60)/k?0:(y0+y1)/2)*k}}
+function paintEgo(){for(const z of ego.es)if(vis(z))line(z,hov!=null&&hov!=ego.i&&z.e.a!=hov&&z.e.b!=hov?.12:.85,1.6);cx.setLineDash([]);cx.globalAlpha=1;cx.textBaseline='middle';cx.fillStyle=C.mut;cx.font='600 13px Figtree,sans-serif';
+for(const h of ego.Hd){cx.textAlign=h.q>0?'left':'right';cx.fillText(h.t,h.x,h.y)}
+cx.textAlign='center';for(const n of ego.L){const me=n.i==ego.i;cx.fillStyle=me?C.ink:C.box;cx.strokeStyle=C.ink;cx.lineWidth=n.i==hov?2.4:1.2;cx.setLineDash(N[n.i].c?[]:[4,3]);cx.beginPath();cx.roundRect(n.x-n.w/2,n.y-(me?17:12),n.w,me?34:24,6);cx.fill();cx.stroke();cx.fillStyle=me?C.bg:C.ink;cx.font=`${me?800:600} ${me?14:12}px Figtree,sans-serif`;cx.fillText(n.n,n.x,n.y+.5,n.w-8)}cx.setLineDash([])}
+/* ---------- navigation */
+let quiet=false;const setHash=h=>{if(location.hash.slice(1)!=h){quiet=true;location.hash=h}};
+const slug=n=>'f-'+(n.f+'-'+n.n).toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const bySlug=new Map();for(const n of N){let s=slug(n);while(bySlug.has(s))s+='-b';n.slug=s;bySlug.set(s,n.i)}
+function show(v){view=v;$('ov').hidden=v!='ov';$('fn').hidden=v!='fn';$('zz').classList.toggle('up',v=='ov');$('t-ov').setAttribute('aria-pressed',v=='ov');$('t-fn').setAttribute('aria-pressed',v=='fn');if(v=='fn')size()}
+function closeSel(){const b=back,e=ego;home(view);if(e&&b){T=b;draw()}back=null;gather=true}
+function home(v){ego=null;sel=ssel=fsel=null;show(v);sideHome();$('side').scrollTop=0;if(v=='fn')fitBox([0,0,...WB]);else{hl();fitOv()}setHash(v=='fn'?'fonctions':'sous-systemes')}
+function pickFn(i,move=true){if(!ego&&view=='fn'&&T.k!=.1)back={...T};sel=i;ssel=fsel=null;hov=null;show('fn');sideFn(i);$('side').scrollTop=0;const n=N[i];ego=null;if(gather){mkEgo(i);fitEgo()}else if(move){const k=Math.max(.62,Math.min(T.k,1.1));T={k,x:vw/2-n.x*k,y:(vh-50)/2-n.y*k}}draw();setHash(n.slug)}
+function pickSub(i){ego=null;ssel=i;sel=fsel=null;if(view=='ov')hl();else fitBox(S[i].box);sideSub(i);$('side').scrollTop=0;setHash('s-'+S[i].id)}
+function route(){const h=location.hash.slice(1);if(bySlug.has(h)){show('fn');pickFn(bySlug.get(h))}else if(h.startsWith('s-')&&h.slice(2)in sid){if(view=='ov')show('ov');pickSub(sid[h.slice(2)])}else home(h=='fonctions'?'fn':'ov')}
+addEventListener('hashchange',()=>{if(quiet){quiet=false;return}route()});
+$('t-ov').onclick=()=>home('ov');$('t-fn').onclick=()=>home('fn');
+$('side').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const D=b.dataset;if(D.n)pickFn(+D.n);else if(D.g){gather=!gather;pickFn(sel)}else if(D.open){show('fn');pickSub(+D.open)}else if(D.s)pickSub(+D.s);else if(D.p){const[a,c]=D.p.split(',').map(Number);sidePair(a,c);$('side').scrollTop=0}else if(D.x)closeSel()};
+$('steps').insertAdjacentHTML('beforeend',G.step.map(([t,i])=>`<button data-n="${i}">${esc(t)}</button>`).join(''));$('steps').onclick=ev=>{const b=ev.target.closest('button');if(b)pickFn(+b.dataset.n)};
+$('flux').innerHTML=Object.entries(FX).map(([k,v])=>`<button data-t="${k}" aria-pressed="${!!on[k]}" title="${v[1]}"><i style="border-color:var(--${k});${k=='h'?'border-top-style:dashed':''}"></i>${v[0]}s</button>`).join('').replace('Radios','Radio');
+$('flux').onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const t=b.dataset.t;st()[t]^=1;flux();draw()};
+/* recherche */
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');for(const n of N)n.q=norm(n.n+' '+n.d+' '+n.f);
+$('q').oninput=()=>{const q=norm($('q').value.trim());if(!q){$('hits').innerHTML='';return}const w=q.split(/\s+/),L=N.filter(n=>w.every(x=>n.q.includes(x))).sort((a,b)=>norm(b.n).includes(q)-norm(a.n).includes(q)||a.n.length-b.n.length).slice(0,30);
+$('hits').innerHTML=L.length?L.map(n=>`<button class="go" style="margin:0" data-n="${n.i}">${esc(n.n)}<small>${esc(S[n.s].nom)} · ${esc(n.d)}</small></button>`).join(''):'<p class="mut" style="margin:8px">Aucune fonction ne correspond.</p>'};
+$('hits').onclick=ev=>{const b=ev.target.closest('button');if(b){$('hits').innerHTML='';pickFn(+b.dataset.n)}};
+$('q').onkeydown=ev=>{if(ev.key=='Enter'){$('hits').querySelector('button')?.click()}else if(ev.key=='Escape')$('hits').innerHTML=''};
+addEventListener('pointerdown',ev=>{if(!ev.target.closest('.find'))$('hits').innerHTML=''});
+addEventListener('keydown',ev=>{if(ev.key=='Escape'&&(sel!=null||ssel!=null||fsel!=null))closeSel()});
+/* glisser, pincer, molette : les deux vues */
+function zoomAt(px,py,f){if(view=='fn'){const k=Math.min(2.5,Math.max(.04,T.k*f)),g=k/T.k;T={k,x:px-(px-T.x)*g,y:py-(py-T.y)*g};draw()}else{const r=$('map').getBoundingClientRect(),w=Math.min(6000,Math.max(300,vb[2]/f)),g=w/vb[2];vb=[vb[0]+px/r.width*vb[2]*(1-g),vb[1]+py/r.height*vb[3]*(1-g),w,vb[3]*g];setVb()}}
+function pan(dx,dy){if(view=='fn'){T.x+=dx;T.y+=dy;draw()}else{const r=$('map').getBoundingClientRect();vb[0]-=dx/r.width*vb[2];vb[1]-=dy/r.height*vb[3];setVb()}}
+for(const el of[cv,$('map')]){const P=new Map();let moved=0,tgt=null;const loc=ev=>{const r=el.getBoundingClientRect();return[ev.clientX-r.left,ev.clientY-r.top]};
+el.addEventListener('wheel',ev=>{ev.preventDefault();zoomAt(...loc(ev),Math.exp(-ev.deltaY*(ev.ctrlKey?.01:.0016)))},{passive:false});
+el.addEventListener('pointerdown',ev=>{P.set(ev.pointerId,loc(ev));if(P.size==1){moved=0;tgt=ev.target}});
+el.addEventListener('pointermove',ev=>{const p=loc(ev),o=P.get(ev.pointerId);if(!o){if(el==cv&&ev.pointerType=='mouse'&&(sel==null||ego)){const h=at(...p);if(h!==hov){hov=h;cv.style.cursor=h!=null?'pointer':'grab';draw()}}return}
+if(P.size==1){const dx=p[0]-o[0],dy=p[1]-o[1];moved+=Math.abs(dx)+Math.abs(dy);if(moved>5){el.setPointerCapture(ev.pointerId);pan(dx,dy)}}else{const q=[...P].find(([i])=>i!=ev.pointerId)[1],a=Math.hypot(o[0]-q[0],o[1]-q[1]),b=Math.hypot(p[0]-q[0],p[1]-q[1]);moved=99;if(a>5)zoomAt(q[0],q[1],b/a)}P.set(ev.pointerId,p)});
+const up=ev=>{const had=P.delete(ev.pointerId);if(!had||ev.type!='pointerup'||moved>5||P.size)return;const p=loc(ev);
+if(el==cv){const n=at(...p);if(n!=null)pickFn(n,T.k<.45);else if(!ego){const s=subAt(...p);if(s!=null&&(T.k<.3||sel==null))pickSub(s);else if(sel!=null||ssel!=null){sel=ssel=null;sideHome();draw();setHash('fonctions')}}}
+else{const b=tgt.closest?.('.bx'),f=tgt.closest?.('.fl');if(b)pickSub(+b.dataset.b);else if(f){const e=ov.e[f.dataset.e];fsel=f.dataset.e;ssel=sel=null;hl();sidePair(sid[e.a],sid[e.b],e);$('side').scrollTop=0}else if(ssel!=null||fsel!=null){ssel=fsel=null;hl();sideHome();setHash('sous-systemes')}}};
+for(const t of['pointerup','pointercancel','pointerleave'])el.addEventListener(t,up)}
+$('map').addEventListener('keydown',ev=>{const b=ev.target.closest('.bx');if(b&&(ev.key=='Enter'||ev.key==' ')){ev.preventDefault();pickSub(+b.dataset.b)}});
+const mid=()=>{const r=(view=='fn'?cv:$('map')).getBoundingClientRect();return[r.width/2,r.height/2]};
+$('zi').onclick=()=>zoomAt(...mid(),1.4);$('zo').onclick=()=>zoomAt(...mid(),1/1.4);$('zf').onclick=()=>{if(view!='fn')fitOv();else if(ego){fitEgo();draw()}else fitBox([0,0,...WB])};
+let lw=0;const ro=new ResizeObserver(()=>{if(view=='fn')size();else if(lw!=innerWidth){lw=innerWidth;fitOv()}});ro.observe(document.querySelector('main'));
+const recolor=()=>{colors();draw()};const mo=new MutationObserver(recolor);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',recolor);
+document.fonts?.ready.then(draw);
+colors();drawOv();route();
+}
+</script></body></html>

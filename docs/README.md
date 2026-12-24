@@ -127,6 +127,7 @@ blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait
 | `docs/radio.md` | la radio du simulateur : limites, délai, zones, pièges (pour coder la communication) | stable ; à revérifier si le simulateur change |
 | `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
 | `codegraph/v1/agent_graph.html` | graphe cliquable de l'agent, capteurs -> commande (ouvrir dans un navigateur) | **à tenir** (`python codegraph/v1/agent_graph.py` le régénère et signale les références mortes) ; tout l'outillage de graphe est dans `codegraph/` (voir son README) |
+| `docs/carte_agent/LISEZMOI.md` | carte d'agent_slam : 17 sous-systèmes, puis une boîte par fonction, reliées par appels, données et radio (`graphe_agent.html`, à ouvrir dans un navigateur) | **à refaire après un changement de structure** (`sh docs/carte_agent/outil/generer.sh`) |
 | `perf/README.md` | outils de mesure, commandes, durées | à jour |
 | `perf/portage2/PLAN_AGENT.md`, `ETAT.md` | porter un blessé à deux : banc, résultats, estimation du gain sur les parties déjà jouées, plan (rien dans l'agent) | à valider |
 | `perf/modele/ETAT.md` | modèle hors simulateur : conclusions, essais, pistes | **à jour, à tenir** |
