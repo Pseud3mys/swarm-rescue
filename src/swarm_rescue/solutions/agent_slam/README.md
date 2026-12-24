@@ -1,8 +1,8 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
 Plan écrit le 2026-12-10, mis à jour avec ce qui a été codé. État étape par étape : § 12. Mesures et essais ratés :
-`perf/slam/RESULTATS.md`. L'ancien agent (`solutions/swarm/`) reste intact et reste celui du concours tant que
-celui-ci ne le bat pas.
+`perf/slam/RESULTATS.md`. **Depuis le 2026-12-24, c'est l'agent soumis** (`my_drone_eval.py`). L'ancien agent
+(`solutions/swarm/` et `solutions/drone.py`) reste dans le dépôt : **il faut le garder** (repli et comparaison).
 
 En bref : un drone seul se localise, cartographie, trace sa route, vole sans contact et suit les blessés. La com de la
 carte marche à 10 drones. La mission (sauvetage complet) n'est qu'une ébauche.
@@ -422,6 +422,13 @@ l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio »
 955). F02 g7 / g11 / g3 : 4355 / 4671 / 4952 (seul 4547 / 5413 / 4131). Relais : le porteur lâche aussi si l'aide qui
 tenait vient de se retirer (sinon les deux tenaient le même blessé devant le centre). Aide hors de la route d'un porteur
 qui pousse encore : elle le suit sur sa trace (90 px) au lieu d'attendre. Chaîne tassée : l'aide recule.
+
+Un seul propriétaire (24/12). M02 graine 11 : le porteur jugeait l'aide « trop tard » à 260 px et l'oubliait, elle
+accrochait un pas après, et les deux tiraient le même blessé jusqu'à la fin (5/6 sauvés, 75,7). Maintenant le blessé est
+au **porteur** jusqu'à ce qu'il retire son annonce ; il ne lâche que si une aide vient de dire « je tiens » ; l'aide ne
+livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur ou s'il ne la reconnaît pas. Plus de
+« trop tard » : l'aide peut accrocher jusqu'au relais (110 px), et celle qui tient est l'aide, choisie ou pas. Tests :
+`tests/agent_slam/test_pair.py`.
 
 
 **À faire : un pilote dédié au portage à deux** (demande d'Alexandre, 20/12). Aujourd'hui le porteur à deux garde le

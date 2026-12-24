@@ -67,7 +67,7 @@ SPOT_TTL = 40           # pas : une annonce de place non renouvelée est périm�
 
 class Body:
     def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side=None,
-                 turn="arrivee", me: int = 0, wall_limit=None):
+                 turn="arrivee", me: int = 0, wall_limit=None, use_walltime: bool | None = None):
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
@@ -80,7 +80,7 @@ class Body:
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
-        self.budget = EndOfGameBudget(t_limit, wall_limit)            # fin de partie (brains/common.py)
+        self.budget = EndOfGameBudget(t_limit, wall_limit, use_walltime)   # fin de partie (brains/common.py)
         self.home = None
         self.rescue = None            # centre de secours vu (moyenne des points vus)
         self.kind = IDLE              # mission en cours, posée par le cerveau (missions.py)
@@ -384,7 +384,7 @@ class Body:
                 out = P.help_step(f)
                 if out is not None and out != "normal":
                     return out
-            elif f.carrying:
+            elif f.carrying or P.announced:                # announced : je viens de poser, il faut le dire
                 P.carrier_step(f)
         if h.state in BUSY or f.carrying:                  # la main pilote (handling.Hand), le cerveau est prévenu
             out = self._hand_step(f, pos)

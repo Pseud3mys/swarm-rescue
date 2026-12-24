@@ -36,7 +36,7 @@ class EndOfGameBudget:
     """Pas restants et coût d'un trajet, partagés par toutes les décisions de fin de partie.
 
     use_walltime : tenir compte aussi du temps réel (Frame.wall_s, limite de la carte). Désactivé par défaut (bancs en
-    parallèle : le temps réel n'y veut rien dire) ; SLAM_WALLTIME=1 l'active."""
+    parallèle : le temps réel n'y veut rien dire) ; SLAM_WALLTIME=1 l'active, et la soumission (MyDroneEval) aussi."""
 
     def __init__(self, t_limit=None, wall_limit=None, use_walltime: bool | None = None):
         self.t_limit = t_limit
