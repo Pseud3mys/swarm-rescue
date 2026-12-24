@@ -1,6 +1,7 @@
 """Banc de l'essaim agent_slam (PLAN_CERVEAU.md, étape 8) : une partie sans fenêtre, N drones, un cerveau.
 
     python perf/slam/swarm_bench.py --map MapMedium02 --n 4 --steps 800
+    # maps finales (MapFinal_*) : 7200 pas, pas 3000 (cf. maps/map_final_*.py, _max_timestep_limit)
     python perf/slam/swarm_bench.py --map MapGrande01 --n 10 --steps 2000 --zones NO_COM_ZONE KILL_ZONE --brain essaim
 
 Tous les --every pas, une ligne :
