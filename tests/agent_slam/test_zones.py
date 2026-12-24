@@ -95,15 +95,26 @@ def test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc():
     assert not any(wr.confirmed for wr in z.wrecks)
 
 
-def test_a_still_drone_just_outside_the_nocom_zone_stays_cautious():
-    """Sans radio, un drone immobile HORS de la NoComZone connue (KillZone voisine, M02) garde son disque orange."""
+def test_a_still_drone_outside_the_nocom_zone_is_orange_only_with_my_radio():
+    """Drone immobile et muet HORS de la NoComZone connue : orange si MA radio marche, jamais sinon."""
+    for comm in (True, False):
+        z = Zones(FakeSem())
+        w = FakeWorld()
+        wire(z, w)
+        w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
+        for t in range(1, 40):
+            z.step(t, (-200.0, 60.0), comm_ok=comm, gps_ok=True, drone_tracks=[track(-60.0, 22.0, t)])
+        assert bool(orange(z)) == comm, z.discs
+
+
+def test_a_radio_cut_heard_before_i_lost_my_radio_stays_orange():
+    """Sans radio, les bulles apprises avant (voisin entendu se taire) restent des obstacles."""
     z = Zones(FakeSem())
-    w = FakeWorld()
-    wire(z, w)
-    w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
-    for t in range(1, 40):
-        z.step(t, (-200.0, 60.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-60.0, 22.0, t)])
-    assert orange(z), z.discs
+    for t in range(1, 60):
+        if t <= 5:
+            z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0))
+        z.step(t, (-100.0, 0.0), comm_ok=t < 15, gps_ok=True)
+    assert orange(z)
 
 
 def test_the_nocom_model_learns_from_inside_points():
