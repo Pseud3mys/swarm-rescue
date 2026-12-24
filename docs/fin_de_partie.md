@@ -66,11 +66,15 @@ Approche et saisie, 250 sauvetages : elles tiennent dans route / 3 (15 pas de mo
 
 Fin avancée (`swarm_bench.py --steps N`), main avec les blessés fantômes corrigés, avant / après, une graine par ligne.
 
-| Partie | Rentrés avant | Rentrés après |
-|---|---:|---:|
-| F01 graine 2, fin au pas 700 | 9/10 | 10/10 |
-| M02 graine 2, toutes zones, fin au pas 900 | 9/9 vivants | 9/9 vivants |
-| F01 graine 2, fin au pas 1200 | @A | @B |
-| F03 graine 1, fin au pas 1200 | @C | @D |
-| F01 graine 2, limite de temps réel de 240 s (arrêt au pas 857) | - | 10/10, le dernier 151 pas avant la fin |
+| Partie | Rentrés avant | Rentrés après | Sauvés avant | Sauvés après |
+|---|---:|---:|---:|---:|
+| F01 graine 2, fin au pas 700 (première version) | 9/10 | 10/10 | 2 | 1 |
+| F01 graine 2, fin au pas 1200 | 9/10 | 10/10 | 9 | 8 |
+| F03 graine 1, fin au pas 1200 | 9/10 | 10/10 | 8 | 7 |
 
+F01 graine 2 avec une limite de temps réel de 240 s (avant les deux dernières corrections, qui ne touchent que les
+derniers pas) : arrêt au pas 857, 10 rentrés sur 10, le dernier 151 pas avant la fin.
+
+**Limite connue** : dans ces parties très courtes, un blessé de moins est sauvé à chaque fois. Une graine par ligne : en
+partie du hasard, mais la place réservée à la file (225 pas si les 9 autres sont dehors) arrête aussi l'exploration plus
+tôt. Sur les vraies durées (7200 pas), le dernier blessé des parties du 20/12 est ramené entre les pas 2800 et 5200.
