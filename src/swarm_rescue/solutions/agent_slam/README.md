@@ -431,6 +431,19 @@ livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur o
 `tests/agent_slam/test_pair.py`.
 
 
+**Point ouvert : l'aide accroche trop tard, ou jamais** (Alexandre, 24/12 ; pas corrigé, à traiter plus tard). Une aide à
+vide va plus vite qu'un porteur : elle ne devrait avoir de mal ni à le rattraper, ni à saisir le blessé. Or :
+  - sur 6 parties avec zones (M02 graines 11 à 15, F01 graine 11, code d'avant le 24/12), 28 aides sont parties et
+    **6 seulement ont accroché**, une par partie. Les autres finissent par « radio » (13), « porteur arrivé » (6) ou
+    « tâche » (3) ;
+  - une accroche tardive ne fait rien gagner : banc droit, pince retenue exprès, accroche à 260 / 194 / 125 px de la fin
+    -> sauvé au pas 467 / 466 / 473, contre 462 quand le porteur finit seul et 426 avec une accroche tôt (613 px).
+
+À regarder d'abord (hypothèses, lues dans `Pair.help_step`, pas mesurées) : l'aide doit atteindre un point d'attente à
+70 px (`WAIT`), à la vitesse du porteur et en ligne droite (`straight`), avant de glisser à 3 px/pas au plus ; elle
+referme seulement dans l'axe (`AXIS_TOL`, `GRASP_ALIGN`), et recommence après `SLIDE_MAX` pas ; devant la chaîne, elle
+s'écarte et attend. À mesurer : le temps passé dans chaque état, et la cause de chaque aide sans accroche.
+
 **À faire : un pilote dédié au portage à deux** (demande d'Alexandre, 20/12). Aujourd'hui le porteur à deux garde le
 pilote de remorque avec un profil de vitesse « à deux » (`ACC_PAIR` 0,275, `V_MAX_PAIR` 5,5 : seule la physique est
 changée) et l'aide ne fait que pousser dans l'axe. Un pilote écrit pour la chaîne (porteur + blessé + aide : trajectoire

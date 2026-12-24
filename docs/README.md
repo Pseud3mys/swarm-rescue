@@ -208,6 +208,9 @@ Statut de la preuve entre crochets. Détail dans le document cité.
 9 bis. **Porter le dernier blessé à deux, environ 0,2 point, plutôt moins** [estimé le 10/12 sur 8 parties de l'agent
    actuel, aide au repos et au courant par radio ; banc à part ; rien dans l'agent] : le banc donne 20 à 30 % de temps de portage en moins ; plan et pièges dans
    `perf/portage2/PLAN_AGENT.md`. Changement collectif : à valider avant de coder.
+9 ter. **Portage à deux (`agent_slam`) : l'aide accroche trop tard, ou jamais** [6 parties ; demande d'Alexandre, 24/12 ;
+   à traiter plus tard]. Elle va plus vite que le porteur, elle ne devrait pas peiner à le rattraper ni à saisir le blessé :
+   6 accroches sur 28 aides parties. Mesures et pistes : README d'`agent_slam`, § 8, « Point ouvert ».
 10. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
    - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
      partie longue de F01 (piste 5) ;
