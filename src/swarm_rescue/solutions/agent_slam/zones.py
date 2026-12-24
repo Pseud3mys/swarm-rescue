@@ -39,6 +39,8 @@ Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     radio, drone immobile et muet, sans rien d'autre                              20       non
     sans radio, HORS NoComZone connue                                             jamais   120
     DANS la NoComZone connue                                                      jamais   120
+RETIRÉ le 2026-12-24 (décision d'Alexandre) : orange à 20 pas « sans radio, HORS NoComZone connue ». Pour le remettre :
+enlever `self._comm and` dans `_discs` (NOCOM_PRUD = 20 pas, dont NOCOM_OBS_PRUD = 14 réellement observés).
 Observateur SANS radio : rien ne distingue vite un mort d'un vivant arrêté, donc aucun orange (il tombait aussi sur des
 vivants et pouvait bloquer des drones). Restent les zones apprises avant la coupure, et le rouge à 120 pas, à faible
 marge. Coût : une KillZone encore inconnue, vue seulement sans radio, n'est plus évitée avant le rouge. À revoir selon
