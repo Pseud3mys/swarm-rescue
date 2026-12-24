@@ -48,4 +48,8 @@ comme un mur avant qu'il soit reconnu : 51 à 83 % de ses points étaient jetés
 calculé sur le bout de mur d'à côté. Le lidar seul confirmait ensuite ce fantôme, et la preuve d'absence (« le lidar voit
 du vide derrière ») n'arrivait jamais contre un mur : cible reprise sans fin, essaim jamais « fini ».
 Reste ouvert : une même mesure et une même association pour blessés et drones (`tracks.drone_objects` fait déjà presque
-pareil), et la carte qui efface le faux mur d'un blessé reconnu.
+pareil).
+
+Faux murs dans la carte (`map_events._hide_bodies`) : le disque effacé (14 px) laissait des restes. Les petits groupes noirs
+isolés le sont maintenant jusqu'à 24 px (`wounded_crumb_px`) ; un mur qui continue au-delà est gardé. La place d'un blessé
+pris reste effacée (`World.taken_places`).
