@@ -92,6 +92,7 @@ class Params:
     far_buffer: float = 16.0         # px : rayon sans impact -> libre jusqu'à portée max - ça
     drone_hide_px: float = 18.0        # px : cases noires effacées autour d'un drone suivi (corps : 12 à 17 px)
     wounded_hide_px: float = 14.0      # px : idem autour d'un blessé suivi
+    wounded_crumb_px: float = 24.0     # px : et jusque-là, les petits groupes noirs isolés (restes de lui, pas un mur)
     open_solid: float = 3.0            # log-odds : case de mur sûre...
     open_age: int = 100                # ... depuis autant de pas : mur établi
     open_hits: int = 3                 # scans dont un rayon traverse nettement un mur établi : case ouverte

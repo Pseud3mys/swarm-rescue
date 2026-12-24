@@ -249,6 +249,15 @@ class World:
         for q in pts:
             self.apply_absent(t, q, wf.R_TAKE_SRC, "taken")
 
+    def taken_places(self) -> list:
+        """Places où un blessé a été pris (Absent « taken », les miens et ceux reçus) : une par case d'ABS_Q px."""
+        out = []
+        for box in self.absents.values():
+            a = max((a for a in box.values() if a[4] == "taken"), default=None, key=lambda a: a[0])
+            if a is not None:
+                out.append((a[1], a[2]))
+        return out
+
     def cancelled(self, t_p, p, cat) -> bool:
         """Un Present (t_p, p, cat) est-il annulé par un Absent connu ? (cases voisines seulement)"""
         gx, gy = int(round(p[0] / ABS_Q)), int(round(p[1] / ABS_Q))

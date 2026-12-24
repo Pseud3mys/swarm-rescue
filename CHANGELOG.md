@@ -34,6 +34,8 @@ All notable changes to this project will be documented in this file.
   aucune limite de temps réel. `SLAM_WALLTIME=0` coupe le temps réel même pour `MyDroneEval`.
 
 ### Changed
+- `agent_slam` : plus de restes de faux mur autour des blessés dans la carte (`map_events._hide_crumbs`) : petits groupes
+  noirs isolés effacés jusqu'à 24 px, vrais murs gardés, et la place d'un blessé pris reste propre (`World.taken_places`).
 - `agent_slam` : blessés suivis d'après le sémantique seul (`tracks.py`, `wfusion.py`, `body.py`) : points lidar à moins
   de 15 px du point touché, sans consulter la carte ; seules les vues sémantiques confirment une piste ; une place vue
   vide 8 fois par le sémantique est effacée et annoncée (`sem_sees_empty`, remplace `sees_empty`). Corrige les blessés

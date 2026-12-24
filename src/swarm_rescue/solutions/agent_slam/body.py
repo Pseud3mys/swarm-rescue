@@ -330,7 +330,8 @@ class Body:
         for _, p, _ in self.slam.tracker.taken_now:       # vu porté par un autre là où j'avais sa piste : pris
             self.world.apply_absent(t, p, R_TAKEN_SEEN, "taken")
         tr = self.slam.tracker.tracks
-        self.slam.extra_bodies = [w.pos for w in self.world.wounded(tr, t) if w.mine is None]   # cachés dans ma carte
+        self.slam.extra_bodies = ([w.pos for w in self.world.wounded(tr, t) if w.mine is None]  # cachés dans ma carte,
+                                  + self.world.taken_places())      # et là où un blessé a été pris : pas un mur non plus
         pos = self.nav.pos
         wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
