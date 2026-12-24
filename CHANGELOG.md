@@ -26,6 +26,9 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam`, zones mortelles (2026-12-24) : un drone isolé alerte sur l'épave qu'il voit (plus de `MUTE_MAX`), un
+  soupçon ne tombe plus qu'avec une preuve, et le témoin se met dans l'axe de la coupure. F02, 3 graines : 76,65 -> 85,35.
+  `docs/eval_main_2026-12-24/RAPPORT.md`.
 - `agent_slam`, fin de partie (2026-12-24) : un drone qui rentre ne fait plus la file derrière un drone déjà garé (F01
   graine 2 du 20/12 : cinq drones arrêtés à l'entrée jusqu'à la fin, 10 points). Durée de retour mesurée, avec le
   passage des drones encore dehors ; la même pour la limite de pas et le temps réel. `docs/fin_de_partie.md`, mesure :
