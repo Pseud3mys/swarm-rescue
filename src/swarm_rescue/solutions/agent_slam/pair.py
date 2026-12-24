@@ -10,9 +10,12 @@ Règles (choix d'Alexandre, 19/12) :
     la route, laisse passer la chaîne et revient par derrière ;
   - mission de basse priorité : seulement un drone IDLE ou RETURN, main libre, radio directe avec le porteur
     (balise entendue, < RADIO px), jamais en zone sans radio ; elle s'arrête si la radio tombe ;
-  - jamais les deux ne lâchent : l'aide ne lâche (demi-tour, chaîne pliée) que si le porteur tient encore ; à la fin
-    le porteur lâche et l'aide finit avec la main normale (le porteur lâche aussi si l'aide qui tenait vient de se
-    retirer : jamais deux drones sur le même blessé) ;
+  - un seul propriétaire du blessé, le PORTEUR, jusqu'à ce qu'il annonce ne plus le tenir (clé retirée, None). Lui seul
+    décide du relais, et ne lâche que si une aide vient de dire « je tiens ». L'aide qui tient ne livre qu'après cette
+    annonce ; sans porteur entendu, ou s'il ne la reconnaît pas, elle OUVRE la pince (jamais deux drones qui livrent le
+    même blessé : M02 g11 24/12, bloqués du pas 1343 à la fin) ;
+  - pas de « trop tard » : l'aide peut accrocher jusqu'à HANDOFF (Alexandre, 24/12 : elle va plus vite que le porteur),
+    et celle qui tient est l'aide du porteur, choisie ou pas ;
   - virages : l'aide reste accrochée et suit la trace du porteur (Alexandre, 20/12).
 
 Radio (flux « etat », relayé mais de courte durée de vie) :
@@ -37,10 +40,10 @@ RADIO = 250.0             # px : balise du porteur entendue directement et plus 
 TTL = 4                   # pas : durée de vie d'une annonce (relais inutiles)
 FRESH = 3                 # pas : annonce encore valable
 OFFER_EVERY = 4
-PICK_KEEP = 12            # pas : l'aide choisie reste choisie tant qu'elle a parlé depuis moins que ça
+PICK_KEEP = 12            # pas : l'aide choisie reste choisie tant qu'elle a parlé depuis moins que ça ; et l'aide qui
+                          # tient sans que le porteur la reconnaisse attend autant avant d'ouvrir
 MIN_LEFT = 300.0          # px de route restante au porteur : en deçà, pas de nouvelle aide
 HANDOFF = 110.0           # px de route restante : le porteur (devant) lâche, l'aide finit
-LATE = HANDOFF + 150.0    # px : l'aide n'accroche plus en deçà
 WAIT = 70.0               # px : point d'attente derrière le blessé, sur le chemin qu'il a fait
 CONTACT = 27.0            # px : aide -> centre du blessé, accrochée
 SLIDE = 1.5               # px/pas : vitesse relative finale vers le blessé
@@ -192,9 +195,8 @@ class Pair:
         self._queue_n = 0               # aide : pas de suite derrière une autre chaîne (file de couloir)
         self._fold_n = 0
         self.t_join = None
-        self._hold_t, self._hold_who = -10 ** 9, None   # porteur : dernier pas où mon aide tenait, et elle
-        self._pub = False               # porteur : mon état est publié (à retirer en fin de portage)
-        self._last_left = 1e9           # aide : dernière route restante entendue du porteur
+        self.announced = False          # porteur : mon état est publié (à retirer dès que je ne tiens plus)
+        self._ignored_n = 0             # aide : pas de suite où je tiens sans que le porteur me reconnaisse
 
     # ------------------------------------------------------------------ radio
     def heard_carrier(self, it) -> None:
@@ -220,10 +222,9 @@ class Pair:
         b, h, nav, t = self.body, self.body.hand, self.body.nav, f.t
         if not (f.carrying and h.state in ("porte", "depose") and h.mode == "secours" and nav.pose is not None):
             if self.partner is not None or h.pair_hold:
-                self._carrier_end(t)
-            if self._pub:                                      # fin de portage (posé, lâché) : je le dis, l'aide
-                b.net.publish("etat", ("binome",), None, t=t, ttl=TTL)   # ne m'attend pas jusqu'à LOST
-                self._pub = False
+                self._carrier_end()
+            if not f.carrying:                                 # posé ou tombé ; si je tiens encore (autre manœuvre) :
+                self._released(t)                              # silence, l'aide ouvre
             return
         left = h._route_left()[0] if nav.path is not None else 1e9
         offers = {o: v for o, v in self.offers.items() if t - int(v[0]) <= PICK_KEEP and v[1] == b.me}
@@ -233,21 +234,19 @@ class Pair:
         if self.partner is None and offers and left > MIN_LEFT and f.comm_ok:
             self.partner = min(offers, key=lambda o: (not offers[o][2], offers[o][3]))
             self.log.append((t, f"aide {self.partner} choisie"))
-        holding = self.partner is not None and int(offers[self.partner][4]) == 2
-        if holding:
-            self._hold_t, self._hold_who = t, self.partner
-        gone = (self._hold_who is not None and self._hold_who not in self.offers
-                and t - self._hold_t <= PICK_KEEP)              # elle tenait, puis s'est retirée (relais vu par elle)
-        if self.partner is not None and not holding and left < LATE:   # elle n'accrochera plus : je redeviens seul
-            self.log.append((t, f"aide {self.partner} trop tard"))      # assez tôt pour basculer le blessé devant
-            self._carrier_end(t)                                          # avant le centre (pas devant lui)
+        held_by = [o for o, v in offers.items() if int(v[4]) == 2 and t - int(v[0]) <= FRESH]
+        if held_by and self.partner not in held_by:            # elle tient : c'est mon aide, choisie ou pas
+            self.partner = min(held_by)
+            self.log.append((t, f"aide {self.partner} accrochée"))
+        holding = bool(held_by)
         nav.pair = holding
         h.pair_hold = self.partner is not None and left > HANDOFF
-        if (holding or gone) and left < HANDOFF and h.handoff is None:
-            # (ou elle tenait il y a peu : à la fin, elle peut se retirer un pas avant que je ne voie HANDOFF ; sans
-            # lâcher, nous tenions tous deux le même blessé devant le centre, 1800 pas : F02 g7 20/12)
-            h.hand_off(t)                                      # je lâche (devant), l'aide finit
+        if holding and left < HANDOFF and h.handoff is None:
+            h.hand_off(t)                                      # je lâche (devant) et je le dis : l'aide finit
             self.log.append((t, "lâché pour l'aide"))
+            self._carrier_end()
+            self._released(t)
+            return
         pose = nav.pose
         w = nav.load.center(nav.pos, pose.theta) if nav.load is not None else h.load()
         tgt = h.target
@@ -257,12 +256,18 @@ class Pair:
                                             None if tgt is None else float(tgt[0]), None if tgt is None else float(tgt[1]),
                                             self.partner, tuple((float(p[0]), float(p[1])) for p in pts)),
                       t=t, ttl=TTL)
-        self._pub = True
+        self.announced = True
 
-    def _carrier_end(self, t) -> None:
+    def _released(self, t) -> None:
+        """Je ne tiens plus le blessé : mon annonce est retirée. L'aide qui tient en devient propriétaire, les autres
+        ne m'attendent pas jusqu'à LOST."""
+        if self.announced:
+            self.body.net.publish("etat", ("binome",), None, t=t, ttl=TTL)
+            self.announced = False
+
+    def _carrier_end(self) -> None:
         h = self.body.hand
         self.partner = None
-        self._hold_who = None
         h.pair_hold = False
         self.body.nav.pair = False
 
@@ -381,8 +386,13 @@ class Pair:
         self.body.net.publish("etat", ("aide",), None, t=t, ttl=TTL)
         self.helping, self.state = None, None
         self._queue_n = 0
-        self._last_left = 1e9
+        self._ignored_n = 0
         self.body.nav.request_replan(t)
+
+    def _quit(self, t, why, held):
+        """Fin de l'aide alors que le porteur tient encore : si je tiens aussi, j'ouvre (le blessé est à lui)."""
+        self.stop_helping(t, why)
+        return (0.0, 0.0, 0.0, 0) if held else None
 
     def help_step(self, f):
         """-> (avant, latéral, rotation, pince) ; None : je ne suis plus aide (la main et le cerveau reprennent)."""
@@ -395,29 +405,18 @@ class Pair:
             self.stop_helping(t, "tâche")
             return None
         c = self.carriers.get(self.helping)
-        fresh = c is not None and t - c["t"] <= LOST
-        if c is not None:
-            self._last_left = c["left"]
-        if not fresh or not f.comm_ok or (c is not None and c["partner"] not in (None, b.me) and not held):
-            if fresh and f.comm_ok:
-                why = "pas choisie"
-            elif self._last_left < LATE:                       # il a fini (posé au centre) : plus d'annonce, la
-                why = "porteur arrivé"                         # radio n'a pas coupé (F02 20/12 : la plupart des
-            elif c is None:                                    # « radio » étaient ça)
-                why = "porteur a fini"
-            else:
-                why = "radio"
-            self.stop_helping(t, why)
-            return None if not held else (0.0, 0.0, 0.0, 1)    # en main sans porteur : la main reprend (livrer)
+        if c is None:                                          # annonce retirée : le porteur ne le tient plus
+            self.stop_helping(t, "relais à la fin" if held else "porteur a fini")
+            return None                                        # en main : il est à moi, la main reprend (livrer)
+        if not f.comm_ok or t - c["t"] > (FRESH if held else LOST):
+            return self._quit(t, "radio", held)
+        named = c["partner"] == b.me
+        self._ignored_n = self._ignored_n + 1 if held and not named else 0
+        if self._ignored_n > PICK_KEEP or (not held and not named and c["partner"] is not None):
+            return self._quit(t, "pas choisie", held)
         if not held and self._queued(t, H, c):                  # une autre chaîne entre mon porteur et moi (file de
             self.stop_helping(t, "file")                        # couloir) : je ne le rejoindrai pas ; je me
             return None                                         # propose de nouveau (au porteur juste devant moi)
-        if held and c["partner"] != b.me and c["partner"] is not None:
-            self.stop_helping(t, "autre aide")
-            return None
-        if held and (c["left"] < HANDOFF or t - c["t"] > FRESH):   # le porteur lâche à la fin : je livre
-            self.stop_helping(t, "relais à la fin")
-            return None
         W = c["w"]
         seen = [np.asarray(q, float) for q in b.slam.tracker.carried_now]   # le blessé vu porté (mon repère) : plus
         if seen:                                                            # juste que l'estimation du porteur
@@ -446,11 +445,10 @@ class Pair:
                 rd = q / float(np.linalg.norm(q))
         straight = (turn_ahead(path, C, OK_LEN) < TURN_OK
                     and abs(float(dC @ rd)) / (float(np.linalg.norm(dC)) + 1e-9) > math.cos(0.35))
-        late = c["left"] < LATE
         ahead_chain = (not held and float((H - C) @ m) > -20.0           # devant le porteur, et sur sa route (elle
                        and (path is None or len(path) < 2                # passera par moi) ; à côté d'une route qui
                             or _seg_dist(np.asarray(path, float), H) < ON_ROUTE))   # s'éloigne : je viens derrière
-        if not held and late:                                   # trop tard pour accrocher : conduite normale
+        if not held and c["left"] < HANDOFF:                    # le porteur dépose seul : conduite normale
             self._say(t, 0)
             return PASS
         if not held and (front or ahead_chain):                 # devant la chaîne (ou porteur qui pousse encore) :

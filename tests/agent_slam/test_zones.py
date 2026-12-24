@@ -95,15 +95,26 @@ def test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc():
     assert not any(wr.confirmed for wr in z.wrecks)
 
 
-def test_a_still_drone_just_outside_the_nocom_zone_stays_cautious():
-    """Sans radio, un drone immobile HORS de la NoComZone connue (KillZone voisine, M02) garde son disque orange."""
+def test_a_still_drone_outside_the_nocom_zone_is_orange_only_with_my_radio():
+    """Drone immobile et muet HORS de la NoComZone connue : orange si MA radio marche, jamais sinon."""
+    for comm in (True, False):
+        z = Zones(FakeSem())
+        w = FakeWorld()
+        wire(z, w)
+        w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
+        for t in range(1, 40):
+            z.step(t, (-200.0, 60.0), comm_ok=comm, gps_ok=True, drone_tracks=[track(-60.0, 22.0, t)])
+        assert bool(orange(z)) == comm, z.discs
+
+
+def test_a_radio_cut_heard_before_i_lost_my_radio_stays_orange():
+    """Sans radio, les bulles apprises avant (voisin entendu se taire) restent des obstacles."""
     z = Zones(FakeSem())
-    w = FakeWorld()
-    wire(z, w)
-    w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
-    for t in range(1, 40):
-        z.step(t, (-200.0, 60.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-60.0, 22.0, t)])
-    assert orange(z), z.discs
+    for t in range(1, 60):
+        if t <= 5:
+            z.heard(1, t, (5.0 * t, 0.0), (5.0, 0.0))
+        z.step(t, (-100.0, 0.0), comm_ok=t < 15, gps_ok=True)
+    assert orange(z)
 
 
 def test_the_nocom_model_learns_from_inside_points():
@@ -255,7 +266,7 @@ def test_wreck_hysteresis_keeps_observation_under_jitter():
 
 
 def test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm():
-    """Un drone vivant coincé 300 pas dans la NoComZone n'est pas confirmé mort ; un mort l'est après NOCOM_CONFIRM."""
+    """Un drone vivant arrêté 101 pas (le plus long mesuré) dans la NoComZone n'est pas confirmé mort ; un mort l'est après NOCOM_CONFIRM."""
     sem = FakeSem()
     z = Zones(sem)
     w = FakeWorld()
@@ -263,7 +274,7 @@ def test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm
     w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
     for t in range(1, Z.NOCOM_CONFIRM + 30):
         z.step(t, (-250.0, 100.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-330.0, 60.0, t)])
-        if t == 300:
+        if t == 101:
             assert not any(wr.confirmed for wr in z.wrecks)
         assert not orange(z)
     assert any(wr.confirmed for wr in z.wrecks)
@@ -348,4 +359,52 @@ def test_drones_v2_moving_track_gets_no_orange_disc():
     assert not orange(z) and not any(wr.confirmed for wr in z.wrecks)
 
 
+def _v2(x, y, t, v=(0.0, 0.0)):
+    return SimpleNamespace(pos=np.array((x, y), float), vel=np.array(v, float), t=t, t_sem=t, lost=False,
+                           Pk=np.eye(4), n=t + 10)
 
+
+def _mute_world():
+    """Le drone 1 n'a plus donné de nouvelle depuis le pas 0, là où l'épave est vue."""
+    w = FakeWorld()
+    w.drones[1] = (0, 0.0, 0.0, None, False, True)
+    return w
+
+
+def test_wreck_confirmed_despite_noisy_speed_estimate():
+    """La vitesse estimée d'une épave monte à 0,9 px/pas un pas sur six (bruit, comme mesuré) : elle devient rouge."""
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    rng = np.random.default_rng(5)
+    for t in range(61, 130):
+        x, y = rng.normal(0.0, 1.5, 2)
+        z.step(t, (-120.0, 0.0), comm_ok=True, gps_ok=True,
+               drone_tracks=[_v2(x, y, t, (0.9, 0.0) if t % 6 == 0 else (0.1, 0.0))])
+    assert any(w.confirmed for w in z.wrecks)
+
+
+def test_slow_roller_never_counts_as_wreck_even_with_underestimated_speed():
+    """Un drone qui avance de 0,8 px/pas, vitesse estimée sous STILL_V : le déplacement seul empêche orange et rouge."""
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    for t in range(61, 200):
+        z.step(t, (-120.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[_v2(0.8 * (t - 61), 0.0, t, (0.5, 0.0))])
+        assert not orange(z)
+    assert not any(w.confirmed for w in z.wrecks)
+
+
+def test_wreck_confirmed_from_raw_sensors():
+    """Bout en bout, capteurs et pose bruités -> Tracker -> Zones : un drone mort vu à 110 px devient rouge."""
+    from swarm_rescue.solutions.agent_slam.tracks import DRONE, Tracker
+    from tests.agent_slam.test_drones_v2 import LIDAR_A, _scene
+    tr, z, rng = Tracker(), Zones(FakeSem()), np.random.default_rng(0)
+    c, e = (103.4, 37.4), np.zeros(2)                  # e : erreur de pose lente (σ ~3,5 px)
+    w = FakeWorld()
+    w.drones[1] = (0, *c, None, False, True)
+    wire(z, w)
+    for t in range(61, 180):
+        lid, sem = _scene([c], rng, noise=2.5)
+        e = 0.98 * e + rng.normal(0.0, 0.7, 2)
+        tr.update(t, (e[0], e[1], 0.0), lid, LIDAR_A, sem, lambda p: np.zeros(len(p), bool))
+        z.step(t, e, comm_ok=True, gps_ok=True, drone_tracks=[q for q in tr.tracks if q.kind == DRONE])
+    assert any(k.confirmed for k in z.wrecks)

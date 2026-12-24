@@ -122,7 +122,7 @@ blessé attend 700 à 800 pas. Ce qui coûte, c'est que personne d'autre ne sait
 | `docs/comparaison.md` | agent réel contre modèle réel et oracles : points, dernier sauvetage, où l'agent perd, limites | **à refaire quand une version stable change** |
 | `src/swarm_rescue/solutions/swarm/README.md` | architecture : qui fait quoi (modules), un pas de `Brain.step`, pose, carte, objets, radio | à jour (structure) ; résultats datés |
 | `src/swarm_rescue/solutions/swarm/MECANISMES.md` | toutes les règles spéciales codées à la main, avec où les trouver | **à jour, à tenir** |
-| `src/swarm_rescue/solutions/agent_slam/README.md` | nouvel agent (SLAM 3 px, carte sémantique, planification en deux passes, conduite rapide) : plan complet, rien de codé | plan, à tenir |
+| `src/swarm_rescue/solutions/agent_slam/README.md` | **agent soumis depuis le 2026-12-24** (`my_drone_eval.py`) : SLAM 3 px, carte sémantique, planification en deux passes, conduite rapide. L'ancien (`solutions/swarm/`, `solutions/drone.py`) est **à garder** : repli et comparaison | à tenir |
 | `src/swarm_rescue/solutions/swarm/ZONES.md` | zones sans radio et mortelles : fait, mesures, à faire | à jour |
 | `docs/radio.md` | la radio du simulateur : limites, délai, zones, pièges (pour coder la communication) | stable ; à revérifier si le simulateur change |
 | `docs/OPTIONS.md` | les options de `config.py` et leur avis (garder, essai, retirer) | **à tenir** (`python perf/options.py` le vérifie) |
@@ -208,6 +208,9 @@ Statut de la preuve entre crochets. Détail dans le document cité.
 9 bis. **Porter le dernier blessé à deux, environ 0,2 point, plutôt moins** [estimé le 10/12 sur 8 parties de l'agent
    actuel, aide au repos et au courant par radio ; banc à part ; rien dans l'agent] : le banc donne 20 à 30 % de temps de portage en moins ; plan et pièges dans
    `perf/portage2/PLAN_AGENT.md`. Changement collectif : à valider avant de coder.
+9 ter. **Portage à deux (`agent_slam`) : l'aide accroche trop tard, ou jamais** [6 parties ; demande d'Alexandre, 24/12 ;
+   à traiter plus tard]. Elle va plus vite que le porteur, elle ne devrait pas peiner à le rattraper ni à saisir le blessé :
+   6 accroches sur 28 aides parties. Mesures et pistes : README d'`agent_slam`, § 8, « Point ouvert ».
 10. Petits points repris du récap du 02/12 (supprimé, `git show b7b7828:docs/recap_2026-12-02.md`) :
    - stationnement : des drones garés se bloquent au bord de la zone de retour (M02) ; sans doute lié à la fin de
      partie longue de F01 (piste 5) ;

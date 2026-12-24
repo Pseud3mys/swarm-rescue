@@ -30,6 +30,12 @@ All notable changes to this project will be documented in this file.
   de 15 px du point touché, sans consulter la carte ; seules les vues sémantiques confirment une piste ; une place vue
   vide 8 fois par le sémantique est effacée et annoncée (`sem_sees_empty`, remplace `sees_empty`). Corrige les blessés
   fantômes sur les bouts de mur (F01, F03). Voir `docs/FUSION_BLESSES.md`.
+- **La soumission (`my_drone_eval.py`) joue `agent_slam`** (2026-12-24), avec la fin de partie calée aussi sur la limite de
+  temps réel (`SlamDrone.USE_WALLTIME`). L'ancien agent (`solutions/drone.py`, `solutions/swarm/`) est **à garder** :
+  repli et comparaison. `SlamDrone` ne lit plus `is_dead`, hors de `PARTICIPANT_API`.
+- `agent_slam`, portage à deux : un seul propriétaire du blessé, le porteur, jusqu'à ce qu'il annonce l'avoir lâché. Avant,
+  une aide jugée « trop tard » pouvait accrocher juste après, et les deux se bloquaient jusqu'à la fin (M02 graine 11 :
+  5/6 sauvés). Plus de « trop tard ». Tests : `tests/agent_slam/test_pair.py`.
 - `agent_slam` (Étape A, `c6a6212`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
   Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
   `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
@@ -46,6 +52,7 @@ All notable changes to this project will be documented in this file.
   `docs/recap_2026-12-20/analyse_oom_sous_cartes.md` § 5. Tests : `tests/agent_slam/test_slam_memory.py` (15 tests).
 - `agent_slam` (suivi drones V2 & correctifs P0/P1/zones) :
   - Suivi des drones V2 (`tracks.py`, `SLAM_DRONES=2` actif par défaut, banc `perf/slam/banc_drones/`, tests `tests/agent_slam/test_drones_v2.py`) : regroupement des rayons sémantiques, centre face lidar, affectation globale et filtre de Kalman.
+  - Épaves jugées sur le déplacement (`zones.py`, `Wreck.moved`) : une fois l'arrêt établi (6 pas observés), seule la position moyenne sur 6 pas le rompt, plus la vitesse estimée d'un pas (elle dépassait l'ancien `STILL_V`, 0,65, 15 à 19 % du temps sur une vraie épave et remettait le compte à zéro). La vitesse n'empêche plus que de commencer (`STILL_V` 0,65 -> 2,5). Rejeu de 5 parties M02 (4 débuts de 900 pas) : rouge 46 pas après la mort en moyenne au lieu de 78, aucun faux rouge. Rouge sans radio à 120 pas au lieu de 400 (`NOCOM_CONFIRM`), plus aucun orange posé sans radio, tableau des seuils en tête de `zones.py`. Banc `perf/slam/banc_drones/rejoue_zones.py`.
   - Correctifs zones (`zones.py`, `diffuse.py`) : témoin d'une coupure attendant de son côté de la bulle, lobe `NoCom` non rogné par cellule de rebond + garde partition radio `MUTE_MAX = 2` (0 fausse validation rouge sur `MapMedium02`), portée projetée dans `_silences` et vitesse Kalman (`STILL_V`/`STILL_R_V2`) dans `_wrecks` (−90 % de disques orange sur drones vivants).
   - Robustesse & outillage : relecture des boîtes noires `dr` à 8 champs (`perf/slam/bb.py`), rejet des positions de drones relayées en retard (`world.py`), marge `GHOST_MOB_MARGIN = 6 px` pour effacer un fantôme mobile en couloir étroit (`wfusion.py`/`body.py`).
   - Récapitulatif de session & fiches de recherche dans `docs/recap_2026-12-20/README.md`.

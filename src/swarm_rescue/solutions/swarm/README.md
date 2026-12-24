@@ -1,5 +1,8 @@
 # Essaim de drones : architecture et code
 
+> **Ancien agent, à garder** (Alexandre, 2026-12-24). La soumission (`my_drone_eval.py`) joue maintenant `agent_slam`,
+> mais ce paquet et `drone.py` restent dans le dépôt, comme repli et comme point de comparaison. Ne pas les supprimer.
+
 Revu le 2026-12-07. **Point d'entrée du projet** (état, documents, outils, pistes ouvertes) : `docs/README.md`.
 Ce fichier décrit le code de l'agent ; les règles spéciales sont dans [MECANISMES.md](MECANISMES.md), les zones dans
 [ZONES.md](ZONES.md), les options dans `docs/OPTIONS.md`, le graphe cliquable dans `codegraph/v1/agent_graph.html`. En cas de
