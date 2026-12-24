@@ -50,6 +50,9 @@ MOBILE_N = 15           # idem pour un mobile, et aucun blessé vu à moins de G
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 IN_BOX = 12.0           # px : un drone à moins de ça des places de départ est dans la zone de retour
+SEE_R = 250.0           # px : place vue vide au lidar jusque-là
+SEE_PAST = 10.0         # px : le rayon vers le point et ses deux voisins doivent aller au moins ça plus loin. Mesuré sur 11 700
+                        # vues de drones (M02 graine 11, 19/12) : jamais « libre » à 7 px ou moins du centre d'un drone
 WRECK_R = 80.0          # px : drone muet, annoncé pour la dernière fois à moins de ça d'une épave confirmée : c'est lui
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
@@ -100,6 +103,7 @@ class Body:
         self.sem_ms: list = []
         self._pose = None
         self._sensed = None           # pas du dernier sense()
+        self._frame = None            # ce que je reçois à ce pas (_see_free)
         self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
         self.world.on_absent = self._on_absent               # Absent (miens + reçus) : mes pistes, ma cible
@@ -107,6 +111,8 @@ class Body:
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
         self.zones.alive = self.world.alive_at               # preuve de vie relayée (drone annoncé là)
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
+        self.zones.see = self._see_free                      # lidar : une place orange vue vide
+        self.zones.walls = self.slam._is_wall
         self.zones.body_visited = self.slam.body_visited     # couverture COV_BODY (mienne + reçue) : soupçons levés
         self.sem.cov = lambda: self.slam.cov_cls             # COV_BODY -> « hors zone » des étiquettes de région
         self._wire_net()
@@ -236,7 +242,8 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
+        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "oranges", "vide", "home",
+                  "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
         for k in ("bloc", "zcell", "reg"):
@@ -333,7 +340,8 @@ class Body:
         self.slam.extra_bodies = ([w.pos for w in self.world.wounded(tr, t) if w.mine is None]  # cachés dans ma carte,
                                   + self.world.taken_places())      # et là où un blessé a été pris : pas un mur non plus
         pos = self.nav.pos
-        wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
+        wrecks = self.zones.confirmed_facts()       # épaves confirmées + capsules de glissade, avec le numéro du mort
+        self.world.note_empties(self.zones.empties)
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
         n_open = len(self.slam.openings)
         if n_open != self._n_open_seen:                    # mes ouvertures : partagées, et la sémantique prévenue
@@ -452,9 +460,24 @@ class Body:
         if self.set_mission(IDLE, out, 15.0):
             self.events.append((f.t, "sortie sans radio", np.round(out).astype(int).tolist()))
 
+    def _see_free(self, pts):
+        """Points (monde) que mon lidar de ce pas traverse nettement : rien n'y est posé, ni mur ni épave."""
+        f, pose = self._frame, self._pose
+        out = np.zeros(len(pts), bool)
+        if f is None or f.lidar is None or pose is None:
+            return out
+        d = np.asarray(pts, float) - self.nav.pos
+        dist = np.hypot(d[:, 0], d[:, 1])
+        a = np.arctan2(d[:, 1], d[:, 0]) - pose.theta
+        gap = np.abs((a[:, None] - np.asarray(f.angles)[None, :] + math.pi) % (2 * math.pi) - math.pi)
+        i = np.argmin(gap, axis=1)[:, None] + np.array((-1, 0, 1))
+        r = np.asarray(f.lidar, float)[i % len(f.lidar)]
+        return (dist < SEE_R) & (r > (dist + SEE_PAST)[:, None]).all(axis=1)     # NaN : non
+
     def _watch_zones(self, f: Frame, pos) -> None:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
         z = self.zones
+        self._frame = f
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
                [q for q in self.slam.tracker.tracks if q.kind == DRONE], carrying=f.carrying)
         sus = ({("s", o) for o in z.live_suspects}
@@ -499,6 +522,8 @@ class Body:
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
             self._progress = (t, pos.copy())
+        elif self.nav.queued:                              # je fais la queue derrière un drone : pas coincé, j'attends
+            self._progress = (t, p0)
         elif t - t0 > 60:
             if self.goal is not None:
                 self.blacklist.append((self.goal.copy(), t + 200))
@@ -680,7 +705,7 @@ class Body:
         n = 0
         for o in set(self._home_starts) | set(self.world.drones):
             dr = self.world.drones.get(o)
-            if o == self.me:
+            if o == self.me or self.zones.fleet.death(o) is not None:
                 continue
             if dr is not None:
                 p = np.array((dr[1], dr[2]), float)

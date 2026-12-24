@@ -66,7 +66,8 @@ def test_budget_keeps_last_route_when_route_is_lost():
 
 def test_drones_outside_counts_only_those_still_to_enter():
     b = SimpleNamespace(me=0, _home_starts={i: np.array((40.0 * (i % 2), 40.0 * (i // 2))) for i in range(6)},
-                        zones=SimpleNamespace(confirmed_points=lambda: []),
+                        zones=SimpleNamespace(confirmed_points=lambda: [],
+                                              fleet=SimpleNamespace(death=lambda o: None)),
                         world=SimpleNamespace(wrecks=lambda: [(900.0, 0.0)], drones={
                             1: (990, 20.0, 40.0, "home", False, True),        # dans la zone
                             2: (990, 500.0, 0.0, "explore", False, True),     # dehors
@@ -295,3 +296,36 @@ def test_carrier_stuck_in_a_jam_leaves_it_to_traffic():
     h = _unstick_hand(others=[(40.0, 0.0)])
     assert all(h._unstick_step(_frame(t)) is None for t in range(0, 3 * UNSTICK_T))
     assert h.n_unstick == 0
+
+
+# ---------------------------------------------------------------------------------------------- offres et drones perdus
+def _bid_body(lost=None):
+    body = _body()
+    body.zones = SimpleNamespace(fleet=SimpleNamespace(lost_at=lambda o, t: lost))
+    return body
+
+
+def test_a_wounded_bid_counts_the_same_for_the_auction_and_for_the_end_of_the_swarm():
+    br, body = EnchereBrain(), _bid_body()
+    br.bids[3] = (100, "w", (1, 1), 45.0, 45.0, -500.0)
+    task = ("w", (1, 1), np.array((45.0, 45.0)))
+    for t, live in ((200, True), (349, True), (350, False)):
+        assert br.active_bids(body, t) is live and br.beaten(body, t, task, 0.0) is live
+
+
+def test_the_bid_of_a_lost_drone_frees_the_wounded_unless_he_bids_again():
+    br, body = EnchereBrain(), _bid_body(lost=110)
+    task = ("w", (1, 1), np.array((45.0, 45.0)))
+    br.bids[3] = (100, "w", (1, 1), 45.0, 45.0, LOCK)
+    assert not br.beaten(body, 120, task, 0.0) and not br.active_bids(body, 120)
+    br.bids[3] = (115, "w", (1, 1), 45.0, 45.0, LOCK)
+    assert br.beaten(body, 120, task, 0.0)
+
+
+def test_waiting_in_a_queue_is_not_being_stuck():
+    for queued, dropped in ((True, False), (False, True)):
+        b = SimpleNamespace(kind="explore", _progress=(0, np.zeros(2)), goal=np.array((200.0, 0.0)), blacklist=[],
+                            nav=SimpleNamespace(queued=queued, clear_goal=lambda: None))
+        for t in range(1, 100):
+            Body._stuck(b, t, np.zeros(2))
+        assert bool(b.blacklist) is dropped

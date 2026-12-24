@@ -45,12 +45,21 @@ class FakeWorld:
         self.gates_rx = []          # (x, y, ux, uy) radio
         self.suspects_rx = {}
         self.wrecks_rx = []
+        self.oranges_rx = {}
+        self.deaths_rx = []         # (pas de la coupure, numéro)
+        self.empties_rx = []        # (pas, x, y)
 
     def gates(self, kind):
         return list(self.gates_rx) if kind == "radio" else []
 
     def wrecks(self):
         return list(self.wrecks_rx)
+
+    def deaths(self):
+        return list(self.deaths_rx)
+
+    def empties(self):
+        return list(self.empties_rx)
 
     def mute(self, t):
         return [o for o, d in self.drones.items() if t - d[0] > 60]
@@ -509,3 +518,131 @@ def test_wreck_confirmed_from_raw_sensors():
         tr.update(t, (e[0], e[1], 0.0), lid, LIDAR_A, sem, lambda p: np.zeros(len(p), bool))
         z.step(t, e, comm_ok=True, gps_ok=True, drone_tracks=[q for q in tr.tracks if q.kind == DRONE])
     assert any(k.confirmed for k in z.wrecks)
+
+
+# ---------------------------------------------------------------------------------------------- fiche par drone (fleet.py)
+def _cut(z, w, t_end, seen=None, back=None):
+    """Le voisin 1 se tait après le pas 5 (marche vers -y) ; `seen(t)` : où je le vois ; `back` : pas où il reparle."""
+    for t in range(1, t_end):
+        if t <= 5 or (back is not None and t >= back):
+            p = (0.0, -5.0 * t) if t <= 5 else (0.0, -300.0)
+            w.drones[1] = (t, *p, "explore", False, True)
+            z.heard(1, t, p, (0.0, -5.0) if t <= 5 else (0.0, 0.0))
+        xy = seen(t) if seen is not None else None
+        z.step(t, (-60.0, 60.0), comm_ok=True, gps_ok=True, drone_tracks=[] if xy is None else [_v2(*xy, t)])
+
+
+def test_fleet_alive_suspect_dead_then_alive_again():
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    _cut(z, w, 5)
+    assert z.fleet.state(1) == "vivant" and z.fleet.lost_at(1, 5) is None
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    _cut(z, w, 15)
+    assert z.fleet.state(1) == "soupconne" and z.fleet.lost_at(1, 15) is None    # trop tôt pour le compter perdu
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    _cut(z, w, 60, seen=lambda t: (0.0, -80.0) if t >= 12 else None)
+    assert z.fleet.state(1) == "mort" and any(d[3] for d in z.discs)
+    assert z.confirmed_facts()[0][2] == 1
+
+
+def test_red_falls_when_the_dead_speaks_again():
+    """Vivant arrêté 12 pas sous mes yeux puis hors de vue : rouge ; il reparle au pas 100 : plus rien."""
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    _cut(z, w, 110, seen=lambda t: (0.0, -80.0) if 12 <= t < 24 else None, back=100)
+    assert any(e[1] == "épave confirmée" for e in z.log) and not z.discs
+    assert z.fleet.state(1) == "vivant"
+
+
+def test_two_possible_dead_leave_the_wreck_unnamed_and_red_for_good():
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    for t in range(1, 120):
+        for o, x in ((1, 0.0), (2, 20.0)):
+            if t <= 5 or (o == 2 and t >= 100):
+                y = -5.0 * t if t <= 5 else -400.0
+                w.drones[o] = (t, x, y, "explore", False, True)
+                z.heard(o, t, (x, y), (0.0, -5.0))
+        z.step(t, (-60.0, 60.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, -80.0, t)] if t >= 12 else [])
+    assert [f[2] for f in z.confirmed_facts()[:1]] == [None] and any(d[3] for d in z.discs)
+
+
+def _see(ok):
+    return lambda pts: np.array([bool(ok(p)) for p in pts])
+
+
+def test_orange_expires_after_300_steps_only_if_its_place_was_seen_empty():
+    for seen, left in ((lambda p: True, False), (lambda p: p[1] > -100.0, True), (None, True)):
+        z, w = Zones(FakeSem()), FakeWorld()
+        wire(z, w)
+        z.see = _see(seen) if seen is not None else None
+        _cut(z, w, Z.ORANGE_T)
+        assert orange(z)                                   # jamais avant ORANGE_T, même vu vide
+        for t in range(Z.ORANGE_T, Z.ORANGE_T + 50):
+            z.step(t, (-60.0, 60.0), comm_ok=True, gps_ok=True)
+        assert bool(orange(z)) == left
+
+
+def test_orange_place_stops_at_the_wall():
+    z = Zones(FakeSem())
+    z.walls = lambda pts: np.asarray(pts)[:, 1] < -100.0
+    pts = [p for _, p in z._strip(Z.Suspect(0.0, 0.0, 0.0, -1.0, 5))]
+    assert pts and min(p[1] for p in pts) >= -100.0
+
+
+def test_a_seen_wreck_is_shared_as_orange_and_lifted_by_a_shared_empty_place():
+    a, wa = _alone()
+    for t in range(200, 210):
+        a.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+    assert a.oranges() == [(0.0, 0.0, 200)]
+    b, wb = Zones(FakeSem()), FakeWorld(me=9)
+    wire(b, wb)
+    wb.oranges_rx[0] = a.oranges()
+    b.step(210, (600.0, 0.0), comm_ok=True, gps_ok=True)
+    assert orange(b)
+    wb.empties_rx = [(300, 3.0, 0.0)]
+    b.step(400, (600.0, 0.0), comm_ok=True, gps_ok=True)
+    assert orange(b)
+    b.step(200 + Z.ORANGE_T + 1, (600.0, 0.0), comm_ok=True, gps_ok=True)
+    assert not orange(b)
+
+
+def test_world_carries_the_name_of_the_dead_the_oranges_and_the_empty_places():
+    from swarm_rescue.solutions.agent_slam.world import World
+    z, w = Zones(FakeSem()), World(0)
+    wire(z, w)
+    _cut(z, w, 60, seen=lambda t: (0.0, -80.0) if t >= 12 else None)
+    z.empties.append((70, 5.0, 6.0))
+    w.note_empties(z.empties)
+    other = World(2)
+    out = [(k, d, 80) for _, k, d in w.comm_out(80, (0.0, 0.0), "idle", False, [], None, z.confirmed_facts(), z)]
+    for k, d, t in out + [(k, d, t) for _, k, d, t in w.meta_out()]:
+        other.comm_in(SimpleNamespace(origin=0, key=k, data=d, t=t))
+    assert other.wrecks() and other.deaths()[0][1] == 1 and other.empties() == [(70, 5.0, 6.0)]
+    other.drones[1] = (100, 0.0, -300.0, "explore", False, True)      # le « mort » reparle : le rouge tombe aussi ici
+    assert not other.wrecks()
+
+
+def test_a_wreck_anywhere_in_the_place_is_never_seen_empty():
+    """Un corps n'arrête que les rayons passant à moins de ~8 px de son centre : la maille doit le trouver partout."""
+    z = Zones(FakeSem())
+    s = Z.Suspect(0.0, 0.0, 0.6, -0.8, 5)
+    for pts, spots in ((z._strip(s), [(a * 0.6 + b * 0.8, -a * 0.8 + b * 0.6) for a in range(0, 256, 7) for b in (-36, -13, 0, 5, 33)]),
+                       (z._disc((0.0, 0.0)), [(x, y) for x in (-17, -5, 0, 14) for y in (-16, 5, 15)])):
+        P = np.array([p for _, p in pts])
+        assert all(np.hypot(*(P - w).T).min() < 7.1 for w in spots)
+
+
+def test_see_free_needs_the_ray_and_its_neighbours_beyond_the_point():
+    from swarm_rescue.solutions.agent_slam.body import Body
+    ang = np.linspace(-np.pi, np.pi, 181)
+    r = np.full(181, 300.0)
+    b = SimpleNamespace(_frame=SimpleNamespace(lidar=r, angles=ang), _pose=SimpleNamespace(theta=np.pi / 2),
+                        nav=SimpleNamespace(pos=np.array((10.0, 0.0))))
+    front = np.array([(10.0, 100.0), (10.0, 280.0)])       # devant (cap +y), puis trop loin
+    assert Body._see_free(b, front).tolist() == [True, False]
+    r[91] = 95.0                                           # un corps arrête le rayon voisin
+    assert not Body._see_free(b, front)[0]

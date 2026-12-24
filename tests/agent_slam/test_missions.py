@@ -16,6 +16,7 @@ def _body(kind, goal=None):
     b.go_home.side_effect = lambda: setattr(b, "kind", RETURN) or True
     b.go_idle.side_effect = lambda: setattr(b, "kind", IDLE)
     b.world.own_closed.return_value = []
+    b.zones.fleet.lost_at.return_value = None      # personne de perdu
     return b
 
 
