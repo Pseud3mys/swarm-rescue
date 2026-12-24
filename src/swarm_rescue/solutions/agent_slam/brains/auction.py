@@ -122,8 +122,10 @@ class AuctionBase(BrainBase):
         """Saisi (ou pose au mur sans poste) : je choisis le portage. Saisie finie, ratée ou coupée : le LOCK
         « je le prends » tombe au même pas (sinon il bloquait le blessé jusqu'à ma prochaine décision)."""
         if kind in ("grasped", "no_post"):
+            if kind == "grasped":
+                self.release(body, t)                        # il n'est plus au sol (Absent « taken ») : rien à réserver
             self.choose_carry(body, t)
-        elif kind in ("saved", "posed", "failed", "cut"):
+        elif kind in ("saved", "posed", "failed", "cut", "handed"):
             self.carry = None
             self.release(body, t)
             body.request_replan()
@@ -137,12 +139,17 @@ class AuctionBase(BrainBase):
         self.execute_carry(body, t, task, extra)
 
     # ------------------------------------------------------------------ enchère
+    def bid_live(self, body, o, b, t) -> bool:
+        """L'offre b de `o` compte encore : dans sa durée de vie, et son auteur n'est pas perdu depuis (fleet.py)."""
+        if b[1] is None or t - b[0] >= self.lease_for(b[1], b[5]):
+            return False
+        lost = body.zones.fleet.lost_at(o, t)
+        return lost is None or b[0] > lost
+
     def beaten(self, body, t, task, score) -> bool:
         """Une offre fraîche d'un autre sur la même tâche est meilleure que la mienne (égalité : identifiant)."""
         for o, b in self.bids.items():
-            if b[1] is None:
-                continue
-            if t - b[0] >= self.lease_for(b[1], b[5]):
+            if not self.bid_live(body, o, b, t):
                 continue
             if self.is_same_task(task, (b[1], b[2], np.array((b[3], b[4])))) and (b[5], o) < (score, body.me):
                 return True
@@ -163,9 +170,9 @@ class AuctionBase(BrainBase):
         self.task, self._pend = None, None
         self._publish(body, t, None, 0.0)
 
-    def active_bids(self, t) -> bool:
-        """Une offre d'un autre encore fraîche (LEASE) : l'essaim travaille encore."""
-        return any(b[1] is not None and t - b[0] < self.LEASE for b in self.bids.values())
+    def active_bids(self, body, t) -> bool:
+        """Une offre d'un autre compte encore (la même règle que `beaten`) : l'essaim travaille encore."""
+        return any(self.bid_live(body, o, b, t) for o, b in self.bids.items())
 
     def commit(self, body, t, best) -> bool:
         """Annonce ma meilleure tâche ; une nouvelle n'est suivie qu'après ACT_WAIT pas sans être battue.

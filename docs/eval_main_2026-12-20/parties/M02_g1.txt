@@ -1,0 +1,63 @@
+Initializing ScreenRecorder with parameters: width:1113, height:750, fps:30.
+OpenCV: FFMPEG: tag 0x44495658/'XVID' is not supported with codec id 12 and format 'mp4 / MP4 (MPEG-4 Part 14)'
+OpenCV: FFMPEG: fallback to use tag 0x7634706d/'mp4v'
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 608340
+This plugin does not support propagateSizeHints()
+vidéo de debug : /mnt/project-files/eval_main_2026-12-20/videos/M02_g1_debug.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas   500 | explo  96.5 % | carte connue / essaim : moy  88 % pire  81 % | murs faux méd  0.4 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.4 données max 233 | reçus 30893 |   8.9 ms/pas/drone (radio 0.50) | explore 4 idle 4 wounded 1
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  87 % pire  75 % | murs faux méd  0.4 % pire  1.4 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.5 données max 342 | reçus 38353 |   9.4 ms/pas/drone (radio 0.29) | home 6 wounded 3
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+pas  1500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.6 % pire  1.6 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.6 données max 512 | reçus 67144 |  13.0 ms/pas/drone (radio 0.54) | home 9
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+count_reachable v3 = 608340
+ARRET ANTICIPE pas 1854 : tous dans la zone de retour, sans mission
+count_reachable v3 = 608340
+pas  1854 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  1.9 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.7 données max 512 | reçus 83072 |  13.5 ms/pas/drone (radio 0.56) | home 9
+
+
+Output of the screen recording saved to /mnt/project-files/eval_main_2026-12-20/videos/M02_g1_sim.mp4.
+vidéo de debug : 926 images, 40 ms/pas de dessin
+count_reachable v3 = 608340
+COTE : bascules 7 ; d0 [(757, 'côté derriere'), (1219, 'bascule ok 447'), (1245, 'devant'), (1285, 'bascule fin ok 259'), (1316, 'devant')] ; d2 [(439, 'côté devant')] ; d3 [(177, 'côté derriere')] ; d5 [(387, 'côté derriere'), (392, 'bascule ok 1048'), (424, 'devant')] ; d6 [(549, 'côté derriere'), (1072, 'bascule fin ok 258'), (1097, 'devant')] ; d8 [(101, 'côté derriere'), (106, 'bascule tard 65')] ; d9 [(141, 'côté derriere'), (170, 'bascule fin ok 346'), (188, 'bascule annulée (aide)'), (214, 'bascule fin ok 249'), (269, 'devant')]
+SCORE OFFICIEL : 95.10 (sauvés 100.0%, explo 100.0%, santé rendue 89.8%, vitesse 71.5%, dernier sauvetage pas 1424)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 1854 pas en 356 s, sauvés 6/6, vie perdue 1, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/parties/M02_g1.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2468 (porteurs 380), hors base 1003 en 10 épisodes (plus long 139 pas), contacts sans pv drone-drone 22 / drone-blessé porté 204

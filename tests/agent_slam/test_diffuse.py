@@ -66,3 +66,16 @@ def test_nocom_never_crosses_the_entry_line_even_from_a_straddling_cell():
     for x in range(100, 232, 6):                     # tout le côté radio reste hors zone
         assert not zf.in_nocom((x, 228)), x
     assert zf.in_nocom((290, 228))
+
+
+def test_nocom_lobe_not_clamped_by_single_bounce_cell():
+    """Une cellule de rebond unique juste après l'entrée ne doit pas couper le lobe du reste de la salle."""
+    zf, walls, cov = _field(100)
+    walls[:, _c(150):_c(156)] = True
+    walls[:, _c(350):_c(356)] = True
+    gate = (180.0, 250.0, 1.0, 0.0)
+    bounce_cell = {(int(196 // 24), int(250 // 24))}
+    zf.update(0, [], walls, cov, bounce_cell, [gate], lobe=(240.0, 80.0, 35.0))
+    assert zf.in_nocom((340, 250))                   # 160 px derrière l'entrée : bien dans la NoComZone
+    assert not zf.in_nocom((150, 250))               # côté radio : hors NoComZone
+

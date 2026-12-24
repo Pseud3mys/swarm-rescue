@@ -27,13 +27,14 @@ def main():
     ap.add_argument("--n", type=int, default=0, help="drones gardés (0 : tous)")
     ap.add_argument("--steps", type=int, default=800)
     ap.add_argument("--idle-stop", type=int, default=200, help="arrêt anticipé : tous les drones sans mission depuis "
-                    "ce nombre de pas (où qu'ils soient) ; 0 = jamais")
+                    "ce nombre de pas, et tous dans la zone de retour ; sinon jusqu'au bout ; 0 = jamais")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--zones", nargs="*", default=[], help="NO_COM_ZONE NO_GPS_ZONE KILL_ZONE")
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
     ap.add_argument("--every", type=int, default=200)
     ap.add_argument("--regions", action="store_true", help="mesure des régions partagées et fusionnées (regions_bench.py)")
-    ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel de la carte (s) ; 0 : celle de la carte")
+    ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel (s), pour la partie et pour "
+                    "les drones ; 0 : aucune (plusieurs parties à la fois : le temps réel n'y veut rien dire)")
     ap.add_argument("--video", help="vidéo du simulateur (.mp4, lisible à la fin seulement) ; nom seul : debug_export/slam/")
     ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
                     "Se remplit pendant la partie et se lit en route (MP4 fragmenté, une tranche tous les 30 images)")
@@ -82,12 +83,18 @@ def main():
                 all_idle = bool(ds) and all(getattr(d._brain.brain, "state", d._brain.kind) in IDLE
                                             and not getattr(d._brain, "_carrying", False) for d in ds)
                 all_parked = all_idle and all(d._brain.nav.goal is None and getattr(d._brain, "_yield", None) is None
-                                                 and getattr(d._brain, "_yield_back", None) is None for d in ds)
-                R["idle"] = R["idle"] + 1 if all_parked else 0
-                R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle else 0
+                                                 and getattr(d._brain, "_yield_back", None) is None
+                                                 and (getattr(d._brain, "kind", None) != "home"     # qui rentre : garé
+                                                      or getattr(d._brain, "parked", True)) for d in ds)  # (pas en approche)
+                # Arrêt anticipé seulement quand plus rien ne peut changer le score : tous les vivants DANS la zone de
+                # retour (capteur officiel), sans tâche ni manœuvre. Sinon la partie va au bout de ses pas, comme une
+                # vraie : avant, un arrêt « tous sans mission depuis 700 pas » comptait dehors un drone encore en file.
+                all_in = all(bool(getattr(d, "is_inside_return_area", False)) for d in ds)
+                R["idle"] = R["idle"] + 1 if all_parked and all_in else 0
+                R["idle_any"] = R.get("idle_any", 0) + 1 if all_idle and all_in else 0
                 if a.idle_stop and (R["idle"] >= a.idle_stop or R["idle_any"] >= a.idle_stop + 500) \
                         and R["gui"] is not None and not R["gui"]._terminate:
-                    print(f"ARRET ANTICIPE pas {R['t']} : tous rentrés/sans mission", flush=True)
+                    print(f"ARRET ANTICIPE pas {R['t']} : tous dans la zone de retour, sans mission", flush=True)
                     checkpoint()
                     R["gui"]._terminate = True
             return cmd
@@ -132,7 +139,7 @@ def main():
             for j, dj in enumerate(ds):
                 if i == j or find(i) != find(j):
                     continue
-                subs = [sm for sm in dj._brain.slam.submaps.all if sm.finished]        # finies : toujours publiées
+                subs = [sm for sm in dj._brain.slam.submaps.all if sm.finished and not getattr(sm, "redundant", False)]
                 if not subs:
                     continue
                 rem = di._brain.slam.remote
@@ -163,8 +170,10 @@ def main():
     off_steps, off_wall = the_map._max_timestep_limit, the_map._max_walltime_limit
     if a.steps > 0:
         the_map._max_timestep_limit = a.steps
-    if a.walltime:
-        the_map._max_walltime_limit = a.walltime
+    the_map._max_walltime_limit = a.walltime or None
+    for d in the_map.drones:                             # les drones ont lu les limites à la construction de la carte
+        d._t_limit, d._wall_limit = the_map._max_timestep_limit, the_map._max_walltime_limit
+        d.USE_WALLTIME = bool(a.walltime)
     if a.n:
         for d in list(the_map.drones)[a.n:]:
             the_map.playground.remove(d, definitive=True)
@@ -225,11 +234,12 @@ def main():
     health_ret = 100.0 * the_map.compute_score_health_returned() if hasattr(the_map, "compute_score_health_returned") else 0.0
     full_t = getattr(gui, "_full_rescue_timestep", 0) or (R["last_rescue"] if rescued >= total and total > 0 else off_steps)
     sc, pr, st = sm.compute_score(rescued, explo_pct, health_ret, full_t if full_t else off_steps)
-    jn = [getattr(getattr(d._brain, "nav", None), "jam_n", None) for d in the_map.drones if d._brain is not None]
-    jn = [j for j in jn if j]
-    if jn:
-        print(f"bouchons : E (face à face, l'un recule) {sum(j['E'] for j in jn)}, F (tas, recul par l'arrière) "
-              f"{sum(j['F'] for j in jn)}, S (couloir à un drone, l'un ressort) {sum(j.get('S', 0) for j in jn)}", flush=True)
+    hands = [(i, getattr(d._brain, "hand", None)) for i, d in enumerate(the_map.drones) if d._brain is not None]
+    sides = {i: [(t, w) for t, w in h.log if isinstance(w, str) and w.split()[0] in ("côté", "bascule", "devant")]
+             for i, h in hands if h is not None and getattr(h, "side", "") == "auto"}
+    if sides:                                            # côté du blessé porté (SLAM_CARRY_SIDE=auto, carry_side.py)
+        print(f"COTE : bascules {sum(h.n_flip for _, h in hands if h is not None)} ; "
+              + " ; ".join(f"d{i} {v}" for i, v in sides.items() if v), flush=True)
     print(f"SCORE OFFICIEL : {sc:.2f} (sauvés {pr:.1f}%, explo {explo_pct:.1f}%, santé rendue {health_ret:.1f}%, "
           f"vitesse {st:.1f}%, dernier sauvetage pas {R['last_rescue']})", flush=True)
     print(f"RESULTAT {a.map} {' '.join(a.zones) or 'sans zones'}, {a.n or len(the_map.drones)} drones, cerveau "
@@ -238,8 +248,7 @@ def main():
     if bb is not None:
         print(bb.close(pas=R["t"], sauves=rescued, total=total, vie_perdue=hp0 - hp, morts=dead,
                        score=round(sc, 2), explo=round(explo_pct, 1), sante_rendue=round(health_ret, 1),
-                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"],
-                       bouchons={k: sum(j.get(k, 0) for j in jn) for k in ("E", "F", "S")}), flush=True)
+                       vitesse=round(st, 1), dernier_sauvetage=R["last_rescue"]), flush=True)
         try:                                             # temps perdu en bouchons (les chocs ne les voient pas)
             import bouchons
             B = bouchons.analyse(bb.path)

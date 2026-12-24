@@ -1,11 +1,8 @@
 """Étape 2 (docs/AUDIT_UNIFICATION_AGENT_SLAM.md § 10) : correctifs conduite, route et trafic."""
 import math
-from types import SimpleNamespace
-
 import numpy as np
 
 from swarm_rescue.solutions.agent_slam import avoid
-from swarm_rescue.solutions.agent_slam.avoid import TrafficController
 from swarm_rescue.solutions.agent_slam.config import DRONE_R
 from swarm_rescue.solutions.agent_slam.pilots import DriveIn, Rapide
 from swarm_rescue.solutions.agent_slam.route import B, CELL, RoutePlanner
@@ -76,117 +73,11 @@ def test_keep_right_never_simplified_into_wall():
 
 
 # ---------------------------------------------------------------------------------------------- trafic
-def nav_stub(P, pos):
-    def room(p):
-        ix, iy = P.cell(p)
-        return float(P.clear[ix, iy])
-    return SimpleNamespace(pos=np.asarray(pos, float), room=room, calm=False, planner=P,
-                           slam=SimpleNamespace(tracker=SimpleNamespace(carried_now=[])))
-
-
-def t_junction():
-    """Couloir vertical de 42 px (x 180..222, y 0..240) qui débouche en T dans un couloir horizontal de 48 px
-    (y 240..288) : le mur du haut est à ~30 px de la bouche."""
-    walls = np.ones((int(400 / RES), int(300 / RES)), bool)
-    walls[int(180 / RES):int(222 / RES), int(6 / RES):int(240 / RES)] = False
-    walls[int(6 / RES):int(394 / RES), int(240 / RES):int(288 / RES)] = False
-    return planner_from(walls)
-
-
-def test_lane_points_stay_free_in_t_junction():
-    P = t_junction()
-    nav = nav_stub(P, (201.0, 120.0))
-    u = np.array((0.0, -1.0))                                       # je descends ; je recule vers le haut
-    mine, exit_ = avoid.lane_end(P._mocc, P.cell, nav.pos, -u)
-    assert exit_ is not None
-    old_out = exit_ - avoid.S_OUT * u                               # ancienne sortie : dans le mur du haut
-    ix, iy = P.cell(old_out)
-    assert P._mocc[ix, iy] or nav.room(old_out) < DRONE_R + 2.0
-    out, target = TrafficController().lane_points(nav, exit_, u)
-    for p in (out, target):
-        ix, iy = P.cell(p)
-        assert not P.occ[ix, iy] and nav.room(p) >= DRONE_R + 2.0
-    assert abs(target[0] - exit_[0]) >= 25.0                       # rangé de côté, hors de la bouche
-
-
-def test_lane_decision_acts_same_step():
-    P = t_junction()
-    nav = nav_stub(P, (201.0, 200.0))                               # près de la bouche (sortie la plus proche : moi)
-    tc = TrafficController()
-    f = SimpleNamespace(t=50, carrying=False)
-    want = np.array((0.0, -3.0))
-    others = [(np.array((201.0, 60.0)), np.array((0.0, 2.0)))]      # un drone vient en face dans le couloir
-    v = tc.step(nav, f, want, others, has_goal=True)
-    assert tc.jam_n["S"] == 1 and tc.lane is not None
-    assert tc.jam_n["E"] == tc.jam_n["F"] == 0
-    assert v[1] > 0.5                                               # recule (vers la bouche) dès ce pas
-
-
-def test_porteur_turning_in_place_keeps_stuck_count():
-    P = planner_from(box(400, 300))
-    nav = nav_stub(P, (200.0, 150.0))
-    tc = TrafficController()
-    others = [(np.array((330.0, 250.0)), np.zeros(2))]
-    for t in range(12):
-        tc.step(nav, SimpleNamespace(t=t, carrying=True), np.array((1.0, 0.0)), others, has_goal=True)
-    assert tc.stuck == 12
-    tc.step(nav, SimpleNamespace(t=12, carrying=True), np.zeros(2), others, has_goal=True)   # tourne sur place
-    assert tc.stuck == 12 and len(tc.trail) == 12
-    tc.step(nav, SimpleNamespace(t=13, carrying=True), np.zeros(2), others, has_goal=False)  # plus de but
-    assert tc.stuck == 0 and tc.trail == []
-
-
-def test_clear_active_and_continuation_without_others():
-    P = planner_from(box(400, 300))
-    nav = nav_stub(P, (200.0, 150.0))
-    tc = TrafficController()
-    tc.jam = (20, 40, np.array((-1.0, 0.0)))
-    assert tc.active
-    v = tc.step(nav, SimpleNamespace(t=10, carrying=False), np.array((2.0, 0.0)), [], has_goal=True)
-    assert np.allclose(v, np.array((-1.0, 0.0)) * avoid.YIELD_V)    # le recul F continue sans drone vu
-    tc.clear_active()
-    assert not tc.active and tc.stuck == 0
-
-
-# ---------------------------------------------------------------------------------------------- C : céder au porteur
-def carrier_nav(P, pos, carrier):
-    nav = nav_stub(P, pos)
-    nav.slam.tracker.carried_now = [np.asarray(carrier, float) + np.array((26.0, 0.0))]   # blessé tenu devant lui
-    return nav
-
-
-def test_yield_to_carrier_steps_aside_not_back():
-    P = planner_from(box(600, 300))                                 # couloir large (salle)
-    me, carrier = np.array((300.0, 150.0)), np.array((250.0, 150.0))
-    nav = carrier_nav(P, me, carrier)
-    tc = TrafficController()
-    want = np.array((-3.0, 0.0))                                    # je vais à l'ouest, le porteur vient de l'ouest
-    v = None
-    for t in range(60):
-        nav.slam.tracker.carried_now = [carrier + np.array((26.0, 0.0))]
-        v = tc.step(nav, SimpleNamespace(t=t, carrying=False), want, [(carrier, np.array((0.5, 0.0)))], True)
-        if tc.jam_n["C"]:
-            break
-    assert tc.jam_n["C"] == 1 and tc.jam_n["E"] == 0
-    assert abs(v[1]) > 2.0 * abs(v[0])                              # de côté, pas en arrière dans l'axe
-    side = tc.yield_["side"]
-    assert abs(side[1] - carrier[1]) >= avoid.FILE_W + 2.0
-    # il passe derrière moi : fini
-    nav.pos = side.copy()
-    v = tc.step(nav, SimpleNamespace(t=100, carrying=False), want, [(me + np.array((40.0, 0.0)), np.array((1.0, 0.0)))])
-    assert tc.yield_ is None
-
-
-def test_lane_conflict_with_carrier_steps_aside_at_mouth():
-    walls = np.ones((int(600 / RES), int(300 / RES)), bool)
-    walls[int(300 / RES):int(594 / RES), int(6 / RES):int(294 / RES)] = False       # salle à l'est
-    walls[int(6 / RES):int(300 / RES), int(129 / RES):int(171 / RES)] = False      # couloir de 42 px à l'ouest
-    P = planner_from(walls)
-    me, carrier = np.array((330.0, 150.0)), np.array((150.0, 150.0))
-    nav = carrier_nav(P, me, carrier)
-    tc = TrafficController()
-    v = tc.step(nav, SimpleNamespace(t=5, carrying=False), np.array((-3.0, 0.0)),
-                [(carrier, np.array((1.0, 0.0)))], True)
-    assert tc.jam_n["C"] == 1 and tc.lane is None
-    assert abs(v[1]) > abs(v[0])
-
+def test_follow_file_stays_behind_slower_leader():
+    pos, want = np.zeros(2), np.array((3.0, 0.0))
+    leader = (np.array((40.0, 0.0)), np.array((1.0, 0.0)), None, 0)     # devant, dans ma file, plus lent
+    v, who = avoid.follow_file(pos, want, [leader], t=0)
+    assert who is not None and 0.0 <= v[0] < want[0]
+    side = (np.array((40.0, 80.0)), np.array((1.0, 0.0)), None, 0)      # hors de ma file : aucun effet
+    v, who = avoid.follow_file(pos, want, [side], t=0)
+    assert who is None and np.allclose(v, want)

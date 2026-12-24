@@ -1,15 +1,18 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
-> **État au 2026-12-18 (à lire avant le reste).** Ce document est la **conception** écrite le 2026-12-10 ; ses §§ 5 à 8
+> **État au 2026-12-24 (à lire avant le reste).** Ce document est la **conception** écrite le 2026-12-10 ; ses §§ 5 à 8
 > (SLAM, sémantique, route, conduite) décrivent encore bien le code. Ce qui a changé depuis : `agent_slam` joue des parties
 > complètes à 10 drones (cerveau `enchere`, `brains/`), avec trafic entre drones (`avoid.py`, § 9), zones diffusées
-> (`diffuse.py`), régions partagées, routes annoncées (`routes.py`) et fusion des blessés v2 (`wfusion.py`). Les §§ 9.2,
+> (`diffuse.py`), régions partagées, routes annoncées (`routes.py`), fusion des blessés v2 (`wfusion.py`), portage à deux
+> (`pair.py`, `carry_side.py`), fiche par drone (`fleet.py`), parking (`parking.py`) et retour de fin de partie. Les §§ 9.2,
 > 10.4 et 12 sont périmés et portent un bandeau. Où trouver quoi : [`docs/README.md`](../../../../docs/README.md) (point
 > d'entrée), [`docs/REGLAGES_SLAM.md`](../../../../docs/REGLAGES_SLAM.md) (variables `SLAM_*`),
-> [`docs/OUTILS.md`](../../../../docs/OUTILS.md) (lancer, vidéo de debug, boîte noire), [`docs/BUGS_OUVERTS.md`](../../../../docs/BUGS_OUVERTS.md).
+> [`docs/OUTILS.md`](../../../../docs/OUTILS.md) (lancer, vidéo de debug, boîte noire), [`docs/BUGS_OUVERTS.md`](../../../../docs/BUGS_OUVERTS.md),
+> [`docs/carte_agent/LISEZMOI.md`](../../../../docs/carte_agent/LISEZMOI.md) (graphe de l'agent, une fonction = un nœud).
 
-Plan écrit le 2026-12-10. Mesures et essais ratés : `perf/slam/RESULTATS.md`. L'ancien agent (`solutions/swarm/`) reste
-celui que branche `my_drone_eval.py` (le concours) tant que celui-ci ne le bat pas.
+Plan écrit le 2026-12-10, mis à jour avec ce qui a été codé. État étape par étape : § 12 (périmé, voir le bandeau). Mesures et essais ratés :
+`perf/slam/RESULTATS.md`. **Depuis le 2026-12-24, c'est l'agent soumis** (`my_drone_eval.py`). L'ancien agent
+(`solutions/swarm/` et `solutions/drone.py`) reste dans le dépôt : **il faut le garder** (repli et comparaison).
 
 En bref (10/12) : un drone seul se localise, cartographie, trace sa route, vole sans contact et suit les blessés. La com de la
 carte marche à 10 drones.
@@ -137,6 +140,7 @@ Fichiers (un rôle par fichier) :
 | `base.py` | réunit SLAM, route et conduite |
 | `explore.py`, `brain.py` | mission d'essai (explorer, revoir) ; `brain.py` = base + cerveau solo (compatibilité) |
 | `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
+| `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, `auto` par défaut depuis le 20/12 ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
 | `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
@@ -367,7 +371,7 @@ par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 
 | Option | Principe | État |
 |---|---|---|
-| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu, `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
+| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
 | `ancien` | les mêmes couches avec le pilote `ancien` partout, porté compris : suivi de route et filtre de sécurité (`motion.py`), comme avant | le moins cher (0,3 ms/pas) |
 | `courbe` | route lissée, vitesse selon la courbure | essai : plus lent en zone connue |
 | `mpc` | conduites candidates simulées avec la physique exacte (`control.py`) | 6 à 10 ms/pas |
@@ -375,6 +379,87 @@ par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 Le drone tourne son avant vers le sens de la marche (la carte n'en souffre pas) ; avec `pilotes`, vers la ligne un peu devant.
 
 Pas fait : tables selon le portage, profil de vitesse calculé sur toute la route, suivi LQR.
+
+**Côté du blessé porté** (`SLAM_CARRY_SIDE`, `config.CARRY_SIDE`, décisions dans `carry_side.py`, appel dans
+`handling.Hand._carry_side`) :
+
+| Valeur | Principe |
+|---|---|
+| `devant` (défaut) | comme avant : blessé devant, demi-tour sur place après la saisie s'il n'est pas du côté de la route (~30 pas) |
+| `derriere` | remorque (pilote `remorque`) jusqu'à la fin, demi-tour à l'arrivée : bancs seulement |
+| `auto` | à la saisie, le côté qui ne demande pas de rotation ; en remorque, **bascule en marche** vers devant au premier tronçon droit (`FLIP_LEN` 100 px) assez large (`FLIP_WIDTH` 70 px mur à mur) sans drone à moins de `FLIP_CROWD_R` 80 px ; forcée à 150 px de la fin ; un décoincement change de côté ; la place de dépose ne saute pas de face dans les 80 premiers pas (`DROP_HYST`) |
+
+Mesures `auto` contre `devant` (18/12) : `hand_bench` 4 cartes x 5 graines, -10,5 pas par portage (médiane -5), 81 sauvés
+contre 77, mêmes pv ; parties complètes M02 (graines 3, 7, 11, toutes zones), dernier sauvetage 1728 -> 1243, 1771 ->
+1499, 1240 -> 1190 ; F02 (graines 7, 11), dernier dépôt 5548 -> 5024, 5291 -> 4678, somme des portages -20 % et -8 %,
+19/20 des deux côtés. Une partie par graine : la partie entière diverge dès la première saisie. Outils : `perf/portage2/outils/` (lots, comparaison, `portages.py` sur les boîtes noires).
+
+**Saisie sur la face avant** (19/12). La liaison de la pince se fige dans le repère du drone au moment de la saisie
+(simulateur, `grasper.py` : pivot à 0,7 du chemin drone -> blessé) : un blessé pris de biais reste sur un coin du drone
+tout le portage, la charge est de travers et la chaîne à deux fait un V. `Hand._grasp` ne ferme donc la pince que nez
+face au blessé (`GRASP_ALIGN` 0,2 rad), et tourne à distance (`HOLD_OFF` 40 px) tant que ce n'est pas le cas. Le
+relèvement est lu sur les rayons sémantiques du pas (`sem_bearing`) : la piste du blessé lisse et traîne de 10 à 20° au
+contact. `hand_bench` 4 cartes x 5 graines : angle de prise médian 13° -> 4°, p90 22° -> 10°, pire 61° -> 19° ; approche
++0,4 pas en moyenne.
+
+**Portage à deux** (`SLAM_PAIR`, **actif par défaut depuis le 20/12**, `SLAM_PAIR=0` le coupe ; `pair.py`, plan `conception/portage_deux_drones_plan_2026-12-18.md`) : un drone au
+repos (idle ou retour) près d'un porteur se propose ; le porteur prend le mieux placé (derrière lui dans la file d'abord) ;
+l'aide saisit le blessé par l'arrière, dans l'axe de la route, nez face à lui (mêmes règles que ci-dessus), et pousse ;
+le porteur passe au profil à deux (`ACC_PAIR`, `V_MAX_PAIR`). Le porteur garde le blessé en remorque pour laisser son
+côté libre à l'aide ; à 110 px de la fin il lâche et s'écarte, l'aide finit **en poussant**, sans tourner devant le
+centre. Une aide qui n'a pas accroché à 260 px de la fin est rendue : le porteur seul bascule avant le centre. Banc :
+`perf/portage2/pair_bench.py --real --side auto` (les deux drones = l'agent).
+
+Loi de l'aide en main (`Pair.help_step`, état `tient`). Elle ne voit plus le blessé (la pince le rend invisible aux
+capteurs) et W, estimé par le porteur, est à ~10 px près (30° au contact) : la chaîne est jugée par sa face de prise
+(cap + angle de prise lu aux rayons sémantiques juste avant) et la direction du porteur. Pousser une charge accrochée
+par le nez est instable (caddie poussé par une corde) : cap tourné vers le porteur, poussée dans l'axe et **moins que
+le porteur ne tire** (nulle à 42 px du porteur, pleine à 52 : chaîne tendue, sinon elle se tasse en V et les deux
+drones se touchent), écart doux des murs (pas de filtre de sécurité, il freinerait), lâcher si la chaîne plie (35° ou
+porteur à moins de 38 px, 4 pas de suite). Mesures (19/12) : banc, portage saisie -> sauvé seul / à deux, droit 322 ->
+267, coude 370 -> 342, pièce 239 -> 230, créneaux pas d'accroche ; MapPortage01 graines 1, 3, 7, 11, 13 : dernier
+sauvetage 905 -> 893, 889 -> 855, 915 -> 884, 959 -> 918, 955 -> 844, score meilleur sur les 5, mêmes pv.
+
+Virages accrochée (20/12). La distance et la direction du porteur sont lues aux rayons sémantiques (le blessé tenu ne
+les arrête pas : face du porteur + 13 px) ; les positions des deux SLAM différaient de 5 à 12 px et la poussée
+s'éteignait après chaque virage. Quand la trace du porteur (ses positions tous les 4 px) tourne à ma place de plus de
+0,15 rad, loi « virage » : face de prise le long de la trace, retour doux vers ma place sur elle, pliée seulement au-delà
+de 0,9 rad. L'aide ne lâche plus que pour un demi-tour (2 rad sur 120 px). Prise permise à 80 px d'un virage (200
+avant : jamais sur les créneaux), dans l'axe de la trace du blessé. Le porteur retire son annonce en fin de portage :
+l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio » étaient ça). Banc, saisie -> sauvé seul /
+à deux : droit 322 -> 259, coude 370 -> 340, pièce 239 -> 208, créneaux 472 -> 441, 0 décrochage. MapPortage01 :
+9 aides sur 10 accrochées jusqu'au relais ; dernier sauvetage 858 / 817 / 902 / 834 / 806 (seul 905 / 889 / 915 / 959 /
+955). F02 g7 / g11 / g3 : 4355 / 4671 / 4952 (seul 4547 / 5413 / 4131). Relais : le porteur lâche aussi si l'aide qui
+tenait vient de se retirer (sinon les deux tenaient le même blessé devant le centre). Aide hors de la route d'un porteur
+qui pousse encore : elle le suit sur sa trace (90 px) au lieu d'attendre. Chaîne tassée : l'aide recule.
+
+Un seul propriétaire (24/12). M02 graine 11 : le porteur jugeait l'aide « trop tard » à 260 px et l'oubliait, elle
+accrochait un pas après, et les deux tiraient le même blessé jusqu'à la fin (5/6 sauvés, 75,7). Maintenant le blessé est
+au **porteur** jusqu'à ce qu'il retire son annonce ; il ne lâche que si une aide vient de dire « je tiens » ; l'aide ne
+livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur ou s'il ne la reconnaît pas. Plus de
+« trop tard » : l'aide peut accrocher jusqu'au relais (110 px), et celle qui tient est l'aide, choisie ou pas. Tests :
+`tests/agent_slam/test_pair.py`.
+
+
+**Point ouvert : l'aide accroche trop tard, ou jamais** (Alexandre, 24/12 ; pas corrigé, à traiter plus tard). Une aide à
+vide va plus vite qu'un porteur : elle ne devrait avoir de mal ni à le rattraper, ni à saisir le blessé. Or :
+  - sur 6 parties avec zones (M02 graines 11 à 15, F01 graine 11, code d'avant le 24/12), 28 aides sont parties et
+    **6 seulement ont accroché**, une par partie. Les autres finissent par « radio » (13), « porteur arrivé » (6) ou
+    « tâche » (3) ;
+  - une accroche tardive ne fait rien gagner : banc droit, pince retenue exprès, accroche à 260 / 194 / 125 px de la fin
+    -> sauvé au pas 467 / 466 / 473, contre 462 quand le porteur finit seul et 426 avec une accroche tôt (613 px).
+
+À regarder d'abord (hypothèses, lues dans `Pair.help_step`, pas mesurées) : l'aide doit atteindre un point d'attente à
+70 px (`WAIT`), à la vitesse du porteur et en ligne droite (`straight`), avant de glisser à 3 px/pas au plus ; elle
+referme seulement dans l'axe (`AXIS_TOL`, `GRASP_ALIGN`), et recommence après `SLIDE_MAX` pas ; devant la chaîne, elle
+s'écarte et attend. À mesurer : le temps passé dans chaque état, et la cause de chaque aide sans accroche.
+
+**À faire : un pilote dédié au portage à deux** (demande d'Alexandre, 20/12). Aujourd'hui le porteur à deux garde le
+pilote de remorque avec un profil de vitesse « à deux » (`ACC_PAIR` 0,275, `V_MAX_PAIR` 5,5 : seule la physique est
+changée) et l'aide ne fait que pousser dans l'axe. Un pilote écrit pour la chaîne (porteur + blessé + aide : trajectoire
+suivie par la chaîne entière, virages pris à la vitesse de la chaîne, freinage commun) pourrait aller théoriquement
+jusqu'à 30 % plus vite. Mesuré aujourd'hui, saisie -> sauvé sur le banc : droit 322 -> 259, coude 370 -> 347, créneaux
+472 -> 436 ; sur F02, dernier portage 1667 -> 1519 (g7) et 1566 -> 1386 (g11) pas.
 
 ---
 
@@ -396,9 +481,9 @@ Aucun point de vie perdu sur les boucles d'essai des trois finales. (Écrit le 1
 
 ### 9.2 Drones entre eux (proposition, à valider ensemble)
 
-> **Périmé (2026-12-18).** Ce qui est codé est dans `avoid.py` : glisser à droite devant un drone (`give_way`), file `Q`
-> derrière un drone lent, règle F (bouchon : un des deux se dégage) et le filtre de sécurité du lidar ; les règles B, E, S, C
-> sont éteintes par défaut (`SLAM_GAP=0`). Les voies décalées et passages réservés proposés plus bas ont été **retirés**
+> **Périmé (2026-12-24).** Ce qui est codé est dans `avoid.py` : glisser à droite devant un drone (`give_way`), file `Q`
+> derrière un drone lent et poussée au repos ; le filtre de sécurité du lidar. Les règles de bouchon B, E, F, S, C ont été
+> **retirées** (`CHANGELOG.md`, « Removed »). Les voies décalées et passages réservés proposés plus bas ont été **retirés**
 > (`docs/routes_base.md`). Réglages : `docs/REGLAGES_SLAM.md` ; mesure du temps perdu : `perf/slam/bouchons.py`.
 
 **Ce que fait l'ancien agent** (`brain_avoid.py`, 656 lignes, plus `pathing._lanes`, le stationnement et le

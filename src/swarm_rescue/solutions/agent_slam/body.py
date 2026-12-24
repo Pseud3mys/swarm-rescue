@@ -21,32 +21,39 @@ import os
 import time
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 from .base import Navigator
-from .brains.common import EndOfGameBudget
-from .config import Params
+from .brains.common import ENTER, EndOfGameBudget
+from .config import PAIR, Params
 from .gridmap import COV_SEM
 from .handling import BUSY, Hand
+from .pair import Pair
 from .missions import IDLE, RETURN
 from .motion import BODY
 from .net import Beacon, Net
 from .routes import CLEAR_W, ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, blocking, route_points, spot_lattice, yield_plan
 from .semantic import SemanticMap
 from .slam import Frame
-from .tracks import DRONE, FIXED, WOUNDED
+from .tracks import DRONE, FIXED, MOBILE, WOUNDED
 from .wallmap import LecteurCarte
-from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
+from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, STALE, World, drop_cancelled
 from . import diffuse
+from . import parking as pk
 from . import wfusion as wf
 from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
-EMPTY_N = 8             # place d'un fixe vue vide (le rayon lidar passe au-delà, wfusion.sees_empty) autant de pas de suite : fantôme
-MOBILE_N = 15           # idem pour un mobile : place vue vide et aucun blessé vu à moins de GHOST_MOB_CLEAR px, autant de pas
+EMPTY_N = 8             # vues vides de sa place au sémantique (wfusion.sem_sees_empty), sans l'y revoir : fantôme. Sur un
+                        # vrai blessé : jamais plus de 3 de suite (4 parties, 1011 vues)
+MOBILE_N = 15           # idem pour un mobile, et aucun blessé vu à moins de GHOST_MOB_CLEAR px
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
+IN_BOX = 12.0           # px : un drone à moins de ça des places de départ est dans la zone de retour
+SEE_R = 250.0           # px : place vue vide au lidar jusque-là
+SEE_PAST = 10.0         # px : le rayon vers le point et ses deux voisins doivent aller au moins ça plus loin. Mesuré sur 11 700
+                        # vues de drones (M02 graine 11, 19/12) : jamais « libre » à 7 px ou moins du centre d'un drone
+WRECK_R = 80.0          # px : drone muet, annoncé pour la dernière fois à moins de ça d'une épave confirmée : c'est lui
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
 PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
@@ -60,23 +67,26 @@ YIELD_KEEP = 50.0       # px : écarté, je reste dehors tant qu'une route passe
 PARK_TOLD_TTL = 30      # pas : place annoncée par un drone écarté (les autres comptent sa place, pas sa position)
 PARK_OUT_N = 8          # pas sur ma place hors zone de retour -> place rentrée vers le centre
 PARK_NUDGE = 12.0       # px : de combien
-PARK_STALL = 80         # pas sans 10 px d'avance vers ma place...
-PARK_JAM = 120.0        # ... à moins de ça d'elle (bouchon de garés) -> repli (garé sur place si dans la zone)
+SPOT_EVERY = 10         # pas entre deux annonces de ma place (parking.py, règle 2), et à chaque changement
+SPOT_TTL = 40           # pas : une annonce de place non renouvelée est périmée
 
 
 class Body:
-    def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side="devant",
-                 turn="arrivee", me: int = 0, wall_limit=None):
+    def __init__(self, size_area, brain=None, t_limit=None, params: Params | None = None, side=None,
+                 turn="arrivee", me: int = 0, wall_limit=None, use_walltime: bool | None = None):
         self.me = me
         self.nav = Navigator(size_area, params, controller=os.environ.get("SLAM_CTL") or "pilotes")
         self.p, self.slam = self.nav.p, self.nav.slam
-        self.hand = Hand(self.nav, side, turn)     # seul maître de la saisie et de la dépose (handling.py)
+        self.hand = Hand(self.nav, side, turn)     # side None : config.CARRY_SIDE ; seul maître de la saisie et de la dépose (handling.py)
+        self.pair = Pair(self) if PAIR else None   # binôme (pair.py) : aide / porteur ; il lui faut le côté « auto »
+        if self.pair is not None and self.hand.side == "devant":
+            self.hand.side = "auto"
         self.t = 0                        # pas courant (posé en tête de sense)
         self.zfield = None                # zones diffusées en pixels (diffuse.py), créées au 1er pas
         self._sus_seen: set = set()       # bulles et épaves confirmées déjà prises en compte (_watch_zones)
         self.brain = brain
         self.t_limit = t_limit
-        self.budget = EndOfGameBudget(t_limit, wall_limit)            # fin de partie (brains/common.py)
+        self.budget = EndOfGameBudget(t_limit, wall_limit, use_walltime)   # fin de partie (brains/common.py)
         self.home = None
         self.rescue = None            # centre de secours vu (moyenne des points vus)
         self.kind = IDLE              # mission en cours, posée par le cerveau (missions.py)
@@ -93,6 +103,7 @@ class Body:
         self.sem_ms: list = []
         self._pose = None
         self._sensed = None           # pas du dernier sense()
+        self._frame = None            # ce que je reçois à ce pas (_see_free)
         self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
         self.world.on_absent = self._on_absent               # Absent (miens + reçus) : mes pistes, ma cible
@@ -100,6 +111,8 @@ class Body:
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
         self.zones.alive = self.world.alive_at               # preuve de vie relayée (drone annoncé là)
         self.zones.remote = self.world                       # passages et soupçons reçus des autres (world.py)
+        self.zones.see = self._see_free                      # lidar : une place orange vue vide
+        self.zones.walls = self.slam._is_wall
         self.zones.body_visited = self.slam.body_visited     # couverture COV_BODY (mienne + reçue) : soupçons levés
         self.sem.cov = lambda: self.slam.cov_cls             # COV_BODY -> « hors zone » des étiquettes de région
         self._wire_net()
@@ -107,13 +120,15 @@ class Body:
         self._carrying = False
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
         self._park_spot = None                                        # place de parking adaptative choisie
+        self._late = False                                            # témoin libéré : c'est l'heure de rentrer
         self.parked = False                                           # garé sur sa place, dans la zone de retour
         self._park_out = 0                                            # pas sur ma place mais hors zone de retour
+        self._last_spot = None                                        # fin de partie : là où je reste, dans la zone
         self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
         self._in_return = None                                        # dans la zone de retour (Frame.in_return)
-        self._park_prog = None                                        # (meilleure distance à ma place, pas)
-        self._park_stuck = False                                      # plus d'avance près des places : repli
-        self._park_t = -10 ** 9                                       # pas du dernier go_home
+        self._spot_heard: dict = {}                                   # autre -> (pas, sa place, sa distance) (parking.py)
+        self._spot_pub = None                                         # (pas, place) de ma dernière annonce de place
+        self._spot_t0 = (0, 0.0)                                      # (pas, distance) quand j'ai pris ma place
         self._n_open_seen = 0                                         # ouvertures de mon SLAM déjà vues (_radio_in)
         self.routes = DeliveryRoutes()                                # routes de porteurs entendues (routes.py)
         self._route_pub = -10 ** 9                                    # pas de ma dernière annonce de route (porteur)
@@ -165,41 +180,41 @@ class Body:
         return self._pose
 
     def _ghosts(self, f, pos) -> None:
-        """Blessé annoncé que je ne suis pas en train de voir, dont la place est vide : Absent dit à tous, et mis de
-        côté chez moi (blacklist). Fixe : sa place vue vide de loin (tous les rayons du cône, EMPTY_N pas) ->
-        Absent « empty_far » (n'annule que les fixes). Mobile ou pas classé (prudence : il a pu partir, il existe
-        encore) : sur sa place, aucun blessé vu autour (MOBILE_N pas) -> Absent « empty_site » (son ancienne place
-        est vide, il sera revu ailleurs). Mes pistes touchées tombent par l'Absent (World.apply_absent)."""
-        if f.lidar is None:
-            self._empty = []
+        """Blessé (mes pistes et ceux annoncés) dont la place est vue vide par le sémantique (wfusion.sem_sees_empty)
+        EMPTY_N fois (MOBILE_N pour un mobile, et aucun blessé vu autour) sans y être revu : piste effacée, Absent dit
+        à tous, place mise de côté (blacklist). Fixe -> Absent « empty_far » (n'annule que les fixes) ; mobile ou pas
+        classé -> « empty_site » (son ancienne place est vide, il sera revu ailleurs). Une vue cachée ne compte ni
+        pour ni contre."""
+        if f.lidar is None or f.sem is None:
             return
         t = f.t
         tr = self.slam.tracker
-        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t < 5]
+        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t_sem < 5]
         r = np.where(np.isfinite(f.lidar), f.lidar, 1e4)
-        a = f.angles + self.nav.pose.theta
+        th = float(self.nav.pose.theta)
+        a = f.angles + th
+        px, py = float(pos[0]), float(pos[1])
         cnt = []
         for w in self.world.wounded(tr.tracks, t):
             if self.banned(w.pos, t):
                 continue
-            if w.mine is not None and not w.mine.lost:
+            n = next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)
+            v = wf.sem_sees_empty(px, py, th, r, a, f.sem, w.pos)
+            if v is False:
                 continue
-            d = float(np.linalg.norm(w.pos - pos))
             fixed = w.cat == FIXED
-            if d >= wf.GHOST_R:         # place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
-                continue
-            clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
-            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R)
-                     and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
-            need = EMPTY_N if fixed else MOBILE_N
-            if not empty:
-                continue
-            n = 1 + next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)
-            if n < need:
-                cnt.append((w.pos.copy(), n))
+            if v and not (w.cat == MOBILE and any(np.linalg.norm(p - w.pos) < wf.GHOST_MOB_CLEAR
+                                                  for p in seen if np.linalg.norm(p - w.pos) > 1.0)):
+                n += 1
+            if n < (MOBILE_N if w.cat == MOBILE else EMPTY_N):
+                if n:
+                    cnt.append((w.pos.copy(), n))
                 continue
             self.blacklist.append((w.pos.copy(), t + (GHOST_T if fixed else GHOST_MOB_T)))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
+            if w.mine is not None:          # ma piste, peut-être recalée au lidar ce pas (l'Absent ne l'annulerait pas)
+                tr.tracks = [q for q in tr.tracks if q is not w.mine]
+                self.hand.forget([w.mine])
             if fixed:
                 self.world.apply_absent(t, w.pos, R_EMPTY_FAR, "empty_far")
             else:
@@ -227,7 +242,8 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "home", "closed", "opening"):
+        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "oranges", "vide", "home",
+                  "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
         for k in ("bloc", "zcell", "reg"):
@@ -235,6 +251,10 @@ class Body:
         net.subscribe(("opening",), self._heard_opening, priority=2)
         net.subscribe(("route",), self._heard_route, priority=2)
         net.subscribe(("park",), self._heard_park, priority=2)
+        net.subscribe(("spot",), self._heard_spot, priority=2)
+        if getattr(self, "pair", None) is not None:
+            net.subscribe(("binome",), self.pair.heard_carrier, priority=2)
+            net.subscribe(("aide",), self.pair.heard_helper, priority=2)
         net.default_handler = self.on_item
 
     def _heard_opening(self, it) -> None:
@@ -317,9 +337,11 @@ class Body:
         for _, p, _ in self.slam.tracker.taken_now:       # vu porté par un autre là où j'avais sa piste : pris
             self.world.apply_absent(t, p, R_TAKEN_SEEN, "taken")
         tr = self.slam.tracker.tracks
-        self.slam.extra_bodies = [w.pos for w in self.world.wounded(tr, t) if w.mine is None]   # cachés dans ma carte
+        self.slam.extra_bodies = ([w.pos for w in self.world.wounded(tr, t) if w.mine is None]  # cachés dans ma carte,
+                                  + self.world.taken_places())      # et là où un blessé a été pris : pas un mur non plus
         pos = self.nav.pos
-        wrecks = self.zones.confirmed_points()      # épaves confirmées + capsules de glissade
+        wrecks = self.zones.confirmed_facts()       # épaves confirmées + capsules de glissade, avec le numéro du mort
+        self.world.note_empties(self.zones.empties)
         gps_ok = bool(self._pose.gps_ok) if self._pose is not None else True
         n_open = len(self.slam.openings)
         if n_open != self._n_open_seen:                    # mes ouvertures : partagées, et la sémantique prévenue
@@ -367,7 +389,18 @@ class Body:
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         self._ghosts(f, pos)
+        self.nav.parked = self._parked_others(f.t) if self.kind == RETURN and not f.carrying else []
         h = self.hand
+        P = self.pair
+        if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
+            if P.helping is None and not f.carrying and h.state not in BUSY and P.eligible(f):
+                P.offer(f)
+            if P.helping is not None:
+                out = P.help_step(f)
+                if out is not None and out != "normal":
+                    return out
+            elif f.carrying or P.announced:                # announced : je viens de poser, il faut le dire
+                P.carrier_step(f)
         if h.state in BUSY or f.carrying:                  # la main pilote (handling.Hand), le cerveau est prévenu
             out = self._hand_step(f, pos)
             if h.state in BUSY:
@@ -382,7 +415,9 @@ class Body:
             fwd, lat = self.nav.command(f, want=want)
             return fwd, lat, self.nav.rotation(), 0
         W = self.zones.watch
-        if W is not None and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
+        if W is not None and not self._late:               # fin de partie : le témoin rentre aussi
+            self._late = self.budget.must_go_home(self, f.t)
+        if W is not None and not self._late and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
             if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
                 if not self.set_mission("temoin", W["pt"], 15.0):           # point hors route : sur place
                     self.set_mission("temoin", pos, 15.0) or setattr(self, "kind", "temoin")
@@ -398,8 +433,9 @@ class Body:
                 return self._hand_step(f, pos)
             self._leave_nocom(f, pos)
         if self.kind != RETURN:
-            self.parked = self._park_stuck = False
+            self.parked = False
         self._yield_check(f, pos)
+        self._announce_spot(f.t, pos)
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
@@ -424,9 +460,24 @@ class Body:
         if self.set_mission(IDLE, out, 15.0):
             self.events.append((f.t, "sortie sans radio", np.round(out).astype(int).tolist()))
 
+    def _see_free(self, pts):
+        """Points (monde) que mon lidar de ce pas traverse nettement : rien n'y est posé, ni mur ni épave."""
+        f, pose = self._frame, self._pose
+        out = np.zeros(len(pts), bool)
+        if f is None or f.lidar is None or pose is None:
+            return out
+        d = np.asarray(pts, float) - self.nav.pos
+        dist = np.hypot(d[:, 0], d[:, 1])
+        a = np.arctan2(d[:, 1], d[:, 0]) - pose.theta
+        gap = np.abs((a[:, None] - np.asarray(f.angles)[None, :] + math.pi) % (2 * math.pi) - math.pi)
+        i = np.argmin(gap, axis=1)[:, None] + np.array((-1, 0, 1))
+        r = np.asarray(f.lidar, float)[i % len(f.lidar)]
+        return (dist < SEE_R) & (r > (dist + SEE_PAST)[:, None]).all(axis=1)     # NaN : non
+
     def _watch_zones(self, f: Frame, pos) -> None:
         """Zones (zones.py) chaque pas ; sémantique tous les SEM_EVERY pas ; zones interdites -> route."""
         z = self.zones
+        self._frame = f
         z.step(f.t, pos, f.comm_ok, f.gps is not None,
                [q for q in self.slam.tracker.tracks if q.kind == DRONE], carrying=f.carrying)
         sus = ({("s", o) for o in z.live_suspects}
@@ -465,12 +516,14 @@ class Body:
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:
-        if self.nav._lane is not None or self.kind in ("temoin", RETURN, IDLE, "depart"):
-            self._progress = (t, pos.copy())               # attente volontaire (couloir S, témoin, maison)
+        if self.kind in ("temoin", RETURN, IDLE, "depart"):
+            self._progress = (t, pos.copy())               # attente volontaire (témoin, maison)
             return
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
             self._progress = (t, pos.copy())
+        elif self.nav.queued:                              # je fais la queue derrière un drone : pas coincé, j'attends
+            self._progress = (t, p0)
         elif t - t0 > 60:
             if self.goal is not None:
                 self.blacklist.append((self.goal.copy(), t + 200))
@@ -509,6 +562,8 @@ class Body:
                 self.blacklist.append((where, t + FAIL_BAN))
         elif kind == "saved":
             self.events.append((t, "dépose", np.round(pos).astype(int).tolist()))
+        elif kind == "handed":                             # binôme : lâché pour l'aide, qui livre
+            self.events.append((t, "relais aide", np.round(pos).astype(int).tolist()))
         elif kind == "posed" and data is not None:         # posé exprès : piste remise au sol par Hand (tag)
             self.events.append((t, "posé", np.round(data).astype(int).tolist()))
         elif kind == "unstick":                            # porteur coincé seul : pilote coupé, décoincement
@@ -619,20 +674,84 @@ class Body:
                 group[o] = pt[1] if told and pt is not None and t_now - pt[0] <= PARK_TOLD_TTL else p
         return group
 
+    def _claims(self, t_now: int, S) -> dict:
+        """Places annoncées par les autres (règle 2 de parking.py) : autre -> (indice de place, pas où il l'a prise, sa
+        distance à elle alors). Un drone écarté pour un porteur (clé « park ») garde sa place, quoi qu'il arrive."""
+        out = {}
+        for o, (t, p, t0, d0, _) in self._spot_heard.items():
+            if o != self.me and t_now - t <= SPOT_TTL:
+                out[o] = (pk.claim_index(S, p), t0, d0)
+        for o, (t, p) in self._park_told.items():
+            if o != self.me and t_now - t <= PARK_TOLD_TTL:
+                j = pk.claim_index(S, p)
+                if j is not None:
+                    out[o] = (j, -10 ** 9, 0.0)
+        return out
+
+    def _spot_where(self, t_now: int) -> dict:
+        """Où sont ceux qui annoncent une place (position jointe à l'annonce, au plus SPOT_EVERY pas)."""
+        return {o: v[4] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL}
+
+    def _parked_others(self, t_now: int) -> list:
+        """Positions des autres drones arrivés à leur place : ils n'iront pas plus loin, ne pas faire la file derrière."""
+        return [v[4] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL
+                and float(np.linalg.norm(v[4] - v[1])) <= pk.PARKED_R]
+
+    def drones_outside(self, t) -> int:
+        """Autres drones qui ont encore à entrer dans la zone de retour (fin de partie, EndOfGameBudget). Sans nouvelle
+        d'un drone : compté dehors, sauf si une épave confirmée est là où il était."""
+        known = self._return_box() is not None
+        wrecks = [np.asarray(p, float)[:2] for p in list(self.world.wrecks()) + list(self.zones.confirmed_points())]
+        n = 0
+        for o in set(self._home_starts) | set(self.world.drones):
+            dr = self.world.drones.get(o)
+            if o == self.me or self.zones.fleet.death(o) is not None:
+                continue
+            if dr is not None:
+                p = np.array((dr[1], dr[2]), float)
+                if known and self._in_zone(p):
+                    continue
+                if t - dr[0] > STALE and any(float(np.linalg.norm(p - w)) < WRECK_R for w in wrecks):
+                    continue
+            n += 1
+        return n
+
+    def _heard_spot(self, it) -> None:
+        """Place annoncée par un drone qui rentre (parking.py, règle 2). None : il ne rentre plus."""
+        if it.data is None:
+            self._spot_heard.pop(it.origin, None)
+            return
+        x, y, t0, d0, px, py = it.data
+        p = self.slam.to_mine(it.origin, (x, y))
+        q = self.slam.to_mine(it.origin, (px, py))
+        self._spot_heard[it.origin] = (int(it.t), np.array((float(p[0]), float(p[1]))), int(t0), float(d0),
+                                       np.array((float(q[0]), float(q[1]))))
+
+    def _announce_spot(self, t: int, pos) -> None:
+        """Ma place, tous les SPOT_EVERY pas tant que je rentre (ou dès qu'elle change) ; une annonce vide ensuite."""
+        spot = self._park_spot if self.kind == RETURN else None
+        if spot is None:
+            if self._spot_pub is not None:
+                self._spot_pub = None
+                self.net.publish("etat", ("spot",), None, t=t, ttl=SPOT_TTL)
+            return
+        if self._spot_pub is not None and t - self._spot_pub[0] < SPOT_EVERY \
+                and float(np.linalg.norm(self._spot_pub[1] - spot)) < 1.0:
+            return
+        self._spot_pub = (t, np.asarray(spot, float).copy())
+        data = (float(spot[0]), float(spot[1]), int(self._spot_t0[0]), float(self._spot_t0[1]),
+                float(pos[0]), float(pos[1]))                # place, (pas, distance) de la prise, ma position
+        self.net.publish("etat", ("spot",), data, t=t, ttl=SPOT_TTL)
+
     def go_home(self) -> bool:
-        """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester.
-        - garé = à moins de PARK_R px de sa place ET dans la zone de retour (capteur officiel is_inside_return_area,
-          exactement ce que compte le score) ; une fois garé, la place est gardée (hystérésis PARK_KEEP) : plus de
-          ré-affectation qui fait bouger des drones déjà garés (la partie ne finissait pas : chaque reprise de place
-          relançait un but de 5 pas, BUGS_OUVERTS F) ;
-        - affectation globale 1-à-1 (linear_sum_assignment, même calcul chez tous) des drones qui rentrent ou sont
-          garés, coût légèrement convexe (d**1.15) : quand un nouveau drone arrive, les garés se décalent d'une place
-          vers le fond au lieu de le laisser les croiser ; léger biais vers le fond (loin du centre de secours) ;
-        - sans 10 px d'avance en PARK_STALL pas (passage fermé par des garés) : garé où je suis si je suis déjà dans
-          la zone de retour ;
-        - à moins de PARK_NEAR px de la place : approche finale directe (Body._park_drive), sans route : le but de route
-          s'arrêtait à 25 px ;
-        - sur sa place mais hors zone PARK_OUT_N pas : la place est rentrée vers le centre (_spot_nudge)."""
+        """Mission « rentrer » : se garer sur une place de la zone de retour, et y rester (parking.py, aimants).
+        - ma place, annoncée par radio : à moi tant que personne ne l'a prise avant moi ; sinon la libre la plus proche ;
+        - garé = à moins de PARK_R px de ma place ET dans la zone de retour (capteur officiel is_inside_return_area,
+          exactement ce que compte le score), gardé tant que je suis à moins de PARK_KEEP px et dans la zone ;
+        - loin de ma place : la route ; à moins de PARK_NEAR px : approche directe (_park_drive, attirée par la place,
+          repoussée par les drones proches) ;
+        - sur ma place mais hors zone PARK_OUT_N pas : la place est rentrée vers le centre (_spot_nudge).
+        Écarté pour un porteur (_yield_check) : ma place ne change pas, j'y reviens ensuite."""
         if self.home is None:
             return False
         pos = self.nav.pos
@@ -640,65 +759,50 @@ class Body:
             return self.set_mission(RETURN, self.home, 120.0)
         t_now = self.t
         inside = self._in_return
-        if t_now - self._park_t > 10:                      # nouveau retour : rien de l'ancien (progrès, blocage)
-            self._park_prog, self._park_stuck = None, False
-        self._park_t = t_now
-        if self._yield is not None or self._yield_back is not None:   # écarté pour un porteur : ma place ne change
-            self.kind = RETURN                                       # pas, j'y reviens ensuite (_yield_check)
+        if self._yield is not None:                        # écarté pour un porteur : ma place ne change pas
+            self.kind = RETURN
             self.nav.clear_goal()
             return True
+        if self.budget.remaining_steps(t_now) < ENTER and (inside or self._last_spot is not None):
+            if self._last_spot is None:                    # dans la zone et plus le temps d'en changer : seul « dedans »
+                box = self._return_box()                   # compte, je reste où je suis, au plus rentré du bord
+                self._last_spot = np.asarray(pos, float).copy() if box is None else np.clip(pos, box[0], box[1])
+                self.events.append((t_now, "garé, fin de partie", np.round(self._last_spot).astype(int).tolist()))
+            self._park_spot, self.kind, self.parked = self._last_spot, RETURN, bool(inside)
+            self.nav.clear_goal()
+            return True
+        self._yield_back = None                            # écart fini : c'est ma place qui me rappelle, pas l'écart
         base = self._home_spots()
-        spots = [self._nudged(b) for b in base]
-        S = np.asarray(spots, float)
-        home_c = S.mean(axis=0)
-        group = self._home_group(t_now, pos, home_c)
-        ids = sorted(group)
-        P = np.asarray([group[o] for o in ids], float)
-        D = np.linalg.norm(P[:, None, :] - S[None, :, :], axis=2)
-        C = np.power(D, 1.15)                              # convexe : se décaler d'1 place coûte moins cher que se croiser
-        if self.rescue is not None:
-            back = np.minimum(np.linalg.norm(S - self.rescue, axis=1), 240.0)
-            C = C - 0.12 * back[None, :]                   # remplit plutôt le fond (loin du centre de secours)
-        C = C + 1e-3 * np.arange(len(spots))[None, :]      # départage déterministe identique chez tous
-        ri, ci = linear_sum_assignment(C)
-        hit = np.flatnonzero(ri == ids.index(self.me))
-        sj = int(ci[hit[0]]) if len(hit) else None
-        spot = spots[sj] if sj is not None else np.asarray(self.home, float)
+        S = np.asarray([self._nudged(b) for b in base], float)
         old = self._park_spot
-        if self.parked and old is not None and (float(np.linalg.norm(old - spot)) < 10.0 or self._park_stuck
-                                                or self.routes.active(t_now, self.me)) \
-                and float(np.linalg.norm(pos - old)) < PARK_KEEP and inside is not False:
-            self.kind = RETURN                             # garé, même place : je n'y touche plus (hystérésis)
-            self.nav.clear_goal()
-            return True
-        if self.parked and old is not None and not self._park_stuck:
-            self.events.append((t_now, "garé déplacé", np.round(spot).astype(int).tolist()))
-        self.parked = False
-        if self._park_stuck and inside:                    # bloqué mais déjà dans la zone de retour : garé ici
-            spot = pos.copy()
-        elif self._park_stuck:                             # bloqué dehors : droit vers le centre des places, les garés
-            u = home_c - pos                               # s'écartent (_park_drive)
-            n = float(np.linalg.norm(u))
-            if n > 1.0:
-                spot = pos + u / n * min(n, PARK_NEAR - 5.0)
-        if self._park_spot is None or float(np.linalg.norm(self._park_spot - spot)) > 10.0:
-            self._park_prog = None                         # nouvelle place : progrès remis à zéro
+        cj = pk.claim_index(S, old) if old is not None and self.kind == RETURN else None
+        if self.parked and (old is None or float(np.linalg.norm(pos - old)) > PARK_KEEP or inside is False):
+            self.parked = False
+        claims = self._claims(t_now, S)
+        sj = pk.choose(self.me, pos, S, claims, None if cj is None else (cj, *self._spot_t0))
+        if sj is None:                                     # aucune place libre : la plus proche de moi
+            sj = int(np.argmin(np.linalg.norm(S - pos, axis=1)))
+        sw = pk.swap(pos, sj, S, claims, self._spot_where(t_now)) if self.parked and sj == cj else None
+        if sw is not None:                                 # garé sur le chemin d'un qui rentre : je prends sa place
+            sj, self._spot_t0 = sw[0], (sw[1], sw[2])
+            self.parked = False
+            self.events.append((t_now, "échange", np.round(S[sj]).astype(int).tolist()))
+        elif sj != cj:                                     # nouvelle place : prise maintenant, à cette distance
+            self._spot_t0 = (t_now, round(float(np.linalg.norm(pos - S[sj])), 1))
+            self.parked = False
+            if cj is not None:
+                self.events.append((t_now, "place perdue", np.round(S[sj]).astype(int).tolist()))
+        spot = S[sj]
         self._park_spot = spot
         d = float(np.linalg.norm(pos - spot))
-        if self._park_prog is None or d < self._park_prog[0] - 10.0:
-            self._park_prog = (d, t_now)
-        elif t_now - self._park_prog[1] > PARK_STALL and not self._park_stuck and d < PARK_JAM:
-            self._park_stuck = True                        # plus d'avance vers ma place : la plus proche de moi
-            self._park_prog = None
-            self.events.append((t_now, "parking bloqué", np.round(spot).astype(int).tolist()))
         if d < PARK_R:
             if inside is False:                            # sur la place mais dehors : la place est mauvaise
                 self._park_out += 1
                 if self._park_out >= PARK_OUT_N:
                     self._park_out = 0
-                    u = home_c - spot
+                    u = S.mean(axis=0) - spot
                     n = float(np.linalg.norm(u))
-                    if n > 1.0 and sj is not None:
+                    if n > 1.0:
                         k = (int(round(float(base[sj][0]))), int(round(float(base[sj][1]))))
                         self._spot_nudge[k] = self._spot_nudge.get(k, np.zeros(2)) + PARK_NUDGE * u / n
                         self.events.append((t_now, "place hors zone", np.round(spot).astype(int).tolist()))
@@ -721,8 +825,8 @@ class Body:
         return False
 
     def _park_drive(self, f, pos):
-        """Garé ou en approche finale de sa place : (avant, latéral) vers la place, doucement ; None : rien à faire
-        (garé sur place : le repos de la conduite laisse passer les autres). Plus de place : None."""
+        """Écarté pour un porteur, garé ou en approche finale de ma place : (avant, latéral) ; None : rien à faire
+        (garé sur ma place : le repos de la conduite laisse passer les autres)."""
         tgt = self._yield if self._yield is not None else self._yield_back
         if tgt is not None and not f.carrying and self.goal is None and self.kind in (RETURN, IDLE):
             e = tgt - pos                                  # écart pour un porteur, ou retour : tout droit, doucement
@@ -736,17 +840,16 @@ class Body:
         spot = self._park_spot
         if self.kind != RETURN or self.goal is not None or spot is None or f.carrying:
             return None
-        e = spot - pos
-        n = float(np.linalg.norm(e))
+        n = float(np.linalg.norm(spot - pos))
         if n < PARK_HOLD and (self.parked or n < 3.0) or n > PARK_NEAR + 10.0:   # loin : la route (go_home)
             return None
+        others = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
         if self.parked and n < PARK_KEEP - 6.0 and any(     # garé et un autre passe tout près : je le laisse me
-                q.kind == DRONE and not q.lost and f.t - q.t <= 3   # pousser (repos de la conduite), je reviendrai
-                and float(np.linalg.norm(q.vel)) > 0.5
-                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in self.slam.tracker.tracks):
+                float(np.linalg.norm(q.vel)) > 0.5          # pousser (repos de la conduite), je reviendrai
+                and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in others):
             return None
-        want = e / max(n, 1e-6) * min(2.0, 0.12 * n + 0.3)
-        return self.nav.command(f, want=want)
+        want = pk.magnet(pos, spot, [q.at(f.t) for q in others])
+        return self.nav.command(f, want=want, file=False)
 
     # ------------------------------------------------------------------ laisser passer un porteur (base)
     def _free_pt(self, q) -> bool:
@@ -763,8 +866,21 @@ class Body:
             return
         self._yield = None
         self.events.append((t, why, None if self._yield_home is None else np.round(self._yield_home).astype(int).tolist()))
-        self._yield_back, self._yield_home = self._yield_home, None
+        # retour tout droit au point de départ de l'écart ; qui rentre n'y revient pas : sa place le rappelle (go_home)
+        self._yield_back = None if self.kind == RETURN else self._yield_home
+        self._yield_home = None
         self.net.publish("etat", ("park",), None, t=t, ttl=PARK_TOLD_TTL)
+
+    def _in_zone(self, q) -> bool:
+        """Point dans la zone de retour, d'après les places de départ (True tant qu'on n'en connaît pas)."""
+        box = self._return_box()
+        return box is None or bool(np.all(np.asarray(q, float)[:2] >= box[0] - IN_BOX)
+                                   and np.all(np.asarray(q, float)[:2] <= box[1] + IN_BOX))
+
+    def _must_reenter(self, t, q, home) -> bool:
+        """Fin de partie : écarté en `q`, plus que le temps de revenir à ma place `home` (EndOfGameBudget)."""
+        d = 0.0 if home is None else float(np.linalg.norm(np.asarray(q, float)[:2] - np.asarray(home, float)[:2]))
+        return self.budget.remaining_steps(t) < d / pk.V_MAX + ENTER
 
     def _yield_check(self, f, pos) -> None:
         """Arrêté à la base (garé, ou idle) et un porteur approche avec ma place dans son couloir : je m'écarte au
@@ -787,6 +903,9 @@ class Body:
             return
         routes = self.routes.active(t, self.me)
         y = self._yield
+        if y is not None and not self._in_zone(y) and self._must_reenter(t, y, self._yield_home):
+            self._end_yield(t, "retour place, fin de partie")      # dehors à la fin : 2 points, même pour un porteur
+            return
         if not routes:
             if y is not None and t - self._yield_ok_t > YIELD_HOLD:
                 self._end_yield(t, "retour place")
@@ -812,6 +931,8 @@ class Body:
         plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(home_c, P), free=self._free_pt,
                           box=self._return_box())
         q = plan.get(ids.index(self.me))
+        if q is not None and not self._in_zone(q) and self._must_reenter(t, q, pos if y is None else self._yield_home):
+            return                                         # plus le temps d'en revenir : je ne sors pas de la zone
         if q is None:
             if y is None and blocking([pos], routes)[0] and not any(e[1] == "écart impossible" and t - e[0] < 100
                                                                    for e in self.events[-5:]):

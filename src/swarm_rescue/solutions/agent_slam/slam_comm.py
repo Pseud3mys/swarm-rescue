@@ -3,12 +3,26 @@ reçues, décalage par drone (recalage croisé), autres drones dans le graphe.""
 from __future__ import annotations
 
 import math
-import zlib
 
 import numpy as np
 
+from .gridmap import _used_box
 from .posegraph import compose, inverse, wrap
 from .scanmatch import search
+
+
+def _payload_size(q) -> int:
+    return int(q.nbytes) if isinstance(q, np.ndarray) else len(q)
+
+
+def _decode_crop(q, scale: float, box=None) -> np.ndarray:
+    if isinstance(q, np.ndarray):
+        if q.dtype == np.float32 and scale == 1.0:
+            return q
+        return q.astype(np.float32) * np.float32(scale)
+    b = box
+    arr = np.frombuffer(q, np.int8).reshape(b[1] - b[0], b[3] - b[2])
+    return arr.astype(np.float32) * np.float32(scale)
 
 
 class SlamComm:
@@ -22,45 +36,47 @@ class SlamComm:
 
     def comm_out(self, t: int, neighbors: bool = False) -> list:
         """Ce que ce drone publie [(flux, clé, données, octets)] :
-          - chaque sous-carte finie, une fois (compressée, avec sa correction) ;
-          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé, au plus tous les
-            `comm_active_period` pas : deux drones qui se parlent n'ont pas d'écart de carte (même clé : la version
-            suivante remplace la précédente) ;
+          - chaque sous-carte finie non redondante, une fois (crop serré read-only partagé par référence) ;
+          - si un voisin est à portée (`neighbors`), les sous-cartes EN COURS dès qu'elles ont changé et apportent
+            de la nouveauté (ou déjà publiées), au plus tous les `comm_active_period` pas ;
           - les corrections qui ont bougé, tous les `comm_pose_period` pas."""
+        self._drain_finished(t)
         p, out = self.p, []
         active_ok = neighbors and t - self._last_active_pub >= p.comm_active_period
         if active_ok:
             self._last_active_pub = t
-        for s in self.submaps.all:
+        cands = list(self._fin_unpub)
+        self._fin_unpub.clear()
+        if active_ok:
+            cands.extend(self.submaps.active)
+        for s in cands:
             v = self._pub_ver.get(s.id)
             if v == ("fin",) or (not s.finished and (not active_ok or v == s.grid.version)):
                 continue
-            self._pub_ver[s.id] = ("fin",) if s.finished else s.grid.version
-            box = _used_box(s.grid.L)
-            if box is None:
+            if not s.finished and s.id not in self._pub and not self._has_novelty(s, t, record=True):
+                self._pub_ver[s.id] = s.grid.version
                 continue
+            self._pub_ver[s.id] = ("fin",) if s.finished else s.grid.version
+            lc = s.grid.L_crop()
+            if lc is None:
+                continue
+            box, q, scale = lc
             C = self._correction(s)
-            q = np.clip(np.round(s.grid.L[box[0]:box[1], box[2]:box[3]] / p.comm_q), -127, 127).astype(np.int8)
-            z = zlib.compress(q.tobytes(), 1)
-            cov = None                                       # couche couverture : (cbox 6 px, octets) ou None
-            if s.grid.cov_cls is not None:
-                cbox = _used_box(s.grid.cov_cls)
-                if cbox is not None:
-                    cb0, cb1, cb2, cb3 = cbox
-                    cov = (cbox, zlib.compress(np.ascontiguousarray(s.grid.cov_cls[cb0:cb1, cb2:cb3]).tobytes(), 1))
-            data = (tuple(float(v) for v in s.grid.origin), box, z, tuple(float(v) for v in C), t, cov)
-            out.append(("carte", ("sub", s.id), data, len(z) + (len(cov[1]) + 16 if cov is not None else 0) + 40))
+            cov = s.grid.cov_crop()                          # (cbox 6 px, uint8 read-only) ou None
+            data = (tuple(float(v) for v in s.grid.origin), box, q, tuple(float(v) for v in C), t, cov, float(scale))
+            nbytes = int(q.nbytes) + (int(cov[1].nbytes) + 16 if cov is not None else 0) + 40
+            out.append(("carte", ("sub", s.id), data, nbytes))
             self._pub[s.id] = C
         if t - self._last_pose_pub >= p.comm_pose_period:
             self._last_pose_pub = t
-            for s in self.submaps.all:
-                if s.id not in self._pub:
-                    continue
-                C, old = self._correction(s), self._pub[s.id]
+            all_s = self.submaps.all
+            for sid, old in self._pub.items():
+                s = all_s[sid]
+                C = self._correction(s)
                 if math.hypot(C[0] - old[0], C[1] - old[1]) > p.comm_pose_px or \
                         abs(wrap(C[2] - old[2])) > math.radians(p.comm_pose_deg):
                     out.append(("petit", ("pose", s.id), tuple(float(v) for v in C) + (t,), 20))
-                    self._pub[s.id] = C
+                    self._pub[sid] = C
         return out
 
     def comm_in(self, it) -> None:
@@ -75,21 +91,25 @@ class SlamComm:
         if it.key[0] == "sub":
             origin, box, z, C, tc, *rest = it.data
             cov = rest[0] if rest else None
+            scale = float(rest[1]) if len(rest) >= 2 else (self.p.comm_q if isinstance(z, (bytes, bytearray)) else 0.1)
             if isinstance(cov, (bytes, bytearray)):              # ancien format : octets seuls, boîte = box // 2
                 cov = ((box[0] // 2, (box[1] + 1) // 2, box[2] // 2, (box[3] + 1) // 2), cov)
             r = self.remote.get(k)
             C_t = tc
             if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
                 C, C_t = r["C"], r["C_t"]
-            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, C=np.asarray(C, float), C_t=C_t,
-                                  scan_t=tc, cov_q=cov)
+            self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, scale=scale, C=np.asarray(C, float),
+                                  C_t=C_t, scan_t=tc, cov_q=cov)
+            self._remote_dirty.add(k)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
                 self._xq.append(k)
         elif it.key[0] == "pose":
-            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, C=None, C_t=-1, scan_t=-1, cov_q=None))
+            r = self.remote.setdefault(k, dict(origin=None, box=None, q=None, scale=0.1, C=None, C_t=-1, scan_t=-1,
+                                               cov_q=None))
             if it.data[3] >= r["C_t"]:
                 r["C"], r["C_t"] = np.array(it.data[:3], float), it.data[3]
+                self._remote_dirty.add(k)
 
     # ------------------------------------------------------------------ décalage par drone (étape 4c.3)
     def _index_offsets(self) -> None:
@@ -221,17 +241,20 @@ class SlamComm:
             x = self.xreg.get(k)
             if x is not None and x["ok"]:
                 continue
-            if x is not None and len(r["q"]) < 1.3 * x["nq"] and not self._near_new(x):
+            nq = _payload_size(r["q"])
+            if x is not None and nq < 1.3 * x["nq"] and not self._near_new(x):
                 keep.append(k)                               # rien de neuf près d'elle depuis l'échec
                 continue
             res = self._xreg_one(k, r)
             done += 1
             self.stats["xreg_try"] = self.stats.get("xreg_try", 0) + 1
             if res is None:
-                self.xreg[k] = dict(ok=False, nq=len(r["q"]), n_own=len(self.submaps.all), c=self._xc)
+                self.xreg[k] = dict(ok=False, nq=nq, n_own=len(self.submaps.all), c=self._xc)
                 keep.append(k)
                 continue
             self.xreg[k] = dict(ok=True, mine=res[0], z=res[1], score=res[2], T0=res[3])
+            self._xreg_mines.add(res[0])
+            self._xreg_rev += 1
             self.stats["xreg_ok"] = self.stats.get("xreg_ok", 0) + 1
         self._xq += keep
         return done
@@ -281,7 +304,7 @@ class SlamComm:
         if len(use) > p.xreg_max_pts:
             use = use[np.linspace(0, len(use) - 1, p.xreg_max_pts).astype(int)]
         # sous-carte en cours : champ du cache tel quel (le rafraîchir ici changerait mon propre recalage de scan)
-        lv = s.field.get(s.grid) if s.finished else s.field.levels
+        lv = self._get_field(s) if s.finished else s.field.levels
         if lv is None:
             return None
         res = search(lv, s.field.origin if not s.finished else s.grid.origin, p.res, use, T, p, win_xy=p.xreg_xy,
@@ -356,19 +379,21 @@ class SlamComm:
                 self.graph.priors[i][1] = self._link_target(k, z, a)
 
     def _remote_crop(self, r):
-        b = r["box"]
-        q = np.frombuffer(zlib.decompress(r["q"]), np.int8).reshape(b[1] - b[0], b[3] - b[2])
-        return np.ascontiguousarray(q, dtype=np.float32) * self.p.comm_q
+        return _decode_crop(r["q"], r.get("scale", 0.1), r.get("box"))
 
     def _remote_cov(self, r):
-        """Couche couverture reçue : (tableau, cbox) ou (None, None)."""
+        """Couche couverture reçue : (tableau read-only, cbox) ou (None, None)."""
         cov = r.get("cov_q")
         if cov is None:
             return None, None
-        cbox, cz = cov
+        cbox, data = cov
         cb0, cb1, cb2, cb3 = cbox
-        arr = np.frombuffer(zlib.decompress(cz), np.uint8)
         w, h = cb1 - cb0, cb3 - cb2
+        if isinstance(data, np.ndarray):
+            if data.shape != (w, h):
+                return None, None
+            return data, tuple(cbox)
+        arr = np.frombuffer(data, np.uint8)
         if arr.size != w * h:
             return None, None
         return arr.reshape(w, h), tuple(cbox)
@@ -391,13 +416,3 @@ def _on(g, q, mask):
     ok = (u[:, 0] >= 0) & (u[:, 0] < g.shape[0]) & (u[:, 1] >= 0) & (u[:, 1] < g.shape[1])
     ok[ok] = mask[u[ok, 0], u[ok, 1]]
     return ok
-
-
-def _used_box(L):
-    """Boîte (ix0, ix1, iy0, iy1) des cases non nulles d'une sous-carte, ou None."""
-    nz = L != 0
-    rows = np.flatnonzero(nz.any(axis=1))
-    if len(rows) == 0:
-        return None
-    cols = np.flatnonzero(nz.any(axis=0))
-    return int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1

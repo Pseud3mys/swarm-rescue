@@ -12,8 +12,9 @@
 PARTIE : chemin du .bb.jsonl, ou nom seul (debug_export/slam/NOM.bb.jsonl).
 
 Contenu, une ligne par pas (après tous les drones) :
-  t ; dr : [id, x, y, cap, mort, pv, porte] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
+  t ; dr : [id, x, y, cap, mort, pv, porte, dans la zone de retour] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
   ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
+        pk (mission home / idle : [dans la zone (capteur), garé, place, point d'écart, retour d'écart, bloqué]),
         tr (bouchons : |v pilote|, |v après trafic|, |cmd|, |cmd après sécurité|, règle S/C/E/F/B/P, bloqueur vu),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
@@ -65,7 +66,11 @@ class BlackBox:
                                  text=True).stdout.strip()
         except Exception:
             git = ""
-        self._line(dict(type="tete", git=git, size=_r(the_map._size_area), zones_vraies=self._zones(), **head))
+        ra = getattr(the_map, "_return_area_pos", None)          # zone de retour vraie : (centre, taille du dessin)
+        ra = None if ra is None or getattr(the_map, "_return_area", None) is None else \
+            [_r(ra[0][0]), _r(ra[0][1]), _r(the_map._return_area.width), _r(the_map._return_area.height)]
+        self._line(dict(type="tete", git=git, size=_r(the_map._size_area), zones_vraies=self._zones(),
+                        zone_retour=ra, **head))
 
     def _zones(self):
         from swarm_rescue.simulation.elements.sensor_disablers import DisablerZone
@@ -93,7 +98,7 @@ class BlackBox:
             except Exception:
                 p, a = (float("nan"), float("nan")), float("nan")
             dr.append([int(d.identifier or 0), _r(p[0]), _r(p[1]), _r(a, 2), bool(d.is_dead), int(d.drone_health),
-                       bool(d.grasped_wounded_persons())])
+                       bool(d.grasped_wounded_persons()), bool(getattr(d, "is_inside_return_area", False))])
             b = getattr(d, "_brain", None)
             if b is None or d.is_dead or getattr(b, "nav", None) is None:
                 continue
@@ -120,6 +125,10 @@ class BlackBox:
             self.cur[me] = (len(b.events), len(z.log))
             if z.watch is not None:
                 row["watch"] = _r(z.watch["pt"])
+            if str(b.kind) in ("home", "idle"):                # parking : dans la zone (capteur), garé, place, écart
+                row["pk"] = [getattr(b, "_in_return", None), bool(getattr(b, "parked", False)),
+                             _r(getattr(b, "_park_spot", None)), _r(getattr(b, "_yield", None)),
+                             _r(getattr(b, "_yield_back", None)), bool(getattr(b, "_park_stuck", False))]
             if t % SLOW == 0:
                 row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]
@@ -177,7 +186,7 @@ def read(name):
 def deaths(steps):
     out = {}
     for s in steps:
-        for i, x, y, a, dead, hp, c in s["dr"]:
+        for i, x, y, a, dead, hp, c, *_ in s["dr"]:
             if dead and i not in out:
                 out[i] = (s["t"], round(x), round(y))
     return out
@@ -200,8 +209,8 @@ def chocs(steps):
     """Perturbations de santé (pv perdus hors mort) : [(pas, drone, x, y, dpv, mission, main, cause)]."""
     prev, out = {}, []
     for s in steps:
-        pos = {i: (x, y) for i, x, y, _, dead, _, _ in s["dr"] if not dead and x is not None}
-        for i, x, y, _, dead, hp, c in s["dr"]:
+        pos = {i: (x, y) for i, x, y, _, dead, _, _, *__ in s["dr"] if not dead and x is not None}
+        for i, x, y, _, dead, hp, c, *__ in s["dr"]:
             if not dead and i in prev and hp < prev[i]:
                 r = s["ag"].get(i, {})
                 d_dr = min((math.hypot(x - ox, y - oy) for oi, (ox, oy) in pos.items() if oi != i), default=1e9)
@@ -329,7 +338,7 @@ def cmd_video(a):
         for me, src, e in events([s]):
             recent.append(f"{e[0]} D{me} {'z ' if src == 'zl' else ''}{e[1]} {e[2] if len(e) > 2 else ''}"[:70])
         alive_ids = set()
-        for i, x, y, _, dead, hp, _ in s["dr"]:
+        for i, x, y, _, dead, hp, _, *__ in s["dr"]:
             if not dead:
                 alive_ids.add(i)
                 if i in hp_prev and hp < hp_prev[i]:
@@ -354,7 +363,7 @@ def cmd_video(a):
             cv2.circle(img, px(x, y), 90, (0, 0, 230), 2)
         for x, y, gr in s["wo"]:
             cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
-        for i, x, y, th, dead, hp, c in s["dr"]:
+        for i, x, y, th, dead, hp, c, *_ in s["dr"]:
             if x is None:
                 continue
             p = px(x, y)

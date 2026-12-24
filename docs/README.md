@@ -15,8 +15,8 @@ Ordres de grandeur des points (ce que pèche un choc, un blessé oublié, un dro
 
 | Nom dans la doc | Où | Ce que c'est | Statut |
 |---|---|---|---|
-| **agent `swarm`**, « l'ancien essaim », « agent réel » dans les vieilles notes | `src/swarm_rescue/solutions/swarm/` + `drone.py` | premier agent, complet. **C'est lui que `my_drone_eval.py` branche : l'agent du concours aujourd'hui.** Série de référence : `a846c3b`, 02/12 | **gelé** ; sert de référence de comparaison |
-| **agent `agent_slam`** | `src/swarm_rescue/solutions/agent_slam/` | nouvel agent réécrit : SLAM à graphe de poses (carte 3 px), carte sémantique, route en deux passes, pilotes rapides, trafic, enchères, zones diffusées, fusion des blessés v2. Se lance par `perf/slam/swarm_bench.py`, **pas encore branché** sur `my_drone_eval.py` (`SlamDrone` : `agent_slam/drone.py`) | **en développement actif**, meilleur candidat |
+| **agent `agent_slam`** | `src/swarm_rescue/solutions/agent_slam/` | agent réécrit : SLAM à graphe de poses (carte 3 px), carte sémantique, route en deux passes, pilotes rapides, trafic, enchères, zones diffusées, fiche par drone, fusion des blessés v2, portage à deux, parking, retour de fin de partie. Lancé par `my_drone_eval.py` (`SlamDrone`, `agent_slam/drone.py`) et par `perf/slam/swarm_bench.py` | **agent soumis depuis le 2026-12-24** ; en développement actif |
+| **agent `swarm`**, « l'ancien essaim », « agent réel » dans les vieilles notes | `src/swarm_rescue/solutions/swarm/` + `solutions/drone.py` (`SwarmDrone`) | premier agent, complet. Série de référence : `a846c3b`, 02/12. Pour le resoumettre : `MyDroneEval` hérite de `SwarmDrone` (`my_drone_eval.py`) | **gelé, à garder** : repli et référence de comparaison (demande d'Alexandre, 24/12) |
 | **modèle réel** (et V0 à V8) | `perf/modele/`, `perf/modele_ref.py` | simulation hors simulateur : trajectoires parfaites, mêmes portées de capteurs, radio 250, carte inconnue. Sert à tester des règles de coordination en une minute | instrument de mesure (stable : V8) |
 | **modèle oracle** | `perf/reference.py` (`borne`) | tout connu au pas 0, allers-retours parfaits : le plus vite possible | instrument de mesure |
 | **agent oracle** | `perf/oracle_run.py` | l'agent `swarm` avec carte et blessés injectés, radio infinie | instrument de mesure |
@@ -25,17 +25,20 @@ Ordres de grandeur des points (ce que pèche un choc, un blessé oublié, un dro
 > rapporte aucun point. Les quatre façons de jouer une carte (modèle ou agent, oracle ou réel) et ce que mesure chaque écart :
 > [`ESSAIM_ETAT.md`](ESSAIM_ETAT.md), § 1.
 
-### Où en est `agent_slam` contre `swarm` (scores officiels, une graine, 3 zones sauf mention)
+### Où en est `agent_slam` contre `swarm` (score officiel, moyenne de graines)
 
-| Carte | `swarm` (`e9db78b`, 04/12) | `agent_slam` (état daté) |
-|---|---:|---|
-| M02 g7 | 95,08 | 94,3 (14/12) ; 95,3 (16/12) ; 98,0 (18/12, fusion v2) |
-| F01 sans radio g11 | 93,68 | 93,7 (14/12) ; 94,6 puis 93,7 (18/12, fusion v2) |
-| F02 g7 | 85,22 | 85,2 (14/12) ; 85,4 (18/12) |
-| F03 g7 | 94,68 | 86,8 (14/12) ; 94,3 (16/12) ; 95,6 (18/12) |
+| Carte | `swarm` (`e9db78b`, 04/12, une graine) | `agent_slam` main du 24/12 (graines 1 à 3, toutes zones, code corrigé) | Maximum théorique |
+|---|---:|---:|---:|
+| M02 | 95,08 | 95,28 | 96,32 |
+| F01 | 93,68 (sans radio seule, g11) | 95,34 | 96,48 |
+| F02 | 85,22 (g7) | 85,35 | 85,50 |
+| F03 | 94,68 (sans GPS seul, g7) | 95,37 | 96,85 |
 
-Ne pas comparer deux chiffres de graines différentes ; sources : [`serie_f314194_2026-12-14.md`](serie_f314194_2026-12-14.md),
-`replays_2026-12-16/`, [`FUSION_BLESSES.md`](FUSION_BLESSES.md). L'évaluation complète de l'ancien agent (scores par carte,
+Les deux colonnes ne jouent pas les mêmes zones ni les mêmes graines pour F01 et F03 : lecture indicative. Détail et suite des
+chiffres : [`eval_main_2026-12-24/RAPPORT.md`](eval_main_2026-12-24/RAPPORT.md) (relayé par le fil d'évaluation, ne pas y toucher à la main),
+[`eval_main_2026-12-20/RAPPORT.md`](eval_main_2026-12-20/RAPPORT.md).
+
+Historique des mesures d'`agent_slam` : [`serie_f314194_2026-12-14.md`](serie_f314194_2026-12-14.md), `replays_2026-12-16/`, [`FUSION_BLESSES.md`](FUSION_BLESSES.md). L'évaluation complète de l'ancien agent (scores par carte,
 boîtes noires, vidéos, script qui la rejoue) : [`agent_essaim/README.md`](agent_essaim/README.md) et
 [`agent_essaim/baseline_stable_swarm_e9db78b_2026-12-04/`](agent_essaim/baseline_stable_swarm_e9db78b_2026-12-04/COMPARAISON_challenge.md)
 (comparaison avec les autres équipes du challenge et avec le maximum possible).
@@ -48,6 +51,8 @@ boîtes noires, vidéos, script qui la rejoue) : [`agent_essaim/README.md`](agen
 | ce qui reste à faire sur `agent_slam` | [`BUGS_OUVERTS.md`](BUGS_OUVERTS.md) (comportement), [`AUDIT_UNIFICATION_AGENT_SLAM.md`](AUDIT_UNIFICATION_AGENT_SLAM.md) § 11 (plan d'unification, terminé) |
 | régler `agent_slam` (variables `SLAM_*`) | [`REGLAGES_SLAM.md`](REGLAGES_SLAM.md) |
 | lancer une partie, voir la vidéo de debug, lire la boîte noire, trouver le script utile | [`OUTILS.md`](OUTILS.md) |
+| voir le code d'`agent_slam` en graphe (une fonction = un nœud, quatre flux) | [`carte_agent/LISEZMOI.md`](carte_agent/LISEZMOI.md) (`graphe_agent.html` à ouvrir dans un navigateur) |
+| la fin de partie (retour à temps, limite de pas et temps réel), le parking | [`fin_de_partie.md`](fin_de_partie.md), [`parking.md`](parking.md) |
 | comprendre l'ancien agent `swarm` | `solutions/swarm/README.md` (architecture), `MECANISMES.md` (règles à la main), `ZONES.md`, [`OPTIONS.md`](OPTIONS.md) |
 | l'état du travail sur l'ancien agent, pistes ouvertes, nommage modèle / oracle | [`ESSAIM_ETAT.md`](ESSAIM_ETAT.md) |
 | comparer à l'ancien agent | [`agent_essaim/README.md`](agent_essaim/README.md), [`comparaison.md`](comparaison.md), [`serie_e9db78b_2026-12-04.md`](serie_e9db78b_2026-12-04.md) |
@@ -62,13 +67,15 @@ Statut : **à jour** (à tenir), **daté** (vrai à sa date, pas tenu), **archiv
 ### `agent_slam`
 | Document | Contenu | Statut |
 |---|---|---|
-| `solutions/agent_slam/README.md` | conception complète par mécanisme | daté (10/12) ; §§ 5-8 fiables, §§ 9, 10.4, 12 corrigés par bandeaux |
+| `solutions/agent_slam/README.md` | conception par mécanisme, portage à deux (§ 8) | daté (10/12, mis à jour pour le portage) ; §§ 5-8 fiables, §§ 9.2, 10.4, 12 périmés (bandeaux) |
 | `solutions/agent_slam/PLAN_CERVEAU.md` | plan du cerveau d'essaim, étapes 0 à 8 | archive (fait) |
 | `solutions/agent_slam/PLAN_NUIT.md` | plan de codage de la base (10/12) | archive |
 | `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` | spécification cible + bilan § 11 | daté (16/12) ; plan terminé ; des noms cités n'ont jamais existé (`WoundedRegistry`, `HandEvent`) |
 | `docs/BUGS_OUVERTS.md` | bugs ouverts, chantiers | **à tenir** |
 | `docs/FUSION_BLESSES.md` | fusion des blessés v2 (par défaut depuis le 18/12) | **à jour** |
-| `docs/routes_base.md` | routes annoncées, garés qui s'écartent | à jour |
+| `docs/routes_base.md`, `docs/parking.md`, `docs/fin_de_partie.md` | routes annoncées, parking « aimants », retour de fin de partie | à jour |
+| `docs/carte_agent/` | graphe de l'agent généré (sous-systèmes, 664 fonctions) ; se refait par `sh docs/carte_agent/outil/generer.sh` | à tenir à la main (`outil/desc.py`) |
+| `docs/eval_main_2026-12-20/`, `docs/eval_main_2026-12-24/`, `docs/recap_2026-12-20/` | évaluations de `main` (rapports, parties, vidéos), récapitulatif de la session du 20/12 | datés (par série) |
 | `docs/REGLAGES_SLAM.md`, `docs/OUTILS.md` | variables, interrupteurs, outils | **à jour, à tenir** |
 | `perf/slam/RESULTATS.md` | bilan chiffré de chaque étape et essais ratés | daté |
 | `docs/serie_f314194_2026-12-14.md`, `docs/replays_*/` (dont `replays_2026-12-17_fusion/README.md`) | séries de validation, boîtes noires, vidéos | datés (par série) |

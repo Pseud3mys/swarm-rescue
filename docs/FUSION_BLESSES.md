@@ -14,18 +14,19 @@ Blessé : disque de 12 px, mobile ≈ 1 px/pas. Sémantique : 35 rayons (34 dire
 (un drone n'est jamais pris pour un blessé). Lidar : 181 rayons, σ 2,5. GPS σ 5 px et compas σ 4° (bruit corrélé).
 
 ## Ce que fait la v2
-1. Mesure : centre = bord + r·π/4, ou face lidar + r·2/π ; points de mur exclus ; covariance par mesure.
+1. Mesure : centre = bord + r·π/4, ou face lidar + r·2/π ; covariance par mesure. Points lidar : seulement ceux à moins
+   de 15 px du point touché par le sémantique (`FACE_R`), sans consulter la carte (voir « 24 décembre »).
 2. Association : Mahalanobis, affectation globale, détections de rayons voisins regroupées (< 16 px).
 3. Fixe / mobile : test de vitesse sur 40 pas ; mobile vu bouger de plus de 25 px = définitif (un blessé ne change pas
    de nature) ; seul un « mobile » sur preuve faible peut être corrigé en fixe.
 4. Partage : catégorie du groupe = celle de l'annonce classée la plus fraîche (fini « la plus prudente »).
-5. Absence : fantôme seulement si la place, à moins de 130 px, est vue vide au lidar (cône rayon + 4 px) ; mobile : aucun
-   blessé vu à moins de 150 px.
+5. Confirmation et absence : seul le sémantique compte. 5 vues confirment (`KEEP_N`) ; 8 vues vides (15 pour un mobile)
+   effacent (`sem_sees_empty`, `Body._ghosts`). Le lidar seul déplace une piste connue, jamais plus.
 6. Saisie : retire les annonces du groupe saisi, Absent de 30 px (avant : 60 px, effaçait le voisin).
 7. Enchère : la priorité d'un mobile ne tombe plus à 0.
 
 Fonctions génériques (rayon en paramètre, pour un suivi commun) : `center_from_edge`, `center_from_face`, `cluster`,
-`assign`, `sees_empty`.
+`assign`.
 
 ## Résultats (graines des essais précédents, 3 zones sauf M02)
 | Carte | Ancienne | v2 |
@@ -40,3 +41,15 @@ M02 g11 : 98,18 (6/6, ancienne 94,98). F02 g11 : 85,34 (19/20, 1 mort).
 
 ## À vérifier
 Pas de run G01. La v2 n'a pas encore été comparée sur plusieurs graines ; le blessé mort de F02 n'est pas lié à la fusion.
+
+## 24 décembre 2026 : plus de fantômes sur les bouts de mur
+Avant, les points lidar « sur un mur connu » étaient retirés avant de choisir la face. Or la carte grave souvent le blessé
+comme un mur avant qu'il soit reconnu : 51 à 83 % de ses points étaient jetés (F01, F02, F03, M02), et le centre était
+calculé sur le bout de mur d'à côté. Le lidar seul confirmait ensuite ce fantôme, et la preuve d'absence (« le lidar voit
+du vide derrière ») n'arrivait jamais contre un mur : cible reprise sans fin, essaim jamais « fini ».
+Reste ouvert : une même mesure et une même association pour blessés et drones (`tracks.drone_objects` fait déjà presque
+pareil).
+
+Faux murs dans la carte (`map_events._hide_bodies`) : le disque effacé (14 px) laissait des restes. Les petits groupes noirs
+isolés le sont maintenant jusqu'à 24 px (`wounded_crumb_px`) ; un mur qui continue au-delà est gardé. La place d'un blessé
+pris reste effacée (`World.taken_places`).

@@ -379,3 +379,21 @@ class MapGrillage01(_SmallMap):
             pg.add(d, d.wall_coordinates)
             self.doors.append((a, b, t))
 
+
+
+class MapPortage01(_SmallMap):
+    """Banc du PORTAGE À DEUX en partie complète (1400 x 600) : base à l'ouest, un couloir droit de 700 px (90 px de
+    large, y -45..45) puis une grande pièce à l'est avec DEUX blessés tout au fond. Les 8 drones vont explorer la pièce
+    est ; deux portent, les autres n'ont plus rien à faire et rentrent DERRIÈRE les porteurs dans le couloir (la file de
+    fin de partie). Sert à voir l'aide par l'arrière (agent_slam/pair.py, SLAM_PAIR=1) et ce qu'elle fait gagner."""
+    SIZE = (1400, 600)
+    RETURN = ((170, 220), (-580, 0))
+    RESCUE = ((60, 140), (-660, 0))
+    START, COLS = (-570.0, 0.0), 4
+    N = 8
+    WOUNDED = [(640, 250), (640, -250)]
+
+    def walls(self, pg):
+        for ul, w, h in (((-450, 300), 700, 255), ((-450, -45), 700, 255)):
+            box = NormalBox(up_left_point=ul, width=w, height=h)
+            pg.add(box, box.wall_coordinates)

@@ -3,7 +3,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
+  `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
+
 ### Added
+- `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `auto` par défaut, `devant`, `derriere`) ;
+  en `auto`, saisie du côté qui évite de tourner, puis bascule en marche (remorque -> poussée) avant le centre. Saisie
+  nez face au blessé, sur un bord plat (relèvement lu aux rayons sémantiques, `SLAM_GRASP_ALIGN`).
+- `agent_slam` : portage à deux (`pair.py`, `SLAM_PAIR`, **actif par défaut**, `SLAM_PAIR=0` le coupe ; il demande le côté `auto`) : un
+  drone au repos près d'un porteur saisit le blessé par l'arrière et pousse, accroché aussi dans les virages ; relais à
+  110 px de la fin, l'aide livre en poussant. Banc `perf/portage2/pair_bench.py` ; plan et mesures dans le README de
+  l'agent (MapPortage01 : dernier sauvetage 925 -> 843 en moyenne sur 5 graines ; F02 : 2 graines sur 3 plus rapides).
 - `agent_slam` : nouvelle fusion des détections de blessés (`wfusion.py`), **par défaut** ; l'ancienne fusion est
   retirée (tracks, world, body, enchère : plus de `SLAM_FUSION`, de `CAT_RANK`, de baisse de priorité des mobiles).
   Les drones suivis gardent l'ancien suivi. Seuils tirés des capteurs du simulateur (blessé = disque de 12 px, sémantique à
@@ -13,6 +24,51 @@ All notable changes to this project will be documented in this file.
   corrige) ; catégorie de groupe = annonce classée la plus fraîche ; fantôme seulement si la place est vue vide au
   lidar à moins de 130 px (ligne de vue) ; saisie retirant les annonces du groupe saisi (plus de rayon de 60 px) ;
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
+
+### Fixed
+- `agent_slam`, zones mortelles (2026-12-24) : un drone isolé alerte sur l'épave qu'il voit (plus de `MUTE_MAX`), un
+  soupçon ne tombe plus qu'avec une preuve, et le témoin se met dans l'axe de la coupure. F02, 3 graines : 76,65 -> 85,35.
+  `docs/eval_main_2026-12-24/RAPPORT.md`.
+- `agent_slam`, fin de partie (2026-12-24) : un drone qui rentre ne fait plus la file derrière un drone déjà garé (F01
+  graine 2 du 20/12 : cinq drones arrêtés à l'entrée jusqu'à la fin, 10 points). Durée de retour mesurée, avec le
+  passage des drones encore dehors ; la même pour la limite de pas et le temps réel. `docs/fin_de_partie.md`, mesure :
+  `perf/slam/retour.py`.
+- `perf/slam/swarm_bench.py` : `--steps` et `--walltime` sont maintenant vus aussi par les drones ; sans `--walltime`,
+  aucune limite de temps réel. `SLAM_WALLTIME=0` coupe le temps réel même pour `MyDroneEval`.
+
+### Changed
+- `agent_slam` : plus de restes de faux mur autour des blessés dans la carte (`map_events._hide_crumbs`) : petits groupes
+  noirs isolés effacés jusqu'à 24 px, vrais murs gardés, et la place d'un blessé pris reste propre (`World.taken_places`).
+- `agent_slam` : blessés suivis d'après le sémantique seul (`tracks.py`, `wfusion.py`, `body.py`) : points lidar à moins
+  de 15 px du point touché, sans consulter la carte ; seules les vues sémantiques confirment une piste ; une place vue
+  vide 8 fois par le sémantique est effacée et annoncée (`sem_sees_empty`, remplace `sees_empty`). Corrige les blessés
+  fantômes sur les bouts de mur (F01, F03). Voir `docs/FUSION_BLESSES.md`.
+- **La soumission (`my_drone_eval.py`) joue `agent_slam`** (2026-12-24), avec la fin de partie calée aussi sur la limite de
+  temps réel (`SlamDrone.USE_WALLTIME`). L'ancien agent (`solutions/drone.py`, `solutions/swarm/`) est **à garder** :
+  repli et comparaison. `SlamDrone` ne lit plus `is_dead`, hors de `PARTICIPANT_API`.
+- `agent_slam`, portage à deux : un seul propriétaire du blessé, le porteur, jusqu'à ce qu'il annonce l'avoir lâché. Avant,
+  une aide jugée « trop tard » pouvait accrocher juste après, et les deux se bloquaient jusqu'à la fin (M02 graine 11 :
+  5/6 sauvés). Plus de « trop tard ». Tests : `tests/agent_slam/test_pair.py`.
+- `agent_slam` (Étape A, `c6a6212`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
+  Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
+  `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
+  (`slam_comm.py`, retrait de `zlib` et de `comm_q=0,4`), `Field.clear()` à la fermeture + cache LRU de taille 8 dans
+  `Slam._get_field`, suppression des crops dupliqués dans `_rend` et `_cov_src`, et allègement de
+  `RoutePlanner._mode[m]["intra"]` (`data` retiré et recalculé pour le seul bloc courant `self._sb`, `dist`/`cost` en
+  `float32`, `pred` en `int16`, graphes CSR conservés en `float64` pour SciPy).
+- `agent_slam` (Étape B, `4d71b34`) : filtrage anti-redondance des sous-cartes et indexation incrémentale dans `slam.py`,
+  `slam_comm.py`, `submap.py` et `gridmap.py`. Les sous-cartes redondantes (aucune nouvelle case au-delà de ±6 px,
+  aucun flip mur↔libre confirmé avec composante connexe ≥ 4 et `L_g < -1,0` borné par `_open_seen` à 2 sous-cartes par
+  bucket de 12 px sur 600 pas, aucune nouvelle couverture `COV_SEM`/`COV_BODY` ni rafraîchissement `cov_t > 600` pas) ne
+  sont ni publiées ni empilées dans `_sum`/`_rend` (une ancre locale par demi-rayon de boucle reste conservée pour
+  `NoGpsZone`). `render_map()` et `comm_out()` ne parcourent plus que les sous-cartes actives ou modifiées. Mesures :
+  `docs/recap_2026-12-20/analyse_oom_sous_cartes.md` § 5. Tests : `tests/agent_slam/test_slam_memory.py` (15 tests).
+- `agent_slam` (suivi drones V2 & correctifs P0/P1/zones) :
+  - Suivi des drones V2 (`tracks.py`, `SLAM_DRONES=2` actif par défaut, banc `perf/slam/banc_drones/`, tests `tests/agent_slam/test_drones_v2.py`) : regroupement des rayons sémantiques, centre face lidar, affectation globale et filtre de Kalman.
+  - Épaves jugées sur le déplacement (`zones.py`, `Wreck.moved`) : une fois l'arrêt établi (6 pas observés), seule la position moyenne sur 6 pas le rompt, plus la vitesse estimée d'un pas (elle dépassait l'ancien `STILL_V`, 0,65, 15 à 19 % du temps sur une vraie épave et remettait le compte à zéro). La vitesse n'empêche plus que de commencer (`STILL_V` 0,65 -> 2,5). Rejeu de 5 parties M02 (4 débuts de 900 pas) : rouge 46 pas après la mort en moyenne au lieu de 78, aucun faux rouge. Rouge sans radio à 120 pas au lieu de 400 (`NOCOM_CONFIRM`), plus aucun orange posé sans radio, tableau des seuils en tête de `zones.py`. Banc `perf/slam/banc_drones/rejoue_zones.py`.
+  - Correctifs zones (`zones.py`, `diffuse.py`) : témoin d'une coupure attendant de son côté de la bulle, lobe `NoCom` non rogné par cellule de rebond + garde partition radio `MUTE_MAX = 2` (0 fausse validation rouge sur `MapMedium02`), portée projetée dans `_silences` et vitesse Kalman (`STILL_V`/`STILL_R_V2`) dans `_wrecks` (−90 % de disques orange sur drones vivants).
+  - Robustesse & outillage : relecture des boîtes noires `dr` à 8 champs (`perf/slam/bb.py`), rejet des positions de drones relayées en retard (`world.py`), marge `GHOST_MOB_MARGIN = 6 px` pour effacer un fantôme mobile en couloir étroit (`wfusion.py`/`body.py`).
+  - Récapitulatif de session & fiches de recherche dans `docs/recap_2026-12-20/README.md`.
 
 ## [6.0.0] - 2026-10-19
 

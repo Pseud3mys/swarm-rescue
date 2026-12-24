@@ -4,7 +4,7 @@ Tout se lance **depuis la racine du dépôt**, sans fenêtre (le simulateur tour
 `numpy`, `ffmpeg` (pour les vidéos) et l'environnement du simulateur (`INSTALL.md`). Une partie complète à 10 drones prend
 5 à 50 minutes ; **pas plus de 3 parties avec vidéo en parallèle** (un processus monte à ~4 Go, `docs/replays_2026-12-16/README.md`).
 
-Deux familles d'outils, une par agent. Les scripts de `perf/slam/` ne servent qu'à `agent_slam` ; ceux de `perf/` (à plat)
+Deux familles d'outils, une par agent (`agent_slam` est l'agent soumis depuis le 24/12 ; `swarm` est gardé comme référence). Les scripts de `perf/slam/` ne servent qu'à `agent_slam` ; ceux de `perf/` (à plat)
 ne servent qu'à l'agent `swarm` et aux modèles. Les outils du graphe de code (`codegraph/`) servent aux deux.
 
 | Je veux... | Agent `agent_slam` (nouveau) | Agent `swarm` (ancien essaim) |
@@ -27,13 +27,13 @@ plusieurs). Toujours donner la graine (`--seed 7` ou `11`) et en jouer plusieurs
 ```bash
 # une partie complète, M02, 3 zones, avec la vidéo de debug et la boîte noire (le cerveau de production est « enchere »)
 python perf/slam/swarm_bench.py --map MapMedium02 --zones NO_COM_ZONE NO_GPS_ZONE KILL_ZONE --seed 7 --steps 0 \
-    --brain enchere --walltime 100000 --debug-video m02_s7.mp4
+    --brain enchere --debug-video m02_s7.mp4
 # la même sans vidéo (beaucoup plus rapide), boîte noire seule
-python perf/slam/swarm_bench.py --map MapFinal_2025_26_01 --zones NO_COM_ZONE --seed 11 --steps 0 --brain enchere --walltime 100000 --bb f01_s11
+python perf/slam/swarm_bench.py --map MapFinal_2025_26_01 --zones NO_COM_ZONE --seed 11 --steps 0 --brain enchere --bb f01_s11
 ```
 
 - `--steps 0` : jusqu'à la fin de la partie ; `--idle-stop N` arrête quand tous les drones sont sans mission depuis N pas.
-- `--walltime 100000` : sans limite de temps réel (sinon la limite de la carte coupe la partie, voir `SLAM_WALLTIME`).
+- `--walltime S` : limite de temps réel en secondes, pour la partie **et** pour les drones. Sans lui, aucune limite (plusieurs parties à la fois : le temps réel n'y veut rien dire). `SLAM_WALLTIME=0` la coupe aussi pour `MyDroneEval`.
 - Sorties dans `debug_export/slam/` (hors git) : vidéo, `NOM.bb.jsonl`. Les parties de référence archivées sont dans git sous
   `docs/replays_*/` (`*.bb.jsonl.gz`, lisibles **directement** par `bb.py` sans décompresser).
 - Fin de partie : score officiel, sauvés, vie perdue, morts, et les compteurs de règles (E / F / S / C).
@@ -57,6 +57,9 @@ La boîte noire contient une ligne par pas (vérité, pose estimée, mission, ci
 
 | Script | Ce qu'il mesure |
 |---|---|
+| `retour.py` | durée de retour à la base et fin de partie (`docs/fin_de_partie.md`) |
+| `banc_drones/` (`enregistre.py`, `rejoue.py`, `rejoue_zones.py`, `arret.py`...) | suivi des drones et zones : enregistre une partie puis la rejoue sans simulateur |
+| `perf/portage2/pair_bench.py` | portage à deux (`pair.py`) : banc à part, `MapPortage01` |
 | `record.py` + `replay.py` + `table.py` | enregistre une partie de l'ancien agent, puis rejoue plusieurs estimateurs de pose (SLAM) dessus ; tableau des résultats |
 | `snapshots.py`, `video.py`, `fly.py`, `drive.py` | vues PNG de la carte et de la sémantique ; vidéo d'un vol à un drone ; vol de bout en bout ; conduite sur une boucle de points |
 | `ctl_bench.py`, `pilot_bench.py` | contrôleur et pilotes (physique exacte / vrai simulateur) |
@@ -86,7 +89,12 @@ Une série de parties se range dans un dossier daté de `docs/` avec son README 
 La référence de comparaison de l'ancien agent est `docs/agent_essaim/` (scores par carte, boîtes noires, vidéos, `lancer.py`
 qui rejoue la série).
 
-## 3. Le graphe de code : `codegraph/`
+## 3. Les graphes de code : `codegraph/` et `docs/carte_agent/`
+
+`docs/carte_agent/` est un graphe **de l'agent `agent_slam` seul**, à la fonction (664 nœuds, 17 sous-systèmes, flux d'appel, de rappel, de
+données et de radio) : `graphe_agent.html` à ouvrir dans un navigateur, `sh docs/carte_agent/outil/generer.sh` pour le refaire
+(`docs/carte_agent/LISEZMOI.md`). `codegraph/` couvre tout le dépôt :
+
 
 ```bash
 python -m codegraph.build                    # (re)construit le graphe et la page codegraph/carte.html (a besoin d'internet à l'ouverture)

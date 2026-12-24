@@ -5,7 +5,7 @@
     (la main a fini, échoué ou abandonné : tâche rendue tout de suite) ;
   - `EndOfGameBudget` : UNE estimation de fin de partie, la même pour « rentrer maintenant » (`must_go_home`) et « ai-je
     le temps d'aller là et revenir » (`fits_time`) : pas restants = limite de pas (toujours) et, si demandé, temps réel
-    restant / secondes par pas (moyenne glissante) ;
+    restant / secondes par pas (moyenne glissante). Voir docs/fin_de_partie.md ;
   - `StartSpread` : départ (tache d'huile en attendant son tour).
 """
 from __future__ import annotations
@@ -17,12 +17,17 @@ import numpy as np
 
 from ..tracks import DRONE
 
-V_EST = 4.0             # px/pas : avance supposée
-HOME_MARGIN = 1.5       # fin de partie : temps de trajet estimé x ça + HOME_ADD pas
-HOME_ADD = 150
+# Durée d'un trajet, mesurée sur 222 retours et 264 portages enregistrés (docs/fin_de_partie.md).
+V_FREE = 3.0            # px/pas sur la route, à vide : prudent, le retour est une garantie (médiane 3,8 ; libre 5 à 6)
+V_CARRY = 1.9           # px/pas, blessé en main : la médiane, un blessé vaut plus (2,5 points ou plus) qu'un retour (2) ;
+                        # l'approche et la saisie tiennent dans go / V_FREE (250 sauvetages : 15 pas de moins, médiane)
+ENTER = 40              # pas : des derniers 100 px à la zone de retour, seul (médiane 28)
+QUEUE = 25              # pas : passage de chaque autre drone encore dehors, l'entrée se prend un par un
+DETOUR = 1.4            # route / vol d'oiseau, au moins (à défaut de route connue)
 WALL_WARMUP = 15        # pas avant de croire la moyenne des secondes par pas
 WALL_ALPHA = 0.05       # moyenne glissante (anti-pic : un pas lent isolé ne déclenche pas le retour)
 WALL_RESERVE = 1.5      # s gardées en réserve sur la limite de temps réel
+WALL_SLACK = 1.2        # les pas à venir peuvent coûter ça x la moyenne (95 % des cas mesurés sur 250 à 500 pas)
 
 START_SYNC = 4          # pas : départ ; d'ici là chacun entend les autres (radio) et fait sa carte
 START_GAP = 0           # pas entre deux départs (un par un : 3 ; coupé pour l'instant, tous partent ensemble)
@@ -33,19 +38,25 @@ SPREAD_ROOM = 30.0      # px de place au mur au moins là où je m'écarte
 
 
 class EndOfGameBudget:
-    """Pas restants et coût d'un trajet, partagés par toutes les décisions de fin de partie.
+    """Pas restants et durée d'un trajet, partagés par toutes les décisions de fin de partie.
 
-    use_walltime : tenir compte aussi du temps réel (Frame.wall_s, limite de la carte). Désactivé par défaut (bancs en
-    parallèle : le temps réel n'y veut rien dire) ; SLAM_WALLTIME=1 l'active."""
+    Durée d'un retour = route / vitesse + entrée dans la zone + passage des drones encore dehors (ils entrent un par
+    un, donc le dernier attend tous les autres). Seul `must_go_home`, refait à chaque décision avec la vraie route,
+    garantit le retour ; `fits_time` évite de partir pour rien.
+
+    use_walltime : tenir compte aussi du temps réel (Frame.wall_s, limite de la carte). None : non (bancs en parallèle :
+    le temps réel n'y veut rien dire). La soumission (MyDroneEval) le demande. SLAM_WALLTIME=0 / 1, s'il est donné,
+    l'emporte sur les deux."""
 
     def __init__(self, t_limit=None, wall_limit=None, use_walltime: bool | None = None):
         self.t_limit = t_limit
         self.wall_limit = wall_limit
-        if use_walltime is None:
-            use_walltime = os.environ.get("SLAM_WALLTIME", "") not in ("", "0")
-        self.use_walltime = bool(use_walltime)
+        env = os.environ.get("SLAM_WALLTIME", "")
+        self.use_walltime = bool(use_walltime) if env == "" else env != "0"
         self._s_step = None             # secondes par pas (moyenne glissante)
         self._last = None               # (pas, temps réel) du dernier relevé
+        self._route = None              # (coût, position) de ma dernière route connue vers la maison
+        self._now = (None, 0.0, 0)      # (pas, ma route vers la maison, drones encore dehors) : une fois par pas
 
     def observe(self, t, wall_s) -> None:
         """Un relevé (pas, temps réel écoulé) ; appelé à chaque pas par Body."""
@@ -61,44 +72,65 @@ class EndOfGameBudget:
         rem = float("inf") if self.t_limit is None else float(self.t_limit - t)
         if self.use_walltime and self.wall_limit is not None and self._last is not None and self._s_step:
             wall_rem = self.wall_limit - WALL_RESERVE - self._last[1]
-            rem = min(rem, wall_rem / max(self._s_step, 1e-6))
+            rem = min(rem, wall_rem / max(WALL_SLACK * self._s_step, 1e-6))
         return rem
 
     @property
     def active(self) -> bool:
         return self.t_limit is not None or (self.use_walltime and self.wall_limit is not None)
 
-    @staticmethod
-    def est_dist(d_eucl, nav_cost=None) -> float:
-        """Distance de route estimée : la route si connue (bornée : une route folle ne vaut pas plus de
-        max(2,2 d, d + 350)), sinon 1,4 x la distance à vol d'oiseau."""
-        if nav_cost is None:
-            return 1.4 * float(d_eucl)
-        return min(float(nav_cost), max(2.2 * d_eucl, d_eucl + 350.0))
+    def home_dist(self, body) -> float:
+        """Longueur de ma route vers la maison. Route perdue un moment : la dernière connue, plus le chemin fait
+        depuis ; jamais connue : vol d'oiseau x 2."""
+        pos = np.asarray(body.nav.pos, float)
+        c = body.nav.cost_to(body.home)
+        if c is not None:
+            self._route = (float(c), pos.copy())
+            return float(c)
+        if self._route is not None:
+            return self._route[0] + DETOUR * float(np.hypot(*(pos - self._route[1])))
+        return 2.0 * float(np.hypot(*(pos - np.asarray(body.home, float)[:2])))
+
+    def _state(self, body, t) -> tuple:
+        """(ma route vers la maison, autres drones encore dehors), calculés une fois par pas."""
+        if self._now[0] != t:
+            self._now = (t, self.home_dist(body), body.drones_outside(t))
+        return self._now[1:]
 
     @staticmethod
-    def steps_for(d) -> float:
-        return HOME_MARGIN * float(d) / V_EST + HOME_ADD
+    def back_steps(d, n_out) -> float:
+        """Pas pour rentrer à vide de `d` px de route quand `n_out` autres drones sont encore dehors."""
+        return d / V_FREE + ENTER + QUEUE * n_out
 
     def must_go_home(self, body, t) -> bool:
         """Plus que le temps de rentrer : True."""
-        if not self.active or body.home is None:
+        if not self.active or body.home is None or body.nav.pos is None:
             return False
-        pos = body.nav.pos
-        if pos is None:
+        rem = self.remaining_steps(t)
+        if rem == float("inf"):
             return False
-        d = float(np.hypot(pos[0] - body.home[0], pos[1] - body.home[1]))
-        c = body.nav.cost_to(body.home)
-        d_back = self.est_dist(d, c) if c is not None else max(2.0 * d, 600.0)    # pas de route : prudence
-        return self.steps_for(d_back) > self.remaining_steps(t)
+        return self.back_steps(*self._state(body, t)) > rem
 
-    def fits_time(self, body, t, pos, pt, cost) -> bool:
-        """Assez de pas pour aller jusqu'à `pt` (coût de route `cost`) puis rentrer."""
+    def fits_time(self, body, t, pos, pt, cost, carry: bool = False) -> bool:
+        """Assez de pas pour aller jusqu'à `pt` (coût de route `cost`) puis rentrer ; carry : y saisir un blessé et le
+        rapporter (faisable même quand `must_go_home` dit de rentrer : sans la file, et un blessé vaut plus qu'un
+        retour). Le chemin de `pt` à la maison n'est pas calculé : vol d'oiseau x le détour de ma propre route, borné
+        par l'inégalité triangulaire (via ma position)."""
         if not self.active or body.home is None:
             return True
-        d_go = self.est_dist(float(np.hypot(pt[0] - pos[0], pt[1] - pos[1])), cost)
-        d_back = self.est_dist(float(np.hypot(pt[0] - body.home[0], pt[1] - body.home[1])))
-        return self.steps_for(d_go + d_back) <= self.remaining_steps(t)
+        rem = self.remaining_steps(t)
+        if rem == float("inf"):
+            return True
+        home = np.asarray(body.home, float)[:2]
+        d_me, d_pt = float(np.hypot(*(np.asarray(pos, float)[:2] - home))), float(np.hypot(*(np.asarray(pt, float)[:2] - home)))
+        go, (mine, n_out) = float(cost), self._state(body, t)
+        back = d_pt * max(DETOUR, mine / d_me if d_me > 50.0 else DETOUR)
+        back = max(d_pt, abs(mine - go), min(back, mine + go))
+        if carry:                                            # les autres seront rentrés avant : pas de file à prévoir
+            need = max(back / V_CARRY, self.back_steps(back, 0))
+        else:
+            need = self.back_steps(back, n_out)
+        return go / V_FREE + need <= rem
 
 
 class BrainBase:

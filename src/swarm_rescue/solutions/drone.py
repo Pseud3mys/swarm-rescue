@@ -1,7 +1,11 @@
-"""Seul fichier qui touche au simulateur : adapte DroneAbstract <-> Brain.
+"""ANCIEN AGENT, À GARDER (Alexandre, 24/12/2026) : la soumission (my_drone_eval.py) joue agent_slam depuis cette date,
+mais `SwarmDrone` et le paquet `swarm/` restent dans le dépôt, comme repli et comme point de comparaison. Des outils de
+`perf/` et le launcher s'en servent. Ne pas les supprimer.
+
+Seul fichier qui touche au simulateur : adapte DroneAbstract <-> Brain.
 
 À placer dans src/swarm_rescue/solutions/ (avec le paquet `swarm/` à côté, ou copié dedans), puis dans
-my_drone_eval.py :   from swarm_rescue.solutions.drone import SwarmDrone
+my_drone_eval.py (pour le soumettre de nouveau) :   from swarm_rescue.solutions.drone import SwarmDrone
                      class MyDroneEval(SwarmDrone): pass
 Les points à vérifier sur le vrai simulateur sont marqués ADAPT.
 """

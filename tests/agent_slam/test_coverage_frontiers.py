@@ -205,8 +205,7 @@ def test_sub_payload_legacy_bytes_still_read():
     data = list(next(o for o in a.comm_out(10, neighbors=True) if o[1][0] == "sub")[2])
     box = data[1]
     cb = (box[0] // 2, (box[1] + 1) // 2, box[2] // 2, (box[3] + 1) // 2)
-    import zlib
-    data[5] = zlib.compress(np.ascontiguousarray(a.submaps.all[0].grid.cov_cls[cb[0]:cb[1], cb[2]:cb[3]]).tobytes())
+    data[5] = np.ascontiguousarray(a.submaps.all[0].grid.cov_cls[cb[0]:cb[1], cb[2]:cb[3]]).tobytes()
     b.comm_in(_item(3, "carte", ("sub", 0), tuple(data)))
     cls, _ = b._remote_cov(b.remote[(3, 0)])
     assert cls is not None

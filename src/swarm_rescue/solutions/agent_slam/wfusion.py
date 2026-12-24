@@ -12,8 +12,9 @@ Tous les seuils viennent des chiffres du simulateur (revue du 18/12/2026,
 
 Ce que change la version 2 (chaque point remplace une rustine de la version 1) :
   1. Mesure : centre = bord + ~10 px le long du rayon (sémantique seul ; la v1 gardait le bord, biais de 12 px) ;
-     les points lidar sur un mur connu sont retirés de la moyenne (la v1 gardait un amas mi-mur mi-blessé, et le
-     centre tombait sur le mur) ; chaque mesure a une covariance (le long du rayon / en travers).
+     seuls les points lidar à moins de FACE_R du point touché comptent, sans consulter la carte (24/12 : retirer les
+     « murs connus » jetait 51 à 83 % des points du blessé et plaçait des fantômes sur le bout de mur d'à côté) ;
+     chaque mesure a une covariance (le long du rayon / en travers).
   2. Association : distance de Mahalanobis (porte du χ² à 2 degrés de liberté), affectation globale (la paire la
      plus sûre d'abord), plusieurs rayons sur un même blessé regroupés en une détection.
   3. Fixe / mobile : test de vitesse (pente des positions sur une fenêtre de temps, rapportée à son incertitude),
@@ -23,10 +24,9 @@ Ce que change la version 2 (chaque point remplace une rustine de la version 1) :
      MOB_SURE_SPREAD px, il reste mobile.
   4. Partage : la catégorie d'un groupe est celle de l'annonce classée la plus fraîche (plus de « la plus prudente »
      qui contaminait tout le groupe).
-  5. Fantôme : une place n'est dite vide que vue au lidar (ce qui garantit la ligne de vue) à moins de
-     GHOST_R px, dans un cône à la taille du blessé plus l'erreur ; pour un mobile, aucun blessé vu à moins de
-     GHOST_MOB_CLEAR px de la place. La v1 déclarait un mobile fantôme sans regarder les murs (F01 g11 : blessé
-     caché dans le couloir de l'autre côté du mur, effacé).
+  5. Fantôme : seul le sémantique confirme un blessé (tracks.KEEP_N vues), et lui seul prouve son absence : un de ses
+     rayons traverse la place à moins de GHOST_R px, sans rien devant, et ne rend pas de blessé (sem_sees_empty) ;
+     pour un mobile, en plus, aucun blessé vu à moins de GHOST_MOB_CLEAR px.
   6. Saisie : vu porté efface seulement la piste à moins de TAKEN_GATE px (deux blessés se touchent à 24 px) ; ma
      saisie retire les annonces du groupe saisi (par appartenance), plus un petit Absent ; plus de rayon de 60 px.
   7. Enchère : un mobile garde sa priorité (la v1 la faisait tomber à 0 en 500 pas : personne ne le cherchait plus).
@@ -47,6 +47,7 @@ ALONG_SIG_SEM = 4.0         # px : bruit 2,5 + incertitude du point touché sur 
 ALONG_SIG_LIDAR = 3.0
 POSE_SIG = 3.0              # px : erreur de position du drone (SLAM)
 BODY_SIG = 5.0              # px : recalage par un petit amas lidar isolé
+FACE_R = 15.0               # px : points lidar d'un blessé : à moins de ça du point touché par le sémantique
 CLUSTER_R = 16.0            # px : deux détections plus proches que ça sont le même blessé (deux blessés : ≥ 24)
 # ---- association
 GATE_CHI2 = 11.8            # χ² 2 ddl, 99,7 %
@@ -71,8 +72,12 @@ TAKE_GROUP_R = 50.0         # px : le groupe le plus proche de ma saisie, à moi
 R_TAKE_SRC = 15.0           # px : Absent « taken » sur chaque annonce du groupe saisi
 # ---- fantôme
 GHOST_R = 130.0             # px : au-delà, un blessé peut passer entre deux rayons sémantiques
-GHOST_MARGIN = 4.0          # px : demi-largeur du cône vu vide = rayon de l'objet + ça (erreur de position)
-GHOST_HALF = WOUNDED_R + GHOST_MARGIN
+GHOST_MIN_D = 25.0          # px : plus près, le blessé est au contact (ou c'est ma charge)
+GHOST_RAY = 7.0             # px : un rayon sémantique qui passe à moins de ça du centre touche le blessé (rayon 12)
+GHOST_FRONT = 2.0           # px : bruit du lidar sur la face
+GHOST_LIDAR_DA = 0.03       # rad : rayons lidar voisins d'un rayon sémantique (écart lidar 2°)
+GHOST_SEEN_R = 30.0         # px : un impact sémantique à moins de ça de la place : elle n'est pas vide
+SEM_ANGLES = np.linspace(-math.pi, math.pi, 35)     # rayons du sémantique (simulateur : 35 sur 360°)
 GHOST_MOB_CLEAR = 150.0     # px : mobile : aucun blessé vu à moins de ça de sa place
 
 
@@ -188,10 +193,31 @@ def assign(cl, cands):
     return out
 
 
-def sees_empty(r0, a_abs, pos, target, radius, max_range=GHOST_R) -> bool:
-    """Preuve d'absence : la place `target` est à moins de max_range px et TOUS les rayons lidar du cône qu'y
-    couvrirait l'objet (rayon + GHOST_MARGIN) vont nettement au-delà (ce qui garantit la ligne de vue)."""
-    from .tracks import lidar_sees_empty
-    if math.hypot(float(target[0]) - float(pos[0]), float(target[1]) - float(pos[1])) >= max_range:
-        return False
-    return lidar_sees_empty(r0, a_abs, pos, target, half_px=radius + GHOST_MARGIN)
+def sem_sees_empty(px0, py0, th0, r0, a_abs, sem, target, max_range=GHOST_R):
+    """Le sémantique voit-il la place `target` sans blessé ? True : un de ses rayons la traverse, rien devant (le lidar
+    va jusqu'à la face qu'aurait le blessé), et aucun blessé n'y est rendu. False : un blessé y est vu.
+    None : on ne sait pas (trop loin, trop près, cachée, occupée par un drone, aucun rayon dessus).
+    Marche aussi contre un mur, où « le lidar voit du vide derrière » n'arrive jamais (fantômes de F01 et F03).
+    r0 : portées lidar (inf -> grand), a_abs : leurs angles absolus ; sem : lignes (type, distance, angle, porté)."""
+    if sem is None:
+        return None
+    dx, dy = float(target[0]) - px0, float(target[1]) - py0
+    d = math.hypot(dx, dy)
+    if d > max_range or d < GHOST_MIN_D:
+        return None
+    seen = False
+    for row in sem:
+        if row[1] > 0 and math.hypot(float(row[1]) * math.cos(th0 + row[2]) - dx,
+                                     float(row[1]) * math.sin(th0 + row[2]) - dy) < GHOST_SEEN_R:
+            if row[0] == 1:
+                return False
+            seen = True
+    if seen:
+        return None
+    two_pi = 2.0 * math.pi
+    da = (SEM_ANGLES + th0 - math.atan2(dy, dx) + math.pi) % two_pi - math.pi
+    for i in np.flatnonzero((np.abs(np.sin(da)) * d < GHOST_RAY) & (np.abs(da) < 1.0)):
+        m = np.abs((a_abs - SEM_ANGLES[i] - th0 + math.pi) % two_pi - math.pi) < GHOST_LIDAR_DA
+        if m.any() and float(r0[m].min()) > d - WOUNDED_R - GHOST_FRONT:
+            return True
+    return None

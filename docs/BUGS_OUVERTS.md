@@ -18,7 +18,7 @@
   hors de `wrecks`, plus d'orange en NoComZone connue, plus d'effacement d'épave près d'une entrée, `ALIVE_NOGPS_R`
   dans `alive_ahead`, hystérésis 30/25, silence jugé une fois. En plus, vus dans les journaux M02 graine 11 (déjà sur
   `main`) : « vu immobile » comptait le temps hors de vue (rouges sur des drones vivants immobiles depuis 12 à 40 pas)
-  -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (drones vivants coincés
+  -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (120 depuis le 2026-12-24 ; drones vivants coincés
   « home » 157 à 192 pas) ; un drone idle (ou garé sans but) sans radio repart vers son dernier point avec radio
   (`Body._leave_nocom`). Tests : `tests/agent_slam/test_zones.py`. Fait depuis : `zcell` partagé (`9417655`) et `COV_BODY`
   branché sur les soupçons seulement (`body_visited`, `since_t = 0` ; pas sur les épaves, décision du 2026-12-16,
@@ -34,6 +34,20 @@
   `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
   `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
   noire M02 avant de changer le lobe.
+- **Fiche par drone, orange partagé et expirant (2026-12-24, pas encore mesuré en partie)** : `fleet.py` déduit des faits
+  datés si un drone est vivant, soupçonné ou mort ; l'épave porte son numéro (`Wreck.who`) et le rouge tombe s'il reparle.
+  Une épave sans numéro (coupure non entendue, ou deux muets possibles) reste rouge jusqu'au bout. L'orange expire après
+  `ORANGE_T` = 300 pas ET sa place vue vide (fait partagé `("vide", x, y)`), pas au seul temps : sur F02, l'orange tombé à
+  600 pas sans regard a été suivi de quatre morts au même endroit. Maille du regard : 10 px (une maille de 20 px déclarait
+  vides des places avec l'épave dedans, M02 graine 1). Reste : un orange que personne ne regarde ne tombe pas.
+- **Observateur SANS radio : orange retiré (2026-12-24), une question reste** : seul le temps d'immobilité y distingue un
+  mort d'un vivant arrêté. L'orange à 20 pas tombait aussi sur des vivants (rejeu de 5 parties M02 : 69 pas-drone sur des
+  vivants, 360 sur des morts) et pouvait bloquer des drones : `_discs` n'en pose plus sans radio ; les bulles et rouges
+  appris avant restent. Coût : une zone mortelle encore inconnue, vue seulement sans radio, n'est plus évitée avant le
+  rouge. Rouge baissé de 400 à 120 pas (demande d'Alexandre) : plus long arrêt mesuré d'un vivant, 101 pas (F01) ; des
+  vivants coincés 157 à 192 pas avaient fait passer ce seuil de 150 à 400 le 2026-12-16, avant `Body._leave_nocom`.
+  **À demander aux organisateurs** : une zone mortelle peut-elle toucher ou recouvrir une zone sans radio ?
+  Tableau des seuils : en tête de `zones.py`.
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
 - **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). Toujours là sur `main` @ `a9b7a90` : voir § 2, point 1.
 
@@ -98,6 +112,8 @@
   README : c'est exactement ce que compte le score), approche finale directe des 40 derniers px (la route s'arrêtait
   à 25 px), hystérésis 22 px, place hors zone rentrée de 12 px vers le centre, et si le passage est fermé par des garés
   (80 pas sans avance) : garé sur place s'il est déjà dans la zone, sinon droit vers le centre (les garés s'écartent).
+  **Remplacé le 2026-12-19** par le parking « aimants » (`docs/parking.md`) : plus d'affectation globale ni de
+  « garé sur place ».
 - **Partie qui ne s'arrêtait pas** (banc, `--idle-stop`) : des drones garés à 17-19 px de leur place franchissaient le
   seuil de 18 px et relançaient un but de 5 pas, ce qui remettait le compteur d'arrêt à zéro (F01 : +600 pas, F03 :
   +700 pas). Corrigé par ce qui précède. Reste (hors étape 7) : un drone qui explore encore des frontières en zone sans

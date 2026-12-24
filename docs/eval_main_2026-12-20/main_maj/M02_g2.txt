@@ -1,0 +1,15 @@
+count_reachable v3 = 608340
+pas   500 | explo  97.3 % | carte connue / essaim : moy  87 % pire  77 % | murs faux méd  1.3 % pire  7.7 % | reliés : sous-cartes reçues  82 % (pire  53 %) | paquet   7.0 données max 244 | reçus 28084 |   8.5 ms/pas/drone (radio 0.38) | explore 5 temoin 2 wounded 2
+count_reachable v3 = 608340
+pas  1000 | explo 100.0 % | carte connue / essaim : moy  97 % pire  91 % | murs faux méd  2.5 % pire  2.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.8 données max 493 | reçus 36816 |  10.0 ms/pas/drone (radio 0.24) | explore 2 home 4 idle 1 wounded 2
+count_reachable v3 = 608340
+pas  1500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.0 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.1 données max 603 | reçus 58683 |  12.8 ms/pas/drone (radio 0.38) | home 8 idle 1
+ARRET ANTICIPE pas 1911 : tous dans la zone de retour, sans mission
+count_reachable v3 = 608340
+pas  1911 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  2.5 % pire  2.5 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.9 données max 603 | reçus 76841 |  13.4 ms/pas/drone (radio 0.45) | home 9
+count_reachable v3 = 608340
+COTE : bascules 4 ; d0 [(609, 'côté devant')] ; d2 [(169, 'côté derriere')] ; d3 [(418, 'côté devant')] ; d4 [(80, 'côté derriere'), (85, 'bascule tard 75'), (115, 'devant')] ; d5 [(442, 'côté derriere'), (447, 'bascule ok 1029'), (476, 'devant')] ; d8 [(445, 'côté derriere'), (630, 'bascule ok 777'), (659, 'devant')] ; d9 [(155, 'côté derriere'), (234, 'bascule fin ok 204'), (259, 'devant')]
+SCORE OFFICIEL : 95.44 (sauvés 100.0%, explo 100.0%, santé rendue 89.5%, vitesse 75.4%, dernier sauvetage pas 1229)
+RESULTAT MapMedium02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 1911 pas en 278 s, sauvés 6/6, vie perdue 2, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/main_maj/M02_g2.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 2232 (porteurs 175), hors base 802 en 9 épisodes (plus long 233 pas), contacts sans pv drone-drone 8 / drone-blessé porté 227

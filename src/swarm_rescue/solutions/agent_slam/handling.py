@@ -19,8 +19,11 @@ Faits du simulateur qui décident de tout :
   - le blessé est sauvé dès que SON corps touche le centre de secours (porté ou poussé) ;
   - le drone se déplace dans tous les sens et voit à 360° : son cap ne sert qu'à placer le blessé.
 Portage : le cap est choisi pour que le blessé soit sur la route devant (« devant ») ou sur la route faite
-(« derriere », comme une remorque). Derrière, il faut un demi-tour pour qu'il arrive le premier : à l'arrivée
-(« arrivee ») ou dès la dernière ligne droite, sans s'arrêter (« route »).
+(« derriere », comme une remorque, pilote `remorque`). Derrière, il faut un demi-tour pour qu'il arrive le premier : à
+l'arrivée (« arrivee ») ou dès la dernière ligne droite (« route »). « auto » (carry_side.py) : à la saisie, le côté
+qui ne demande pas de rotation ; derrière, bascule vers devant EN MARCHE au premier tronçon assez large, droit et sans
+monde, au plus tard à FLIP_LATE px de la fin ; un décoincement change de côté (le blessé passe de l'autre côté du drone).
+Côté par défaut : config.CARRY_SIDE (SLAM_CARRY_SIDE).
 
 Utilisation (à chaque pas, après nav.update et nav.replan) :
     hand.take(track, t)       -> saisir ce blessé (piste de tracks.py)
@@ -35,6 +38,8 @@ import math
 
 import numpy as np
 
+from . import carry_side
+from .config import CARRY_SIDE, FLIP_AT, FLIP_RELAX
 from .handling_wall import WallDrop
 from .motion import BODY
 from .pilots import Load
@@ -45,6 +50,10 @@ LEVER = 20.0            # px : centre du drone -> centre du blessé tenu (27,7 a
 DEEP = 35.0             # px : dépose au centre, on vise au-delà de la surface vue
 STAND = 50.0            # px : point d'attente devant le blessé avant la saisie
 GRASP_AT = 42.0         # px : pince fermée à cette distance du centre du blessé
+GRASP_ALIGN = float(__import__("os").environ.get("SLAM_GRASP_ALIGN", "0.2"))   # rad : pince fermée seulement nez face au blessé (la liaison se fige dans le repère du drone à
+                        # la saisie : prise de biais = blessé sur un coin, chaîne de travers tout le portage ; Alexandre,
+                        # 19/12 : « le prendre sur un bord plat du drone »)
+HOLD_OFF = 40.0         # px : pas aligné, on reste à ça du centre du blessé (contact ~30 px + portée de la pince 5)
 SLIDE = 1.6             # px/pas : vitesse finale de la saisie (ne pas le pousser)
 TAKE_MAX = 160          # pas de saisie au plus (dès qu'on est à STAND)
 APPROACH_MAX = 200      # pas d'approche au plus (900 avant : trop pour un blessé à 150 px de route)
@@ -86,8 +95,51 @@ UNSTICK_N = 30          # pas de manœuvre
 UNSTICK_V = 1.5         # px/pas
 UNSTICK_TURN = 60.0     # deg
 UNSTICK_FREE = 70.0     # px : un autre drone plus près que ça : bouchon, pas de décoincement
-CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")   # états où le blessé est en main
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse")
+# côté « auto » (carry_side.py)
+FLIP_LATE = 150.0       # px de route restante : bascule forcée (même étroit ou avec du monde)
+FLIP_EVERY = 5          # pas entre deux examens du tronçon de bascule
+FLIP_MAX = 70           # pas : bascule pas finie -> le pilote porteur finit (tourner d'abord, comme avant)
+DROP_HYST = (1.15, 50.0)  # « auto » : changer de place de dépose seulement si l'ancienne coûte plus que 1,15 x la
+                          # nouvelle + 50 px de route (_keep_drop)
+DROP_HYST_T = 80          # pas après le début du portage où cette retenue joue (après : la carte vue en route décide ;
+                          # retenue sur tout le portage mesurée plus lente, MapCouloir01 graine 4 : 914 pas contre 542)
+CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")   # états où le blessé est en main
+BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")
+ASIDE_N = 35            # pas : porteur qui a lâché pour son aide (binôme, pair.py) : il s'écarte de la route
+
+
+def sem_bearing(sem, rel0, n, carried: bool = False):
+    """Relèvement (rad, repère du drone) du blessé visé, lu sur les rayons sémantiques du pas : ceux du blessé
+    (porté ou pas selon `carried`) à moins d'un radian de `rel0` (relèvement attendu) et pas plus loin que n + 20 px ;
+    moyenne des rayons de sa face la plus proche (distance minimale + 6 px). La piste (tracks.py) lisse et traîne de
+    10 à 20° au contact (banc pair_bench, 19/12) : pour fermer la pince nez face à lui, le rayon du pas. None sinon."""
+    if sem is None or len(sem) == 0:
+        return None
+    S = np.asarray(sem, float)
+    k = (S[:, 0] == WOUNDED) & ((S[:, 3] > 0.5) == carried) & (S[:, 1] < n + 20.0)
+    k &= np.abs((S[:, 2] - rel0 + math.pi) % (2 * math.pi) - math.pi) < 1.0
+    if not k.any():
+        return None
+    S = S[k]
+    near = S[S[:, 1] <= S[:, 1].min() + 6.0, 2]
+    return float(math.atan2(np.sin(near).mean(), np.cos(near).mean()))
+
+
+def sem_drone(sem, rel0, max_d=90.0, cone=0.6):
+    """Drone vu aux rayons sémantiques du pas près du relèvement `rel0` (rad, repère du drone), à moins de `max_d` px :
+    (distance de sa face la plus proche, relèvement moyen de ces rayons) ; None sinon. En portage à deux, le blessé
+    tenu est invisible à mes capteurs : les rayons passent et touchent le porteur. Mesure directe de la chaîne (les
+    positions des deux drones viennent de deux SLAM différents : 5 à 12 px d'écart, banc coude 20/12)."""
+    if sem is None or len(sem) == 0:
+        return None
+    S = np.asarray(sem, float)
+    k = (S[:, 0] == DRONE) & (S[:, 1] < max_d)
+    k &= np.abs((S[:, 2] - rel0 + math.pi) % (2 * math.pi) - math.pi) < cone
+    if not k.any():
+        return None
+    S = S[k]
+    near = S[S[:, 1] <= S[:, 1].min() + 6.0]
+    return float(np.median(near[:, 1])), float(math.atan2(np.sin(near[:, 2]).mean(), np.cos(near[:, 2]).mean()))
 
 
 def _wrap(a):
@@ -95,8 +147,9 @@ def _wrap(a):
 
 
 class Hand(WallDrop):
-    def __init__(self, nav, side: str = "devant", turn: str = "arrivee"):
+    def __init__(self, nav, side: str | None = None, turn: str = "arrivee"):
         self.nav = nav
+        side = side or CARRY_SIDE
         self.mur = False                # pose collée à un mur (handling_wall.py)
         self.no_post = False            # pose au mur demandée, aucun poste trouvé : le cerveau reprend la main
         self._wall_reset()
@@ -107,6 +160,15 @@ class Hand(WallDrop):
         self.mode = None                # "secours" | "pose"
         self.t0 = 0
         self.flipped = False            # derrière : demi-tour fait
+        self.carry = None               # « auto » : côté du moment (devant, derriere, bascule) ; None : à choisir
+        self._flip = (0, 0)             # « auto » : (pas du début de la bascule, sens de rotation)
+        self.n_flip = 0                 # bascules (mesure)
+        self._side_t = 0                # pas depuis lequel la route doit être refaite avant de choisir le côté
+        self._flip_seen = 0             # dernier examen du tronçon de bascule
+        self.pair_hold = False          # binôme (pair.py) : une aide vient ou tient par l'arrière -> rester en remorque
+        self.handoff = None             # binôme : pas où j'ai lâché pour l'aide (état « ecart »)
+        self._aside = np.zeros(2)
+        self._handed = False
         self.log: list = []             # (pas, état) : journal des changements
         self._t = 0
         self.pick = False               # choisir le côté de saisie d'après la route qui suit (mesuré plus lent :
@@ -155,6 +217,8 @@ class Hand(WallDrop):
         """Le porter au centre de secours (`point` : le centre vu ; la face et la place sont choisies ici,
         _drop_point), ou à `point` seulement (is_rescue=False : la maison, tant que le centre n'est pas vu)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "secours", False
+        self.carry, self._side_t, self.nav.carry_side = None, self._t, "devant"
+        self.pair_hold, self.handoff = False, None
         self._uprog = self._unstick = None
         self.stand = None
         self._has_rescue = bool(is_rescue)
@@ -200,6 +264,7 @@ class Hand(WallDrop):
     def drop_at(self, point, mur: bool = False) -> None:
         """Poser en `point` ; mur=True : collé au poste de mur le plus proche du point (message, handling_wall.py)."""
         self.target, self.mode, self.flipped = np.asarray(point, float), "pose", False
+        self.carry, self._side_t, self.nav.carry_side = None, self._t, "devant"
         self._uprog = self._unstick = None
         self.mur = mur
         self.no_post = False
@@ -291,6 +356,10 @@ class Hand(WallDrop):
     def _ended(self, before=None) -> None:
         """Main libre : le cerveau le sait au même pas (il rend sa tâche). Échec en portant (chute) : position None,
         le blessé est remis au sol à côté de moi et reste à prendre, pour moi aussi (pas de mise de côté)."""
+        if self._handed:                                   # binôme : l'aide a fini le portage
+            self._handed = False
+            self.events.append(("handed", self.nav.pos.copy()))
+            return
         if self.state == "echec":
             dropped = before in CARRIED
             pos = None if (self.track is None or dropped) else self.track.pos.copy()
@@ -317,9 +386,35 @@ class Hand(WallDrop):
         self._drop_wait = None
         self.events.append(("grasped", np.array(at, float)))
 
+    def hand_off(self, t) -> None:
+        """Binôme (pair.py) : je porte devant en remorque, mon aide tient par l'arrière ; près de la fin je lâche et je
+        m'écarte de la route (côté le plus libre), l'aide finit la dépose. Le blessé n'est ni « sauvé » ni remis au
+        sol par moi : événement « handed » à la fin de l'écart."""
+        nav = self.nav
+        self.handoff = t
+        self._set("ecart")
+        m = carry_side.route_dir(nav.path, nav.pos)
+        if m is None:
+            self._aside = np.zeros(2)
+            return
+        n = np.array((-m[1], m[0]))
+        pl = nav.planner
+        if carry_side.lateral_free(nav.pos, -n, pl.clear, pl.origin, CELL) > carry_side.lateral_free(
+                nav.pos, n, pl.clear, pl.origin, CELL):
+            n = -n
+        self._aside = n * 2.5 + m * 1.0
+
     def _step(self, f):
         nav = self.nav
         s = self.state
+        if s == "ecart":                                   # binôme : lâché pour l'aide, je m'écarte
+            if self._t - self.handoff >= ASIDE_N:
+                self._handed = True
+                self._let_go(saved=True)                   # l'aide le porte : rien à remettre au sol
+                self._set("fini")
+                return 0.0, 0.0, 0.0, 0
+            fwd, lat = nav.command(f, want=self._aside)
+            return fwd, lat, 0.0, 0
         if f.carrying and s not in BUSY:                   # blessé en main sans saisie de ma part (départ, reprise)
             self.track, self._pre_take = None, None
             self._grasped(f)
@@ -515,12 +610,23 @@ class Hand(WallDrop):
         if n > STAND + 40.0:                               # il s'est éloigné : nouvelle approche
             self._set("approche")
             return self._approach(f)
+        rel = _wrap(math.atan2(d[1], d[0]) - nav.pose.theta)
+        sb = sem_bearing(f.sem, rel, n) if n < STAND + 20.0 else None
+        if sb is not None:                                 # tout près : le relèvement vu ce pas, pas la piste
+            rel = sb
+            a = nav.pose.theta + rel
+            d = n * np.array((math.cos(a), math.sin(a)))
+        err = abs(rel)
+        aligned = err < GRASP_ALIGN
         aim = n - (GRASP_AT - 12.0)                        # on vise le contact, pas le centre
-        sp = min(SLIDE + 0.08 * max(aim, 0.0), 3.0)
+        if aligned:
+            sp = min(SLIDE + 0.08 * max(aim, 0.0), 3.0)
+        else:                                              # nez pas encore face au blessé : on tourne à distance
+            sp = float(np.clip(0.1 * (n - HOLD_OFF), -0.6, 3.0))
         v_body = getattr(q, "vel", np.zeros(2))
         want = d / max(n, 1e-6) * sp + v_body             # un blessé mobile : on suit sa vitesse
         fwd, lat = nav.command(f, want=want, ignore=self._on_target(f))
-        return fwd, lat, self._face(w), int(n < GRASP_AT + 10.0)
+        return fwd, lat, self._turn_to(nav.pose.theta + rel), int(n < GRASP_AT + 10.0 and aligned)
 
     def _on_target(self, f):
         """Rayons sur le blessé visé : le filtre de sécurité ne doit pas le fuir (mais garde les murs derrière)."""
@@ -609,7 +715,11 @@ class Hand(WallDrop):
         dev = math.radians(40.0) * sgn
         c, s_ = math.cos(dev), math.sin(dev)
         d = np.array((c * away[0] - s_ * away[1], s_ * away[0] + c * away[1]))
-        self._unstick = dict(end=t + UNSTICK_N, dir=d, theta=_wrap(theta + math.radians(UNSTICK_TURN) * sgn))
+        turn = math.radians(UNSTICK_TURN)
+        if self.side == "auto":                            # le blessé passe de l'autre côté du drone (devant <->
+            turn = math.pi - 0.05                          # derrière) ; le côté est rechoisi sur la route refaite
+            self.carry, self._side_t = None, t + UNSTICK_N
+        self._unstick = dict(end=t + UNSTICK_N, dir=d, theta=_wrap(theta + turn * sgn))
         self.log.append((t, "décoincement"))
         self.events.append(("unstick", pos.copy()))
         return self._unstick_step(f)
@@ -636,20 +746,28 @@ class Hand(WallDrop):
         if self.mode == "pose" and to_tgt < 8.0:
             self._set("pose")
             return self._leave(f)
+        if self.side == "auto" and self.carry is None and nav._last_plan < self._side_t:
+            nav.request_replan(f.t)                        # côté choisi sur la route du portage, pas celle d'avant
         if nav.due(f.t) and not near:
             nav.replan(f.t, True)
             if not (self.stand is not None and self.mode == "secours" and nav.set_goal(self.stand, 15.0)):
                 nav.set_goal(tgt, 90.0)
         left, turn = self._route_left()
-        front = self.side == "devant" or self.flipped or near
-        if not front:                                      # derrière : quand faire le demi-tour ?
-            if self.turn == "arrivee":
-                front = left < TURN_ARRIVE
-            else:                                          # « route » : dernière ligne droite (assez longue)
-                front = left < 300.0 and turn < STRAIGHT
-            if front:
-                self.flipped = True
-                self.log.append((f.t, "demi-tour"))
+        if self.side == "auto":
+            front = self._carry_side(f, left) or near
+        else:
+            front = self.side == "devant" or self.flipped or near
+            if not front:                                  # derrière : quand faire le demi-tour ?
+                if self.turn == "arrivee":
+                    front = left < TURN_ARRIVE
+                else:                                      # « route » : dernière ligne droite (assez longue)
+                    front = left < 300.0 and turn < STRAIGHT
+                if front:
+                    self.flipped = True
+                    self.log.append((f.t, "demi-tour"))
+            nav.carry_side = "devant" if front else "derriere"
+        if near:
+            nav.carry_side = "devant"
         if near and self.state == "depose" and self.mode == "secours":     # dépose qui n'avance plus (arrivée en biais,
             dd = float(np.linalg.norm(self._deep - ld))                    # coincée contre un mur du centre) : on re-vise
             if self._dprog is None or dd < self._dprog[0] - 3.0:
@@ -692,7 +810,7 @@ class Hand(WallDrop):
             return u
         nav.load_off = self.off
         fwd, lat = nav.command(f, ignore=self._on_rescue(f))
-        if front and getattr(nav, "pilot_rot", None) is not None:      # pilote porteur : il tient le cap lui-même
+        if nav.pilot in ("porteur", "remorque") and getattr(nav, "pilot_rot", None) is not None:   # il tient le cap
             return fwd, lat, nav.pilot_rot, 1
         a = self._ahead(LEVER + 10.0)
         if a is None:
@@ -702,6 +820,70 @@ class Hand(WallDrop):
         if not front:
             head += math.pi
         return fwd, lat, self._turn_to(head, 1.5), 1
+
+    def _carry_side(self, f, left) -> bool:
+        """« auto » (carry_side.py) : côté du blessé ce pas. -> True : devant (pilote porteur). À la saisie (et après un
+        décoincement) : le côté sans rotation ; derrière : bascule en marche au premier tronçon qui la permet (largeur,
+        ligne droite, personne autour), forcée à FLIP_LATE px de la fin ; bascule trop longue : le porteur finit."""
+        nav = self.nav
+        path, pos, th = nav.path, nav.pos, nav.pose.theta
+        off = nav.load.pivot_off if nav.load is not None else self.off
+        if self.carry is None:
+            if path is None or len(path) < 2 or nav._last_plan < self._side_t:
+                nav.carry_side = "devant"
+                return True                                # pas encore de route du portage : rien ne bouge
+            self.carry = carry_side.side_at_grasp(th, off, path, pos)
+            self._flip_seen = f.t
+            self.log.append((f.t, "côté " + self.carry))
+        if self.pair_hold:                                 # binôme : le côté libre du blessé doit être derrière
+            if self.carry == "bascule":
+                self.carry = "derriere"
+                self.log.append((f.t, "bascule annulée (aide)"))
+            elif self.carry == "devant" and f.t - self._flip_seen >= FLIP_EVERY:
+                self._flip_seen = f.t
+                pl = nav.planner
+                ok, _, why = carry_side.flip_place(path, pos, pl.clear, pl.origin, CELL, ())
+                if ok:
+                    self.carry = "derriere"
+                    self.log.append((f.t, "retour derrière (aide)"))
+            nav.carry_side, nav.carry_flip = self.carry, 0
+            return self.carry == "devant"
+        if self.carry == "derriere" and f.t - self._flip_seen >= FLIP_EVERY:
+            self._flip_seen = f.t
+            if left < FLIP_LATE:
+                ok, sgn, why = True, self._free_turn(path, pos), "tard"
+            elif FLIP_AT and left > FLIP_AT:
+                ok, sgn, why = False, 0, "loin"
+            else:
+                drones = [q.at(f.t) for q in nav.slam.tracker.tracks
+                          if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+                pl = nav.planner
+                ok, sgn, why = carry_side.flip_place(path, pos, pl.clear, pl.origin, CELL, drones)
+                if not ok and why != "monde" and left < FLIP_RELAX:   # bientôt la fin : tronçon court, virage permis
+                    ok, sgn, why = carry_side.flip_place(path, pos, pl.clear, pl.origin, CELL, drones, length=60.0,
+                                                         straight=1.2)
+                    why = "fin " + why
+            if ok:
+                self.carry, self._flip = "bascule", (f.t, sgn)
+                self.n_flip += 1
+                self.log.append((f.t, f"bascule {why} {left:.0f}"))
+        if self.carry == "bascule":
+            if carry_side.front_reached(th, off, path, pos) or f.t - self._flip[0] > FLIP_MAX:
+                self.carry = "devant"
+                self.log.append((f.t, "devant"))
+        nav.carry_side, nav.carry_flip = self.carry, self._flip[1]
+        return self.carry == "devant"
+
+    def _free_turn(self, path, pos) -> int:
+        """Sens de rotation de la bascule : le blessé passe du côté le plus libre."""
+        u = carry_side.route_dir(path, pos)
+        if u is None:
+            return 0
+        pl = self.nav.planner
+        n = np.array((-u[1], u[0]))
+        left = carry_side.lateral_free(pos, n, pl.clear, pl.origin, CELL)
+        right = carry_side.lateral_free(pos, -n, pl.clear, pl.origin, CELL)
+        return -1 if left >= right else 1
 
     # ------------------------------------------------------------------ face de dépose
     def _watch_drop(self, f) -> None:
@@ -718,8 +900,26 @@ class Hand(WallDrop):
             self._drop_wait = None
         if not self._has_rescue or f.t % 10 == 0:
             self._has_rescue = True
+            prev = (self.target, self.stand)
             self.target, self.stand = self._drop_point()   # la face du centre vue, la moins chère (pas son dos)
+            if self.side == "auto" and self._t - self._side_t < DROP_HYST_T:
+                self._keep_drop(prev)
             self.center = self.rescue
+
+    def _keep_drop(self, prev) -> None:
+        """« auto » : la place de dépose ne saute pas d'une face à l'autre pour presque rien. En marche dès la saisie
+        (pas de demi-tour sur place), un saut juste après la saisie part 30 à 60 px du mauvais côté puis revient
+        (MapCouloir01 graine 1 : +300 pas). Pendant les DROP_HYST_T premiers pas du portage, on garde l'ancienne place si elle n'est pas bannie et si la nouvelle ne
+        coûte pas nettement moins (DROP_HYST, coût de route depuis le drone en px, sans la pénalité de foule)."""
+        (pt, ps), st = prev, self.stand
+        if ps is None or st is None or float(np.linalg.norm(np.asarray(st) - ps)) < 40.0:
+            return
+        if any(math.hypot(ps[0] - b[0], ps[1] - b[1]) < 45.0 for b, _ in self._bad_drops):
+            return
+        pl = self.nav.planner
+        c_old, c_new = (pl._costs(*(np.array([v]) for v in pl.cell(p)))[0] for p in (ps, st))
+        if np.isfinite(c_old) and c_old < DROP_HYST[0] * c_new + DROP_HYST[1]:
+            self.target, self.stand = pt, ps
 
     def _ban_face(self, face, stand, purge: bool) -> None:
         """Une seule règle pour une dépose bloquée : la face (contre laquelle on a poussé, DEPOSE_STALL) et/ou la

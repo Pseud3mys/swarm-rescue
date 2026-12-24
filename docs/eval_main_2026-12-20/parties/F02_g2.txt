@@ -1,0 +1,189 @@
+Initializing ScreenRecorder with parameters: width:1700, height:1100, fps:30.
+OpenCV: FFMPEG: tag 0x44495658/'XVID' is not supported with codec id 12 and format 'mp4 / MP4 (MPEG-4 Part 14)'
+OpenCV: FFMPEG: fallback to use tag 0x7634706d/'mp4v'
+This plugin does not support propagateSizeHints()
+count_reachable v3 = 1414064
+This plugin does not support propagateSizeHints()
+vidéo de debug : /mnt/project-files/eval_main_2026-12-20/videos/F02_g2_debug.mp4 (se remplit pendant la partie, lisible en route)
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas   500 | explo  35.8 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.1 % pire  0.1 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   8.1 données max 258 | reçus 38521 |   8.3 ms/pas/drone (radio 0.53) | explore 6 idle 1 wounded 2
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  1000 | explo  60.5 % | carte connue / essaim : moy  93 % pire  56 % | murs faux méd  2.3 % pire  2.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   7.1 données max 333 | reçus 68562 |   9.2 ms/pas/drone (radio 0.56) | explore 3 wounded 6
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  1500 | explo  82.3 % | carte connue / essaim : moy  87 % pire  77 % | murs faux méd  1.7 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.6 données max 733 | reçus 95206 |   9.5 ms/pas/drone (radio 0.55) | explore 1 wounded 8
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  2000 | explo  82.7 % | carte connue / essaim : moy  99 % pire  99 % | murs faux méd  1.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   6.6 données max 733 | reçus 130889 |  11.5 ms/pas/drone (radio 0.75) | explore 1 wounded 8
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  2500 | explo  89.0 % | carte connue / essaim : moy  96 % pire  95 % | murs faux méd  1.9 % pire  2.3 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.9 données max 733 | reçus 148016 |  11.5 ms/pas/drone (radio 0.62) | explore 2 wounded 7
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  3000 | explo  97.9 % | carte connue / essaim : moy  90 % pire  89 % | murs faux méd  1.6 % pire  2.0 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.5 données max 733 | reçus 165886 |  11.6 ms/pas/drone (radio 0.55) | explore 3 wounded 6
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  3500 | explo 100.0 % | carte connue / essaim : moy  95 % pire  86 % | murs faux méd  0.9 % pire  1.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.2 données max 972 | reçus 182411 |  11.5 ms/pas/drone (radio 0.53) | idle 1 wounded 8
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  4000 | explo 100.0 % | carte connue / essaim : moy  99 % pire  98 % | murs faux méd  0.7 % pire  0.9 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   5.0 données max 972 | reçus 203445 |  11.8 ms/pas/drone (radio 0.60) | idle 5 wounded 4
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  4500 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 972 | reçus 228924 |  13.6 ms/pas/drone (radio 0.68) | home 3 idle 3 wounded 3
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  5000 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.8 données max 972 | reçus 258037 |  14.5 ms/pas/drone (radio 0.69) | explore 2 home 1 idle 4 wounded 2
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  5500 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.5 données max 972 | reçus 272048 |  16.5 ms/pas/drone (radio 0.50) | explore 1 home 5 idle 2 wounded 1
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  6000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.2 données max 972 | reçus 280981 |  15.4 ms/pas/drone (radio 0.47) | home 5 idle 2 wounded 2
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  6500 | explo 100.0 % | carte connue / essaim : moy 100 % pire  99 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   4.0 données max 972 | reçus 294825 |  17.0 ms/pas/drone (radio 0.56) | home 9
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+pas  7000 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 972 | reçus 315514 |  20.3 ms/pas/drone (radio 0.67) | home 9
+count_reachable v3 = 1414064
+count_reachable v3 = 1414064
+ARRET ANTICIPE pas 7090 : tous dans la zone de retour, sans mission
+count_reachable v3 = 1414064
+pas  7090 | explo 100.0 % | carte connue / essaim : moy 100 % pire 100 % | murs faux méd  0.7 % pire  0.7 % | reliés : sous-cartes reçues 100 % (pire 100 %) | paquet   3.8 données max 972 | reçus 319114 |  20.4 ms/pas/drone (radio 0.69) | home 9
+
+
+Output of the screen recording saved to /mnt/project-files/eval_main_2026-12-20/videos/F02_g2_sim.mp4.
+vidéo de debug : 3544 images, 67 ms/pas de dessin
+count_reachable v3 = 1414064
+COTE : bascules 17 ; d0 [(92, 'côté derriere'), (137, 'bascule tard 139'), (164, 'devant'), (624, 'côté derriere'), (1239, 'bascule ok 379'), (1267, 'devant'), (2005, 'côté derriere'), (2040, 'bascule ok 2291'), (2071, 'devant')] ; d1 [(1023, 'côté derriere'), (1288, 'bascule ok 2341'), (1321, 'devant'), (3401, 'côté derriere'), (3566, 'bascule ok 3499'), (3596, 'devant')] ; d2 [(1190, 'côté derriere'), (1195, 'bascule ok 1839'), (1221, 'devant'), (4871, 'côté devant')] ; d3 [(713, 'côté derriere'), (1008, 'bascule ok 1406'), (1034, 'devant'), (2371, 'côté derriere'), (2416, 'bascule ok 2595'), (2445, 'devant')] ; d4 [(712, 'côté devant'), (2433, 'côté derriere'), (2618, 'bascule ok 2410'), (2649, 'devant')] ; d5 [(173, 'côté derriere'), (198, 'bascule ok 939'), (226, 'devant'), (432, 'bascule ok 270'), (470, 'devant'), (1302, 'côté devant'), (4948, 'côté devant')] ; d7 [(113, 'côté devant'), (894, 'côté derriere'), (919, 'bascule ok 2096'), (951, 'devant')] ; d8 [(670, 'côté derriere'), (695, 'bascule ok 1859'), (720, 'devant'), (2489, 'côté derriere'), (2664, 'bascule ok 2362'), (2692, 'devant')] ; d9 [(299, 'côté devant'), (578, 'bascule ok 642'), (608, 'devant'), (1479, 'côté derriere'), (1534, 'bascule ok 2024'), (1565, 'devant'), (3241, 'côté derriere'), (3341, 'bascule ok 3500'), (3369, 'devant')]
+SCORE OFFICIEL : 85.40 (sauvés 95.0%, explo 100.0%, santé rendue 89.5%, vitesse 0.0%, dernier sauvetage pas 5038)
+RESULTAT MapFinal_2025_26_02 NO_COM_ZONE NO_GPS_ZONE KILL_ZONE, 10 drones, cerveau enchere : 7090 pas en 1749 s, sauvés 19/20, vie perdue 2, morts 1
+boîte noire : /mnt/project-files/eval_main_2026-12-20/parties/F02_g2.bb.jsonl
+BOUCHONS (bouchons.py) : pas-drone en bouchon 3083 (porteurs 632), hors base 1443 en 17 épisodes (plus long 236 pas), contacts sans pv drone-drone 6 / drone-blessé porté 1689

@@ -16,6 +16,7 @@ def _body(kind, goal=None):
     b.go_home.side_effect = lambda: setattr(b, "kind", RETURN) or True
     b.go_idle.side_effect = lambda: setattr(b, "kind", IDLE)
     b.world.own_closed.return_value = []
+    b.zones.fleet.lost_at.return_value = None      # personne de perdu
     return b
 
 
@@ -68,3 +69,23 @@ def test_return_without_home_falls_back_to_idle():
     br._last_active = 0
     br.decide(body, _frame(QUIET + 150), np.zeros(2))
     assert body.kind == IDLE
+
+
+def test_late_returns_even_while_the_swarm_works():
+    """L'heure de rentrer sans rien de faisable : RETURN tout de suite, même si d'autres travaillent encore."""
+    br, body = _brain(active_at=300), _body("explore", goal=np.array([500.0, 0.0]))
+    body.budget = SimpleNamespace(must_go_home=lambda b, t: True)
+    br.decide(body, _frame(300), np.zeros(2))
+    assert body.kind == RETURN and br.state == RETURN
+
+
+def test_late_still_takes_a_wounded_that_fits():
+    """En retard pour l'exploration, mais un blessé encore faisable : il est proposé, les frontières non."""
+    br, body = _brain(), _body(IDLE)
+    br._late = True
+    br.budget = SimpleNamespace(fits_time=lambda *a, **k: True)
+    body.banned.return_value = False
+    body.nav.pos, body.nav.cost_to.return_value = np.zeros(2), 100.0
+    body.world.wounded.return_value = [SimpleNamespace(pos=np.array([100.0, 0.0]))]
+    body.frontiers.side_effect = AssertionError("frontières calculées pour rien")
+    assert [task[0] for task, _, _ in br.generate_tasks(body, 300)] == ["w"]

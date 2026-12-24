@@ -44,9 +44,9 @@ CELL = 6.0
 KILL_SAFE_ERODE = 2      # cases : COV_BODY (rayon 24 px) rétrécie -> le centre d'un drone vivant est passé à ~12 px
 KILL_KEEP = 36.0         # px : autour d'un centre de rond, jamais rogné (trace du mort jusqu'à son dernier point)
 KILL_SEED_FREE = 20.0    # px : autour du centre, on part même à travers un mur (l'épave est peu à peu gravée en mur)
-NOCOM_R = 60.0           # px : diffusion autour des cellules sans radio ; ce qui borne la zone, ce sont les murs et
+NOCOM_R = 90.0           # px : diffusion autour des cellules sans radio ; ce qui borne la zone, ce sont les murs et
                          # les lignes d'entrée / sortie (passages topologiques « entree_radio », sinon ligne en travers du point)
-LOBE_MAX = 120.0         # px : lobe d'une entrée connue sans cellule vécue devant elle (forme provisoire)
+LOBE_MAX = 240.0         # px : lobe d'une entrée connue (profondeur NOCOM_DEPTH, arrêté aux murs, lignes et radio_ok)
 NOCOM_SAFE_ERODE = 3     # cases : COV_BODY rétrécie -> centre d'un drone passé AVEC la radio (hors cellules sans radio)
 GATE_HALF = 110.0        # px : demi-ligne d'une entrée, arrêtée au premier mur
 GATE_GROUP = 60.0        # px : points d'entrée / sortie plus proches (même sens) = la même ouverture
@@ -255,11 +255,9 @@ class ZoneField:
                 seed[i, j] = True
         radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~cv2.dilate(seed.view(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
         block = walls | radio_ok | lines
-        near_seed = np.zeros(self.shape, bool)
         if seed.any():
             near = cv2.distanceTransform((~seed).view(np.uint8), cv2.DIST_L2, 5) * CELL <= NOCOM_R
             n = int(NOCOM_R / CELL)
-            near_seed = near
             out |= flood(seed, near & ~block, 2 * n)
         if lobe is not None and gates:
             depth, lat, back = lobe
@@ -285,10 +283,9 @@ class ZoneField:
                 si, sj = self.cell(px + a * ux, py + a * uy)
                 if x0 <= si < x1 and y0 <= sj < y1:
                     s[si - x0, sj - y0] = True
-                # une zone déjà vécue (cellules) devant l'entrée fait foi : le lobe n'ajoute que ce qui l'avoisine
+                # Le lobe est déjà borné par les murs, les lignes d'entrée et les passages avec radio (radio_ok) :
+                # ne pas le rogner à near_seed (une seule cellule de rebond à l'entrée coupait tout le fond de la zone)
                 allow = inlobe & ~block[x0:x1, y0:y1]
-                if seed[x0:x1, y0:y1].any():
-                    allow &= near_seed[x0:x1, y0:y1]
                 out[x0:x1, y0:y1] |= flood(s, allow, 2 * n)
         return out
 

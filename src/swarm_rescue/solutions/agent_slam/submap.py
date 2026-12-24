@@ -35,6 +35,9 @@ class Submap:
         self.field = Field(params)
         self.n_scans = 0
         self.finished = False
+        self.finalized = False
+        self.redundant = False
+        self.keep_loop = False
         self.nodes: list = []                               # (t, x, y, th) des scans insérés (étape 2)
 
     def dist(self, x, y) -> float:
@@ -46,6 +49,7 @@ class SubmapSet:
         self.p = params
         self.all: list[Submap] = []
         self.active: list[Submap] = []
+        self.pending_fin: list[Submap] = []
 
     def reference(self):
         """Sous-carte sur laquelle recaler : la plus ancienne des actives qui a assez de scans."""
@@ -54,7 +58,7 @@ class SubmapSet:
                 return s
         return None
 
-    def insert(self, t, x, y, th, ranges, angles, mask, sig=(0.0, 0.0)) -> None:
+    def insert(self, t, x, y, th, ranges, angles, mask, sig=(0.0, 0.0)) -> list[Submap]:
         p = self.p
         if not self.active or (self.active[-1].dist(x, y) > p.submap_half / 6
                                or self.active[-1].n_scans >= p.submap_scans):
@@ -65,7 +69,13 @@ class SubmapSet:
             s.grid.insert(x, y, th, ranges, angles, mask, t=t)
             s.n_scans += 1
             s.nodes.append((t, x, y, th))
+        done: list[Submap] = []
         for s in list(self.active):
             if len(self.active) > 1 and (s.dist(x, y) > p.submap_half / 3 or s.n_scans >= 2 * p.submap_scans):
                 s.finished = True
+                s.grid.compact()
+                s.field.clear()
                 self.active.remove(s)
+                self.pending_fin.append(s)
+                done.append(s)
+        return done

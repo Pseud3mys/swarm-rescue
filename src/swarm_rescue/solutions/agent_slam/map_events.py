@@ -156,6 +156,34 @@ class MapEvents:
                 else:
                     self.openings.append((t, mid, float(size)))
 
+    def _hide_crumbs(self, L, cx, cy, rad) -> list:
+        """Autour du disque effacé d'un blessé, jusqu'à wounded_crumb_px : les restes de lui (petits groupes noirs qui ne
+        vont pas plus loin) sont effacés aussi. Un vrai mur, lui, continue au-delà : il est gardé, sans trou."""
+        r, R = self.p.res, self.p.wounded_crumb_px
+        ox, oy = float(self.grid.origin[0]), float(self.grid.origin[1])
+        n = int(math.ceil(R / r)) + 1                          # une case de marge : ce qui y touche continue plus loin
+        ci, cj = int(math.floor((cx - ox) / r)), int(math.floor((cy - oy) / r))
+        i0, i1 = max(ci - n, 0), min(ci + n + 1, L.shape[0])
+        j0, j1 = max(cj - n, 0), min(cj + n + 1, L.shape[1])
+        if i1 <= i0 or j1 <= j0:
+            return []
+        sub = L[i0:i1, j0:j1]
+        black = sub > self.p.lo_occ
+        if not black.any():
+            return []
+        dx = ox + (np.arange(i0, i1) + 0.5) * r - cx
+        dy = oy + (np.arange(j0, j1) + 0.5) * r - cy
+        out = (dx * dx)[:, None] + (dy * dy)[None, :] > R * R
+        k, lab = cv2.connectedComponents(black.astype(np.uint8), connectivity=8)
+        keep = np.zeros(k, bool)
+        keep[lab[out]] = True
+        keep[0] = True                                          # le fond
+        kill = ~keep[lab]
+        if not kill.any():
+            return []
+        sub[kill] = 0.0
+        return [(i0, i1, j0, j1)]
+
     def _hide_bodies(self, L) -> list:
         """Efface de la carte rendue (pas des sous-cartes) les cases noires sous un corps suivi : ses points ont pu être
         inscrits avant qu'il soit reconnu (vu de loin, collé à un mur). -> boîtes à redessiner (avant et maintenant)."""
@@ -185,6 +213,8 @@ class MapEvents:
             sub = L[lo0:hi0, lo1:hi1]
             sub[inside & (sub > 0)] = 0.0
             now.append((lo0, hi0, lo1, hi1))
+            if kind != 3:
+                now += self._hide_crumbs(L, cx, cy, rad)
         boxes = getattr(self, "_body_boxes", []) + now
         self._body_boxes = now
         return boxes
