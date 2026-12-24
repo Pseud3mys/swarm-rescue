@@ -124,7 +124,7 @@ class Suspect(NamedTuple):
         return self.x + AHEAD * self.ux, self.y + AHEAD * self.uy
 
 
-@dataclass
+@dataclass(eq=False)                   # comparée par identité : `pos` est un tableau, `list.remove` planterait sur ==
 class Wreck:
     """Épave possible (physique : jamais une capsule de glissade)."""
     pos: np.ndarray

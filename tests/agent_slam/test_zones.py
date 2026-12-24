@@ -72,6 +72,14 @@ def orange(z):
 
 
 # ---------------------------------------------------------------------------------------------- NoComZone (M02)
+def test_wreck_removed_from_a_list_by_identity():
+    """Retirer une épave qui n'est pas la première de la liste : pas de comparaison des tableaux `pos` (exception)."""
+    a, b = (Z.Wreck(np.array([x, 0.0]), 0, 0) for x in (1.0, 2.0))
+    wrecks = [a, b]
+    wrecks.remove(b)
+    assert len(wrecks) == 1 and wrecks[0] is a
+
+
 def test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc():
     """3 drones dans une NoComZone 414 x 254 (celle de MapMedium02) avec des arrêts de 30 pas : aucun disque orange."""
     sem = FakeSem()
