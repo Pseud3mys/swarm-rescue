@@ -16,6 +16,17 @@ d7483a5). Réglages par défaut, cerveau enchere, 2 parties à la fois, aucune l
 \* Parties rejouées avec la PR 16 (830b6ab) : F02 graines 1 à 3 (85,35 / 85,50 / 85,20) et M02 graines 1 et 2 (95,22 /
 94,95). M02 graine 3, F01 et F03 : scores du matin, pas rejoués avec la correction.
 
+**PR 17** (abc9cc6, fiche par drone, posée sur la PR 16), comparée à la PR 16 sur les mêmes graines :
+
+| Partie | Matin | PR 16 | PR 17 |
+|---|---|---|---|
+| F02 graine 2 | 70,45 | 85,50 | 85,50 |
+| F02 graine 3 | 74,20 | 85,20 | 85,20 |
+| M02 graine 1 | 95,09 | 95,22 | 95,34 |
+
+Avec ces parties à la place de celles de la PR 16 : M02 95,32, F02 85,35, moyenne des cartes 92,85. Pas de régression ;
+l'expiration de l'orange ne s'est déclenchée dans aucune des trois, son effet n'est donc pas mesuré.
+
 La suite du rapport décrit la série du matin, avant correction.
 
 ## En bref
