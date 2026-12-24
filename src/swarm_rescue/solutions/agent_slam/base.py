@@ -53,6 +53,7 @@ class Navigator:
         self.fast = False                 # « aller vite » : grands trajets en zone connue (sprint)
         self.pilot = None                 # nom du pilote du dernier pas
         self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
+        self.queued = False               # la règle Q (file) me retient ce pas, derrière un drone qui va dans mon sens
         self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
@@ -161,6 +162,7 @@ class Navigator:
         monde -> drone d'un vecteur du disque unité peut dépasser 1 d'un arrondi). `want` : vitesse imposée (approche à
         vue) ; `ignore` : rayons du corps qu'on vise ; file=False : sans la règle Q (approche de place de parking : elle
         a sa propre répulsion, parking.magnet, et un garé n'est pas une tête de file)."""
+        self.queued = False
         fwd, lat = self._command(f, want, ignore, file)
         return float(np.clip(fwd, -1.0, 1.0)), float(np.clip(lat, -1.0, 1.0))
 
@@ -250,6 +252,7 @@ class Navigator:
                 v, who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d
                                                        if not self._is_parked(q.at(f.t))], f.t)
                 rule = "Q" if who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
+                self.queued = rule == "Q"
             if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
                 obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
                 if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge

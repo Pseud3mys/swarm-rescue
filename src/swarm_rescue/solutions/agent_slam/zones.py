@@ -26,7 +26,11 @@ Avec une radio (crochets à remplir par la couche com, inactifs sinon) :
   - heard(origine, t, pos, vel) : voisin entendu (balise) ;
   - missing(t) -> origines muettes : une épave possible qu'un drone muet a pu atteindre devient CONFIRMÉE ;
   - news(o) : pas de la dernière nouvelle relayée ; alive(x, y, r, depuis, r_sans_gps) : drone annoncé là ;
-  - remote : World (gates(kind), suspects_rx, wrecks(), drones, me).
+  - remote : World (gates(kind), suspects_rx, oranges_rx, wrecks(), deaths(), empties(), drones, me).
+
+Fiche de chaque drone (vivant / soupçonné / mort, fleet.py) : `Zones.fleet`. Une épave confirmée porte le numéro du mort si
+une seule coupure l'explique ; s'il reparle, le rouge tombe, chez moi et chez les autres. Les oranges des épaves vues sont
+partagés comme les soupçons. Un orange expire après ORANGE_T pas ET une fois sa place vue vide par quelqu'un (`_look`).
 
 Zones dans une NoComZone connue : AUCUN disque orange (un collègue qui saisit, attend ou freine n'est pas une épave) ;
 le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas, tous observés (NOCOM_OBS_CONFIRM).
@@ -60,6 +64,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from .fleet import Fleet
 from .semantic_comm import ZCELL
 
 KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
@@ -88,7 +93,13 @@ NOCOM_CONFIRM = 120     # pas : en NoComZone ou sans radio fraîche : épave con
                         # sans radio est resté presque immobile 101 pas au plus (22 parties du 2026-12-20 et 24, F01) ;
                         # était 400. Marge faible : un vivant coincé plus longtemps en vue d'un autre passe au rouge
 NOCOM_OBS_CONFIRM = 120 # pas réellement observés immobile avant ce rouge (était 160)
-PROV_LIFE = 600         # pas : un disque provisoire sans nouvelle tombe
+ORANGE_T = 300          # pas : un orange non confirmé expire après ça, SI sa place a été vue vide depuis. Le temps seul ne
+                        # suffit pas : sur F02 (24/12, graines 2 et 3), l'orange est tombé à 600 pas sans que personne
+                        # ait regardé, et quatre drones sont morts ensuite au même endroit
+LOOK_EVERY = 5          # pas entre deux regards sur les places orange
+LOOK_STEP = 20.0        # px : maille des points à voir vides (corps d'une épave : ~15 px de rayon)
+LOOK_LAT = 40.0         # px : demi-largeur regardée de chaque côté de la ligne de glissade
+SAME_PLACE = 25.0       # px : un « vu vide » vaut pour l'orange posé à moins de ça
 COMM_GRACE = 25         # pas après retour radio avant de se fier aux silences globaux (world.drones se rafraîchit)
 # --- soupçons
 LEASE = 4               # pas : un voisin entendu il y a moins que ça parle encore (balise chaque pas à portée ;
@@ -139,6 +150,8 @@ class Wreck:
     slow: bool = False                  # aucun muet n'a été annoncé près de là : rouge au seuil lent
     proof: Optional[tuple] = None       # (origine, x, y) : assez vue immobile dans la bulle de ce muet ; vaut encore
                                         # hors de vue, le temps que son silence atteigne MUTE_OWN
+    who: Optional[int] = None           # numéro du mort, si une seule coupure entendue l'explique (fleet.py)
+    t_dead: int = -1                    # pas de cette coupure : s'il reparle après, l'épave n'est pas la sienne
     seen: deque = field(default_factory=lambda: deque(maxlen=2 * DRIFT_N))   # dernières positions vues (x, y)
 
     def restart(self, pos, t, had_comm) -> None:
@@ -255,6 +268,11 @@ class Zones:
         self.remote = None                             # crochet : World (gates(kind), suspects_rx, me) ; None sans partage
         self.body_visited = None                       # crochet : (xy, since_t) -> un corps de drone est passé là (COV_BODY)
         self.live_suspects: dict = {}                  # origine -> Suspect : les miens + reçus non levés
+        self.fleet = Fleet(self)                       # fiche de chaque drone : vivant / soupçonné / mort
+        self.see = None                                # crochet : points -> masque « je le vois libre » (lidar de ce pas)
+        self.walls = None                              # crochet : points -> masque « mur » (carte)
+        self.empties: list = []                        # [(pas, x, y)] places orange que j'ai vues vides (partagées)
+        self._looked: dict = {}                        # orange (x, y, pas) -> points de sa place déjà vus vides
         self.log: list = []                            # (t, quoi, détail)
         self.discs: list = []
         self._mute = False                             # il manque quelqu'un (crochet missing), au dernier pas
@@ -306,6 +324,8 @@ class Zones:
                     self.nocom_bounce = None
         if comm_ok:
             self._silences(t, pos)
+        if t % LOOK_EVERY == 0:
+            self._look(t)
         self._refresh_suspects(t)
         self._wrecks(t, drone_tracks)
         self._discs(t)
@@ -486,6 +506,10 @@ class Zones:
                 if comm_fresh:
                     w.had_comm = True
             w.t_last = t
+        for w in [w for w in self.wrecks if w.confirmed and w.who is not None]:
+            if self.fleet.last_alive(w.who) > w.t_dead:
+                self.wrecks.remove(w)                  # le « mort » reparle : ce n'était pas une épave
+                self.log.append((t, "rouge levé", w.who))
         keep = []
         raw_mute = self.missing(t) if (self.missing is not None and comm_fresh) else []
         mute_set = set(raw_mute)
@@ -511,7 +535,10 @@ class Zones:
                     if o is not None:
                         w.proof = (o, float(w.pos[0]), float(w.pos[1]))
                 if w.had_comm and w.alert:
-                    life = PROV_LIFE if (seen >= SEEN_MIN and obs >= OBS_SEEN) else 10
+                    if seen >= SEEN_MIN and obs >= OBS_SEEN:       # vraie épave possible : le temps seul ne la lève pas
+                        life = ORANGE_T if self.seen_empty(w.pos, w.t_last) else math.inf
+                    else:
+                        life = 10
                 else:
                     life = NOCOM_PRUD_LIFE if (seen >= NOCOM_PRUD and obs >= NOCOM_OBS_PRUD) else 10
                 if t - w.t_last > life:
@@ -531,19 +558,89 @@ class Zones:
                     w.confirmed = True                 # il manque quelqu'un : épave confirmée
                     if inb:                            # zone rouge de la coupure jusqu'à l'épave (elle commence là
                         w.cut = tuple(float(v) for v in inb[0][1][:4])   # où il s'est tu) : capsule, dans _discs
+                        if len(inb) == 1:              # un seul muet possible : c'est lui. Sinon épave sans numéro
+                            w.who, w.t_dead = inb[0][0], int(inb[0][1].t)
                     self.log.append((t, "épave confirmée", tuple(np.round(w.pos).astype(int))))
             keep.append(w)
         self.wrecks = keep
 
+    def confirmed_facts(self) -> list:
+        """Ce que je publie comme épaves confirmées : (x, y, numéro du mort ou None, pas de sa coupure), pour chaque
+        épave et les disques de sa capsule de glissade."""
+        return [(float(p[0]), float(p[1]), w.who, w.t_dead) for w in self.wrecks if w.confirmed
+                for p in [w.pos] + (self._capsule(w.cut, w.pos) if w.cut is not None else [])]
+
     def confirmed_points(self) -> list:
-        """Ce que je publie comme épaves confirmées : chaque épave et les disques de sa capsule de glissade."""
+        return [np.array(f[:2]) for f in self.confirmed_facts()]
+
+    # ------------------------------------------------------------------ orange : partage et expiration
+    @staticmethod
+    def _is_orange(w) -> bool:
+        """Épave possible vue avec radio : en alerte, ou immobile et muette assez longtemps hors NoComZone connue."""
+        seen = w.t_last - w.t_first
+        return (not w.confirmed and not w.inside and w.had_comm
+                and ((w.alert and seen >= PRUD_MIN and w.obs >= PRUD_MIN)
+                     or (seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)))
+
+    def oranges(self) -> list:
+        """Mes oranges d'épaves vues, partagés (World) : [(x, y, pas où je l'ai vue arrêtée)]. Les soupçons ont leur
+        propre canal."""
+        return [(float(w.pos[0]), float(w.pos[1]), int(w.t_first)) for w in self.wrecks if self._is_orange(w)]
+
+    def _heard_oranges(self, t) -> list:
+        """Oranges d'épaves vues par les autres, non levés : même règle que les miens."""
+        if self.remote is None:
+            return []
+        return [(x, y, t0) for lst in self.remote.oranges_rx.values() for x, y, t0 in lst
+                if not (self.nocom.contains((x, y), strict=True) or (self._comm and self.alive_at((x, y), t))
+                        or (t - t0 > ORANGE_T and self.seen_empty((x, y), t0)))]
+
+    def seen_empty(self, xy, since) -> bool:
+        """Quelqu'un (moi ou un autre) a vu vide, après le pas `since`, toute la place de l'orange posé en xy."""
+        facts = self.empties + (self.remote.empties() if self.remote is not None else [])
+        return any(t > since and math.hypot(x - xy[0], y - xy[1]) < SAME_PLACE for t, x, y in facts)
+
+    def _strip(self, s) -> list:
+        """Points où peut être l'épave du suspect `s` : sa ligne de glissade jusqu'au premier mur, et ses côtés."""
+        A = np.arange(0.0, SLIDE + 1.0, LOOK_STEP)
+        B = np.arange(-LOOK_LAT, LOOK_LAT + 1.0, LOOK_STEP)
+        p, u, n = np.array((s.x, s.y)), np.array((s.ux, s.uy)), np.array((-s.uy, s.ux))
+        P = p + A[:, None, None] * u + B[None, :, None] * n
+        wall = np.asarray(self.walls(P.reshape(-1, 2)), bool).reshape(len(A), len(B)) if self.walls is not None \
+            else np.zeros((len(A), len(B)), bool)
+        mid = len(B) // 2
         out = []
-        for w in self.wrecks:
-            if w.confirmed:
-                out.append(w.pos)
-                if w.cut is not None:
-                    out += self._capsule(w.cut, w.pos)
+        for i in range(len(A)):
+            if wall[i, mid]:
+                break
+            for side in (range(mid, len(B)), range(mid - 1, -1, -1)):
+                for j in side:
+                    if wall[i, j]:
+                        break
+                    out.append(((i, j), P[i, j]))
         return out
+
+    def _look(self, t) -> None:
+        """Places orange dans mon champ : les points que mon lidar traverse sont vides (une épave l'arrêterait). Quand
+        toute la place a été vue vide, en une ou plusieurs fois, c'est un fait daté, partagé (`empties`)."""
+        if self.see is None:
+            return
+        places = {(s.x, s.y, s.t + MUTE_OWN): s for s in self.live_suspects.values()}
+        places.update({(float(w.pos[0]), float(w.pos[1]), w.t_last): None for w in self.wrecks if self._is_orange(w)})
+        places.update({o: None for o in self._heard_oranges(t)})
+        self._looked = {k: v for k, v in self._looked.items() if k in places}
+        for k, s in places.items():
+            if t <= k[2] or self.seen_empty(k[:2], k[2]):
+                continue
+            pts = self._strip(s) if s is not None else [((0, 0), np.array(k[:2]))]
+            if not pts:
+                continue
+            got = self._looked.setdefault(k, set())
+            free = self.see(np.array([p for _, p in pts]))
+            got.update(i for (i, _), ok in zip(pts, free) if ok)
+            if all(i in got for i, _ in pts):
+                self.empties.append((int(t), k[0], k[1]))
+                self.log.append((t, "orange vu vide", (round(k[0]), round(k[1]))))
 
     def _on_line(self, s, xy) -> bool:
         """L'épave est sur la lancée du drone qui s'est tu (coupure s : point, sens) : il glisse après sa mort."""
@@ -622,11 +719,12 @@ class Zones:
         return self.remote is not None and any(self._on_line(s, p) for p in self.remote.wrecks())
 
     def _resolved(self, s, t, o) -> bool:
-        """Seulement des preuves : le temps qui passe n'en est pas une (un muet qui le reste est plus sûrement mort). Les
-        soupçons tombaient après 600 pas, et l'essaim retournait mourir au même endroit (F02, 2026-12-24)."""
+        """Des preuves, ou ORANGE_T pas ET sa place vue vide : le temps seul n'en est pas une. Les soupçons tombaient
+        après 600 pas, et l'essaim retournait mourir au même endroit (F02, 2026-12-24)."""
         return ((self.news is not None and self.news(o) > s.t)
                 or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
-                or self._body_ahead(s) or self._has_confirmed_on(s))
+                or self._body_ahead(s) or self._has_confirmed_on(s)
+                or (t - s.t > ORANGE_T and self.seen_empty((s.x, s.y), s.t + MUTE_OWN)))
 
     def _body_ahead(self, s) -> bool:
         """Un corps de drone (vivant ensuite : une KillZone tue à l'entrée) est déjà passé au point devant le soupçon,
@@ -673,4 +771,5 @@ class Zones:
                     or (self._comm and seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)):   # sans radio : jamais
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
         d += [(*s.ahead(), KILL_R, False) for s in self.live_suspects.values()]
+        d += [(x, y, KILL_R, False) for x, y, _ in self._heard_oranges(t)]
         self.discs = d

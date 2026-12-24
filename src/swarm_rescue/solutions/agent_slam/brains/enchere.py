@@ -163,7 +163,7 @@ class EnchereBrain(AuctionBase):
         best = self.auction(body, t)
         if best is None:
             self.offer_nothing(body, t)
-            if self.active_bids(t):
+            if self.active_bids(body, t):
                 self._last_active = t
             self._lost += 1
             swarm_done = not ((t - self._last_active < QUIET or t < 100) and f.comm_ok)

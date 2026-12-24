@@ -155,8 +155,9 @@ def play(S, tracks) -> dict:
                     for g in zones[k].gates["radio"]:
                         w.gates_rx[(k, "radio", *g)] = g
                     w.suspects_rx[k] = [(x, *v) for x, v in zones[k].suspects.items()]
-                    for i, p in enumerate(zones[k].confirmed_points()):
-                        w.wrecks_rx[(k, i)] = (t, float(p[0]), float(p[1]))
+                    w.oranges_rx[k] = zones[k].oranges()
+                    for i, (x, y, who, td) in enumerate(zones[k].confirmed_facts()):
+                        w.wrecks_rx[(k, i)] = (td, x, y, who)
         for o in est:
             z, (g, seen) = zones[o], tracks[t][o]
             a = s["ag"][str(o)]
@@ -178,8 +179,8 @@ def play(S, tracks) -> dict:
                 elif w.t_last == t and dist < ON and dr[k][4]:
                     best[(o, k)] = max(best[(o, k)], w.obs)
             for x, y, _, conf in z.discs:
-                if conf or any(math.hypot(x - v.ahead()[0], y - v.ahead()[1]) < 1e-6 for v in z.live_suspects.values()):
-                    continue                            # rouge, ou bulle d'une coupure radio : pas une épave vue
+                if conf or (x, y) not in {q[:2] for q in z.oranges()}:
+                    continue                            # rouge, bulle d'une coupure radio ou orange reçu : pas ma vue
                 dist, k = under((x, y))
                 orange["épave" if dist < ON and dr[k][4] else "vivant ou vide"] += 1
         prev = {o: e[:2] for o, e in est.items()}

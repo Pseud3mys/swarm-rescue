@@ -34,6 +34,11 @@
   `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
   `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
   noire M02 avant de changer le lobe.
+- **Fiche par drone, orange partagé et expirant (2026-12-24, pas encore mesuré en partie)** : `fleet.py` déduit des faits
+  datés si un drone est vivant, soupçonné ou mort ; l'épave porte son numéro (`Wreck.who`) et le rouge tombe s'il reparle.
+  Une épave sans numéro (coupure non entendue, ou deux muets possibles) reste rouge jusqu'au bout. L'orange expire après
+  `ORANGE_T` = 300 pas ET sa place vue vide (fait partagé `("vide", x, y)`), pas au seul temps : sur F02, l'orange tombé à
+  600 pas sans regard a été suivi de quatre morts au même endroit. Reste : un orange que personne ne regarde ne tombe pas.
 - **Observateur SANS radio : orange retiré (2026-12-24), une question reste** : seul le temps d'immobilité y distingue un
   mort d'un vivant arrêté. L'orange à 20 pas tombait aussi sur des vivants (rejeu de 5 parties M02 : 69 pas-drone sur des
   vivants, 360 sur des morts) et pouvait bloquer des drones : `_discs` n'en pose plus sans radio ; les bulles et rouges

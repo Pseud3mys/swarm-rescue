@@ -13,7 +13,11 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("w_abs", gx, gy, dur) (x, y, r, kind)                               Absent : plus de blessé là au pas Item.t ; case de
                                                                        ABS_Q px ; dur = kind annule toutes les catégories
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
-  ("epave", (x, y))     (pas, x, y)                                    épave confirmée (zones.py), une fois
+  ("epave", (x, y), n)  (pas de la coupure, x, y, numéro du mort)      épave confirmée (zones.py), une fois par mort ;
+                                                                       numéro None : inconnu
+  ("oranges",)          [(x, y, pas)]                                  mes épaves possibles (orange), remplacées à chaque
+                                                                       changement
+  ("vide", x, y)        (x, y)                                         place orange vue vide au pas Item.t
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
   ("home",)             (x, y)                                         ma place de départ (zone de retour), une fois
   ("closed", gx, gy)    (x, y)                                         frontière fermée (atteinte, restée frontière) ; case
@@ -113,7 +117,9 @@ class World:
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
         self.wounded_rx: dict = {}      # (origine, id) -> (pas vu, x, y, cat, tag) : Present reçus non annulés
         self.rescue_rx: dict = {}       # origine -> (x, y)
-        self.wrecks_rx: dict = {}       # (origine, clé) -> (pas, x, y)
+        self.wrecks_rx: dict = {}       # (origine, clé) -> (pas de la coupure, x, y, numéro du mort ou None)
+        self.oranges_rx: dict = {}      # origine -> [(x, y, pas)] : épaves possibles vues par les autres
+        self.empties_rx: dict = {}      # (origine, clé) -> (pas, x, y) : places orange vues vides par les autres
         self._pub_w: dict = {}          # id -> (pas vu publié, x, y, cat, tag)
         self.absents: dict = {}         # (gx, gy) -> {(origine, dur): (pas, x, y, r, kind)} : Absent (miens + reçus)
         self._pub_a: list = []          # mes Absent à publier : (clé, données, pas)
@@ -135,6 +141,8 @@ class World:
         self.suspects_rx: dict = {}     # origine de l'annonceur -> [(suspect, x, y, ux, uy, pas)], en mon repère
         self._pub_g: set = set()
         self._pub_s = None
+        self._pub_o: tuple = ()
+        self._n_empty = 0
         self._last_drone = -10 ** 9
 
     # ------------------------------------------------------------------ réception
@@ -181,8 +189,12 @@ class World:
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
         elif k == "epave":
-            t, x, y = it.data
-            self.wrecks_rx[(it.origin, it.key[1])] = (t, *move(x, y))
+            t, x, y, who = it.data
+            self.wrecks_rx[(it.origin, *it.key[1:])] = (t, *move(x, y), who)
+        elif k == "oranges":
+            self.oranges_rx[it.origin] = [(*move(x, y), int(t)) for x, y, t in it.data]
+        elif k == "vide":
+            self.empties_rx[(it.origin, *it.key[1:])] = (int(it.t), *move(*it.data))
         elif k == "porte":
             self.gates_rx[(it.origin, *it.key[1:])] = gate(*it.data)
         elif k == "home":
@@ -319,9 +331,10 @@ class World:
             out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1]))))
         for w in wrecks:
             key = (int(round(w[0] / 20)), int(round(w[1] / 20)))
-            if key not in self._pub_wrecks:
-                self._pub_wrecks.add(key)
-                out.append(("etat", ("epave", key), (t, float(w[0]), float(w[1]))))
+            who, t_dead = (w[2], w[3]) if len(w) > 2 else (None, -1)
+            if (key, who, t_dead) not in self._pub_wrecks:
+                self._pub_wrecks.add((key, who, t_dead))
+                out.append(("etat", ("epave", key, who), (int(t_dead), float(w[0]), float(w[1]), who)))
         if zones is not None:
             out += self._zones_out(zones)
         if self.home is not None and self._pub_home is None:
@@ -336,6 +349,12 @@ class World:
         out = [("etat", key, d, t) for key, d, t in self._pub_c + self._pub_pres + self._pub_a]
         self._pub_c, self._pub_pres, self._pub_a = [], [], []
         return out
+
+    def note_empties(self, facts) -> None:
+        """Places orange que j'ai vues vides (Zones.empties, une liste qui ne fait que grandir) : dites à tous."""
+        for t, x, y in facts[self._n_empty:]:
+            self._pub_c.append((("vide", int(round(x)), int(round(y))), (x, y), int(t)))
+        self._n_empty = len(facts)
 
     # ------------------------------------------------------------------ frontières fermées / ouvertures (patron P3)
     def add_closed(self, t, pt) -> None:
@@ -394,6 +413,10 @@ class World:
         if cur != self._pub_s:
             self._pub_s = cur
             out.append(("etat", ("soupcons",), [tuple(c) for c in cur]))
+        cur = tuple(sorted(z.oranges()))
+        if cur != self._pub_o:
+            self._pub_o = cur
+            out.append(("etat", ("oranges",), list(cur)))
         return out
 
     # ------------------------------------------------------------------ lecture
@@ -438,7 +461,17 @@ class World:
         return np.array(self.rescue_rx[min(self.rescue_rx)], float) if self.rescue_rx else None
 
     def wrecks(self) -> list:
-        return [(x, y) for _, x, y in self.wrecks_rx.values()]
+        """Épaves confirmées par les autres, sauf celles dont le « mort » a reparlé depuis sa coupure."""
+        return [(x, y) for t, x, y, who in self.wrecks_rx.values()
+                if who is None or who not in self.drones or self.drones[who][0] <= t]
+
+    def deaths(self) -> list:
+        """[(pas de la coupure, numéro)] des morts identifiés par les autres."""
+        return [(t, who) for t, _, _, who in self.wrecks_rx.values() if who is not None]
+
+    def empties(self) -> list:
+        """[(pas, x, y)] : places orange vues vides par les autres."""
+        return list(self.empties_rx.values())
 
     def gates(self, kind) -> list:
         """Passages que d'autres ont annoncés (sans doublon avec les miens : c'est Zones qui fusionne)."""
