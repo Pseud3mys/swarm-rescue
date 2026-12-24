@@ -522,8 +522,9 @@ class Body:
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
             self._progress = (t, pos.copy())
-        elif self.nav.queued:                              # je fais la queue derrière un drone : pas coincé, j'attends
-            self._progress = (t, p0)
+        elif self.nav.queued:                              # je fais la queue derrière un drone : ce pas ne compte pas.
+            self._progress = (t0 + 1, p0)                  # Sans remise à zéro : un bouchon mêle file et évitement, et
+                                                           # n'était jamais vu comme un blocage (F01 graine 2, 24/12)
         elif t - t0 > 60:
             if self.goal is not None:
                 self.blacklist.append((self.goal.copy(), t + 200))

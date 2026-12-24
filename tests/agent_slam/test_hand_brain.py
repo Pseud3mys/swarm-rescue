@@ -329,3 +329,13 @@ def test_waiting_in_a_queue_is_not_being_stuck():
         for t in range(1, 100):
             Body._stuck(b, t, np.zeros(2))
         assert bool(b.blacklist) is dropped
+
+
+def test_a_jam_with_some_queue_steps_is_still_being_stuck():
+    """Bouchon sans issue : un pas de file sur trois ne doit pas repousser sans fin le déblocage."""
+    b = SimpleNamespace(kind="explore", _progress=(0, np.zeros(2)), goal=np.array((200.0, 0.0)), blacklist=[],
+                        nav=SimpleNamespace(queued=False, clear_goal=lambda: None))
+    for t in range(1, 100):
+        b.nav.queued = t % 3 == 0
+        Body._stuck(b, t, np.zeros(2))
+    assert b.blacklist
