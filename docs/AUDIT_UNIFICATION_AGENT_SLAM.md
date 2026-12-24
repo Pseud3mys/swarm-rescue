@@ -1,3 +1,8 @@
+> **Daté (2026-12-16) ; plan terminé (2026-12-18).** Les §§ 1 à 10 sont la spécification cible : des noms qui y figurent n'ont jamais
+> été codés tels quels (`WoundedRegistry` : c'est `World` ; `HandEvent` : `Hand.events` est une liste de tuples) ou ont été supprimés
+> (`brains/essai.py`, `essaim.py`). Le catalogue § 3.2 ne cite pas les canaux `route`, `park`, `reg`. Taille réelle le 18/12 : 13 100
+> lignes, 44 fichiers, 133 tests. Point d'entrée : `docs/README.md`.
+
 # Document de référence — Audit & Architecture unifiée d'`agent_slam` (cerveau `enchere`)
 
 > **Date** : 2026-12-14  

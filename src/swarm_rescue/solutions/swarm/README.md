@@ -3,7 +3,7 @@
 > **Ancien agent, à garder** (Alexandre, 2026-12-24). La soumission (`my_drone_eval.py`) joue maintenant `agent_slam`,
 > mais ce paquet et `drone.py` restent dans le dépôt, comme repli et comme point de comparaison. Ne pas les supprimer.
 
-Revu le 2026-12-07. **Point d'entrée du projet** (état, documents, outils, pistes ouvertes) : `docs/README.md`.
+Revu le 2026-12-07. **Point d'entrée du projet** (agents, outils, carte des documents) : `docs/README.md`.
 Ce fichier décrit le code de l'agent ; les règles spéciales sont dans [MECANISMES.md](MECANISMES.md), les zones dans
 [ZONES.md](ZONES.md), les options dans `docs/OPTIONS.md`, le graphe cliquable dans `codegraph/v1/agent_graph.html`. En cas de
 doute, le code et `config.py` font foi. Les chiffres datés (« Résultats ») sont ceux de leur date.
@@ -308,7 +308,7 @@ secours (`grasp_close_dist`, `rescue_approach_dist`, `rescue_spin_*`), identifia
 - Un drone mort ou muet reste compté dans l'équipe 100 pas (allocation), 400 (porteur), 600 (surcoût de route).
 
 ## Liste « à faire » du 2026-11-24 : ce qu'elle est devenue
-Pistes ouvertes à jour : `docs/README.md` (§ Pistes ouvertes). L'ancienne liste, point par point :
+Pistes ouvertes à jour : `docs/ESSAIM_ETAT.md` (§ Pistes ouvertes). L'ancienne liste, point par point :
 - Évitement réactif entre drones : **fait** (`brain_avoid.py`, mise à jour collisions, étape 5 de `docs/HISTORIQUE.md`).
 - `perf/report_run.py`, tranches sur les drones vivants : **fait**.
 - Densité du réseau, suiveurs, binômes : suiveurs essayés puis **retirés** (02/12) ; le modèle hors simulateur ne leur

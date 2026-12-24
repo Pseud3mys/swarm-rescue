@@ -1,5 +1,8 @@
 # agent_slam : premier cerveau d'essaim
 
+> **Archive (2026-12-18).** Plan du 11/12, réalisé : il reste deux cerveaux, `enchere` (production) et `solo` (bancs). Les fichiers
+> `brains/essai.py` et `brains/essaim.py` cités plus bas ont été supprimés ; `comm_map.py` est remplacé par `net.py`. Point d'entrée : `docs/README.md`.
+
 Plan écrit le 2026-12-11, décisions prises le même jour (fin du document).
 
 ## Ce que tu as demandé

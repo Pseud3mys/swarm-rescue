@@ -4,7 +4,7 @@
 
 # Bugs ouverts et chantiers en cours — `agent_slam` (2026-12-14, revu le 2026-12-16 après les étapes 1 à 7)
 
-> Revu le 2026-12-16 sur `main` @ `a9b7a90` : tests `tests/agent_slam` 81/81, M02 graines 7 et 11 rejouées
+> Revu le 2026-12-16 sur `main` @ `a9b7a90` : tests `tests/agent_slam` 81/81 à cette date (133 fonctions de test le 2026-12-18), M02 graines 7 et 11 rejouées
 > (95,51 et 94,80, identiques à `docs/replays_2026-12-16_etapes6-7/`, boîtes noires relues). Ce qui reste du plan
 > d'unification : `docs/AUDIT_UNIFICATION_AGENT_SLAM.md`, § 11. Ce qui reste en comportement : § 2 ci-dessous.
 
