@@ -305,7 +305,10 @@ class Pair:
             eta = float(np.linalg.norm(c["w"] - pos)) / 4.0 + (0.0 if behind_ else 60.0)
             if best is None or (not behind_, eta) < (not best[1], best[2]):
                 best = (o, behind_, eta)
-        if best is None or (b.budget is not None and b.nav.path is not None and b.budget.must_go_home(b, t)):
+        if best is None:
+            return
+        at = self.carriers[best[0]]["w"]                        # l'aide finit au centre, comme un portage : même durée
+        if b.budget is not None and not b.budget.fits_time(b, t, pos, at, float(np.linalg.norm(at - pos)), carry=True):
             return
         self._offer_t = t
         b.net.publish("etat", ("aide",), (t, best[0], int(best[1]), float(best[2]), 0), t=t, ttl=TTL)

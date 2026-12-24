@@ -61,6 +61,7 @@ class EnchereBrain(AuctionBase):
         self.closed: list = []          # mes frontières fermées encore valables (vue, débogage)
         self.start = StartSpread()
         self.budget = None              # EndOfGameBudget (Body.budget), pris au premier decide
+        self._late = False              # l'heure de rentrer (EndOfGameBudget.must_go_home)
         self._lost = 0                  # décisions de suite sans tâche (enchère perdue)
         self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
@@ -94,9 +95,10 @@ class EnchereBrain(AuctionBase):
             body.world.add_closed(t, pt)
         self.closed = body.world.own_closed()
 
-    def _fits_time(self, body, t, pos, pt, cost) -> bool:
-        """Assez de pas restants pour aller jusqu'à `pt` et revenir en zone de retour (EndOfGameBudget)."""
-        return self.budget is None or self.budget.fits_time(body, t, pos, pt, cost)
+    def _fits_time(self, body, t, pos, pt, cost, carry=False) -> bool:
+        """Assez de pas restants pour aller jusqu'à `pt` et revenir en zone de retour, blessé en main si `carry`
+        (EndOfGameBudget)."""
+        return self.budget is None or self.budget.fits_time(body, t, pos, pt, cost, carry)
 
     @staticmethod
     def priority(w, t) -> float:
@@ -113,9 +115,11 @@ class EnchereBrain(AuctionBase):
             if body.banned(w.pos, t):
                 continue
             cost = body.nav.cost_to(w.pos, radius=40.0, sight=True)
-            if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost)):
+            if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost, carry=True)):
                 key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
                 out.append((("w", key, np.array(w.pos, float)), cost - self.priority(w, t), w))
+        if self._late:                                       # l'heure de rentrer : plus que les blessés faisables
+            return out
         closed = body.world.closed_points()                  # miennes et reçues, moins celles rouvertes depuis
         for fr in body.frontiers():
             pt = fr.point
@@ -138,12 +142,9 @@ class EnchereBrain(AuctionBase):
         if not f.carrying and self.start(body, t, pos):
             self.state = "depart"
             return False
-        if not f.carrying and self.budget is not None and self.budget.must_go_home(body, t):
-            self.offer_nothing(body, t)
-            self._return(body)
-            return False
         if f.carrying:
             return False
+        self._late = self.budget is not None and self.budget.must_go_home(body, t)
         at_exp = (body.kind == "explore" and body.goal is not None and (
             np.linalg.norm(pos - body.goal) < REACHED
             or (nav.path is not None and len(nav.path) and np.linalg.norm(pos - nav.path[-1]) < 20.0
@@ -166,7 +167,7 @@ class EnchereBrain(AuctionBase):
                 self._last_active = t
             self._lost += 1
             swarm_done = not ((t - self._last_active < QUIET or t < 100) and f.comm_ok)
-            if swarm_done or body.kind == RETURN:            # RETURN : décidé, on n'en sort que par une tâche
+            if swarm_done or self._late or body.kind == RETURN:     # RETURN : décidé, on n'en sort que par une tâche
                 self._return(body)
             elif self._lost < LOST_N and body.kind == "explore" and body.goal is not None:
                 pass                                         # enchère perdue une fois : je finis ma route, pas d'arrêt

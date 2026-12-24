@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from swarm_rescue.solutions.agent_slam.brains.common import EndOfGameBudget
+from swarm_rescue.solutions.agent_slam.body import Body
+from swarm_rescue.solutions.agent_slam.brains.common import QUEUE, EndOfGameBudget
 from swarm_rescue.solutions.agent_slam.brains.enchere import LOCK, EnchereBrain
 
 
@@ -17,25 +18,62 @@ class _Nav:
         return self._cost
 
 
-def _body(pos=(0.0, 0.0), home=(0.0, 0.0), cost=None):
+def _body(pos=(0.0, 0.0), home=(0.0, 0.0), cost=None, n_out=0):
     pub = []
     net = SimpleNamespace(publish=lambda st, key, data, t=None, ttl=None: pub.append((t, key, data, ttl)))
     b = SimpleNamespace(home=np.asarray(home, float), nav=_Nav(pos, cost), net=net, me=0, pub=pub)
+    b.drones_outside = lambda t: n_out
     b.request_replan = lambda delay=0: setattr(b.nav, "_last_plan", -10 ** 9)
     return b
 
 
 # ---------------------------------------------------------------------------------------------- fin de partie
 def test_budget_must_go_home_and_fits_time_agree():
-    """Un point juste « faisable » à t l'est aussi pour must_go_home : même estimateur des deux côtés."""
+    """Aller sur ma propre place puis rentrer = rentrer : les deux questions basculent au même pas."""
+    for n_out in (0, 9):
+        flips = []
+        for t in range(1000):
+            body = _body(pos=(400.0, 0.0), cost=600.0, n_out=n_out)
+            B = EndOfGameBudget(t_limit=1000, use_walltime=False)
+            late = B.must_go_home(body, t)
+            assert B.fits_time(body, t, body.nav.pos, body.nav.pos, 0.0) == (not late)
+            flips.append(late)
+        assert flips == sorted(flips) and not flips[0] and flips[-1]
+
+
+def test_budget_leaves_earlier_when_others_must_enter_too():
+    """L'entrée se prend un par un : chaque drone encore dehors avance l'heure du départ."""
+    def leave(n):
+        B = EndOfGameBudget(t_limit=5000, use_walltime=False)
+        return next(t for t in range(5000) if B.must_go_home(_body(pos=(800.0, 0.0), cost=900.0, n_out=n), t))
+    assert leave(0) - leave(9) == 9 * QUEUE
+
+
+def test_budget_carrying_back_takes_longer():
     B = EndOfGameBudget(t_limit=1000, use_walltime=False)
-    body = _body(pos=(400.0, 0.0), cost=None)
-    steps_back = B.steps_for(B.est_dist(400.0, None))
-    t_edge = int(1000 - steps_back)
-    assert not B.must_go_home(_body(pos=(400.0, 0.0), cost=400.0), 0)
-    # aller-retour vers mon propre point = trajet de retour seul
-    assert B.fits_time(body, t_edge - 1, body.nav.pos, body.nav.pos, 0.0)
-    assert not B.fits_time(body, t_edge + 2, body.nav.pos, body.nav.pos, 0.0)
+    body = _body(pos=(0.0, 0.0), cost=0.0)
+    pt = np.array((600.0, 0.0))
+    assert B.fits_time(body, 450, body.nav.pos, pt, 600.0)                  # l'explorer : oui
+    assert not B.fits_time(body, 450, body.nav.pos, pt, 600.0, carry=True)  # en ramener un blessé : non
+
+
+def test_budget_keeps_last_route_when_route_is_lost():
+    """Route perdue un moment : la dernière connue sert encore, pas le vol d'oiseau."""
+    B = EndOfGameBudget(t_limit=5000, use_walltime=False)
+    assert B.home_dist(_body(pos=(300.0, 0.0), cost=2000.0)) == 2000.0
+    assert B.home_dist(_body(pos=(310.0, 0.0), cost=None)) > 2000.0
+
+
+def test_drones_outside_counts_only_those_still_to_enter():
+    b = SimpleNamespace(me=0, _home_starts={i: np.array((40.0 * (i % 2), 40.0 * (i // 2))) for i in range(6)},
+                        zones=SimpleNamespace(confirmed_points=lambda: []),
+                        world=SimpleNamespace(wrecks=lambda: [(900.0, 0.0)], drones={
+                            1: (990, 20.0, 40.0, "home", False, True),        # dans la zone
+                            2: (990, 500.0, 0.0, "explore", False, True),     # dehors
+                            3: (100, 880.0, 0.0, "explore", False, True),     # muet là où est une épave : mort
+                            4: (100, 600.0, 300.0, "explore", False, True)}))   # muet ailleurs : dehors ; 5 : inconnu
+    b._return_box = lambda: Body._return_box(b)
+    assert Body.drones_outside(b, 1000) == 3
 
 
 def test_budget_walltime_off_by_default_ticks_only():
@@ -61,6 +99,14 @@ def test_budget_walltime_ema_ignores_one_spike():
         w += 5.0 if t == 50 else 0.1                       # un pas lent isolé
         B.observe(t, w)
     assert B._s_step < 0.5
+
+
+def test_walltime_env_wins_over_the_class(monkeypatch):
+    """SLAM_WALLTIME=0 coupe le temps réel même pour la soumission (plusieurs parties à la fois) ; =1 l'active."""
+    monkeypatch.setenv("SLAM_WALLTIME", "0")
+    assert not EndOfGameBudget(5000, 100.0, True).use_walltime
+    monkeypatch.setenv("SLAM_WALLTIME", "1")
+    assert EndOfGameBudget(5000, 100.0, None).use_walltime
 
 
 # ---------------------------------------------------------------------------------------------- cerveau

@@ -36,7 +36,7 @@ from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, WOUNDED
 from .wallmap import LecteurCarte
-from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
+from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, STALE, World, drop_cancelled
 from . import diffuse
 from . import parking as pk
 from . import wfusion as wf
@@ -48,6 +48,8 @@ EMPTY_N = 8             # place d'un fixe vue vide (le rayon lidar passe au-del�
 MOBILE_N = 15           # idem pour un mobile : place vue vide et aucun blessé vu à moins de GHOST_MOB_CLEAR px, autant de pas
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
+IN_BOX = 12.0           # px : un drone à moins de ça des places de départ est dans la zone de retour
+WRECK_R = 80.0          # px : drone muet, annoncé pour la dernière fois à moins de ça d'une épave confirmée : c'est lui
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
 PARK_KEEP = 22.0        # px : une fois garé, la place est gardée tant que je suis à moins de ça (et dans la zone)
 PARK_HOLD = 6.0         # px : garé, je ne corrige ma position qu'au-delà de ça
@@ -111,6 +113,7 @@ class Body:
         self._carrying = False
         self._home_starts: dict = {}                                  # origine -> position de départ (zone de retour)
         self._park_spot = None                                        # place de parking adaptative choisie
+        self._late = False                                            # témoin libéré : c'est l'heure de rentrer
         self.parked = False                                           # garé sur sa place, dans la zone de retour
         self._park_out = 0                                            # pas sur ma place mais hors zone de retour
         self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
@@ -400,7 +403,9 @@ class Body:
             fwd, lat = self.nav.command(f, want=want)
             return fwd, lat, self.nav.rotation(), 0
         W = self.zones.watch
-        if W is not None and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
+        if W is not None and not self._late:               # fin de partie : le témoin rentre aussi
+            self._late = self.budget.must_go_home(self, f.t)
+        if W is not None and not self._late and not f.carrying and h.state not in BUSY:   # témoin d'une zone mortelle : j'y reste
             if self.kind != "temoin":                                    # (zones.py : le plus proche, pas tous)
                 if not self.set_mission("temoin", W["pt"], 15.0):           # point hors route : sur place
                     self.set_mission("temoin", pos, 15.0) or setattr(self, "kind", "temoin")
@@ -417,6 +422,7 @@ class Body:
             self._leave_nocom(f, pos)
         if self.kind != RETURN:
             self.parked = False
+        self.nav.parked = self._parked_others(f.t) if self.kind == RETURN else []
         self._yield_check(f, pos)
         self._announce_spot(f.t, pos)
         cmd = self._park_drive(f, pos)
@@ -657,6 +663,30 @@ class Body:
     def _spot_where(self, t_now: int) -> dict:
         """Où sont ceux qui annoncent une place (position jointe à l'annonce, au plus SPOT_EVERY pas)."""
         return {o: v[4] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL}
+
+    def _parked_others(self, t_now: int) -> list:
+        """Positions des autres drones arrivés à leur place : ils n'iront pas plus loin, ne pas faire la file derrière."""
+        return [v[4] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL
+                and float(np.linalg.norm(v[4] - v[1])) <= pk.PARKED_R]
+
+    def drones_outside(self, t) -> int:
+        """Autres drones qui ont encore à entrer dans la zone de retour (fin de partie, EndOfGameBudget). Sans nouvelle
+        d'un drone : compté dehors, sauf si une épave confirmée est là où il était."""
+        box = self._return_box()
+        wrecks = [np.asarray(p, float)[:2] for p in list(self.world.wrecks()) + list(self.zones.confirmed_points())]
+        n = 0
+        for o in set(self._home_starts) | set(self.world.drones):
+            dr = self.world.drones.get(o)
+            if o == self.me:
+                continue
+            if dr is not None:
+                p = np.array((dr[1], dr[2]), float)
+                if box is not None and np.all(p >= box[0] - IN_BOX) and np.all(p <= box[1] + IN_BOX):
+                    continue
+                if t - dr[0] > STALE and any(float(np.linalg.norm(p - w)) < WRECK_R for w in wrecks):
+                    continue
+            n += 1
+        return n
 
     def _heard_spot(self, it) -> None:
         """Place annoncée par un drone qui rentre (parking.py, règle 2). None : il ne rentre plus."""
