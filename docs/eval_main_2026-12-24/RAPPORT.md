@@ -3,6 +3,21 @@
 Mêmes cartes, mêmes graines et mêmes zones (toutes) que la série du 20/12 (`docs/eval_main_2026-12-20/RAPPORT.md`, commit
 d7483a5). Réglages par défaut, cerveau enchere, 2 parties à la fois, aucune limite de temps réel.
 
+## Récap sur les graines 1 à 3, avec le code corrigé
+
+| Carte | 20/12 | Matin (17f34da) | Code corrigé | Maximum théorique |
+|---|---|---|---|---|
+| M02 | 94,91 | 95,32 | 95,28 * | 96,32 |
+| F01 | 90,63 | 95,34 | 95,34 | 96,48 |
+| F02 | 85,35 | 76,65 | **85,35 *** | 85,50 |
+| F03 | 93,90 | 95,37 | 95,37 | 96,85 |
+| **Moyenne** | 91,20 | 90,67 | **92,84** | 93,79 |
+
+\* Parties rejouées avec la PR 16 (830b6ab) : F02 graines 1 à 3 (85,35 / 85,50 / 85,20) et M02 graines 1 et 2 (95,22 /
+94,95). M02 graine 3, F01 et F03 : scores du matin, pas rejoués avec la correction.
+
+La suite du rapport décrit la série du matin, avant correction.
+
 ## En bref
 
 - **F01, F03 et M02 montent**, tout le monde est sauvé et tous les drones vivants rentrent. Le plus gros gain est F01
@@ -32,9 +47,18 @@ Constaté dans les boîtes noires :
 - Sur M02 la zone est confirmée à chaque partie, mais par moins de drones qu'avant : 1 à 3 confirmations par partie,
   contre 4 à 7 le 20/12.
 
-Cause non établie. `zones.py` et le suivi des drones ont changé entre les deux séries (notamment 0646382, c3492ba,
-3453610, aed9e5b) : à regarder en premier. Trois graines seulement, donc une part de hasard reste possible.
-À rejouer après correction : `bash perf/eval_main/run_all.sh DOSSIER F02`.
+**Causes** (parties rejouées avec le détail des épaves), corrigées dans `zones.py` (830b6ab) :
+
+- `MUTE_MAX` (0599797, 21/12) : plus de deux muets était lu comme une coupure radio générale. Sur F02, le drone qui
+  arrive à la zone n'entend plus personne : il voyait l'épave 15 à 17 pas, sans orange ni rouge, puis entrait. Retiré.
+- Un porteur voyait l'épave dans la bulle du soupçon, mais partait avant les 30 pas de silence : preuve perdue. Gardée.
+- Le témoin attendait de côté (ffed8cd, 21/12), où le mur de la porte cache l'épave. Il se met dans l'axe s'il arrive du
+  même côté que le mort.
+- Le soupçon tombait après 600 pas sans preuve : le drone suivant mourait 117 et 365 pas plus tard. Retiré.
+- Les muets étaient comparés en nombre aux groupes d'épaves : chaque muet est maintenant jugé à sa dernière position.
+
+Résultat : un seul mort par partie F02, zone confirmée aux pas 560 (graine 2) et 212 (graine 3). Données :
+`zone_f02_2026-12-24/` dans le dossier du projet.
 
 ## Partie par partie
 
