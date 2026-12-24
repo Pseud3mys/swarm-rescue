@@ -27,7 +27,7 @@ Blessés (docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 4.3, patron P3) : au sol, un 
 (Absent) ; porté, il n'est nulle part au sol (le porteur l'a retiré de ses pistes et l'annonce dans `carrying`).
 Un Present (t_p, p, cat) est annulé par un Absent (t_a, a, r, kind) si t_p < t_a et |p - a| < r, et :
   - kind "taken"      : saisi là (par moi, ou vu porté par un autre près de ma piste) -> toutes catégories ;
-  - kind "empty_far"  : place vue vide de loin (lidar, plusieurs rayons, EMPTY_N pas) -> « fixe » seulement (un mobile
+  - kind "empty_far"  : place vue vide au sémantique (wfusion.sem_sees_empty, EMPTY_N vues) -> « fixe » seulement (un mobile
                         a pu juste s'écarter : prudence, mieux vaut un candidat de trop qu'un blessé oublié) ;
   - kind "empty_site" : visite sur place, aucun blessé vu autour -> toutes catégories.
 (t_p < t_a strict : un blessé vu au même pas que l'Absent est un autre, juste à côté.)

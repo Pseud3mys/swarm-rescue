@@ -46,7 +46,7 @@ UNKNOWN, FIXED, MOBILE = "?", "fixe", "mobile"
 V_WOUNDED = 1.0         # px/pas : vitesse d'un blessé mobile
 COAST = {UNKNOWN: 10, FIXED: 0, MOBILE: 45}     # pas sans nouvelle pendant lesquels la piste continue à sa vitesse
 EMPTY = {UNKNOWN: 8, FIXED: 15, MOBILE: 5}      # pas à voir sa place vide avant de la dire perdue
-KEEP_N = 5              # mesures à partir desquelles un blessé est gardé en mémoire
+KEEP_N = 5              # mesures (blessé : vues sémantiques) à partir desquelles un blessé est gardé en mémoire
 PATH_STEP = 12.0        # px : un point de trajectoire tous les ça
 MOVED = 28.0            # px : drone s'est éloigné d'autant de sa première position moyenne : mobile
 STILL_T, STILL_R = 60, 14.0             # drone suivi aussi longtemps sans s'écarter de plus : fixe
@@ -175,7 +175,7 @@ class Track:
         self.empty = 0              # pas de suite où sa place est vue vide
         self.cat = UNKNOWN
         self.home = self.pos.copy()     # moyenne des premières mesures
-        self.n = 1                      # nombre de mesures
+        self.n = 1                      # nombre de mesures (blessé : vues sémantiques seulement)
         self.since = t                  # début de la période immobile en cours
         self._max_away = 0.0            # écart max vu par rapport à home (évite de rater un demi-tour)
         self.lost = False               # plus vu à sa place : gardé en mémoire seulement
@@ -220,7 +220,7 @@ class Track:
             q = wf.Q_MOBILE
         return self.P + np.eye(2) * (q * dt)
 
-    def _measure_v2(self, z, t, R) -> None:
+    def _measure_v2(self, z, t, R, sem=True) -> None:
         """Fusion v2 : filtre de Kalman sur la position (fixe : position constante ; mobile : avance à sa vitesse),
         classement fixe / mobile par le test de vitesse (wfusion.velocity_test), réversible."""
         z = np.asarray(z, float)
@@ -237,13 +237,13 @@ class Track:
             self.pos = pred + K @ (z - pred)
             self.P = (np.eye(2) - K) @ P
         self.t, self.empty = t, 0
-        self.n += 1
+        self.n += bool(sem)
         self.hist.append((t, float(z[0]), float(z[1]), wf.sig_of(R)))
         while self.hist and t - self.hist[0][0] > wf.HIST_T:
             self.hist.pop(0)
         if _n(self.pos - self.path[-1]) > PATH_STEP:
             self.path.append(self.pos.copy())
-        if self.n <= 4:
+        if sem and self.n <= 4:
             self.home += (z - self.home) / self.n
         away = float(_n(self.pos - self.home))
         if away > self._max_away:
@@ -341,9 +341,11 @@ class Track:
         return (P[:2, :2] + dt * (P[:2, 2:] + P[2:, :2]) + dt * dt * P[2:, 2:]
                 + np.eye(2) * (DRONE_ACC * 0.5 * dt * dt) ** 2)
 
-    def measure(self, z, t, trust=1.0, R=None):
+    def measure(self, z, t, trust=1.0, R=None, sem=True):
+        """sem : reconnu par le sémantique ce pas ; False : simple petit groupe lidar à sa place. Pour un blessé, il
+        déplace la piste mais ne la confirme pas (`n` ne compte que les vues sémantiques)."""
         if self.kind == WOUNDED:
-            self._measure_v2(z, t, R)
+            self._measure_v2(z, t, R, sem)
             return
         if DRONES_V2:
             if R is None:
@@ -579,11 +581,11 @@ class Tracker:
                 continue
             th_a = float(pose[2]) + ang
             z = np.array((px0 + d * math.cos(th_a), py0 + d * math.sin(th_a)))
-            near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
             R = None
-            if k == WOUNDED:                 # points sur un mur connu retirés AVANT de choisir la face
-                if near.any():
-                    near[near] &= ~np.asarray(wall(P[near]), bool)
+            if k == WOUNDED:                 # le point touché est sûr : seuls les points lidar tout près de lui sont de
+                                             # ce blessé. La carte n'a pas son mot à dire : elle a souvent gravé le blessé
+                                             # comme un mur avant qu'il soit reconnu (la moitié de ses points et plus)
+                near = hit & (np.hypot(Px - z[0], Py - z[1]) < wf.FACE_R)
                 if near.any():
                     near &= r0 < float(r0[near].min()) + FRONT
                 if near.any():
@@ -591,6 +593,7 @@ class Tracker:
                 else:                        # sémantique seul : le rayon touche le bord, le centre est derrière
                     z, R = wf.center_from_edge(px0, py0, d, th_a, wf.WOUNDED_R)
             else:
+                near = hit & (np.abs(r0 - d) < 25.0) & (np.abs((angles - ang + math.pi) % two_pi - math.pi) < 0.15)
                 if near.any():                                  # sa face seulement : les rayons du bord du cône qui passent
                     near &= r0 < float(r0[near].min()) + FRONT  # à côté et tapent un amas derrière lui ne comptent pas
                 if near.any() and not wall(P[near]).all():                     # position précise : les points lidar
@@ -671,7 +674,7 @@ class Tracker:
                 if dc < best_d:
                     best_d, best_c = dc, c
             if best_d < ON_BODY:
-                q.measure(best_c, t, trust=0.6)
+                q.measure(best_c, t, trust=0.6, sem=False)
                 continue
             d = math.hypot(qx - px0, qy - py0)
             if d < 180.0:                       # sa place est-elle vue vide ? (le lidar va nettement plus loin)
