@@ -34,7 +34,7 @@ from .net import Beacon, Net
 from .routes import CLEAR_W, ROUTE_EVERY, ROUTE_TTL, DeliveryRoutes, blocking, route_points, spot_lattice, yield_plan
 from .semantic import SemanticMap
 from .slam import Frame
-from .tracks import DRONE, FIXED, WOUNDED
+from .tracks import DRONE, FIXED, MOBILE, WOUNDED
 from .wallmap import LecteurCarte
 from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, World, drop_cancelled
 from . import diffuse
@@ -44,8 +44,9 @@ from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
-EMPTY_N = 8             # place d'un fixe vue vide (le rayon lidar passe au-delà, wfusion.sees_empty) autant de pas de suite : fantôme
-MOBILE_N = 15           # idem pour un mobile : place vue vide et aucun blessé vu à moins de GHOST_MOB_CLEAR px, autant de pas
+EMPTY_N = 8             # vues vides de sa place au sémantique (wfusion.sem_sees_empty), sans l'y revoir : fantôme. Sur un
+                        # vrai blessé : jamais plus de 3 de suite (4 parties, 1011 vues)
+MOBILE_N = 15           # idem pour un mobile, et aucun blessé vu à moins de GHOST_MOB_CLEAR px
 GHOST_T = 600           # pas : un fantôme est mis de côté autant (revu ensuite s'il revient dans une annonce)
 GHOST_MOB_T = 200       # pas : idem, blessé mobile introuvable à sa place (il existe encore, ailleurs)
 PARK_R = 8.0            # px : garé à moins de ça de sa place (et dans la zone de retour)
@@ -169,41 +170,41 @@ class Body:
         return self._pose
 
     def _ghosts(self, f, pos) -> None:
-        """Blessé annoncé que je ne suis pas en train de voir, dont la place est vide : Absent dit à tous, et mis de
-        côté chez moi (blacklist). Fixe : sa place vue vide de loin (tous les rayons du cône, EMPTY_N pas) ->
-        Absent « empty_far » (n'annule que les fixes). Mobile ou pas classé (prudence : il a pu partir, il existe
-        encore) : sur sa place, aucun blessé vu autour (MOBILE_N pas) -> Absent « empty_site » (son ancienne place
-        est vide, il sera revu ailleurs). Mes pistes touchées tombent par l'Absent (World.apply_absent)."""
-        if f.lidar is None:
-            self._empty = []
+        """Blessé (mes pistes et ceux annoncés) dont la place est vue vide par le sémantique (wfusion.sem_sees_empty)
+        EMPTY_N fois (MOBILE_N pour un mobile, et aucun blessé vu autour) sans y être revu : piste effacée, Absent dit
+        à tous, place mise de côté (blacklist). Fixe -> Absent « empty_far » (n'annule que les fixes) ; mobile ou pas
+        classé -> « empty_site » (son ancienne place est vide, il sera revu ailleurs). Une vue cachée ne compte ni
+        pour ni contre."""
+        if f.lidar is None or f.sem is None:
             return
         t = f.t
         tr = self.slam.tracker
-        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t < 5]
+        seen = [q.at(t) for q in tr.tracks if q.kind == WOUNDED and not q.lost and t - q.t_sem < 5]
         r = np.where(np.isfinite(f.lidar), f.lidar, 1e4)
-        a = f.angles + self.nav.pose.theta
+        th = float(self.nav.pose.theta)
+        a = f.angles + th
+        px, py = float(pos[0]), float(pos[1])
         cnt = []
         for w in self.world.wounded(tr.tracks, t):
             if self.banned(w.pos, t):
                 continue
-            if w.mine is not None and not w.mine.lost:
+            n = next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)
+            v = wf.sem_sees_empty(px, py, th, r, a, f.sem, w.pos)
+            if v is False:
                 continue
-            d = float(np.linalg.norm(w.pos - pos))
             fixed = w.cat == FIXED
-            if d >= wf.GHOST_R:         # place vue vide au lidar (ligne de vue), assez près pour ne pas la rater
-                continue
-            clear = wf.GHOST_MOB_CLEAR if not fixed else 40.0
-            empty = (wf.sees_empty(r, a, pos, w.pos, wf.WOUNDED_R, margin=None if fixed else wf.GHOST_MOB_MARGIN)
-                     and not any(np.linalg.norm(p - w.pos) < clear for p in seen))
-            need = EMPTY_N if fixed else MOBILE_N
-            if not empty:
-                continue
-            n = 1 + next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)
-            if n < need:
-                cnt.append((w.pos.copy(), n))
+            if v and not (w.cat == MOBILE and any(np.linalg.norm(p - w.pos) < wf.GHOST_MOB_CLEAR
+                                                  for p in seen if np.linalg.norm(p - w.pos) > 1.0)):
+                n += 1
+            if n < (MOBILE_N if w.cat == MOBILE else EMPTY_N):
+                if n:
+                    cnt.append((w.pos.copy(), n))
                 continue
             self.blacklist.append((w.pos.copy(), t + (GHOST_T if fixed else GHOST_MOB_T)))
             self.events.append((t, "fantôme", np.round(w.pos).astype(int).tolist()))
+            if w.mine is not None:          # ma piste, peut-être recalée au lidar ce pas (l'Absent ne l'annulerait pas)
+                tr.tracks = [q for q in tr.tracks if q is not w.mine]
+                self.hand.forget([w.mine])
             if fixed:
                 self.world.apply_absent(t, w.pos, R_EMPTY_FAR, "empty_far")
             else:
