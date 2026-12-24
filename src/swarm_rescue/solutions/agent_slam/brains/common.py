@@ -19,8 +19,8 @@ from ..tracks import DRONE
 
 # Durée d'un trajet, mesurée sur 222 retours et 264 portages enregistrés (docs/fin_de_partie.md).
 V_FREE = 3.0            # px/pas sur la route, à vide : prudent, le retour est une garantie (médiane 3,8 ; libre 5 à 6)
-V_CARRY = 1.9           # px/pas, blessé en main : la médiane, un blessé vaut plus (2,5 à 8 points) qu'un retour (2)
-GRASP = 60              # pas : approche finale et saisie d'un blessé
+V_CARRY = 1.9           # px/pas, blessé en main : la médiane, un blessé vaut plus (2,5 points ou plus) qu'un retour (2) ;
+                        # l'approche et la saisie tiennent dans go / V_FREE (250 sauvetages : 15 pas de moins, médiane)
 ENTER = 40              # pas : des derniers 100 px à la zone de retour, seul (médiane 28)
 QUEUE = 25              # pas : passage de chaque autre drone encore dehors, l'entrée se prend un par un
 DETOUR = 1.4            # route / vol d'oiseau, au moins (à défaut de route connue)
@@ -127,7 +127,7 @@ class EndOfGameBudget:
         back = d_pt * max(DETOUR, mine / d_me if d_me > 50.0 else DETOUR)
         back = max(d_pt, abs(mine - go), min(back, mine + go))
         if carry:                                            # les autres seront rentrés avant : pas de file à prévoir
-            need = max(GRASP + back / V_CARRY, self.back_steps(back, 0))
+            need = max(back / V_CARRY, self.back_steps(back, 0))
         else:
             need = self.back_steps(back, n_out)
         return go / V_FREE + need <= rem

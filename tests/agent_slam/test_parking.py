@@ -87,3 +87,21 @@ def test_a_parked_drone_is_not_a_queue_head():
     assert len(parked) == 1 and np.allclose(parked[0], (104.0, 3.0))
     nav = SimpleNamespace(parked=parked)
     assert Navigator._is_parked(nav, (110.0, 0.0)) and not Navigator._is_parked(nav, (10.0, 0.0))
+
+
+def test_in_the_zone_at_the_very_end_i_stay():
+    """Dans la zone, à 30 pas de la fin : je reste (rentré du bord), sans chercher une autre place ni ressortir."""
+    from types import SimpleNamespace
+
+    from swarm_rescue.solutions.agent_slam.body import Body
+
+    cleared = []
+    b = SimpleNamespace(home=np.zeros(2), t=970, _in_return=True, _yield=None, _last_spot=None, events=[],
+                        budget=SimpleNamespace(remaining_steps=lambda t: 1000 - t),
+                        nav=SimpleNamespace(pos=np.array((52.0, 40.0)), clear_goal=lambda: cleared.append(1)),
+                        _return_box=lambda: (np.zeros(2), np.array((40.0, 80.0))))
+    assert Body.go_home(b) and cleared and b.parked
+    assert np.allclose(b._park_spot, (40.0, 40.0))
+    b.nav.pos = np.array((60.0, 42.0))                               # poussé : la même place, pas une nouvelle
+    b._in_return = False
+    assert Body.go_home(b) and np.allclose(b._park_spot, (40.0, 40.0)) and not b.parked

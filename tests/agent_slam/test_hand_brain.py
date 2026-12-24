@@ -53,8 +53,8 @@ def test_budget_carrying_back_takes_longer():
     B = EndOfGameBudget(t_limit=1000, use_walltime=False)
     body = _body(pos=(0.0, 0.0), cost=0.0)
     pt = np.array((600.0, 0.0))
-    assert B.fits_time(body, 450, body.nav.pos, pt, 600.0)                  # l'explorer : oui
-    assert not B.fits_time(body, 450, body.nav.pos, pt, 600.0, carry=True)  # en ramener un blessé : non
+    assert B.fits_time(body, 500, body.nav.pos, pt, 600.0)                  # l'explorer : oui
+    assert not B.fits_time(body, 500, body.nav.pos, pt, 600.0, carry=True)  # en ramener un blessé : non
 
 
 def test_budget_keeps_last_route_when_route_is_lost():
@@ -73,6 +73,7 @@ def test_drones_outside_counts_only_those_still_to_enter():
                             3: (100, 880.0, 0.0, "explore", False, True),     # muet là où est une épave : mort
                             4: (100, 600.0, 300.0, "explore", False, True)}))   # muet ailleurs : dehors ; 5 : inconnu
     b._return_box = lambda: Body._return_box(b)
+    b._in_zone = lambda q: Body._in_zone(b, q)
     assert Body.drones_outside(b, 1000) == 3
 
 
@@ -99,6 +100,13 @@ def test_budget_walltime_ema_ignores_one_spike():
         w += 5.0 if t == 50 else 0.1                       # un pas lent isolé
         B.observe(t, w)
     assert B._s_step < 0.5
+
+
+def test_a_drone_moved_aside_comes_back_before_the_end():
+    """Écarté hors de la zone pour un porteur (F03 : dehors à la fin) : il garde juste le temps de revenir."""
+    b = SimpleNamespace(budget=EndOfGameBudget(t_limit=1000, use_walltime=False))
+    late = [Body._must_reenter(b, t, (0.0, 60.0), (0.0, 0.0)) for t in (0, 900, 960)]
+    assert late == [False, False, True]
 
 
 def test_walltime_env_wins_over_the_class(monkeypatch):

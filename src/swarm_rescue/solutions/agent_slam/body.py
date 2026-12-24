@@ -23,7 +23,7 @@ import time
 import numpy as np
 
 from .base import Navigator
-from .brains.common import EndOfGameBudget
+from .brains.common import ENTER, EndOfGameBudget
 from .config import PAIR, Params
 from .gridmap import COV_SEM
 from .handling import BUSY, Hand
@@ -117,6 +117,7 @@ class Body:
         self._late = False                                            # témoin libéré : c'est l'heure de rentrer
         self.parked = False                                           # garé sur sa place, dans la zone de retour
         self._park_out = 0                                            # pas sur ma place mais hors zone de retour
+        self._last_spot = None                                        # fin de partie : là où je reste, dans la zone
         self._spot_nudge: dict = {}                                   # place (arrondie) -> décalage vers le centre
         self._in_return = None                                        # dans la zone de retour (Frame.in_return)
         self._spot_heard: dict = {}                                   # autre -> (pas, sa place, sa distance) (parking.py)
@@ -379,6 +380,7 @@ class Body:
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         self._ghosts(f, pos)
+        self.nav.parked = self._parked_others(f.t) if self.kind == RETURN and not f.carrying else []
         h = self.hand
         P = self.pair
         if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
@@ -423,7 +425,6 @@ class Body:
             self._leave_nocom(f, pos)
         if self.kind != RETURN:
             self.parked = False
-        self.nav.parked = self._parked_others(f.t) if self.kind == RETURN else []
         self._yield_check(f, pos)
         self._announce_spot(f.t, pos)
         cmd = self._park_drive(f, pos)
@@ -673,7 +674,7 @@ class Body:
     def drones_outside(self, t) -> int:
         """Autres drones qui ont encore à entrer dans la zone de retour (fin de partie, EndOfGameBudget). Sans nouvelle
         d'un drone : compté dehors, sauf si une épave confirmée est là où il était."""
-        box = self._return_box()
+        known = self._return_box() is not None
         wrecks = [np.asarray(p, float)[:2] for p in list(self.world.wrecks()) + list(self.zones.confirmed_points())]
         n = 0
         for o in set(self._home_starts) | set(self.world.drones):
@@ -682,7 +683,7 @@ class Body:
                 continue
             if dr is not None:
                 p = np.array((dr[1], dr[2]), float)
-                if box is not None and np.all(p >= box[0] - IN_BOX) and np.all(p <= box[1] + IN_BOX):
+                if known and self._in_zone(p):
                     continue
                 if t - dr[0] > STALE and any(float(np.linalg.norm(p - w)) < WRECK_R for w in wrecks):
                     continue
@@ -734,6 +735,14 @@ class Body:
         inside = self._in_return
         if self._yield is not None:                        # écarté pour un porteur : ma place ne change pas
             self.kind = RETURN
+            self.nav.clear_goal()
+            return True
+        if self.budget.remaining_steps(t_now) < ENTER and (inside or self._last_spot is not None):
+            if self._last_spot is None:                    # dans la zone et plus le temps d'en changer : seul « dedans »
+                box = self._return_box()                   # compte, je reste où je suis, au plus rentré du bord
+                self._last_spot = np.asarray(pos, float).copy() if box is None else np.clip(pos, box[0], box[1])
+                self.events.append((t_now, "garé, fin de partie", np.round(self._last_spot).astype(int).tolist()))
+            self._park_spot, self.kind, self.parked = self._last_spot, RETURN, bool(inside)
             self.nav.clear_goal()
             return True
         self._yield_back = None                            # écart fini : c'est ma place qui me rappelle, pas l'écart
@@ -836,6 +845,17 @@ class Body:
         self._yield_home = None
         self.net.publish("etat", ("park",), None, t=t, ttl=PARK_TOLD_TTL)
 
+    def _in_zone(self, q) -> bool:
+        """Point dans la zone de retour, d'après les places de départ (True tant qu'on n'en connaît pas)."""
+        box = self._return_box()
+        return box is None or bool(np.all(np.asarray(q, float)[:2] >= box[0] - IN_BOX)
+                                   and np.all(np.asarray(q, float)[:2] <= box[1] + IN_BOX))
+
+    def _must_reenter(self, t, q, home) -> bool:
+        """Fin de partie : écarté en `q`, plus que le temps de revenir à ma place `home` (EndOfGameBudget)."""
+        d = 0.0 if home is None else float(np.linalg.norm(np.asarray(q, float)[:2] - np.asarray(home, float)[:2]))
+        return self.budget.remaining_steps(t) < d / pk.V_MAX + ENTER
+
     def _yield_check(self, f, pos) -> None:
         """Arrêté à la base (garé, ou idle) et un porteur approche avec ma place dans son couloir : je m'écarte au
         point que me donne le plan commun (routes.yield_plan : même calcul chez tous, chacun bouge le moins possible,
@@ -857,6 +877,9 @@ class Body:
             return
         routes = self.routes.active(t, self.me)
         y = self._yield
+        if y is not None and not self._in_zone(y) and self._must_reenter(t, y, self._yield_home):
+            self._end_yield(t, "retour place, fin de partie")      # dehors à la fin : 2 points, même pour un porteur
+            return
         if not routes:
             if y is not None and t - self._yield_ok_t > YIELD_HOLD:
                 self._end_yield(t, "retour place")
@@ -882,6 +905,8 @@ class Body:
         plan = yield_plan(P, np.ones(len(ids), bool), routes, spot_lattice(home_c, P), free=self._free_pt,
                           box=self._return_box())
         q = plan.get(ids.index(self.me))
+        if q is not None and not self._in_zone(q) and self._must_reenter(t, q, pos if y is None else self._yield_home):
+            return                                         # plus le temps d'en revenir : je ne sors pas de la zone
         if q is None:
             if y is None and blocking([pos], routes)[0] and not any(e[1] == "écart impossible" and t - e[0] < 100
                                                                    for e in self.events[-5:]):
