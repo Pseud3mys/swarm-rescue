@@ -33,6 +33,9 @@ MODES = {
 }
 
 
+PARKED_NEAR = 20.0       # px : une piste de drone à moins de ça d'un garé annoncé, c'est lui
+
+
 class Navigator:
     def __init__(self, size_area, params: Params | None = None, controller: str = "ancien"):
         """controller : « ancien » (suivi + filtre, motion.py), « courbe » (curve.py) ou « mpc » (prédictif,
@@ -63,6 +66,7 @@ class Navigator:
         self.follow = os.environ.get("SLAM_FILE", "1") != "0"   # Q « file » ; SLAM_FILE=0 : coupée
         self.gw_carried = os.environ.get("SLAM_GW_CARRIED", "1") != "0"   # give_way voit les blessés portés
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
+        self.parked: list = []            # drones garés (Body, quand je rentre) : pas des têtes de file (règle Q)
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
         self.pos = None
@@ -243,7 +247,8 @@ class Navigator:
                     v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
                     rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
             elif self.follow and file and others:                # Q « file »
-                v, who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d], f.t)
+                v, who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d
+                                                       if not self._is_parked(q.at(f.t))], f.t)
                 rule = "Q" if who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
             if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
                 obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
@@ -274,6 +279,9 @@ class Navigator:
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
         return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()
+
+    def _is_parked(self, p) -> bool:
+        return any(float(np.linalg.norm(np.asarray(p, float) - g)) < PARKED_NEAR for g in self.parked)
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""

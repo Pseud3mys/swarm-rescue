@@ -69,3 +69,39 @@ def test_no_swap_when_my_place_is_not_on_his_way_or_he_is_far_or_parked():
     assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (300.0, 80.0)}) is None   # loin
     assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (5.0, 80.0)}) is None     # déjà garé
     assert P.swap((40.0, 0.0), 3, S, {1: (2, 300, 90.0)}, {1: (90.0, 80.0)}) is None     # pas une voisine
+
+
+def test_a_parked_drone_is_not_a_queue_head():
+    """Un drone arrivé à sa place n'ira pas plus loin : qui rentre ne fait pas la file derrière lui (F01 graine 2 du
+    20/12 : cinq drones arrêtés à l'entrée jusqu'à la fin). Un drone encore en route, lui, est suivi."""
+    from types import SimpleNamespace
+
+    from swarm_rescue.solutions.agent_slam.base import Navigator
+    from swarm_rescue.solutions.agent_slam.body import Body
+
+    spot = np.array((100.0, 0.0))
+    heard = {1: (50, spot, 0, 0.0, np.array((104.0, 3.0))),          # à sa place
+             2: (50, spot, 0, 0.0, np.array((10.0, 0.0))),           # encore en route
+             3: (0, spot, 0, 0.0, np.array((100.0, 0.0)))}           # annonce périmée
+    parked = Body._parked_others(SimpleNamespace(me=0, _spot_heard=heard), 55)
+    assert len(parked) == 1 and np.allclose(parked[0], (104.0, 3.0))
+    nav = SimpleNamespace(parked=parked)
+    assert Navigator._is_parked(nav, (110.0, 0.0)) and not Navigator._is_parked(nav, (10.0, 0.0))
+
+
+def test_in_the_zone_at_the_very_end_i_stay():
+    """Dans la zone, à 30 pas de la fin : je reste (rentré du bord), sans chercher une autre place ni ressortir."""
+    from types import SimpleNamespace
+
+    from swarm_rescue.solutions.agent_slam.body import Body
+
+    cleared = []
+    b = SimpleNamespace(home=np.zeros(2), t=970, _in_return=True, _yield=None, _last_spot=None, events=[],
+                        budget=SimpleNamespace(remaining_steps=lambda t: 1000 - t),
+                        nav=SimpleNamespace(pos=np.array((52.0, 40.0)), clear_goal=lambda: cleared.append(1)),
+                        _return_box=lambda: (np.zeros(2), np.array((40.0, 80.0))))
+    assert Body.go_home(b) and cleared and b.parked
+    assert np.allclose(b._park_spot, (40.0, 40.0))
+    b.nav.pos = np.array((60.0, 42.0))                               # poussé : la même place, pas une nouvelle
+    b._in_return = False
+    assert Body.go_home(b) and np.allclose(b._park_spot, (40.0, 40.0)) and not b.parked

@@ -33,7 +33,8 @@ def main():
     ap.add_argument("--brain", default=None, help="cerveau (agent_slam/brains)")
     ap.add_argument("--every", type=int, default=200)
     ap.add_argument("--regions", action="store_true", help="mesure des régions partagées et fusionnées (regions_bench.py)")
-    ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel de la carte (s) ; 0 : celle de la carte")
+    ap.add_argument("--walltime", type=float, default=0, help="limite de temps réel (s), pour la partie et pour "
+                    "les drones ; 0 : aucune (plusieurs parties à la fois : le temps réel n'y veut rien dire)")
     ap.add_argument("--video", help="vidéo du simulateur (.mp4, lisible à la fin seulement) ; nom seul : debug_export/slam/")
     ap.add_argument("--debug-video", help="vidéo de l'écran de debug (slam_view.py) ; nom seul : debug_export/slam/. "
                     "Se remplit pendant la partie et se lit en route (MP4 fragmenté, une tranche tous les 30 images)")
@@ -169,8 +170,10 @@ def main():
     off_steps, off_wall = the_map._max_timestep_limit, the_map._max_walltime_limit
     if a.steps > 0:
         the_map._max_timestep_limit = a.steps
-    if a.walltime:
-        the_map._max_walltime_limit = a.walltime
+    the_map._max_walltime_limit = a.walltime or None
+    for d in the_map.drones:                             # les drones ont lu les limites à la construction de la carte
+        d._t_limit, d._wall_limit = the_map._max_timestep_limit, the_map._max_walltime_limit
+        d.USE_WALLTIME = bool(a.walltime)
     if a.n:
         for d in list(the_map.drones)[a.n:]:
             the_map.playground.remove(d, definitive=True)

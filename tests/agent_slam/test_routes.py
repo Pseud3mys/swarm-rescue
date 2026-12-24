@@ -124,6 +124,7 @@ def _body_at(me, spots, positions, parked_spot_of):
     b._in_return, b._spot_heard, b._spot_pub, b._spot_t0 = True, {}, None, (0, 0.0)
     b._park_spot = np.array(parked_spot_of, float)
     b._park_out, b._spot_nudge, b.events = 0, {}, []
+    b.budget, b._last_spot = SimpleNamespace(remaining_steps=lambda t: float("inf")), None
     b._home_starts = {i: np.array(p, float) for i, p in enumerate(positions)}
     b.routes = R.DeliveryRoutes()
     b.nav = SimpleNamespace(pos=np.array(positions[me], float), goal=None,

@@ -25,6 +25,14 @@ All notable changes to this project will be documented in this file.
   lidar à moins de 130 px (ligne de vue) ; saisie retirant les annonces du groupe saisi (plus de rayon de 60 px) ;
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
+### Fixed
+- `agent_slam`, fin de partie (2026-12-24) : un drone qui rentre ne fait plus la file derrière un drone déjà garé (F01
+  graine 2 du 20/12 : cinq drones arrêtés à l'entrée jusqu'à la fin, 10 points). Durée de retour mesurée, avec le
+  passage des drones encore dehors ; la même pour la limite de pas et le temps réel. `docs/fin_de_partie.md`, mesure :
+  `perf/slam/retour.py`.
+- `perf/slam/swarm_bench.py` : `--steps` et `--walltime` sont maintenant vus aussi par les drones ; sans `--walltime`,
+  aucune limite de temps réel. `SLAM_WALLTIME=0` coupe le temps réel même pour `MyDroneEval`.
+
 ### Changed
 - `agent_slam` : plus de restes de faux mur autour des blessés dans la carte (`map_events._hide_crumbs`) : petits groupes
   noirs isolés effacés jusqu'à 24 px, vrais murs gardés, et la place d'un blessé pris reste propre (`World.taken_places`).
