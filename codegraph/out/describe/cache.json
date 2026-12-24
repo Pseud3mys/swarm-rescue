@@ -1,11 +1,12 @@
 {
 "b:a1": {
 "by": "reponse_01.txt",
-"h": "a6f068a5b3891e8d",
-"k": "a9e0c84a58436dea",
+"h": "d36322570e344e5f",
+"k": "c8fd2d88fbd156d4",
 "out": {
 "noms": {
 "g1": "Tests et démonstrations",
+"g14": "Canal sans radio",
 "g3": "Cartes et murs d'arène",
 "g4": "Corps simulé et capteurs",
 "g6": "Bilans et images"
@@ -29,6 +30,40 @@
 "examples/example_static_semantic_sensor.py",
 "examples/random_drones.py",
 "examples/random_drones_intermediate_1.py",
+"perf/signaux/audit_cartes.py",
+"perf/signaux/audit_sites.py",
+"perf/signaux/banc.py",
+"perf/signaux/bout_en_bout.py",
+"perf/signaux/canal_danse.py",
+"perf/signaux/canal_pince.py",
+"perf/signaux/diag_m1.py",
+"perf/signaux/diag_m1b.py",
+"perf/signaux/diag_m1c.py",
+"perf/signaux/diag_m2.py",
+"perf/signaux/diag_rafales.py",
+"perf/signaux/essai_lecture_locale.py",
+"perf/signaux/essai_m1.py",
+"perf/signaux/essai_m1_mobile.py",
+"perf/signaux/essai_m1_rafales.py",
+"perf/signaux/essai_m2.py",
+"perf/signaux/essai_m3.py",
+"perf/signaux/essai_m5.py",
+"perf/signaux/essai_m6_donneur.py",
+"perf/signaux/essai_m6_fin.py",
+"perf/signaux/essai_m6_passant.py",
+"perf/signaux/essai_postes_grille.py",
+"perf/signaux/essai_postes_reel.py",
+"perf/signaux/essai_selecteur.py",
+"perf/signaux/faces_grille.py",
+"perf/signaux/lecteur_local.py",
+"perf/signaux/marqueur.py",
+"perf/signaux/marqueur_fin.py",
+"perf/signaux/postes.py",
+"perf/signaux/proba_postes.py",
+"perf/signaux/proto.py",
+"perf/signaux/selecteur.py",
+"perf/signaux/sonde_physique.py",
+"perf/signaux/variantes_grille.py",
 "perf/test_maps.py",
 "src/swarm_rescue/__init__.py",
 "src/swarm_rescue/launcher.py",
@@ -45,6 +80,8 @@
 "src/swarm_rescue/maps/map_final_2025_26_01.py",
 "src/swarm_rescue/maps/map_final_2025_26_02.py",
 "src/swarm_rescue/maps/map_final_2025_26_03.py",
+"src/swarm_rescue/maps/map_grande_01.py",
+"src/swarm_rescue/maps/map_grande_02.py",
 "src/swarm_rescue/maps/map_intermediate_01.py",
 "src/swarm_rescue/maps/map_intermediate_02.py",
 "src/swarm_rescue/maps/map_medium_01.py",
@@ -206,6 +243,15 @@
 "tests/test_wounded_person_rescue_center.py",
 "tests/test_wounded_rescue_robust.py"
 ],
+"prev": {
+"noms": {
+"g1": "Tests et démonstrations",
+"g3": "Cartes et murs d'arène",
+"g4": "Corps simulé et capteurs",
+"g6": "Bilans et images"
+},
+"resume": "Fait tourner la partie simulée, du terrain aux drones. Sert aussi d'exemples pour écrire un contrôleur."
+},
 "sig": {
 "g1": [
 "examples/example_com_disabler.py",
@@ -291,6 +337,42 @@
 "tests/test_wounded_person_rescue_center.py",
 "tests/test_wounded_rescue_robust.py"
 ],
+"g14": [
+"perf/signaux/audit_cartes.py",
+"perf/signaux/audit_sites.py",
+"perf/signaux/banc.py",
+"perf/signaux/bout_en_bout.py",
+"perf/signaux/canal_danse.py",
+"perf/signaux/canal_pince.py",
+"perf/signaux/diag_m1.py",
+"perf/signaux/diag_m1b.py",
+"perf/signaux/diag_m1c.py",
+"perf/signaux/diag_m2.py",
+"perf/signaux/diag_rafales.py",
+"perf/signaux/essai_lecture_locale.py",
+"perf/signaux/essai_m1.py",
+"perf/signaux/essai_m1_mobile.py",
+"perf/signaux/essai_m1_rafales.py",
+"perf/signaux/essai_m2.py",
+"perf/signaux/essai_m3.py",
+"perf/signaux/essai_m5.py",
+"perf/signaux/essai_m6_donneur.py",
+"perf/signaux/essai_m6_fin.py",
+"perf/signaux/essai_m6_passant.py",
+"perf/signaux/essai_postes_grille.py",
+"perf/signaux/essai_postes_reel.py",
+"perf/signaux/essai_selecteur.py",
+"perf/signaux/faces_grille.py",
+"perf/signaux/lecteur_local.py",
+"perf/signaux/marqueur.py",
+"perf/signaux/marqueur_fin.py",
+"perf/signaux/postes.py",
+"perf/signaux/proba_postes.py",
+"perf/signaux/proto.py",
+"perf/signaux/selecteur.py",
+"perf/signaux/sonde_physique.py",
+"perf/signaux/variantes_grille.py"
+],
 "g3": [
 "perf/test_maps.py",
 "src/swarm_rescue/__init__.py",
@@ -308,6 +390,8 @@
 "src/swarm_rescue/maps/map_final_2025_26_01.py",
 "src/swarm_rescue/maps/map_final_2025_26_02.py",
 "src/swarm_rescue/maps/map_final_2025_26_03.py",
+"src/swarm_rescue/maps/map_grande_01.py",
+"src/swarm_rescue/maps/map_grande_02.py",
 "src/swarm_rescue/maps/map_intermediate_01.py",
 "src/swarm_rescue/maps/map_intermediate_02.py",
 "src/swarm_rescue/maps/map_medium_01.py",
@@ -1572,8 +1656,8 @@
 },
 "b:g11": {
 "by": "reponse_01.txt",
-"h": "ca75fc63703f04fc",
-"k": "6268d0a36d794b7d",
+"h": "9ef00d5c08feeaa0",
+"k": "8e0b710c7904abed",
 "out": {
 "noms": {},
 "resume": "Outils d'analyse hors simulation, pour lire les parties jouées et chronométrer les calculs."
@@ -1581,7 +1665,15 @@
 "own": [
 "perf/carrier_passage.py",
 "perf/compare_refs.py",
+"perf/eval_main/comparer.py",
+"perf/eval_main/resume.py",
 "perf/explo_fin.py",
+"perf/portage2/fin_partie.py",
+"perf/portage2/outils/cmp.py",
+"perf/portage2/outils/detail.py",
+"perf/portage2/outils/portages.py",
+"perf/slam/banc_drones/arret.py",
+"perf/slam/banc_drones/immobile_R.py",
 "src/swarm_rescue/simulation/utils/timer.py",
 "src/swarm_rescue/tools/opengl_info.py",
 "tests/test_timer.py"
@@ -1846,12 +1938,12 @@
 "sig": {}
 },
 "b:g13.1.2": {
-"by": "reponse_01.txt",
-"h": "53b4acb679912e4e",
-"k": "e0022f8a695dab06",
+"by": "reponse_09.txt",
+"h": "de8fae7ad2293758",
+"k": "ec6a2a69479e6902",
 "out": {
 "noms": {},
-"resume": "Enregistre les parties du SLAM pour les rejouer ensuite. Rejoue ces parties avec plusieurs estimateurs de pose et de carte."
+"resume": "Enregistre les parties du SLAM pour les rejouer ensuite, avec plusieurs estimateurs de pose et de carte. Il contient aussi les bancs des régions partagées et de la carte sémantique."
 },
 "own": [
 "perf/slam/record.py",
@@ -1859,14 +1951,21 @@
 "perf/slam/replay.py",
 "perf/slam/semantic_bench.py",
 "perf/slam/snapshots.py",
-"perf/slam/table.py"
+"src/swarm_rescue/solutions/agent_slam/semantic.py",
+"src/swarm_rescue/solutions/agent_slam/semantic_cuts.py",
+"src/swarm_rescue/solutions/agent_slam/semantic_regions.py",
+"tests/agent_slam/test_regions_share.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Enregistre les parties du SLAM pour les rejouer ensuite. Rejoue ces parties avec plusieurs estimateurs de pose et de carte."
+},
 "sig": {}
 },
 "b:g13.1.3": {
 "by": "reponse_01.txt",
-"h": "43f2e226d669ab44",
-"k": "5d90ed00ec566046",
+"h": "fc4c1af32c7a9ce3",
+"k": "b08d65b564835919",
 "out": {
 "noms": {},
 "resume": "Garde la trace pas à pas des parties du SLAM pour les relire. Analyse aussi les bouchons entre drones et affiche la carte commune."
@@ -1874,6 +1973,7 @@
 "own": [
 "perf/slam/bb.py",
 "perf/slam/bouchons.py",
+"perf/slam/retour.py",
 "perf/slam/slam_view.py",
 "perf/slam/swarm_bench.py"
 ],
@@ -1892,6 +1992,23 @@
 "src/swarm_rescue/solutions/agent_slam/semantic_cuts.py",
 "src/swarm_rescue/solutions/agent_slam/semantic_regions.py",
 "tests/agent_slam/test_regions_share.py"
+],
+"sig": {}
+},
+"b:g13.1.5": {
+"by": "reponse_09.txt",
+"h": "fc4982fa1274ee2e",
+"k": "b0309945df361bb1",
+"out": {
+"noms": {},
+"resume": "Filme les vols et lit les blessés collés aux murs, dans la carte ou depuis le lidar. Contient aussi une mission d'exploration de base."
+},
+"own": [
+"perf/slam/video.py",
+"perf/slam/wallmsg_bench.py",
+"src/swarm_rescue/solutions/agent_slam/explore.py",
+"src/swarm_rescue/solutions/agent_slam/wallmap.py",
+"src/swarm_rescue/solutions/agent_slam/wallmsg.py"
 ],
 "sig": {}
 },
@@ -2126,16 +2243,32 @@
 },
 "b:g13.3.4": {
 "by": "reponse_01.txt",
-"h": "db8131a414f79fb3",
-"k": "fd939852161b50dc",
+"h": "9254fc3d2a269cfb",
+"k": "980911b717d7f09c",
 "out": {
 "noms": {},
 "resume": "Étend les zones mortelles et sans radio sur la grille de la route. Ces masques sont mis à jour à chaque tour."
 },
 "own": [
 "src/swarm_rescue/solutions/agent_slam/diffuse.py",
-"tests/agent_slam/__init__.py",
 "tests/agent_slam/test_diffuse.py"
+],
+"sig": {}
+},
+"b:g13.3.5": {
+"by": "reponse_01.txt",
+"h": "12fe19b3455c0f4b",
+"k": "508f27cafcdcaa2a",
+"out": {
+"noms": {},
+"resume": "Enregistre et rejoue hors ligne le suivi des drones, pour le comparer à la vérité de la boîte noire."
+},
+"own": [
+"perf/slam/banc_drones/enregistre.py",
+"perf/slam/banc_drones/rejoue.py",
+"perf/slam/banc_drones/rejoue_zones.py",
+"perf/slam/banc_drones/voisin.py",
+"src/swarm_rescue/solutions/agent_slam/__init__.py"
 ],
 "sig": {}
 },
@@ -2260,6 +2393,20 @@
 ],
 "sig": {}
 },
+"b:g13.5.3": {
+"by": "reponse_01.txt",
+"h": "ccfe48e97ddcb4ce",
+"k": "45eafe350cee88ac",
+"out": {
+"noms": {},
+"resume": "Définit les missions hors tâche de l'agent, comme attendre ou revenir à la base."
+},
+"own": [
+"src/swarm_rescue/solutions/agent_slam/missions.py",
+"tests/agent_slam/test_missions.py"
+],
+"sig": {}
+},
 "b:g13.6": {
 "by": "reponse_01.txt",
 "h": "d49e49dd668e03f2",
@@ -2278,6 +2425,100 @@
 "src/swarm_rescue/solutions/agent_slam/wallmsg.py"
 ],
 "sig": {}
+},
+"b:g14": {
+"by": "reponse_03.txt",
+"h": "a81d33042ed4b155",
+"k": "eac609aec0b02a16",
+"out": {
+"noms": {
+"g14.1": "Canal par pince",
+"g14.2": "Choix de poste de lecture",
+"g14.3": "Pose contre obstacle",
+"g14.4": "Canal par danse"
+},
+"resume": "Transmet des messages entre drones sans radio, par la pince ou par la danse. Il sert aussi à mesurer la pose des blessés contre les murs."
+},
+"own": [
+"perf/signaux/audit_cartes.py",
+"perf/signaux/audit_sites.py",
+"perf/signaux/banc.py",
+"perf/signaux/bout_en_bout.py",
+"perf/signaux/canal_danse.py",
+"perf/signaux/canal_pince.py",
+"perf/signaux/diag_m1.py",
+"perf/signaux/diag_m1b.py",
+"perf/signaux/diag_m1c.py",
+"perf/signaux/diag_m2.py",
+"perf/signaux/diag_rafales.py",
+"perf/signaux/essai_lecture_locale.py",
+"perf/signaux/essai_m1.py",
+"perf/signaux/essai_m1_mobile.py",
+"perf/signaux/essai_m1_rafales.py",
+"perf/signaux/essai_m2.py",
+"perf/signaux/essai_m3.py",
+"perf/signaux/essai_m5.py",
+"perf/signaux/essai_m6_donneur.py",
+"perf/signaux/essai_m6_fin.py",
+"perf/signaux/essai_m6_passant.py",
+"perf/signaux/essai_postes_grille.py",
+"perf/signaux/essai_postes_reel.py",
+"perf/signaux/essai_selecteur.py",
+"perf/signaux/faces_grille.py",
+"perf/signaux/lecteur_local.py",
+"perf/signaux/marqueur.py",
+"perf/signaux/marqueur_fin.py",
+"perf/signaux/postes.py",
+"perf/signaux/proba_postes.py",
+"perf/signaux/proto.py",
+"perf/signaux/selecteur.py",
+"perf/signaux/sonde_physique.py",
+"perf/signaux/variantes_grille.py"
+],
+"sig": {
+"g14.1": [
+"perf/signaux/banc.py",
+"perf/signaux/bout_en_bout.py",
+"perf/signaux/canal_pince.py",
+"perf/signaux/diag_m1.py",
+"perf/signaux/diag_m1b.py",
+"perf/signaux/diag_m1c.py",
+"perf/signaux/diag_rafales.py",
+"perf/signaux/essai_m1.py",
+"perf/signaux/essai_m1_mobile.py",
+"perf/signaux/essai_m1_rafales.py",
+"perf/signaux/essai_m3.py",
+"perf/signaux/essai_m5.py",
+"perf/signaux/proto.py",
+"perf/signaux/sonde_physique.py"
+],
+"g14.2": [
+"perf/signaux/audit_cartes.py",
+"perf/signaux/audit_sites.py",
+"perf/signaux/essai_lecture_locale.py",
+"perf/signaux/essai_postes_grille.py",
+"perf/signaux/essai_postes_reel.py",
+"perf/signaux/essai_selecteur.py",
+"perf/signaux/faces_grille.py",
+"perf/signaux/lecteur_local.py",
+"perf/signaux/postes.py",
+"perf/signaux/proba_postes.py",
+"perf/signaux/selecteur.py",
+"perf/signaux/variantes_grille.py"
+],
+"g14.3": [
+"perf/signaux/essai_m6_donneur.py",
+"perf/signaux/essai_m6_fin.py",
+"perf/signaux/essai_m6_passant.py",
+"perf/signaux/marqueur.py",
+"perf/signaux/marqueur_fin.py"
+],
+"g14.4": [
+"perf/signaux/canal_danse.py",
+"perf/signaux/diag_m2.py",
+"perf/signaux/essai_m2.py"
+]
+}
 },
 "b:g14.1": {
 "by": "reponse_01.txt",
@@ -2328,46 +2569,45 @@
 }
 },
 "b:g14.1.1": {
-"by": "reponse_01.txt",
-"h": "ffa84d98a5396a79",
-"k": "5e59804304f61acb",
+"by": "reponse_09.txt",
+"h": "b7b31fbeb1127679",
+"k": "c071a824587050f0",
 "out": {
 "noms": {},
 "resume": "Transmet un message par la pince d'un porteur arrêté, sans radio. Mesure la portée et les angles, puis fixe le format des trames."
 },
 "own": [
-"perf/signaux/bout_en_bout.py",
 "perf/signaux/canal_pince.py",
 "perf/signaux/diag_m1.py",
 "perf/signaux/diag_m1b.py",
 "perf/signaux/diag_m1c.py",
 "perf/signaux/diag_rafales.py",
 "perf/signaux/essai_m1.py",
-"perf/signaux/essai_m1_mobile.py",
 "perf/signaux/essai_m1_rafales.py",
 "perf/signaux/proto.py"
 ],
 "sig": {}
 },
 "b:g14.1.2": {
-"by": "reponse_01.txt",
-"h": "a203a4b8c0b3a808",
-"k": "1ae6c985c6dc03c8",
+"by": "reponse_09.txt",
+"h": "8250bb4f1e0193e7",
+"k": "8138ca5e3196d41b",
 "out": {
 "noms": {},
-"resume": "Teste la pose d'un blessé lâché contre un obstacle ou un mur. Fournit aussi une arène sans radio où des drones scriptés évoluent."
+"resume": "Teste la transmission en marchant et la pose d'un blessé lâché. Fournit aussi une arène sans radio et un scénario de sauvetage à deux drones."
 },
 "own": [
 "perf/signaux/banc.py",
+"perf/signaux/bout_en_bout.py",
+"perf/signaux/essai_m1_mobile.py",
 "perf/signaux/essai_m3.py",
 "perf/signaux/essai_m5.py",
-"perf/signaux/essai_m6_donneur.py",
-"perf/signaux/essai_m6_fin.py",
-"perf/signaux/essai_m6_passant.py",
-"perf/signaux/marqueur.py",
-"perf/signaux/marqueur_fin.py",
 "perf/signaux/sonde_physique.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Teste la pose d'un blessé lâché contre un obstacle ou un mur. Fournit aussi une arène sans radio où des drones scriptés évoluent."
+},
 "sig": {}
 },
 "b:g14.1.3": {
@@ -2406,6 +2646,38 @@
 "perf/signaux/proba_postes.py",
 "perf/signaux/selecteur.py",
 "perf/signaux/variantes_grille.py"
+],
+"sig": {}
+},
+"b:g14.3": {
+"by": "reponse_09.txt",
+"h": "8323489683180f2d",
+"k": "59d55a7f82d2bf02",
+"out": {
+"noms": {},
+"resume": "Teste la distance d'un blessé posé à un obstacle ou au bout d'un mur. Un passant lit cet écart sans s'arrêter."
+},
+"own": [
+"perf/signaux/essai_m6_donneur.py",
+"perf/signaux/essai_m6_fin.py",
+"perf/signaux/essai_m6_passant.py",
+"perf/signaux/marqueur.py",
+"perf/signaux/marqueur_fin.py"
+],
+"sig": {}
+},
+"b:g14.4": {
+"by": "reponse_09.txt",
+"h": "fb361cc72cb8c9a1",
+"k": "3a1eff1789dbf6e3",
+"out": {
+"noms": {},
+"resume": "Transmet un message en faisant danser un drone arrêté. Les essais mesurent les erreurs de position et les symboles justes."
+},
+"own": [
+"perf/signaux/canal_danse.py",
+"perf/signaux/diag_m2.py",
+"perf/signaux/essai_m2.py"
 ],
 "sig": {}
 },
@@ -2601,62 +2873,59 @@
 },
 "b:g2.1.1": {
 "by": "reponse_03.txt",
-"h": "4aae152a17d6f40a",
-"k": "7305f6e09e59d6ad",
+"h": "3e7994b65991cdd9",
+"k": "45c707deeb0ec573",
 "out": {
 "noms": {},
-"resume": "Regroupe les outils hors ligne de l'agent : banc de performance, tests de freinage, routage en couloir, retard des cartes et zones sans radio, avec les réglages centralisés."
+"resume": "Regroupe les outils hors ligne de l'agent, comme les bancs, les tracés et la fenêtre de débogage. Garde aussi l'ancien agent d'essaim comme repli."
 },
 "own": [
 "perf/bench.py",
-"perf/brake_offline.py",
-"perf/corridor_route.py",
-"perf/map_lag.py",
-"perf/nocom_offline.py",
-"perf/options.py",
+"perf/explo_trous.py",
+"perf/network_anim.py",
 "perf/plot_estimator.py",
-"perf/trace_replans.py",
-"src/swarm_rescue/solutions/swarm/config.py"
+"src/swarm_rescue/solutions/debug_view.py",
+"src/swarm_rescue/solutions/drone.py"
 ],
+"prev": {
+"noms": {},
+"resume": "Regroupe les outils hors ligne de l'agent : banc de performance, tests de freinage, routage en couloir, retard des cartes et zones sans radio, avec les réglages centralisés."
+},
 "sig": {}
 },
 "b:g2.1.2": {
-"by": "reponse_01.txt",
-"h": "cbef6df8b44845b2",
-"k": "239f0d11faf86144",
+"by": "reponse_09.txt",
+"h": "be9841bdb5542a82",
+"k": "42444a742ecbc2b6",
 "out": {
 "noms": {},
 "resume": "Analyses hors ligne des cartes pour calibrer passages et fusion des cartes."
 },
 "own": [
 "perf/chokes_map.py",
-"perf/fusion_offline.py",
 "perf/map_screenshots.py",
+"perf/opportunity.py",
 "src/swarm_rescue/solutions/my_drone_motionless.py"
 ],
-"prev": {
-"noms": {},
-"resume": "Analyses hors ligne d'une partie : passages des porteurs, goulots, tableaux avant après et fusion des cartes."
-},
 "sig": {}
 },
 "b:g2.1.3": {
 "by": "reponse_01.txt",
-"h": "e23e83c9d94ec0ca",
-"k": "8a0ccab68a9fb159",
+"h": "da9ebb67c43cb2f2",
+"k": "4d9662314a16e597",
 "out": {
+"noms": {},
+"resume": "Regroupe les programmes de contrôle de la soumission, dont le drone qui joue l'agent SLAM."
+},
+"own": [
+"src/swarm_rescue/solutions/__init__.py",
+"src/swarm_rescue/solutions/my_drone_eval.py",
+"tests/agent_slam/test_submission.py"
+],
+"prev": {
 "noms": {},
 "resume": "Programmes des équipes : drone d'évaluation, agent oracle, débogage et export des cartes internes."
 },
-"own": [
-"perf/network_anim.py",
-"perf/oracle_run.py",
-"src/swarm_rescue/solutions/__init__.py",
-"src/swarm_rescue/solutions/debug_view.py",
-"src/swarm_rescue/solutions/drone.py",
-"src/swarm_rescue/solutions/dump_maps.py",
-"src/swarm_rescue/solutions/my_drone_eval.py"
-],
 "sig": {}
 },
 "b:g2.2": {
@@ -2954,9 +3223,9 @@
 "sig": {}
 },
 "b:g3": {
-"by": "reponse_01.txt",
-"h": "9881f4a98f982878",
-"k": "5dd78a507f36818a",
+"by": "reponse_09.txt",
+"h": "58e086b6b0ee672e",
+"k": "fea171ccc1da3685",
 "out": {
 "noms": {
 "g3.1": "Cartes de compétition",
@@ -2964,8 +3233,8 @@
 "g3.3": "Finales 2024-2025 et pose",
 "g3.4": "Décors et murs d'arène",
 "g3.5": "Carte intermédiaire et graine",
-"g3.6": "Lanceur et notes",
-"g3.7": "Première finale 2023-2024"
+"g3.7": "Première finale 2023-2024",
+"g3.8": "Banc des rayons"
 },
 "resume": "Les cartes du simulateur, avec leurs murs."
 },
@@ -2986,6 +3255,8 @@
 "src/swarm_rescue/maps/map_final_2025_26_01.py",
 "src/swarm_rescue/maps/map_final_2025_26_02.py",
 "src/swarm_rescue/maps/map_final_2025_26_03.py",
+"src/swarm_rescue/maps/map_grande_01.py",
+"src/swarm_rescue/maps/map_grande_02.py",
 "src/swarm_rescue/maps/map_intermediate_01.py",
 "src/swarm_rescue/maps/map_intermediate_02.py",
 "src/swarm_rescue/maps/map_medium_01.py",
@@ -3023,13 +3294,15 @@
 ],
 "prev": {
 "noms": {
-"g3.1": "Cartes de compétition et tests",
-"g3.2": "Finales 2022-2024 et cartes moyennes",
-"g3.3": "Lanceur et finales 2024-2026",
+"g3.1": "Cartes de compétition",
+"g3.2": "Finale 2022 et moyennes",
+"g3.3": "Finales 2024-2025 et pose",
 "g3.4": "Décors et murs d'arène",
-"g3.5": "Carte intermédiaire et graine aléatoire"
+"g3.5": "Carte intermédiaire et graine",
+"g3.6": "Lanceur et notes",
+"g3.7": "Première finale 2023-2024"
 },
-"resume": "Les cartes du simulateur, des finales et compétitions aux cartes de test, avec leurs murs et le lanceur de la compétition."
+"resume": "Les cartes du simulateur, avec leurs murs."
 },
 "sig": {
 "g3.1": [
@@ -3037,9 +3310,8 @@
 "src/swarm_rescue/maps/__init__.py",
 "src/swarm_rescue/maps/map_bouchon_01.py",
 "src/swarm_rescue/maps/map_doors_01.py",
-"src/swarm_rescue/maps/map_final_2023_24_02.py",
-"src/swarm_rescue/maps/map_final_2023_24_03.py",
-"src/swarm_rescue/maps/map_final_2025_26_01.py",
+"src/swarm_rescue/maps/map_grande_01.py",
+"src/swarm_rescue/maps/map_grande_02.py",
 "src/swarm_rescue/maps/map_intermediate_02.py",
 "src/swarm_rescue/maps/map_open_01.py",
 "src/swarm_rescue/maps/map_test_special_zones.py",
@@ -3047,8 +3319,7 @@
 "src/swarm_rescue/simulation/elements/rescue_center.py",
 "src/swarm_rescue/simulation/elements/return_area.py",
 "src/swarm_rescue/simulation/elements/sensor_disablers.py",
-"src/swarm_rescue/simulation/elements/wounded_person.py",
-"src/swarm_rescue/simulation/reporting/evaluation.py"
+"src/swarm_rescue/simulation/elements/wounded_person.py"
 ],
 "g3.2": [
 "src/swarm_rescue/maps/map_final_2022_23.py",
@@ -3061,22 +3332,28 @@
 "src/swarm_rescue/tools/visualize_uid.py"
 ],
 "g3.3": [
+"src/swarm_rescue/__init__.py",
+"src/swarm_rescue/launcher.py",
 "src/swarm_rescue/maps/map_final_2024_25_02.py",
 "src/swarm_rescue/maps/map_final_2024_25_03.py",
-"src/swarm_rescue/maps/walls_final_2024_25_02.py",
-"src/swarm_rescue/maps/walls_final_2024_25_03.py",
+"src/swarm_rescue/maps/map_final_2025_26_01.py",
+"src/swarm_rescue/maps/map_final_2025_26_02.py",
+"src/swarm_rescue/maps/map_final_2025_26_03.py",
+"src/swarm_rescue/simulation/reporting/evaluation.py",
+"src/swarm_rescue/simulation/reporting/score_manager.py",
 "src/swarm_rescue/simulation/utils/pose.py"
 ],
 "g3.4": [
-"src/swarm_rescue/maps/map_final_2024_25_01.py",
-"src/swarm_rescue/maps/map_final_2025_26_03.py",
+"src/swarm_rescue/maps/map_final_2023_24_02.py",
+"src/swarm_rescue/maps/map_final_2023_24_03.py",
 "src/swarm_rescue/maps/walls_final_2023_24_02.py",
 "src/swarm_rescue/maps/walls_final_2023_24_03.py",
-"src/swarm_rescue/maps/walls_final_2024_25_01.py",
+"src/swarm_rescue/maps/walls_final_2024_25_02.py",
+"src/swarm_rescue/maps/walls_final_2024_25_03.py",
 "src/swarm_rescue/maps/walls_final_2025_26_01.py",
+"src/swarm_rescue/maps/walls_final_2025_26_02.py",
 "src/swarm_rescue/maps/walls_final_2025_26_03.py",
-"src/swarm_rescue/simulation/elements/normal_wall.py",
-"tests/bench_ray_compute.py"
+"src/swarm_rescue/simulation/elements/normal_wall.py"
 ],
 "g3.5": [
 "src/swarm_rescue/maps/map_intermediate_01.py",
@@ -3085,16 +3362,14 @@
 "src/swarm_rescue/simulation/drone/drone_motionless.py",
 "tests/test_seed_reproducibility.py"
 ],
-"g3.6": [
-"src/swarm_rescue/__init__.py",
-"src/swarm_rescue/launcher.py",
-"src/swarm_rescue/maps/map_final_2025_26_02.py",
-"src/swarm_rescue/maps/walls_final_2025_26_02.py",
-"src/swarm_rescue/simulation/reporting/score_manager.py"
-],
 "g3.7": [
 "src/swarm_rescue/maps/map_final_2023_24_01.py",
 "src/swarm_rescue/maps/walls_final_2023_24_01.py"
+],
+"g3.8": [
+"src/swarm_rescue/maps/map_final_2024_25_01.py",
+"src/swarm_rescue/maps/walls_final_2024_25_01.py",
+"tests/bench_ray_compute.py"
 ]
 }
 },
@@ -4948,6 +5223,14 @@
 "resume": "Représente un fichier analysé par l'ancien graphe de l'agent, avec ses imports, ses fonctions et ses classes."
 }
 },
+"c:docs/carte_agent/outil/extract.py::Env": {
+"by": "reponse_01.txt",
+"h": "f7e1feab0a777e15",
+"k": "430b77c73aae01d7",
+"out": {
+"resume": "Propage les types dans le code analysé pour dire qui appelle quoi."
+}
+},
 "c:examples/example_com_disabler.py::MyDroneComDisabler": {
 "by": "reponse_01.txt",
 "h": "3244bceca8feda9d",
@@ -5276,6 +5559,22 @@
 "resume": "Carte de laboratoire qui décrit les blessés, les drones et les zones d'un banc d'essai."
 }
 },
+"c:perf/portage2/pair_bench.py::PairDrone": {
+"by": "reponse_01.txt",
+"h": "1a4d310849a3e8ea",
+"k": "5ebf0bd4d24eda3b",
+"out": {
+"resume": "Banc de test du portage à deux drones, un porteur et une aide. Le porteur suit l'agent SLAM, l'aide se place devant ou derrière lui."
+}
+},
+"c:perf/portage2/pair_bench.py::_Pol": {
+"by": "reponse_09.txt",
+"h": "b60efc05d8f5117f",
+"k": "70bb5bd34922af31",
+"out": {
+"resume": "Classe du banc de portage à deux, dans le même fichier que PairDrone. Son rôle n'est pas documenté."
+}
+},
 "c:perf/portage2/policies.py::Multi": {
 "by": "reponse_01.txt",
 "h": "731e299fce44d543",
@@ -5564,6 +5863,14 @@
 "resume": "Enchaîne des étapes de commandes pour piloter un drone en séquence."
 }
 },
+"c:perf/slam/banc_drones/rejoue_zones.py::Sem": {
+"by": "reponse_09.txt",
+"h": "6e5a8760e0915afc",
+"k": "98cefa8ac170bb26",
+"out": {
+"resume": "Donne à Zones la part de la carte sémantique qu'il lit. Elle ne garde que les cellules sans signal."
+}
+},
 "c:perf/slam/bb.py::BlackBox": {
 "by": "reponse_01.txt",
 "h": "197a11810f9c672d",
@@ -5698,6 +6005,14 @@
 "k": "119dc20b634a47b5",
 "out": {
 "resume": "Variante de MapMedium02 sans radio sauf dans la bande est : les drones ne retrouvent la base qu'en revenant."
+}
+},
+"c:perf/test_maps.py::MapPortage01": {
+"by": "reponse_09.txt",
+"h": "f3aa04843f9f23de",
+"k": "9e9f3e7b0d996666",
+"out": {
+"resume": "Banc de portage à deux en partie complète, avec une base à l'ouest et deux blessés au fond d'une grande pièce. Il sert à voir l'aide par l'arrière."
 }
 },
 "c:perf/test_maps.py::MapTraffic": {
@@ -6617,32 +6932,32 @@
 },
 "c:src/swarm_rescue/solutions/agent_slam/base.py::Navigator": {
 "by": "reponse_01.txt",
-"h": "139797278365dd54",
-"k": "01fd6118660247cb",
+"h": "04134e3f3c323bfd",
+"k": "914f775d76ea0497",
 "out": {
 "resume": "Conduit le drone vers son but : carte, route et commandes de déplacement."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/body.py::Body": {
 "by": "reponse_01.txt",
-"h": "21cb6a7d1f9f07ae",
-"k": "5610491fa30eade0",
+"h": "8d29c0b94fd753af",
+"k": "cd67affc1f35fab6",
 "out": {
 "resume": "Corps du drone qui coordonne la vue, la radio et les missions à chaque pas."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/brain.py::Brain": {
-"by": "reponse_25.txt",
-"h": "770da88289451930",
-"k": "3320a10a51926214",
+"by": "reponse_09.txt",
+"h": "2768ecd6052244be",
+"k": "32fb29d2f7d48e43",
 "out": {
 "resume": "Cerveau de drone qui décide des actions, construit sur le corps commun."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/brains/auction.py::AuctionBase": {
 "by": "reponse_01.txt",
-"h": "b0b1e188785b8250",
-"k": "5c6b71beec39476f",
+"h": "0a590ee21047aae2",
+"k": "535814c0f11dfd38",
 "out": {
 "resume": "Base des drones qui se répartissent les tâches par enchère sur le réseau."
 }
@@ -6657,8 +6972,8 @@
 },
 "c:src/swarm_rescue/solutions/agent_slam/brains/common.py::EndOfGameBudget": {
 "by": "reponse_01.txt",
-"h": "021e44fd6fed7b58",
-"k": "44c38c58daa221b6",
+"h": "b3d9463fa764d9f9",
+"k": "b41038b7965038f9",
 "out": {
 "resume": "Estime le temps restant pour dire s'il suffit encore pour une mission."
 }
@@ -6673,8 +6988,8 @@
 },
 "c:src/swarm_rescue/solutions/agent_slam/brains/enchere.py::EnchereBrain": {
 "by": "reponse_01.txt",
-"h": "2878268ff214846d",
-"k": "335f1fb737c8696f",
+"h": "8a9a9554db02b78d",
+"k": "2bed420602e4e758",
 "out": {
 "resume": "Cerveau d'enchère qui choisit à chaque pas la tâche du drone."
 }
@@ -6688,9 +7003,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/config.py::Params": {
-"by": "reponse_25.txt",
-"h": "51038784c4334d3e",
-"k": "7087ccfe4a55e01d",
+"by": "reponse_09.txt",
+"h": "79e2612d3ceee253",
+"k": "f574849ad55a0540",
 "out": {
 "resume": "Regroupe les réglages du SLAM, utilisés par le code et par les tests."
 }
@@ -6712,9 +7027,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/drone.py::SlamDrone": {
-"by": "reponse_02.txt",
-"h": "10326e02d4f20a2f",
-"k": "ae0ccd981737158e",
+"by": "reponse_01.txt",
+"h": "811438c6beef17b0",
+"k": "b5960f677dea30bb",
 "out": {
 "resume": "Drone du SLAM qui relie les capteurs à son cerveau et renvoie les commandes à chaque pas."
 }
@@ -6727,6 +7042,14 @@
 "resume": "Explorateur qui choisit les zones à découvrir, pas à pas, jusqu'à épuisement."
 }
 },
+"c:src/swarm_rescue/solutions/agent_slam/fleet.py::Fleet": {
+"by": "reponse_01.txt",
+"h": "6361e2245faf7210",
+"k": "a3943d0361b5988d",
+"out": {
+"resume": "Tient la liste des drones morts ou perdus, pour ne plus compter sur eux."
+}
+},
 "c:src/swarm_rescue/solutions/agent_slam/frontiers.py::Frontier": {
 "by": "reponse_25.txt",
 "h": "8cb2945ac74125b4",
@@ -6736,17 +7059,17 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid": {
-"by": "reponse_02.txt",
-"h": "e4b9d54b7accc7d9",
-"k": "9721e6d7eb9f103d",
+"by": "reponse_01.txt",
+"h": "09e2c2d05e5986ce",
+"k": "886bb1b6f091e32b",
 "out": {
 "resume": "Carte d'occupation du drone, nourrie par les scans lidar."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/handling.py::Hand": {
-"by": "reponse_02.txt",
-"h": "84b99593da5f034c",
-"k": "7777ee2ce86777fa",
+"by": "reponse_01.txt",
+"h": "96dd82dbfc808daa",
+"k": "c01abc73b883a440",
 "out": {
 "resume": "Main du drone qui saisit, porte et dépose un blessé, en suivant ses étapes."
 }
@@ -6768,9 +7091,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/map_events.py::MapEvents": {
-"by": "reponse_02.txt",
-"h": "1a08a0798b656b0e",
-"k": "8b5ebe18a361ac93",
+"by": "reponse_01.txt",
+"h": "ca2bd7b07f505845",
+"k": "6635704063268404",
 "out": {
 "resume": "Suit l'âge des murs et repère les passages ouverts pour la carte du drone."
 }
@@ -6807,6 +7130,14 @@
 "resume": "Paquet réseau qui transporte les données partagées entre drones."
 }
 },
+"c:src/swarm_rescue/solutions/agent_slam/pair.py::Pair": {
+"by": "reponse_01.txt",
+"h": "870f861cfc42cafe",
+"k": "bbc0cd4d471e1f1e",
+"out": {
+"resume": "Gère le binôme de portage, côté porteur comme côté aide. Le porteur choisit l'aide, qui le suit jusqu'à sa libération."
+}
+},
 "c:src/swarm_rescue/solutions/agent_slam/pilots.py::Ancien": {
 "by": "reponse_02.txt",
 "h": "d5c803994e2d78be",
@@ -6816,9 +7147,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/pilots.py::DriveIn": {
-"by": "reponse_25.txt",
-"h": "2e944cfe3f421412",
-"k": "b8db9052ecae1a5a",
+"by": "reponse_09.txt",
+"h": "ad481034b7fbd276",
+"k": "6f278151c4d49b2f",
 "out": {
 "resume": "Pilote qui conduit le drone sur un chemin calculé, en partant de sa position."
 }
@@ -6848,9 +7179,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur": {
-"by": "reponse_02.txt",
-"h": "0fc8d66a86c7ff60",
-"k": "23214fc87134f209",
+"by": "reponse_01.txt",
+"h": "e8f642578229bf9d",
+"k": "85e041bc5f899e98",
 "out": {
 "resume": "Pilote d'un drone qui porte un blessé devant lui sur sa ligne."
 }
@@ -6861,6 +7192,14 @@
 "k": "02fe18041c7b7e1e",
 "out": {
 "resume": "Pilote de course pour un drone seul, qui suit la route au plus juste."
+}
+},
+"c:src/swarm_rescue/solutions/agent_slam/pilots.py::Remorque": {
+"by": "reponse_01.txt",
+"h": "dda369218d3bf760",
+"k": "ec8286ee786e2463",
+"out": {
+"resume": "Pilote d'un drone qui tire un blessé derrière lui sur la route faite. Il avance à reculons et ne s'arrête jamais, le blessé suit seul."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/pilots.py::Sprint": {
@@ -6904,9 +7243,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/route.py::RoutePlanner": {
-"by": "reponse_02.txt",
-"h": "57ac5cd4020d4752",
-"k": "09203ed4d1944a31",
+"by": "reponse_01.txt",
+"h": "98bd8e10c9d6d9d5",
+"k": "b4ce6b7db5e0e8b0",
 "out": {
 "resume": "Planificateur de routes sur la carte du drone, qui ne recalcule que les zones changées."
 }
@@ -6920,9 +7259,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/scanmatch.py::Field": {
-"by": "reponse_02.txt",
-"h": "5b8acd1d64d6dd9a",
-"k": "65335cb1f9f9c97c",
+"by": "reponse_01.txt",
+"h": "2d8835493c9ae7a3",
+"k": "05906c8918429806",
 "out": {
 "resume": "Champs de vraisemblance de la grille, recalculés quand la carte a assez changé."
 }
@@ -7024,49 +7363,49 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/slam.py::Slam": {
-"by": "reponse_02.txt",
-"h": "7a8ddf126f403880",
-"k": "840f3dc57bddbf66",
+"by": "reponse_01.txt",
+"h": "79fd9698343cfc25",
+"k": "36fb01bca1d858dd",
 "out": {
 "resume": "Cœur du SLAM : traite chaque trame et construit la carte globale du drone."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm": {
-"by": "reponse_02.txt",
-"h": "7fc6bc3156d572a0",
-"k": "c9f50a444808ed11",
+"by": "reponse_01.txt",
+"h": "a2a0be57aff68ccf",
+"k": "8d98c0ea69436182",
 "out": {
 "resume": "Échange des sous-cartes et corrections entre drones, et les recale dans son repère."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/submap.py::Submap": {
-"by": "reponse_25.txt",
-"h": "bb3087500a951880",
-"k": "c48cbb8ed2873f77",
+"by": "reponse_09.txt",
+"h": "449185555e722a98",
+"k": "d7eb8aaefe4d1f91",
 "out": {
 "resume": "Sous-carte locale posée dans le repère commun, que le SLAM recale et partage."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/submap.py::SubmapSet": {
-"by": "reponse_02.txt",
-"h": "0199a0b3f99a2640",
-"k": "c5023451da05a017",
+"by": "reponse_01.txt",
+"h": "ce2811dfd7f059ea",
+"k": "14c355f559fc1f71",
 "out": {
 "resume": "Ensemble des sous-cartes du drone, avec une sous-carte active et une référence."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/tracks.py::Track": {
-"by": "reponse_02.txt",
-"h": "deb0987d68313bb5",
-"k": "0d7bb963d6e8148d",
+"by": "reponse_01.txt",
+"h": "91273a226867d5cb",
+"k": "61c2eab4db7f9458",
 "out": {
 "resume": "Piste d'un drone ou d'un blessé, suivie dans le temps par filtre de Kalman."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/tracks.py::Tracker": {
-"by": "reponse_02.txt",
-"h": "79102b7200847103",
-"k": "b77920628db6ef15",
+"by": "reponse_01.txt",
+"h": "e178fa178df87faa",
+"k": "38fc5005f92d3183",
 "out": {
 "resume": "Suivi des pistes à partir du lidar, qui associe chaque mesure à une piste."
 }
@@ -7080,9 +7419,9 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/world.py::World": {
-"by": "reponse_02.txt",
-"h": "968da5d1db1d848f",
-"k": "9d7de721d82f40c3",
+"by": "reponse_01.txt",
+"h": "d19de30071eb59af",
+"k": "fb7e981f1f978b03",
 "out": {
 "resume": "Mémoire partagée du monde : blessés, drones, épaves et zones, échangés par radio."
 }
@@ -7112,17 +7451,17 @@
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/zones.py::Wreck": {
-"by": "reponse_25.txt",
-"h": "e4c3eaee8938ccf4",
-"k": "2064e9a4da89451e",
+"by": "reponse_01.txt",
+"h": "b6362ef6f3ccde3b",
+"k": "034ccee5ec893ef2",
 "out": {
 "resume": "Épave possible, un drone immobile après sa mort, jamais une simple glissade."
 }
 },
 "c:src/swarm_rescue/solutions/agent_slam/zones.py::Zones": {
-"by": "reponse_02.txt",
-"h": "0512c4cc7ad8760a",
-"k": "d7f41064732744b2",
+"by": "reponse_01.txt",
+"h": "0415301f0b447230",
+"k": "23ac8984479e29ac",
 "out": {
 "resume": "Suit les zones sans radio, les épaves et les soupçons, puis en tire les zones à éviter."
 }
@@ -7160,10 +7499,13 @@
 }
 },
 "c:src/swarm_rescue/solutions/my_drone_eval.py::MyDroneEval": {
-"by": "reponse_37.txt",
-"h": "1639ad752933dbc4",
-"k": "867c40a46c4d4fe6",
+"by": "reponse_09.txt",
+"h": "04ef591732f491c4",
+"k": "dd0ba805fcef23e7",
 "out": {
+"resume": "Drone de la soumission qui joue l'agent slam depuis le 24 décembre 2026. Il hérite de SlamDrone."
+},
+"prev": {
 "resume": "Drone d'évaluation qui est l'agent d'essaim complet, défini dans drone.py et le paquet swarm."
 }
 },
@@ -7679,6 +8021,30 @@
 "resume": "Cerveau factice qui choisit une pose en relais pour les tests de main."
 }
 },
+"c:tests/agent_slam/test_pair.py::_Drone": {
+"by": "reponse_09.txt",
+"h": "42d7cb0d245fc0b4",
+"k": "f033d6ee7dc54956",
+"out": {
+"resume": "Drone factice sur l'axe x, dont la pince tient le blessé quand holds est vrai. Le centre de secours est en zéro."
+}
+},
+"c:tests/agent_slam/test_pair.py::_Duo": {
+"by": "reponse_01.txt",
+"h": "d1940eed850b00f3",
+"k": "5547fb5371599459",
+"out": {
+"resume": "Duo de test qui fait avancer le porteur et l'aide pas à pas, avec leur radio."
+}
+},
+"c:tests/agent_slam/test_pair.py::_Hand": {
+"by": "reponse_09.txt",
+"h": "d0e89a5e12648bbe",
+"k": "d36254238b0799c3",
+"out": {
+"resume": "Main factice du test de portage, avec ses méthodes de chargement et de remise."
+}
+},
 "c:tests/agent_slam/test_wounded_model.py::Drone": {
 "by": "reponse_02.txt",
 "h": "5a4a393506ea6ebb",
@@ -7696,9 +8062,9 @@
 }
 },
 "c:tests/agent_slam/test_zones.py::FakeWorld": {
-"by": "reponse_25.txt",
-"h": "93d1591421608195",
-"k": "e79d2b223b92ebfd",
+"by": "reponse_09.txt",
+"h": "493a81ac355522ab",
+"k": "e73114a17e0a38fc",
 "out": {
 "resume": "Faux monde qui fournit à la zone les drones, passages et épaves des tests."
 }
@@ -9120,6 +9486,60 @@
 "titre": "Lancement des finales sans zone"
 }
 },
+"f:docs/carte_agent/outil/build.py": {
+"by": "reponse_01.txt",
+"h": "359606b71b944615",
+"k": "edd731b27187d4c2",
+"out": {
+"resume": "Rassemble les descriptions des éléments et leur mise en page pour produire la carte du code.",
+"titre": "Construction de la carte"
+}
+},
+"f:docs/carte_agent/outil/desc.py": {
+"by": "reponse_09.txt",
+"h": "978498cc4965faf2",
+"k": "f7df4abc4080c68b",
+"out": {
+"resume": "Remplit les descriptions des boîtes de la carte d'agent, une par groupe de fichiers. Il s'appuie sur le code de l'agent slam pour nommer les fonctions.",
+"titre": "Descriptions des boîtes"
+}
+},
+"f:docs/carte_agent/outil/extract.py": {
+"by": "reponse_01.txt",
+"h": "04821e07fad651f1",
+"k": "49fb4ac617dd26ca",
+"out": {
+"resume": "Construit le graphe des appels de l'agent SLAM, à partir du code et des traces observées. Il alimente la carte de code.",
+"titre": "Extraction du graphe d'appels"
+}
+},
+"f:docs/carte_agent/outil/layout.py": {
+"by": "reponse_01.txt",
+"h": "703edd5d1d9fbe08",
+"k": "dd3a61e15cb4d8b2",
+"out": {
+"resume": "Place les boîtes de la carte composant par composant, avec Graphviz.",
+"titre": "Mise en page des boîtes"
+}
+},
+"f:docs/carte_agent/outil/releve_appels.py": {
+"by": "reponse_01.txt",
+"h": "7372070c3b283f70",
+"k": "cc810904822bc05d",
+"out": {
+"resume": "Note pendant l'exécution quelles fonctions appellent quelles fonctions, pour la carte.",
+"titre": "Relevé des appels"
+}
+},
+"f:docs/carte_agent/outil/releve_types.py": {
+"by": "reponse_01.txt",
+"h": "a612d47cf2ba17bd",
+"k": "ea5a7ad43a897cdd",
+"out": {
+"resume": "Note à chaque retour de fonction les types des variables et des valeurs renvoyées.",
+"titre": "Relevé des types"
+}
+},
 "f:examples/example_com_disabler.py": {
 "by": "reponse_01.txt",
 "h": "da32214a98c9a8c7",
@@ -9370,6 +9790,24 @@
 "out": {
 "resume": "Teste hors ligne si le chemin zigzague dans des couloirs étroits de largeurs variées.",
 "titre": "Routage en couloir"
+}
+},
+"f:perf/eval_main/comparer.py": {
+"by": "reponse_01.txt",
+"h": "6e10d82ed3edc989",
+"k": "8cf6798e960608d9",
+"out": {
+"resume": "Compare deux séries d'évaluation partie par partie, sur même carte et même graine. Affiche aussi les retours de fin de partie.",
+"titre": "Comparaison des évaluations"
+}
+},
+"f:perf/eval_main/resume.py": {
+"by": "reponse_09.txt",
+"h": "3654fb445559a435",
+"k": "eac48fbc00b8fb9d",
+"out": {
+"resume": "Résume une série de parties en un tableau de scores. Il sort un compte rendu en markdown à partir des scores officiels lus dans les sorties.",
+"titre": "Compte rendu des parties"
 }
 },
 "f:perf/explo_fin.py": {
@@ -9687,6 +10125,15 @@
 "titre": "Borne du portage"
 }
 },
+"f:perf/portage2/fin_partie.py": {
+"by": "reponse_01.txt",
+"h": "dae2c7f4ce9d92d1",
+"k": "aa7a957ef8f1d1c9",
+"out": {
+"resume": "Mesure qui entoure les porteurs pendant leurs derniers portages, à partir des boîtes noires.",
+"titre": "Entourage des porteurs"
+}
+},
 "f:perf/portage2/lab.py": {
 "by": "reponse_01.txt",
 "h": "814e4bd1bbf5a086",
@@ -9703,6 +10150,42 @@
 "out": {
 "resume": "Produit une vidéo par situation du portage à deux, chacune sur un seed différent.",
 "titre": "Vidéos des situations du portage"
+}
+},
+"f:perf/portage2/outils/cmp.py": {
+"by": "reponse_01.txt",
+"h": "65ea936fdcc4d404",
+"k": "65ac5cf878e36a23",
+"out": {
+"resume": "Compare les bilans texte de plusieurs essais, portage par portage, par rapport à une référence.",
+"titre": "Comparaison des essais"
+}
+},
+"f:perf/portage2/outils/detail.py": {
+"by": "reponse_09.txt",
+"h": "e5ccabf71925f509",
+"k": "b6747b26a053ebaf",
+"out": {
+"resume": "Affiche pas à pas la vitesse du porteur et les drones proches pendant un portage.",
+"titre": "Détail des portages"
+}
+},
+"f:perf/portage2/outils/portages.py": {
+"by": "reponse_09.txt",
+"h": "a4e65ecafee47161",
+"k": "e57e4ba50a33418b",
+"out": {
+"resume": "Donne la durée de chaque portage des parties, lue dans les boîtes noires. Il sert à comparer deux réglages du côté porté.",
+"titre": "Durée des portages"
+}
+},
+"f:perf/portage2/pair_bench.py": {
+"by": "reponse_01.txt",
+"h": "ac0665ce61c20fd1",
+"k": "ef771fbc6ce7c6e6",
+"out": {
+"resume": "Teste le portage à deux drones sur des cartes types. Un porteur tire le blessé, une aide le rattrape et pousse.",
+"titre": "Banc du portage à deux"
 }
 },
 "f:perf/portage2/policies.py": {
@@ -10074,10 +10557,64 @@
 "titre": "Variantes de carte par grille"
 }
 },
-"f:perf/slam/bb.py": {
+"f:perf/slam/banc_drones/arret.py": {
 "by": "reponse_01.txt",
-"h": "d612c155189155e4",
-"k": "53214f5312c3b10e",
+"h": "a6ed06beebbcb52b",
+"k": "49b0f00121be33c6",
+"out": {
+"resume": "Repère les drones immobiles à partir des mesures d'une piste, en comptant les mesures stables.",
+"titre": "Immobilité des pistes"
+}
+},
+"f:perf/slam/banc_drones/enregistre.py": {
+"by": "reponse_01.txt",
+"h": "17dc33ab0c912aff",
+"k": "d061d906dad71112",
+"out": {
+"resume": "Enregistre à chaque pas les entrées brutes du suivi des drones, pour les rejouer hors ligne.",
+"titre": "Enregistrement du suivi"
+}
+},
+"f:perf/slam/banc_drones/immobile_R.py": {
+"by": "reponse_01.txt",
+"h": "2a8e9b5e2a69ab51",
+"k": "e6ad3908f5deaef0",
+"out": {
+"resume": "Donne la vérité sur les immobilités des drones vivants hors base, selon leur radio.",
+"titre": "Vérité sur l'immobilité"
+}
+},
+"f:perf/slam/banc_drones/rejoue.py": {
+"by": "reponse_09.txt",
+"h": "512e67518f0b521e",
+"k": "65e5159810fcc2c4",
+"out": {
+"resume": "Rejoue hors ligne les mesures brutes dans le suivi des drones, en vision seule. Il compare le résultat à la vérité de la boîte noire.",
+"titre": "Rejeu du suivi des drones"
+}
+},
+"f:perf/slam/banc_drones/rejoue_zones.py": {
+"by": "reponse_01.txt",
+"h": "f5814008efd743be",
+"k": "84df1fe952ab8744",
+"out": {
+"resume": "Rejoue une partie enregistrée dans le vrai suivi et les vraies zones, puis compare les épaves aux morts.",
+"titre": "Rejeu des épaves"
+}
+},
+"f:perf/slam/banc_drones/voisin.py": {
+"by": "reponse_09.txt",
+"h": "6684a3649105576f",
+"k": "1809cd98f721eac2",
+"out": {
+"resume": "Teste si la vision seule distingue un drone immobile d'un drone qui bouge peu. Il compare la mesure au vrai déplacement du voisin.",
+"titre": "Distinguer un drone immobile"
+}
+},
+"f:perf/slam/bb.py": {
+"by": "reponse_02.txt",
+"h": "6ef06b14acdf6f73",
+"k": "780c2e00dbc3c0f4",
 "out": {
 "resume": "Enregistre chaque partie de l'agent pas à pas, à côté de sa vidéo de debug. Il sert ensuite à lire les morts, les chocs et les fantômes.",
 "titre": "Boîte noire des parties"
@@ -10120,9 +10657,9 @@
 }
 },
 "f:perf/slam/hand_bench.py": {
-"by": "reponse_03.txt",
-"h": "941103e454faffa4",
-"k": "081c8811292da185",
+"by": "reponse_02.txt",
+"h": "079b407086e2f1db",
+"k": "9e17959b8a84c0be",
 "out": {
 "resume": "Lance un test de saisie d'un blessé et mesure les prises et le portage.",
 "titre": "Banc des manœuvres de blessé"
@@ -10147,9 +10684,9 @@
 }
 },
 "f:perf/slam/pilot_bench.py": {
-"by": "reponse_03.txt",
-"h": "7daacbe7a3513c38",
-"k": "c92c59acce695fff",
+"by": "reponse_02.txt",
+"h": "2c2464fda4a9b158",
+"k": "c3bc7385a5b0e7c6",
 "out": {
 "resume": "Teste les pilotes sur le vrai simulateur, avec un blessé accroché et des routes planifiées.",
 "titre": "Banc des pilotes"
@@ -10180,6 +10717,15 @@
 "out": {
 "resume": "Rejoue une partie enregistrée avec plusieurs estimateurs de pose et de carte.",
 "titre": "Rejeu des parties"
+}
+},
+"f:perf/slam/retour.py": {
+"by": "reponse_02.txt",
+"h": "a3832f83266fdada",
+"k": "6aa18faa137dc69e",
+"out": {
+"resume": "Relève dans une boîte noire le retour de chaque drone vivant vers la zone de retour, et sa marge avant la fin.",
+"titre": "Retour de fin de partie"
 }
 },
 "f:perf/slam/route_bench.py": {
@@ -10219,9 +10765,9 @@
 }
 },
 "f:perf/slam/swarm_bench.py": {
-"by": "reponse_03.txt",
-"h": "c88fee7ca17da2fd",
-"k": "536be4871d378edf",
+"by": "reponse_02.txt",
+"h": "f6444dda4dec4a8d",
+"k": "9afc530ea19520ac",
 "out": {
 "resume": "Lance une partie sans fenêtre à plusieurs drones et en affiche les mesures.",
 "titre": "Banc de l'essaim"
@@ -10237,9 +10783,9 @@
 }
 },
 "f:perf/slam/traffic_bench.py": {
-"by": "reponse_03.txt",
-"h": "9c6af3046998652e",
-"k": "47da7b108dd2efb5",
+"by": "reponse_02.txt",
+"h": "419dca1c6f29b0a2",
+"k": "399ab1afbc3117b7",
 "out": {
 "resume": "Lance tous les drones d'une carte sans radio et mesure leurs blocages.",
 "titre": "Banc des bouchons entre drones"
@@ -10291,9 +10837,9 @@
 }
 },
 "f:perf/test_maps.py": {
-"by": "reponse_01.txt",
-"h": "a6178e65299ae2c6",
-"k": "53979e2fcd3eb4fc",
+"by": "reponse_02.txt",
+"h": "d044bbd574c9215f",
+"k": "76055340fa1755be",
 "out": {
 "resume": "Fournit des cartes de test dérivées de celles du dépôt, pour les bancs de test du trafic, du portage et des zones sans radio.",
 "titre": "Cartes de test dérivées"
@@ -11435,35 +11981,35 @@
 },
 "f:src/swarm_rescue/solutions/agent_slam/avoid.py": {
 "by": "reponse_02.txt",
-"h": "fd0e6daef4986989",
-"k": "47fc9162c29b93b1",
+"h": "e8a171ff469d77d0",
+"k": "ff3a1e9c9ad21848",
 "out": {
 "resume": "Règle l'évitement entre drones sans radio, chacun appliquant la même règle seul. Elle décide qui cède au croisement et dans les couloirs étroits.",
 "titre": "Évitement entre drones"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/base.py": {
-"by": "reponse_02.txt",
-"h": "e32f242590508bb2",
-"k": "070708096e237a88",
+"by": "reponse_01.txt",
+"h": "539e20402e816384",
+"k": "22414e0e30c2a36f",
 "out": {
 "resume": "Donne à l'agent la pose, la carte et la route, et le conduit vers son but. Ce qui décide où aller s'y branche.",
 "titre": "Socle de navigation"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/body.py": {
-"by": "reponse_02.txt",
-"h": "70aa08f3d3f9e008",
-"k": "31bc8f9b9a9e642e",
+"by": "reponse_01.txt",
+"h": "d6f532801e3a6c41",
+"k": "e4adf2d88af74614",
 "out": {
 "resume": "Assemble la base et les services communs de l'agent. Il ne décide rien, les cerveaux se branchent dessus.",
 "titre": "Corps de l'agent"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/brain.py": {
-"by": "reponse_03.txt",
-"h": "2ac45913baef98be",
-"k": "1823c8f46253111f",
+"by": "reponse_02.txt",
+"h": "19a4cea088a551fa",
+"k": "52dae91ac36b4720",
 "out": {
 "resume": "Raccourci d'un drone avec un seul cerveau, gardé pour les bancs à un drone.",
 "titre": "Cerveau pour bancs solo"
@@ -11479,27 +12025,27 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/brains/auction.py": {
-"by": "reponse_02.txt",
-"h": "15055d80020db416",
-"k": "63f9e9e9657253d9",
+"by": "reponse_01.txt",
+"h": "bbc1fa24f3939fdc",
+"k": "d5db15b582e12a14",
 "out": {
 "resume": "Répartit les tâches entre drones par enchère sur le réseau. Les cerveaux d'enchère s'appuient sur ce socle.",
 "titre": "Enchères des tâches"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/brains/common.py": {
-"by": "reponse_02.txt",
-"h": "cc891d6b4e8d9c67",
-"k": "6c6fd4041c92c1ee",
+"by": "reponse_01.txt",
+"h": "947d85304cdf72b1",
+"k": "d1f4ed951cd8cc1a",
 "out": {
 "resume": "Fournit la base commune de tous les cerveaux du drone. Ils ne touchent le corps que par ses méthodes publiques.",
 "titre": "Socle des cerveaux"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/brains/enchere.py": {
-"by": "reponse_02.txt",
-"h": "9ec6ae79b6f1a42b",
-"k": "d543917669e5908c",
+"by": "reponse_01.txt",
+"h": "81f51d0d9dd95923",
+"k": "e4f29987eb5c8c8a",
 "out": {
 "resume": "Choisit à chaque pas la tâche du drone, par enchère à consensus sur le réseau. Il gère aussi le verrou de prise et le choix du portage.",
 "titre": "Cerveau à enchères"
@@ -11514,10 +12060,19 @@
 "titre": "Cerveau d'un drone seul"
 }
 },
+"f:src/swarm_rescue/solutions/agent_slam/carry_side.py": {
+"by": "reponse_02.txt",
+"h": "5ff6e5b0842588dc",
+"k": "0c2e50ba174f7069",
+"out": {
+"resume": "Décide de quel côté le drone porte le blessé et quand le faire basculer vers l'avant. Ces décisions sont pures, la conduite reste dans les pilotes.",
+"titre": "Côté du blessé porté"
+}
+},
 "f:src/swarm_rescue/solutions/agent_slam/config.py": {
-"by": "reponse_03.txt",
-"h": "7ec5d934de860041",
-"k": "70fa898ec7cb9468",
+"by": "reponse_02.txt",
+"h": "4e25a24da51c1abf",
+"k": "4dbf736dd59ad3e5",
 "out": {
 "resume": "Regroupe les paramètres du SLAM, utilisés par le code et par les tests.",
 "titre": "Réglages du SLAM"
@@ -11542,18 +12097,18 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/diffuse.py": {
-"by": "reponse_02.txt",
-"h": "ffe2212f1362b4d7",
-"k": "23e5616c6cfa3df7",
+"by": "reponse_09.txt",
+"h": "d9f4987ef5b61436",
+"k": "cb5936662a154f6e",
 "out": {
 "resume": "Étend les zones mortelles et sans radio sur la grille de la route. Ces masques sont mis à jour à chaque tour.",
 "titre": "Zones diffusées en pixels"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/drone.py": {
-"by": "reponse_02.txt",
-"h": "fef104682ce62307",
-"k": "ec944a6d5e3370c9",
+"by": "reponse_01.txt",
+"h": "7f2b46830fc10bb5",
+"k": "80296f8a00b699ec",
 "out": {
 "resume": "Relie les capteurs du simulateur au cerveau de l'agent à chaque pas. Il est le seul fichier de l'agent à toucher au simulateur.",
 "titre": "Drone du SLAM"
@@ -11568,6 +12123,15 @@
 "titre": "Mission d'exploration"
 }
 },
+"f:src/swarm_rescue/solutions/agent_slam/fleet.py": {
+"by": "reponse_01.txt",
+"h": "7298ad1ede401369",
+"k": "491d9d7ef78c9aaa",
+"out": {
+"resume": "Tient la fiche de chaque autre drone, vivant, soupçonné ou mort.",
+"titre": "Fiche des autres drones"
+}
+},
 "f:src/swarm_rescue/solutions/agent_slam/frontiers.py": {
 "by": "reponse_04.txt",
 "h": "717efb05981cc943",
@@ -11578,18 +12142,18 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/gridmap.py": {
-"by": "reponse_02.txt",
-"h": "d197fcd2af5be030",
-"k": "5458a72347cf1357",
+"by": "reponse_01.txt",
+"h": "85564d6586a346ec",
+"k": "1558e5cd5afb7849",
 "out": {
 "resume": "Tient la carte d'occupation du drone, nourrie par les scans lidar. Elle repère aussi les rayons qui touchent le centre ou un corps.",
 "titre": "Grille d'occupation"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/handling.py": {
-"by": "reponse_02.txt",
-"h": "0f880e46f0e8964d",
-"k": "8455ec04712ba379",
+"by": "reponse_01.txt",
+"h": "dfe4461e8127c22d",
+"k": "76ce5c639d786a65",
 "out": {
 "resume": "Saisit, porte et dépose un blessé, en suivant ses étapes. Le cerveau dit quoi faire, la main dit comment le faire.",
 "titre": "Manœuvres de blessé"
@@ -11614,9 +12178,9 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/map_events.py": {
-"by": "reponse_02.txt",
-"h": "e8a19f1c9de1cd4b",
-"k": "e3dcd99924fcb042",
+"by": "reponse_01.txt",
+"h": "c0ff76582bb10f2f",
+"k": "5b95d965f6888889",
 "out": {
 "resume": "Suit l'âge des murs et repère les passages ouverts, comme les portes. Il s'ajoute au SLAM comme mixin.",
 "titre": "Événements de la carte"
@@ -11649,10 +12213,28 @@
 "titre": "Réseau radio bas niveau"
 }
 },
-"f:src/swarm_rescue/solutions/agent_slam/pilots.py": {
+"f:src/swarm_rescue/solutions/agent_slam/pair.py": {
+"by": "reponse_01.txt",
+"h": "4e9c6a9e840e564c",
+"k": "8c861432b9689a4a",
+"out": {
+"resume": "Gère le binôme de portage, côté porteur comme côté aide. Le porteur choisit l'aide, qui le suit jusqu'à sa libération.",
+"titre": "Binôme de portage"
+}
+},
+"f:src/swarm_rescue/solutions/agent_slam/parking.py": {
 "by": "reponse_02.txt",
-"h": "b98d37e408441219",
-"k": "482d2a40de046274",
+"h": "6be8cec1f6a7d227",
+"k": "25f3c1671650a924",
+"out": {
+"resume": "Chaque drone choisit sa place de parking, attirée vers elle et repoussée par les autres. Les places déjà prises par d'autres drones sont évitées.",
+"titre": "Parking par aimants"
+}
+},
+"f:src/swarm_rescue/solutions/agent_slam/pilots.py": {
+"by": "reponse_01.txt",
+"h": "f8fb3d0d34cd45bc",
+"k": "d79946ffcc95512a",
 "out": {
 "resume": "Fournit des pilotes qui suivent un même chemin avec une même entrée et une même sortie. Chacun a son style, de la ligne de course au porteur.",
 "titre": "Pilotes interchangeables"
@@ -11677,9 +12259,9 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/route.py": {
-"by": "reponse_02.txt",
-"h": "5c5170427b236fdd",
-"k": "3b398123d412f230",
+"by": "reponse_01.txt",
+"h": "cd7dec2290c59480",
+"k": "26e72417c6c037f9",
 "out": {
 "resume": "Calcule les routes du drone sur sa carte, sans tout recalculer à chaque pas. Il donne le coût des cases selon les murs.",
 "titre": "Planification de route"
@@ -11695,9 +12277,9 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/scanmatch.py": {
-"by": "reponse_02.txt",
-"h": "b27a8c7b8c46f357",
-"k": "618927eef716c91b",
+"by": "reponse_01.txt",
+"h": "16801779ba96cca9",
+"k": "64b86bba67bbab22",
 "out": {
 "resume": "Recale un scan lidar sur une sous-carte pour donner la pose la plus probable. Il sert au filtre de prévision.",
 "titre": "Recalage de scan"
@@ -11749,36 +12331,36 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/slam.py": {
-"by": "reponse_02.txt",
-"h": "676293fdf4b32506",
-"k": "3a436266a111459f",
+"by": "reponse_01.txt",
+"h": "81745fe681a14a89",
+"k": "953320fb9d90fadf",
 "out": {
 "resume": "Traite chaque trame de capteurs pour localiser le drone et construire sa carte globale. C'est le cœur du SLAM.",
 "titre": "Localisation et carte"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/slam_comm.py": {
-"by": "reponse_02.txt",
-"h": "fe69c7239b8b483f",
-"k": "5780f823e9cfdf43",
+"by": "reponse_01.txt",
+"h": "f35909db17187a91",
+"k": "530c2bb50bf23e6f",
 "out": {
 "resume": "Publie et reçoit les sous-cartes entre drones, puis les recale dans son repère. Il tient aussi les autres drones dans le graphe.",
 "titre": "Échange des sous-cartes"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/submap.py": {
-"by": "reponse_02.txt",
-"h": "ec852e87964770f5",
-"k": "7c6968fb8eead51d",
+"by": "reponse_01.txt",
+"h": "e599db8effa3dd38",
+"k": "1f3e2b62c1551c1d",
 "out": {
 "resume": "Pose une sous-carte locale dans le repère commun, que le SLAM recale et partage. Un ensemble de sous-cartes garde la sous-carte active.",
 "titre": "Sous-cartes locales"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/tracks.py": {
-"by": "reponse_02.txt",
-"h": "16b614fd9cd45a09",
-"k": "b4c7ca730e699aa4",
+"by": "reponse_01.txt",
+"h": "0760e682b63785c1",
+"k": "4a92cbae66295bb4",
 "out": {
 "resume": "Suit les blessés et les autres drones avec leur vitesse, à partir des rayons lidar. Chaque piste est mise à jour par filtre de Kalman.",
 "titre": "Suivi des corps mobiles"
@@ -11803,28 +12385,40 @@
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/wfusion.py": {
-"by": "reponse_04.txt",
-"h": "8324962b9b1f94d5",
-"k": "dd4a905c85b8a649",
+"by": "reponse_02.txt",
+"h": "8a979346848b3053",
+"k": "b312c3b4689b0bdd",
 "out": {
+"resume": "Fond les détections de blessés en mesures pondérées, et les associe à la piste la plus probable.",
+"titre": "Fusion des blessés"
+},
+"prev": {
 "resume": "Fond les détections de blessés en mesures pondérées, et les associe à la piste la plus probable.",
 "titre": "Fusion des détections de blessés"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/world.py": {
-"by": "reponse_02.txt",
-"h": "a83923dcf36ef951",
-"k": "d24a78b49af363e5",
+"by": "reponse_01.txt",
+"h": "f4b20af2fbe022e2",
+"k": "d105fecbb177cef2",
 "out": {
+"resume": "Tient la mémoire partagée de l'essaim sur les blessés et les drones. Chaque donnée circule par radio, et la dernière version par clé l'emporte.",
+"titre": "Mémoire partagée du monde"
+},
+"prev": {
 "resume": "Tient ce que l'essaim sait des blessés, drones, épaves et zones. Ces données sont échangées par radio et la dernière version par clé l'emporte.",
 "titre": "Mémoire partagée du monde"
 }
 },
 "f:src/swarm_rescue/solutions/agent_slam/zones.py": {
-"by": "reponse_02.txt",
-"h": "7e4c65ec7316dea5",
-"k": "4e15e72828b28aab",
+"by": "reponse_01.txt",
+"h": "6fc2dadd534c402d",
+"k": "6bbd5f5263b9a940",
 "out": {
+"resume": "Suit les zones sans radio et les drones silencieux, puis en tire les zones à éviter.",
+"titre": "Zones spéciales du drone"
+},
+"prev": {
 "resume": "Suit les zones sans radio, les épaves et les soupçons de drones silencieux. Il en tire les zones à éviter.",
 "titre": "Zones spéciales du drone"
 }
@@ -11839,10 +12433,14 @@
 }
 },
 "f:src/swarm_rescue/solutions/drone.py": {
-"by": "reponse_02.txt",
-"h": "d4450e56fdde1d1a",
-"k": "0a849444ecf6c5ec",
+"by": "reponse_09.txt",
+"h": "bfd49f8b975312c4",
+"k": "f525866bc006841c",
 "out": {
+"resume": "Ancien agent d'essaim, gardé comme repli et point de comparaison. La soumission joue l'agent slam depuis le 24 décembre 2026, mais des outils de perf s'en servent encore.",
+"titre": "Ancien agent d'essaim"
+},
+"prev": {
 "resume": "Point d'entrée du drone de l'équipe : transmet ses capteurs au cerveau de mission et renvoie ses commandes à chaque pas. Seul fichier qui touche au simulateur.",
 "titre": "Point d'entrée du drone"
 }
@@ -11857,10 +12455,14 @@
 }
 },
 "f:src/swarm_rescue/solutions/my_drone_eval.py": {
-"by": "reponse_07.txt",
-"h": "612da8c4fd5a6750",
-"k": "820ba3c7df3de0ad",
+"by": "reponse_02.txt",
+"h": "6e16a67fbd78a52b",
+"k": "1531e6a665a3ecec",
 "out": {
+"resume": "Drone de la soumission qui joue l'agent slam. Il hérite de SlamDrone.",
+"titre": "Drone de la soumission"
+},
+"prev": {
 "resume": "Expose l'agent d'essaim complet comme drone d'évaluation, celui que lance le lanceur de partie.",
 "titre": "Drone d'évaluation de l'essaim"
 }
@@ -12324,67 +12926,112 @@
 "titre": "Tests des bouchons"
 }
 },
+"f:tests/agent_slam/test_carry_side.py": {
+"by": "reponse_02.txt",
+"h": "f626ae12644f4bb1",
+"k": "daa5ce23ce6c286e",
+"out": {
+"resume": "Vérifie le côté du blessé porté, la bascule en marche et la remorque, sans simulateur.",
+"titre": "Tests du côté porté"
+}
+},
 "f:tests/agent_slam/test_comm_convergence.py": {
-"by": "reponse_04.txt",
-"h": "56d0874a4cb0113f",
-"k": "4039cc6b8bc7e1db",
+"by": "reponse_02.txt",
+"h": "51e179882e5b68e5",
+"k": "644aa8c6838938ab",
 "out": {
 "resume": "Vérifie que les drones reconvergent après une coupure radio, sans bloquer ni ressusciter de données.",
 "titre": "Tests de convergence radio"
 }
 },
 "f:tests/agent_slam/test_coverage_frontiers.py": {
-"by": "reponse_04.txt",
-"h": "da6799e5d05a3678",
-"k": "957694af9e19df36",
+"by": "reponse_02.txt",
+"h": "3af8a9fb14c18a62",
+"k": "596c446b600a47fe",
 "out": {
 "resume": "Vérifie la couverture, les sous-cartes, le filtre des obstacles isolés et les frontières d'exploration.",
 "titre": "Tests de couverture et frontières"
 }
 },
 "f:tests/agent_slam/test_diffuse.py": {
-"by": "reponse_04.txt",
-"h": "a5e990c2ff59c7f5",
-"k": "2eafa91d4c2e7f74",
+"by": "reponse_02.txt",
+"h": "ef7969de103be077",
+"k": "8a0534429fe7e4cf",
 "out": {
 "resume": "Vérifie que les zones mortelles et sans radio s'arrêtent aux murs et aux lignes d'entrée.",
 "titre": "Tests des zones diffusées"
 }
 },
+"f:tests/agent_slam/test_drones_v2.py": {
+"by": "reponse_02.txt",
+"h": "0e609342b00129b8",
+"k": "e42ff70897dd27de",
+"out": {
+"resume": "Vérifie qu'un drone donne une seule détection et une seule piste, même en mouvement.",
+"titre": "Tests du suivi des drones"
+}
+},
 "f:tests/agent_slam/test_foundations.py": {
-"by": "reponse_04.txt",
-"h": "bc10aca950c60f40",
-"k": "bbefbae25f0a4ee4",
+"by": "reponse_02.txt",
+"h": "71840ccdb5a69904",
+"k": "0a669761713c4829",
 "out": {
 "resume": "Vérifie la table physique unique, la pose en monde et le bornage des commandes des contrôleurs.",
 "titre": "Tests des fondations"
 }
 },
 "f:tests/agent_slam/test_hand_brain.py": {
-"by": "reponse_04.txt",
-"h": "7397fcade304dae2",
-"k": "15574233a5b408de",
+"by": "reponse_02.txt",
+"h": "05cba9c8579536af",
+"k": "23a2c87601079fc0",
 "out": {
 "resume": "Vérifie le budget de fin de partie, les saisies, les lâchers et le dégagement des porteurs bloqués.",
 "titre": "Tests de la main"
 }
 },
+"f:tests/agent_slam/test_hide_bodies.py": {
+"by": "reponse_02.txt",
+"h": "a5ec4994cfd061ca",
+"k": "f438a4433e6462c9",
+"out": {
+"resume": "Vérifie que les restes d'un blessé sont effacés de la carte, sans toucher aux vrais murs.",
+"titre": "Tests des faux murs"
+}
+},
 "f:tests/agent_slam/test_missions.py": {
-"by": "reponse_04.txt",
-"h": "4f556f4f251686f8",
-"k": "c8e8f72b03a1002c",
+"by": "reponse_02.txt",
+"h": "217d9fc43ab782f7",
+"k": "32ee55a6a8a36373",
 "out": {
 "resume": "Vérifie les missions hors tâche, comme attendre ou revenir à la base, selon les enchères.",
 "titre": "Tests des missions"
 }
 },
 "f:tests/agent_slam/test_nav_fixes.py": {
-"by": "reponse_04.txt",
-"h": "9fea003eab0ae935",
-"k": "0b18964c34e3eb62",
+"by": "reponse_02.txt",
+"h": "6d507c869f9f7b6e",
+"k": "2e5f44377c2d57c5",
 "out": {
 "resume": "Vérifie les correctifs de conduite, de route et de trafic, dont les approches et les couloirs.",
 "titre": "Tests de navigation"
+}
+},
+"f:tests/agent_slam/test_pair.py": {
+"by": "reponse_01.txt",
+"h": "4094a2b2b6a533a3",
+"k": "bc1e6bb7b8b02589",
+"out": {
+"resume": "Vérifie qu'un seul drone livre le blessé, quel que soit le moment où l'aide accroche ou se tait.",
+"titre": "Tests du portage à deux"
+}
+},
+"f:tests/agent_slam/test_parking.py": {
+"by": "reponse_02.txt",
+"h": "6361751dab87329a",
+"k": "57545ab0e7848462",
+"out": {
+"resume": "Vérifie qu'une place revient au premier qui la prend, sans double réservation. Vérifie aussi que l'aimant attire le drone.",
+"titre": "Tests du parking"
 }
 },
 "f:tests/agent_slam/test_regions_share.py": {
@@ -12397,18 +13044,36 @@
 }
 },
 "f:tests/agent_slam/test_routes.py": {
-"by": "reponse_04.txt",
-"h": "3d71d19b717bb177",
-"k": "ab2db7a01b095355",
+"by": "reponse_02.txt",
+"h": "83a78d24c9ca0555",
+"k": "2153a2d59deb4863",
 "out": {
 "resume": "Vérifie les routes des porteurs, les places de parking et le plan de dégagement du retour à la base.",
 "titre": "Tests des routes annoncées"
 }
 },
+"f:tests/agent_slam/test_slam_memory.py": {
+"by": "reponse_02.txt",
+"h": "70428a272374f5a2",
+"k": "68468bcdef8b0768",
+"out": {
+"resume": "Vérifie la compaction des grilles, le cache borné des champs et le partage des sous-cartes sans copie.",
+"titre": "Tests de la mémoire SLAM"
+}
+},
+"f:tests/agent_slam/test_submission.py": {
+"by": "reponse_02.txt",
+"h": "226b232d17c38d73",
+"k": "679e625b03789abd",
+"out": {
+"resume": "Vérifie qu'un drone mort ne lit plus ses capteurs, et que la soumission joue l'agent slam en temps réel.",
+"titre": "Tests de la soumission"
+}
+},
 "f:tests/agent_slam/test_wfusion.py": {
-"by": "reponse_04.txt",
-"h": "1eecde33da316d73",
-"k": "00c1071efffcad8c",
+"by": "reponse_02.txt",
+"h": "aa6d0440f993b9e4",
+"k": "0618c57f7975ebd5",
 "out": {
 "resume": "Vérifie que chaque défaut de l'ancienne fusion reste corrigé, pour les blessés fixes, mobiles et voisins.",
 "titre": "Tests de fusion des blessés"
@@ -12424,10 +13089,14 @@
 }
 },
 "f:tests/agent_slam/test_zones.py": {
-"by": "reponse_04.txt",
-"h": "948aafd1fceab49b",
-"k": "05a6be806710b4c3",
+"by": "reponse_03.txt",
+"h": "4eb735ac5240c1a7",
+"k": "f530f924838b98a6",
 "out": {
+"resume": "Vérifie les épaves, les soupçons et les zones sans radio, sans simulateur.",
+"titre": "Tests des zones de danger"
+},
+"prev": {
 "resume": "Vérifie les zones interdites, les épaves et les drones muets, sans simulateur.",
 "titre": "Tests des zones de sécurité"
 }
@@ -15651,6 +16320,158 @@
 "resume": "Compte les parties en cours sur la machine Windows ; en cas d'erreur, rend une valeur haute."
 }
 },
+"s:docs/carte_agent/outil/build.py::first": {
+"by": "reponse_01.txt",
+"h": "6c8a09c37efc52d4",
+"k": "63045f6e6e266a6a",
+"out": {
+"resume": "Raccourcit une description en gardant sa première phrase, pour les légendes de la carte."
+}
+},
+"s:docs/carte_agent/outil/extract.py::Env.bind": {
+"by": "reponse_01.txt",
+"h": "07d334a512a024f7",
+"k": "7952bb7b51eda0ef",
+"out": {
+"resume": "Propage les types d'une affectation vers les variables et les attributs connus."
+}
+},
+"s:docs/carte_agent/outil/extract.py::Env.it": {
+"by": "reponse_01.txt",
+"h": "c07c6584c5d96b54",
+"k": "ee93a00d08536dad",
+"out": {
+"resume": "Propage le type des éléments d'une boucle vers les variables de la boucle."
+}
+},
+"s:docs/carte_agent/outil/extract.py::Env.res": {
+"by": "reponse_01.txt",
+"h": "49ed4de09e4e6aee",
+"k": "3a87b2015ac57b0c",
+"out": {
+"resume": "Trouve les fonctions ou classes qu'une expression appelle dans le code analysé."
+}
+},
+"s:docs/carte_agent/outil/extract.py::Env.t": {
+"by": "reponse_01.txt",
+"h": "740ea929fc936f32",
+"k": "b74d23f94d0a1364",
+"out": {
+"resume": "Déduit les classes possibles de la valeur d'une expression dans le code analysé."
+}
+},
+"s:docs/carte_agent/outil/extract.py::ann": {
+"by": "reponse_01.txt",
+"h": "ab0ce6ebceb23192",
+"k": "ecf49893009e8234",
+"out": {
+"resume": "Lit une annotation de type et en extrait les classes qu'elle désigne."
+}
+},
+"s:docs/carte_agent/outil/extract.py::canon": {
+"by": "reponse_01.txt",
+"h": "18a2b02bd55d5835",
+"k": "dab37767359dacaa",
+"out": {
+"resume": "Donne le nom canonique d'un attribut en remontant à la classe qui le définit."
+}
+},
+"s:docs/carte_agent/outil/extract.py::find": {
+"by": "reponse_01.txt",
+"h": "6cb2246462c21ca3",
+"k": "a0d20e28cc8c7c9b",
+"out": {
+"resume": "Cherche la méthode d'un nom donné dans une classe, ses sous-classes et ses hôtes."
+}
+},
+"s:docs/carte_agent/outil/extract.py::mro": {
+"by": "reponse_01.txt",
+"h": "3cb96891fc3a85c8",
+"k": "f3e12ab83074b6c5",
+"out": {
+"resume": "Donne l'ordre de recherche des classes parentes d'une classe."
+}
+},
+"s:docs/carte_agent/outil/extract.py::own": {
+"by": "reponse_01.txt",
+"h": "0886d388b8980cfd",
+"k": "c3c5322e41fb9f68",
+"out": {
+"resume": "Parcourt les nœuds d'une fonction en sautant les fonctions et classes imbriquées."
+}
+},
+"s:docs/carte_agent/outil/extract.py::refs": {
+"by": "reponse_01.txt",
+"h": "98a2c754c833d4ba",
+"k": "10d0b0ca0a98c183",
+"out": {
+"resume": "Repère les fonctions passées en valeur, comme un callback, dans une expression."
+}
+},
+"s:docs/carte_agent/outil/extract.py::sym": {
+"by": "reponse_01.txt",
+"h": "6e6d0c1d84b32d39",
+"k": "73b2309b9dc78a6f",
+"out": {
+"resume": "Résout un nom du fichier vers sa fonction ou sa classe, en suivant les imports."
+}
+},
+"s:docs/carte_agent/outil/extract.py::visit": {
+"by": "reponse_01.txt",
+"h": "27360f3135c8b26f",
+"k": "ad2b1f61a63014ae",
+"out": {
+"resume": "Parcourt l'arbre du code pour enregistrer classes, méthodes et fonctions avec leur parent."
+}
+},
+"s:docs/carte_agent/outil/layout.py::comp_layout": {
+"by": "reponse_01.txt",
+"h": "0500d5457c62d721",
+"k": "8eba7aecb59bb773",
+"out": {
+"resume": "Place les boîtes d'un composant connexe de gauche à droite avec Graphviz."
+}
+},
+"s:docs/carte_agent/outil/layout.py::shelf": {
+"by": "reponse_01.txt",
+"h": "5ef8fd82facf724b",
+"k": "d55d0fa760cd449a",
+"out": {
+"resume": "Range des rectangles ligne par ligne dans une largeur donnée."
+}
+},
+"s:docs/carte_agent/outil/layout.py::territory": {
+"by": "reponse_01.txt",
+"h": "aa0f55846457022b",
+"k": "ed30e2366f097c13",
+"out": {
+"resume": "Dispose toutes les boîtes de la carte, les composants liés ensemble et les boîtes isolées en rangées."
+}
+},
+"s:docs/carte_agent/outil/releve_appels.py::start": {
+"by": "reponse_01.txt",
+"h": "294dab589023346f",
+"k": "fd54d17e9a82a9a9",
+"out": {
+"resume": "Note les appels entre fonctions du code de la carte pendant l'exécution, pour le relevé."
+}
+},
+"s:docs/carte_agent/outil/releve_types.py::end": {
+"by": "reponse_01.txt",
+"h": "b78065ea84c2f4ab",
+"k": "ebef0980352db00a",
+"out": {
+"resume": "Relève à chaque retour de fonction les types des variables et des valeurs renvoyées."
+}
+},
+"s:docs/carte_agent/outil/releve_types.py::kinds": {
+"by": "reponse_01.txt",
+"h": "3ef872cbc4cb187e",
+"k": "1ade088ef7d4885a",
+"out": {
+"resume": "Donne le type d'un objet, en regardant aussi dans ses premiers éléments de liste ou de dictionnaire."
+}
+},
 "s:examples/example_com_disabler.py::MyDroneComDisabler.control": {
 "by": "reponse_05.txt",
 "h": "7f6bddaa4ff32c79",
@@ -16297,6 +17118,22 @@
 "k": "40d9719d8ae04bb5",
 "out": {
 "resume": "Calcule une route traversant le couloir et affiche son nombre de points, ses inversions et son écart au milieu."
+}
+},
+"s:perf/eval_main/comparer.py::main": {
+"by": "reponse_01.txt",
+"h": "fc847b34cea44b49",
+"k": "f6e04a07f2134be8",
+"out": {
+"resume": "Affiche le tableau comparant les scores avant et après une modification, par carte et en moyenne."
+}
+},
+"s:perf/eval_main/comparer.py::serie": {
+"by": "reponse_01.txt",
+"h": "61a0ea2c276c0367",
+"k": "187d5caa927d414a",
+"out": {
+"resume": "Lit les parties terminées d'un dossier et en extrait le score et les drones morts."
 }
 },
 "s:perf/fusion_offline.py::layers": {
@@ -17367,6 +18204,38 @@
 "resume": "Range la trace d'une partie par pas, avec la position et la mission de chaque drone."
 }
 },
+"s:perf/portage2/fin_partie.py::analyse": {
+"by": "reponse_01.txt",
+"h": "b4b8598f59751a36",
+"k": "833161af3e5e6450",
+"out": {
+"resume": "Mesure l'entourage des porteurs de blessés pendant leurs portages, sur les derniers portages d'une partie."
+}
+},
+"s:perf/portage2/fin_partie.py::carries": {
+"by": "reponse_01.txt",
+"h": "23ed5e0d10cb3792",
+"k": "4548238632023475",
+"out": {
+"resume": "Liste les portages d'une partie, avec le drone, les pas de saisie et de dépôt et le point de dépôt."
+}
+},
+"s:perf/portage2/fin_partie.py::load": {
+"by": "reponse_01.txt",
+"h": "7a39c6b7c1bc710d",
+"k": "8a2d2f6bf1b3e27d",
+"out": {
+"resume": "Charge une boîte noire de partie en gardant l'en-tête et les pas du jeu."
+}
+},
+"s:perf/portage2/fin_partie.py::main": {
+"by": "reponse_01.txt",
+"h": "1085a9998b0f6900",
+"k": "c8e443199b4fb839",
+"out": {
+"resume": "Lance l'analyse des derniers portages en ligne de commande et affiche le bilan par porteur."
+}
+},
 "s:perf/portage2/lab.py::LabDrone.control": {
 "by": "reponse_06.txt",
 "h": "1ebbc3ef97eed617",
@@ -17397,6 +18266,94 @@
 "k": "67bd1b18ce625c04",
 "out": {
 "resume": "Construit les murs qui remplissent la carte hors des zones libres, par bandes horizontales."
+}
+},
+"s:perf/portage2/outils/cmp.py::parse": {
+"by": "reponse_01.txt",
+"h": "e1a3a1e61475c463",
+"k": "4e748bbfc5aa7e99",
+"out": {
+"resume": "Lit le bilan texte d'un essai et en extrait blessés sauvés, vie perdue et pas de portage."
+}
+},
+"s:perf/portage2/pair_bench.py::PairDrone._help": {
+"by": "reponse_01.txt",
+"h": "1bd0ae14c84d9726",
+"k": "c6c8f0594adcf9b5",
+"out": {
+"resume": "Pilote le drone d'aide pendant un portage, en le plaçant devant ou derrière le blessé selon la route du porteur."
+}
+},
+"s:perf/portage2/pair_bench.py::PairDrone._real": {
+"by": "reponse_01.txt",
+"h": "9f43b1ef972ff57d",
+"k": "432bec18cebfadcb",
+"out": {
+"resume": "Fait jouer le vrai agent des deux côtés pour le test en conditions réelles, l'aide restant sans mission."
+}
+},
+"s:perf/portage2/pair_bench.py::PairDrone.control": {
+"by": "reponse_01.txt",
+"h": "f253b5b5794dcfeb",
+"k": "8a43486682a6c516",
+"out": {
+"resume": "Choisit la commande du drone du banc, le porteur suivant son agent et l'aide suivant le mode aide."
+}
+},
+"s:perf/portage2/pair_bench.py::PairDrone.define_message_for_all": {
+"by": "reponse_01.txt",
+"h": "ab4ee143c4a87a21",
+"k": "e9a7737c941a9523",
+"out": {
+"resume": "Publie à chaque pas la position et la route du porteur, et enregistre le pas si demandé."
+}
+},
+"s:perf/portage2/pair_bench.py::_ahead": {
+"by": "reponse_01.txt",
+"h": "66c22ddc12ecc8bb",
+"k": "bbc5371bb0abb5bb",
+"out": {
+"resume": "Renvoie le point situé à une distance donnée devant le blessé sur la route du porteur."
+}
+},
+"s:perf/portage2/pair_bench.py::_behind": {
+"by": "reponse_01.txt",
+"h": "23e9b5120dfb91cc",
+"k": "6227e17892ba1b03",
+"out": {
+"resume": "Renvoie le point situé à une distance donnée derrière le blessé, sur le chemin qu'il a fait."
+}
+},
+"s:perf/portage2/pair_bench.py::_off_route": {
+"by": "reponse_01.txt",
+"h": "e518cbceec765714",
+"k": "7004b7971e650be9",
+"out": {
+"resume": "Renvoie la vitesse qui écarte un drone de la route quand il en est trop proche."
+}
+},
+"s:perf/portage2/pair_bench.py::_thrust": {
+"by": "reponse_01.txt",
+"h": "cdb9922c60215dc0",
+"k": "be2606dc3d9acf5c",
+"out": {
+"resume": "Convertit une vitesse désirée en poussée du drone, dans son propre repère."
+}
+},
+"s:perf/portage2/pair_bench.py::run": {
+"by": "reponse_01.txt",
+"h": "bb45443147c21780",
+"k": "fe2303a8623aa0f8",
+"out": {
+"resume": "Lance un essai de portage sur une carte avec un porteur et une aide, puis renvoie le bilan."
+}
+},
+"s:perf/portage2/pair_bench.py::turn_ahead": {
+"by": "reponse_01.txt",
+"h": "f78c647d2e830565",
+"k": "7c652b5820aada8d",
+"out": {
+"resume": "Mesure le virage maximal d'une route sur une longueur donnée à partir d'un point."
 }
 },
 "s:perf/portage2/policies.py::Multi.make_slots": {
@@ -18623,6 +19580,62 @@
 "resume": "Construit les masques d'obstacles et de libre à partir de la grille, selon le mode."
 }
 },
+"s:perf/slam/banc_drones/arret.py::run": {
+"by": "reponse_01.txt",
+"h": "856e6f0d44f49095",
+"k": "2374afce4ba6ecee",
+"out": {
+"resume": "Repère les moments où un drone reste immobile, en comptant les mesures stables autour d'une ancre."
+}
+},
+"s:perf/slam/banc_drones/enregistre.py::update": {
+"by": "reponse_01.txt",
+"h": "c76e82f78af91ef3",
+"k": "0ecc19d33f181a61",
+"out": {
+"resume": "Enregistre à chaque pas les mesures lidar, la pose et les pistes des drones voisins."
+}
+},
+"s:perf/slam/banc_drones/immobile_R.py::rd": {
+"by": "reponse_01.txt",
+"h": "c6cb47a309eb5893",
+"k": "1c247b6efb3f91e4",
+"out": {
+"resume": "Lit un fichier de journal ligne par ligne et ne garde que les pas valides."
+}
+},
+"s:perf/slam/banc_drones/rejoue_zones.py::main": {
+"by": "reponse_01.txt",
+"h": "b8bb1c469f2616aa",
+"k": "b2e04c8f2f64ba6a",
+"out": {
+"resume": "Rejoue une partie enregistrée et affiche les drones morts et les faux rouges."
+}
+},
+"s:perf/slam/banc_drones/rejoue_zones.py::play": {
+"by": "reponse_01.txt",
+"h": "d66de1b8b376995c",
+"k": "aeab21f4a70c1f9a",
+"out": {
+"resume": "Rejoue les zones de danger de chaque drone pas à pas et relève morts, rouges et oranges."
+}
+},
+"s:perf/slam/banc_drones/rejoue_zones.py::tracks_of": {
+"by": "reponse_01.txt",
+"h": "742dce5d3d073373",
+"k": "3d65d0e928d5f36f",
+"out": {
+"resume": "Reconstruit, pour chaque drone observateur, les pistes des autres drones vues pas à pas."
+}
+},
+"s:perf/slam/banc_drones/rejoue_zones.py::truth": {
+"by": "reponse_01.txt",
+"h": "084da6c4ddce1b9b",
+"k": "8ad108dc4c29ba51",
+"out": {
+"resume": "Charge la vérité terrain d'une partie, indexée par pas."
+}
+},
 "s:perf/slam/bb.py::BlackBox._zones": {
 "by": "reponse_09.txt",
 "h": "3fa20401c946e32f",
@@ -18640,9 +19653,9 @@
 }
 },
 "s:perf/slam/bb.py::BlackBox.step": {
-"by": "reponse_09.txt",
-"h": "54f0288d436d98b1",
-"k": "db3dad6f1c328211",
+"by": "reponse_01.txt",
+"h": "b63d0883213bb032",
+"k": "ed173a06daaad22a",
 "out": {
 "resume": "Enregistre un pas de la partie dans la boîte noire, drone par drone."
 }
@@ -18656,9 +19669,9 @@
 }
 },
 "s:perf/slam/bb.py::chocs": {
-"by": "reponse_09.txt",
-"h": "3e515cd60d8014a2",
-"k": "8eeb4d85ebf577df",
+"by": "reponse_02.txt",
+"h": "cd9b809e807415a9",
+"k": "a6e9fa773c4dbe3a",
 "out": {
 "resume": "Repère les pertes de vie qui ne viennent pas d'une mort, avec leur cause probable."
 }
@@ -18696,17 +19709,17 @@
 }
 },
 "s:perf/slam/bb.py::cmd_video": {
-"by": "reponse_09.txt",
-"h": "cafa2446dbcdf380",
-"k": "e29ccfc8fafb427b",
+"by": "reponse_02.txt",
+"h": "7cd47d36662a27db",
+"k": "3d3e25d275caa6e0",
 "out": {
 "resume": "Écrit une vidéo de la partie, avec la carte et le journal des événements."
 }
 },
 "s:perf/slam/bb.py::deaths": {
-"by": "reponse_09.txt",
-"h": "1e67f0f447f5184c",
-"k": "65fe3208522e58b8",
+"by": "reponse_02.txt",
+"h": "8c1fbeedf11eff11",
+"k": "487af1795703ee31",
 "out": {
 "resume": "Donne, pour chaque drone mort, le pas et la position de sa mort."
 }
@@ -18872,9 +19885,9 @@
 }
 },
 "s:perf/slam/hand_bench.py::main": {
-"by": "reponse_10.txt",
-"h": "84e963c21a5c3e33",
-"k": "c2c8e2c66dc5765f",
+"by": "reponse_02.txt",
+"h": "db5d2614a1d6f33d",
+"k": "b6c75c3ff023746d",
 "out": {
 "resume": "Lance un test de saisie d'un blessé et mesure les prises et le porté."
 }
@@ -18936,9 +19949,9 @@
 }
 },
 "s:perf/slam/pilot_bench.py::run": {
-"by": "reponse_10.txt",
-"h": "90115200f578fdfa",
-"k": "f8808565dd98f049",
+"by": "reponse_02.txt",
+"h": "395c5dc4e8974204",
+"k": "63fde4c17782f7a6",
 "out": {
 "resume": "Lance un pilote de test sur un parcours et en mesure la précision."
 }
@@ -19093,6 +20106,22 @@
 "k": "f67651d26db38629",
 "out": {
 "resume": "Prépare les murs vrais et leur distance, mis en cache par carte."
+}
+},
+"s:perf/slam/retour.py::analyse": {
+"by": "reponse_02.txt",
+"h": "f4abec8875dcc8a3",
+"k": "cbc38a499800e73b",
+"out": {
+"resume": "Relève pour chaque drone vivant son départ, son entrée dans la zone de retour et son temps de file."
+}
+},
+"s:perf/slam/retour.py::main": {
+"by": "reponse_02.txt",
+"h": "6bfed0374d5f0393",
+"k": "0e754757337340d4",
+"out": {
+"resume": "Affiche le bilan de chaque partie, avec les drones rentrés et leur marge avant la fin."
 }
 },
 "s:perf/slam/route_bench.py::full_dijkstra": {
@@ -19352,9 +20381,9 @@
 }
 },
 "s:perf/slam/swarm_bench.py::main": {
-"by": "reponse_11.txt",
-"h": "768546c0a90f00a3",
-"k": "de5ebd65e9474e9f",
+"by": "reponse_02.txt",
+"h": "132abc0ba709f804",
+"k": "272980893333bb53",
 "out": {
 "resume": "Lance une partie de test à plusieurs drones et en affiche les mesures."
 }
@@ -19368,9 +20397,9 @@
 }
 },
 "s:perf/slam/traffic_bench.py::main": {
-"by": "reponse_11.txt",
-"h": "d78bb3cacb34a950",
-"k": "24ff897dcecf0fff",
+"by": "reponse_02.txt",
+"h": "c6b5abc8a1cca121",
+"k": "72eef08a1a45b1ee",
 "out": {
 "resume": "Lance un test de bouchons sur une carte et en mesure les blocages."
 }
@@ -23798,9 +24827,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/avoid.py::follow_file": {
-"by": "reponse_12.txt",
-"h": "28d4e17f8ba23f1f",
-"k": "463ded1dd0c4712c",
+"by": "reponse_02.txt",
+"h": "34a38a8511902360",
+"k": "2f8b0e160bfaf923",
 "out": {
 "resume": "Ralentit le drone qui suit un autre dans le même sens, dans une file."
 }
@@ -23870,9 +24899,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/base.py::Navigator._command": {
-"by": "reponse_12.txt",
-"h": "d541a1d33e9a5b39",
-"k": "c45125e01c047f42",
+"by": "reponse_02.txt",
+"h": "f63dd0395ba8dd56",
+"k": "ecfdbc1631f6166b",
 "out": {
 "resume": "Calcule la commande de déplacement du drone, selon le contrôleur choisi."
 }
@@ -23886,17 +24915,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/base.py::Navigator._command_pilots": {
-"by": "reponse_12.txt",
-"h": "d85b2807bc0bb6f1",
-"k": "c9ee173dc56624bf",
+"by": "reponse_02.txt",
+"h": "af3557d70e352cd2",
+"k": "1f841dc5e0f06a67",
 "out": {
 "resume": "Calcule la commande du drone avec le pilote choisi, puis applique le trafic entre drones."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/base.py::Navigator.command": {
-"by": "reponse_12.txt",
-"h": "ead8b5e78644601e",
-"k": "d937117f5a0b0305",
+"by": "reponse_02.txt",
+"h": "c8557ad07a4512f4",
+"k": "7630afe2b8697093",
 "out": {
 "resume": "Donne la commande avant et latérale du drone, bornée entre moins un et un."
 }
@@ -23965,6 +24994,14 @@
 "resume": "Annonce à la radio la route du porteur, ou une annonce vide à la dépose."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/body.py::Body._announce_spot": {
+"by": "reponse_02.txt",
+"h": "d82dec4044a02d6a",
+"k": "20ebeb6f44e38fd4",
+"out": {
+"resume": "Annonce aux autres la place que le drone vise en rentrant, puis une annonce vide quand il ne rentre plus."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._base_point": {
 "by": "reponse_12.txt",
 "h": "7d8ee8cadb4ad505",
@@ -23973,10 +25010,18 @@
 "resume": "Donne le point de départ du graphe des régions, entre secours et zone de retour."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/body.py::Body._claims": {
+"by": "reponse_02.txt",
+"h": "2b2730aec8ce68c0",
+"k": "7813491076fadaf0",
+"out": {
+"resume": "Liste les places déjà annoncées par les autres drones, avec le pas où elles ont été prises."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._end_yield": {
-"by": "reponse_12.txt",
-"h": "04d7e772acdfba33",
-"k": "76ee3b74805326c0",
+"by": "reponse_02.txt",
+"h": "04d034ae470206d9",
+"k": "6e02785874dbf62f",
 "out": {
 "resume": "Met fin à l'écart d'un drone et signale aux autres qu'il revient à sa place."
 }
@@ -23990,10 +25035,13 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._ghosts": {
-"by": "reponse_12.txt",
-"h": "afd342a87795a2d0",
-"k": "bc62326c57e6ef7b",
+"by": "reponse_02.txt",
+"h": "d64ed9b09067639d",
+"k": "5bdfb82d1440d2b8",
 "out": {
+"resume": "Repère les blessés annoncés dont la place est vue vide, et les retire."
+},
+"prev": {
 "resume": "Repère les blessés annoncés dont la place est vide, et les retire."
 }
 },
@@ -24019,6 +25067,14 @@
 "k": "b0158d922796605b",
 "out": {
 "resume": "Retient la route annoncée par un porteur, dans le repère du drone."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/body.py::Body._heard_spot": {
+"by": "reponse_02.txt",
+"h": "2b08982df70e2bb7",
+"k": "b5be2db1839a361c",
+"out": {
+"resume": "Enregistre la place annoncée par un drone qui rentre, ou l'efface quand il ne rentre plus."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._home_group": {
@@ -24054,25 +25110,25 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._on_hand": {
-"by": "reponse_13.txt",
-"h": "0aa472b3dd3dc018",
-"k": "d5da0c88988ba07f",
+"by": "reponse_02.txt",
+"h": "54cf44083ce133ce",
+"k": "15873e48839f6ab7",
 "out": {
 "resume": "Transmet un événement de la main au journal et au cerveau, qui décide de livrer ou poser."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._park_drive": {
-"by": "reponse_13.txt",
-"h": "2f4cca5263fe6ae6",
-"k": "bce35430e8748444",
+"by": "reponse_02.txt",
+"h": "f8ed77a5717c9293",
+"k": "14b05d5a6ac95162",
 "out": {
 "resume": "Guide le drone garé ou écarté vers sa place, doucement, sans gêner les autres."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._radio_in": {
-"by": "reponse_13.txt",
-"h": "323032299270a026",
-"k": "fe6ce37ccfa0231c",
+"by": "reponse_02.txt",
+"h": "b90bdb1b1d79dc0c",
+"k": "39227a22bfa22de8",
 "out": {
 "resume": "Traite les messages radio reçus à chaque pas, puis publie ses propres données."
 }
@@ -24085,6 +25141,14 @@
 "resume": "Donne la zone de retour, bornée par les places de départ connues."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/body.py::Body._see_free": {
+"by": "reponse_02.txt",
+"h": "f3a06d48e6d543fc",
+"k": "a1f0f4f46986d55b",
+"out": {
+"resume": "Dit quels points du monde le lidar du pas traverse sans rien y voir."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._see_rescue": {
 "by": "reponse_13.txt",
 "h": "3242537b0fcd2278",
@@ -24094,41 +25158,41 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._stuck": {
-"by": "reponse_13.txt",
-"h": "5579b2c5aa016098",
-"k": "e9f15825dda6e6c2",
+"by": "reponse_02.txt",
+"h": "44a0af32375c11a6",
+"k": "0e1c20cf2031f82d",
 "out": {
 "resume": "Relance la mission d'un drone bloqué trop longtemps sans avancer."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._watch_zones": {
-"by": "reponse_13.txt",
-"h": "2b1eb86b18cfdc56",
-"k": "86cf461e0537fb51",
+"by": "reponse_02.txt",
+"h": "eebada0ca41506b2",
+"k": "ef6d43babb6b0d4c",
 "out": {
 "resume": "Met à jour les zones interdites et refait la route quand une nouvelle apparaît."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._wire_net": {
-"by": "reponse_13.txt",
-"h": "cd5cd141a2de8580",
-"k": "70ce685476dabc59",
+"by": "reponse_02.txt",
+"h": "d329eb59cda31ffb",
+"k": "247520dd7ba45ec6",
 "out": {
 "resume": "Branche chaque type de message radio sur le module qui le traite."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body._yield_check": {
-"by": "reponse_13.txt",
-"h": "66a3066559d59e8b",
-"k": "7b96b8ffa2597681",
+"by": "reponse_02.txt",
+"h": "1502b950f3e6805c",
+"k": "88ab840b4c41b27e",
 "out": {
 "resume": "Fait s'écarter un drone arrêté à la base quand un porteur approche."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body.act": {
-"by": "reponse_13.txt",
-"h": "e216a46fbbb3ac81",
-"k": "343c2dc0cc6f2e7f",
+"by": "reponse_02.txt",
+"h": "d012f7b9029865ad",
+"k": "287566ff2a5dc4d6",
 "out": {
 "resume": "Calcule la commande complète du drone à chaque pas, selon la tâche en cours."
 }
@@ -24141,6 +25205,14 @@
 "resume": "Passe le blessé tenu en main au centre de secours, ou à la maison à défaut."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/body.py::Body.drones_outside": {
+"by": "reponse_02.txt",
+"h": "fa63859021ffb037",
+"k": "21df276307205c9e",
+"out": {
+"resume": "Compte les autres drones qui doivent encore entrer dans la zone de retour, en fin de partie."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body.frontiers": {
 "by": "reponse_13.txt",
 "h": "ef3e4439c2412c78",
@@ -24150,9 +25222,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/body.py::Body.go_home": {
-"by": "reponse_13.txt",
-"h": "9e72dafd76dacc26",
-"k": "a1ce77f29a1a44f9",
+"by": "reponse_02.txt",
+"h": "89a48f491f769293",
+"k": "63aa7fe4c2890e8d",
 "out": {
 "resume": "Envoie le drone se garer dans la zone de retour, sur une place attribuée."
 }
@@ -24206,11 +25278,19 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/auction.py::AuctionBase.beaten": {
-"by": "reponse_13.txt",
-"h": "c677d085217952ae",
-"k": "41466d5d6ad00f9a",
+"by": "reponse_03.txt",
+"h": "be0d6d463d7eb91d",
+"k": "a223fef49c5190fa",
 "out": {
 "resume": "Dit si un autre drone a fait une offre meilleure sur la même tâche."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/brains/auction.py::AuctionBase.bid_live": {
+"by": "reponse_03.txt",
+"h": "6513972464a0d8a9",
+"k": "0a82e00269c1e7c8",
+"out": {
+"resume": "Dit si l'offre d'un autre drone compte encore, selon sa durée de vie et sa perte éventuelle."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/auction.py::AuctionBase.choose_carry": {
@@ -24238,9 +25318,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/auction.py::AuctionBase.on_hand_event": {
-"by": "reponse_13.txt",
-"h": "4086e3b0e8a0d5ee",
-"k": "d7a9d9d7f1fd38bf",
+"by": "reponse_03.txt",
+"h": "f7e871613255124a",
+"k": "a87487834e01800e",
 "out": {
 "resume": "Réagit à un événement de la main en choisissant le portage ou en relâchant la tâche."
 }
@@ -24270,17 +25350,25 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/common.py::EndOfGameBudget.fits_time": {
-"by": "reponse_13.txt",
-"h": "719c265ee08958ad",
-"k": "170838c966bf0b1f",
+"by": "reponse_03.txt",
+"h": "552f15240b867e1a",
+"k": "0bc3a049611cae2f",
 "out": {
 "resume": "Dit si le temps restant suffit pour aller à un point puis rentrer."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/brains/common.py::EndOfGameBudget.home_dist": {
+"by": "reponse_03.txt",
+"h": "90cd10b719fb25ab",
+"k": "a0da7de3e2b86ad0",
+"out": {
+"resume": "Donne la longueur de ma route vers la maison, même quand la route est perdue un moment."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/brains/common.py::EndOfGameBudget.must_go_home": {
-"by": "reponse_13.txt",
-"h": "779a5720d3a323bd",
-"k": "3742f48d65c24b99",
+"by": "reponse_03.txt",
+"h": "7b83504deca4d445",
+"k": "059511c513aade7d",
 "out": {
 "resume": "Dit si le temps restant ne laisse que le retour à la maison."
 }
@@ -24294,9 +25382,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/common.py::EndOfGameBudget.remaining_steps": {
-"by": "reponse_13.txt",
-"h": "dd8f0636c4950149",
-"k": "16151e82ea8247f8",
+"by": "reponse_03.txt",
+"h": "76bae8f95f26965e",
+"k": "b4411b8e722e68a7",
 "out": {
 "resume": "Donne le nombre de pas restants avant la fin de la partie."
 }
@@ -24310,9 +25398,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/enchere.py::EnchereBrain.decide": {
-"by": "reponse_13.txt",
-"h": "31f595804a34c491",
-"k": "6eefb175c1c8bf40",
+"by": "reponse_03.txt",
+"h": "43b99ab1c99d7c86",
+"k": "028d7763f1fddb14",
 "out": {
 "resume": "Décide à chaque pas de la tâche du drone : départ, retour, enchère ou repos."
 }
@@ -24326,9 +25414,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/brains/enchere.py::EnchereBrain.generate_tasks": {
-"by": "reponse_13.txt",
-"h": "5afecf71311a1289",
-"k": "6a9c37ac84f8247b",
+"by": "reponse_03.txt",
+"h": "87737d297b6b6e22",
+"k": "fc592aac429080ad",
 "out": {
 "resume": "Liste les tâches possibles, blessés à récupérer puis frontières à explorer."
 }
@@ -24355,6 +25443,46 @@
 "k": "d621df62ef554052",
 "out": {
 "resume": "Choisit la prochaine action du drone seul, entre blessé, exploration et retour."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/carry_side.py::_lookup": {
+"by": "reponse_03.txt",
+"h": "d42b5a00b2ec6dc3",
+"k": "ca5aee49acb02367",
+"out": {
+"resume": "Lit dans la grille de route la valeur de chaque point demandé."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/carry_side.py::flip_place": {
+"by": "reponse_03.txt",
+"h": "c6bcadd7982a0898",
+"k": "774b7f678e59b0bf",
+"out": {
+"resume": "Dit si le drone peut faire basculer le blessé d'arrière en avant sur le tronçon de route qui part de lui."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/carry_side.py::lateral_free": {
+"by": "reponse_03.txt",
+"h": "28cc66b757d28979",
+"k": "b83611b0d0115bca",
+"out": {
+"resume": "Mesure la place libre sur le côté, jusqu'au premier mur."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/carry_side.py::load_angle": {
+"by": "reponse_03.txt",
+"h": "3b06556734270101",
+"k": "c3f89790f5410557",
+"out": {
+"resume": "Mesure l'écart d'angle entre le blessé tenu et la route devant le drone."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/carry_side.py::route_dir": {
+"by": "reponse_03.txt",
+"h": "28ddffc45fdac61e",
+"k": "fe21fd0cda180b6b",
+"out": {
+"resume": "Donne la direction de la route à quelques pixels devant le drone."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/control.py::_Route.project": {
@@ -24454,9 +25582,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/diffuse.py::ZoneField._nocom": {
-"by": "reponse_14.txt",
-"h": "c3e837fa821cee51",
-"k": "941a6895d7f26ab9",
+"by": "reponse_03.txt",
+"h": "c4db3b2d1ee75759",
+"k": "a969522cc17a146e",
 "out": {
 "resume": "Calcule la zone sans radio, diffusée depuis les cellules vécues et les entrées."
 }
@@ -24526,9 +25654,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/drone.py::SlamDrone.define_message_for_all": {
-"by": "reponse_14.txt",
-"h": "804abd6ec2c7435b",
-"k": "2eb186e4f6eb2dea",
+"by": "reponse_03.txt",
+"h": "45673f52acd29ac8",
+"k": "f2a51c557300cd43",
 "out": {
 "resume": "Donne le paquet radio du pas, après la vue et la réception des messages."
 }
@@ -24565,6 +25693,22 @@
 "resume": "Fait un pas d'exploration, avec mise à jour, cible et commande du drone."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/fleet.py::Fleet.death": {
+"by": "reponse_03.txt",
+"h": "ad4f2fa5df2def22",
+"k": "af4bc507ff5162b1",
+"out": {
+"resume": "Donne le pas de la mort d'un drone, quand une épave confirmée à son nom prouve qu'il ne parle plus."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/fleet.py::Fleet.lost_at": {
+"by": "reponse_03.txt",
+"h": "bb40acd2dcd8efaf",
+"k": "e1c35f1ff13d3188",
+"out": {
+"resume": "Donne le pas depuis lequel on ne compte plus sur un drone, mort ou soupçonné."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/frontiers.py::_shadow_disc": {
 "by": "reponse_14.txt",
 "h": "1f3f1832b8136fb5",
@@ -24581,20 +25725,108 @@
 "resume": "Découpe les frontières en morceaux, triés par coût."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.L": {
+"by": "reponse_03.txt",
+"h": "2255ba8779d1f031",
+"k": "72ac3e6800016432",
+"out": {
+"resume": "Remplace la grille d'occupation de la carte et invalide son empaquetage."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.L_crop": {
+"by": "reponse_03.txt",
+"h": "1a6669dedf36ccf9",
+"k": "bfdd068968a7404b",
+"out": {
+"resume": "Donne la zone utile de la grille d'occupation, prête à être envoyée aux autres drones."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid._insert_cov": {
-"by": "reponse_14.txt",
-"h": "60b4bb3802cce512",
-"k": "7732a868fc6c294f",
+"by": "reponse_03.txt",
+"h": "eea77a202bcb1aa5",
+"k": "71aa2c4931aaf0c7",
 "out": {
 "resume": "Met à jour la couche de couverture de la carte à partir du scan."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid._uncompact_if_needed": {
+"by": "reponse_03.txt",
+"h": "17f535491aa4e42d",
+"k": "9e03bd65ce8455c7",
+"out": {
+"resume": "Redonne aux grilles compactées leurs tableaux de travail avant une écriture."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.clear_data": {
+"by": "reponse_03.txt",
+"h": "ba7adef17b97e9f1",
+"k": "89bf9ac83caf4fc0",
+"out": {
+"resume": "Libère les données d'une sous-carte finie écartée, devenue redondante."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.compact": {
+"by": "reponse_03.txt",
+"h": "92a18997e1b885da",
+"k": "4e0ef49fed2bca72",
+"out": {
+"resume": "Compacte la grille en tableaux serrés en lecture seule, une fois la carte figée."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.cov_cls": {
+"by": "reponse_03.txt",
+"h": "5bedfbace17a2868",
+"k": "eb01c26c58f3fdca",
+"out": {
+"resume": "Remplace la couche de couverture par classe de la grille."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.cov_crop": {
+"by": "reponse_03.txt",
+"h": "4e1eef23a7f9496a",
+"k": "16d2dbe714ea4ead",
+"out": {
+"resume": "Donne la zone utile de la couche de couverture, sans copie si la grille est compactée."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.cov_t_crop": {
+"by": "reponse_03.txt",
+"h": "2f59e6e3c5b9be58",
+"k": "7d43d2973581b33a",
+"out": {
+"resume": "Donne la zone utile des dates de couverture, sans copie si la grille est compactée."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/gridmap.py::Grid.insert": {
-"by": "reponse_14.txt",
-"h": "6cced888041f3606",
-"k": "31de66d767f55a64",
+"by": "reponse_03.txt",
+"h": "c3541be6781ed80c",
+"k": "520f0a8d7f7e4569",
 "out": {
 "resume": "Insère un scan lidar dans la carte d'occupation du drone."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::_pack_L_crop": {
+"by": "reponse_03.txt",
+"h": "47968b71b26aa347",
+"k": "58e45f3292e1d2cc",
+"out": {
+"resume": "Compacte une zone de log-odds sans perte, en entiers 8 bits si possible."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::_pack_cov_t_crop": {
+"by": "reponse_03.txt",
+"h": "cad7a68036d40341",
+"k": "2f24951b4ed3ea84",
+"out": {
+"resume": "Compacte une zone de dates de couverture en entiers 16 bits si possible."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/gridmap.py::_used_box": {
+"by": "reponse_03.txt",
+"h": "ec3812b8f43aaf81",
+"k": "cf989bbbcafcf175",
+"out": {
+"resume": "Donne la boîte qui contient toutes les cases non nulles d'un tableau."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/gridmap.py::mask_bodies": {
@@ -24638,11 +25870,19 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._carry": {
-"by": "reponse_14.txt",
-"h": "ed6337021c576381",
-"k": "60aa7719012dbb1e",
+"by": "reponse_03.txt",
+"h": "8c2bb8c84fe4cbd0",
+"k": "83c0105486307daa",
 "out": {
 "resume": "Conduit le drone qui porte un blessé jusqu'à la cible de dépose."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._carry_side": {
+"by": "reponse_03.txt",
+"h": "461004c6b8e8e04f",
+"k": "8d603ca93a52f418",
+"out": {
+"resume": "Choisit de quel côté le drone porte le blessé, et déclenche la bascule en marche si besoin."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._choose_side": {
@@ -24662,9 +25902,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._ended": {
-"by": "reponse_14.txt",
-"h": "7b38fa2cce9b2aed",
-"k": "e24db0c6c1755d0e",
+"by": "reponse_03.txt",
+"h": "cce7087d4fbf3f8f",
+"k": "aaa0f02ed86f5eb8",
 "out": {
 "resume": "Signale au cerveau la fin d'une manœuvre de main, sauvé, posé ou échoué."
 }
@@ -24685,10 +25925,18 @@
 "resume": "Suit la position du blessé tenu, à la place de sa charge."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._free_turn": {
+"by": "reponse_03.txt",
+"h": "b3be71c112265fd3",
+"k": "9ed11dece3922986",
+"out": {
+"resume": "Choisit le sens de rotation de la bascule, du côté le plus libre."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._grasp": {
-"by": "reponse_15.txt",
-"h": "64115a9cff5cf839",
-"k": "251631d39a08a5be",
+"by": "reponse_03.txt",
+"h": "718493501a5777fb",
+"k": "eb8f1ee9f22139e9",
 "out": {
 "resume": "Approche la pince du blessé jusqu'au contact, puis la ferme."
 }
@@ -24699,6 +25947,14 @@
 "k": "ea4c603e33cb2d90",
 "out": {
 "resume": "Enregistre la saisie du blessé et prévient le cerveau."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._keep_drop": {
+"by": "reponse_03.txt",
+"h": "b76d52cbde08d33c",
+"k": "581faadaca1cfbb6",
+"out": {
+"resume": "Garde l'ancienne place de dépose quand la nouvelle n'est pas nettement meilleure."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._leave": {
@@ -24774,9 +26030,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._step": {
-"by": "reponse_15.txt",
-"h": "c5b0a8aa98001471",
-"k": "0d31f075c2984fcb",
+"by": "reponse_03.txt",
+"h": "d0dce4699de3c155",
+"k": "9c6889bc5f196a71",
 "out": {
 "resume": "Fait un pas de la main selon son état, de l'approche à la dépose."
 }
@@ -24790,17 +26046,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._unstick_step": {
-"by": "reponse_15.txt",
-"h": "9abf63a6b1e809bc",
-"k": "e4b711e396b46c4a",
+"by": "reponse_04.txt",
+"h": "2386219759966755",
+"k": "2506b70f7e765875",
 "out": {
 "resume": "Dégage le porteur bloqué sur la route, par une courte manœuvre."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand._watch_drop": {
-"by": "reponse_15.txt",
-"h": "4a7a4f2acd079de1",
-"k": "d8fb9d027f40f326",
+"by": "reponse_04.txt",
+"h": "d48c7d9b4323252a",
+"k": "ecd3256b74b24870",
 "out": {
 "resume": "Revoit la face et la place de dépose pendant le portage vers le centre."
 }
@@ -24814,19 +26070,27 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand.deliver": {
-"by": "reponse_15.txt",
-"h": "14913bd8f136cc82",
-"k": "c3d6e9b247782946",
+"by": "reponse_04.txt",
+"h": "0c41df1b3ba92a9d",
+"k": "43153ea77b4fa248",
 "out": {
 "resume": "Prépare le portage du blessé vers le centre de secours ou la maison."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand.drop_at": {
-"by": "reponse_15.txt",
-"h": "3b865aaf5e86b21a",
-"k": "6d531ab63dea9bae",
+"by": "reponse_04.txt",
+"h": "d039b41764721b42",
+"k": "72001908206752fd",
 "out": {
 "resume": "Prépare la pose du blessé en un point, parfois collé à un mur."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand.hand_off": {
+"by": "reponse_04.txt",
+"h": "391efa6175376851",
+"k": "f25d6f12598cbc1b",
+"out": {
+"resume": "Lâche le blessé pour l'aide près de la fin du portage et écarte le porteur de la route."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling.py::Hand.line_clear": {
@@ -24851,6 +26115,22 @@
 "k": "a95125a124796879",
 "out": {
 "resume": "Prend un blessé suivi et lance l'approche de la saisie."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::sem_bearing": {
+"by": "reponse_04.txt",
+"h": "ec965892c8c65d73",
+"k": "1932696c8f979ac8",
+"out": {
+"resume": "Donne le relèvement du blessé visé, lu sur les rayons sémantiques du pas."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/handling.py::sem_drone": {
+"by": "reponse_04.txt",
+"h": "584e18c654187432",
+"k": "1f4854e9d4981469",
+"out": {
+"resume": "Repère un drone vu aux rayons sémantiques près d'un relèvement donné."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/handling_wall.py::WallDrop._on_target_wall": {
@@ -24918,11 +26198,19 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/map_events.py::MapEvents._hide_bodies": {
-"by": "reponse_15.txt",
-"h": "78a98717e7afd9c2",
-"k": "82f28460f9420bd6",
+"by": "reponse_04.txt",
+"h": "ed5e0d2254cd18e0",
+"k": "2a073dd9da60163c",
 "out": {
 "resume": "Efface de la carte les cases noires sous un corps suivi."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/map_events.py::MapEvents._hide_crumbs": {
+"by": "reponse_04.txt",
+"h": "e829d77fa2410b4b",
+"k": "5b56793af529b219",
+"out": {
+"resume": "Efface les restes d'un blessé autour de son disque, sans toucher aux vrais murs."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/map_events.py::MapEvents._see_walls": {
@@ -25045,6 +26333,190 @@
 "resume": "Abonne un module aux données dont la clé commence par un préfixe."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._aside_step": {
+"by": "reponse_04.txt",
+"h": "1a37f395f41105d5",
+"k": "16d0190a7bdbd42a",
+"out": {
+"resume": "Fait attendre l'aide hors de la route du porteur, à une place dégagée."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._carrier_end": {
+"by": "reponse_04.txt",
+"h": "62ddf775e9b96cfe",
+"k": "ba46e2d7aa10df38",
+"out": {
+"resume": "Met fin au binôme côté porteur, sans aide choisie."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._direct": {
+"by": "reponse_04.txt",
+"h": "dd13b437e0ca7aec",
+"k": "167223f3f26e2800",
+"out": {
+"resume": "Dit si un porteur est entendu en direct, avec une position récente et à portée radio."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._queued": {
+"by": "reponse_04.txt",
+"h": "c1ad99c460b69d7a",
+"k": "86f0f99220b6c28a",
+"out": {
+"resume": "Dit si un autre porteur se trouve entre moi et mon porteur, de façon durable."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._released": {
+"by": "reponse_04.txt",
+"h": "abcc88df74577f01",
+"k": "b8e3ec68c278803e",
+"out": {
+"resume": "Retire mon annonce de binôme quand je ne tiens plus le blessé."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair._wall_push": {
+"by": "reponse_04.txt",
+"h": "29d898d440dd4163",
+"k": "0ebbe86e655dc5ba",
+"out": {
+"resume": "Pousse l'aide doucement loin des murs proches, sans toucher à la chaîne devant elle."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.carrier_step": {
+"by": "reponse_04.txt",
+"h": "ab950a2dee5c08f7",
+"k": "37845492740cd17b",
+"out": {
+"resume": "Côté porteur, choisit l'aide, publie l'état du binôme et règle la main."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.heard_carrier": {
+"by": "reponse_04.txt",
+"h": "b5a2a40b36dc0467",
+"k": "08ae15f9d78100d4",
+"out": {
+"resume": "Enregistre la position et la route d'un porteur entendu par radio."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.heard_helper": {
+"by": "reponse_04.txt",
+"h": "db39e3e8d71b53c3",
+"k": "10eec644654d368f",
+"out": {
+"resume": "Enregistre l'offre d'aide d'un drone entendu, ou l'efface quand il la retire."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.help_step": {
+"by": "reponse_04.txt",
+"h": "50b5d5f61fa1260c",
+"k": "9828f30a96a52592",
+"out": {
+"resume": "Pilote le drone d'aide pendant un portage, jusqu'à ce qu'il soit libéré."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.offer": {
+"by": "reponse_04.txt",
+"h": "6f72189ba8298d74",
+"k": "553a9cc0a07db0e7",
+"out": {
+"resume": "Propose au porteur le plus proche entendu de l'aider, derrière lui si possible."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::Pair.stop_helping": {
+"by": "reponse_04.txt",
+"h": "6e68f0b6db3b9347",
+"k": "51fd44d9d41fe652",
+"out": {
+"resume": "Arrête l'aide en cours, prévient les autres et refait la route."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::_free": {
+"by": "reponse_04.txt",
+"h": "4375f24976e28c03",
+"k": "5cd2b17cddcc0107",
+"out": {
+"resume": "Dit si une case de la grille de route est connue, libre et assez loin des murs."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::_seg_dist": {
+"by": "reponse_04.txt",
+"h": "91afa7269703c5bf",
+"k": "838d594f40c9b365",
+"out": {
+"resume": "Mesure la distance d'un point à une route en ligne brisée."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::behind": {
+"by": "reponse_04.txt",
+"h": "7fbd61d2c22812ba",
+"k": "f170d2ed1acd9b72",
+"out": {
+"resume": "Donne le point situé derrière le blessé, sur le chemin qu'il a suivi."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::off_route": {
+"by": "reponse_04.txt",
+"h": "faca8b42c43ff723",
+"k": "d07537e00d6ad9d8",
+"out": {
+"resume": "Donne la vitesse qui écarte l'aide de la route, si elle en est trop proche."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pair.py::turn_ahead": {
+"by": "reponse_04.txt",
+"h": "a777a6c9b0e114c2",
+"k": "5d2bbb07b6627215",
+"out": {
+"resume": "Mesure le virage maximal d'une route sur une longueur donnée."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::choose": {
+"by": "reponse_04.txt",
+"h": "e619b4f8a80e1ad0",
+"k": "abe3ae9693e5fdd0",
+"out": {
+"resume": "Choisit la place de parking du drone, en gardant la sienne si elle reste proche."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::claim_index": {
+"by": "reponse_04.txt",
+"h": "1de446f9e38b0b2f",
+"k": "83e4a6aa0fb92a9f",
+"out": {
+"resume": "Donne la place de la grille annoncée près d'un point, si elle existe."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::grid_step": {
+"by": "reponse_04.txt",
+"h": "d47e4d8d4887215c",
+"k": "1ec2a35445d46ce1",
+"out": {
+"resume": "Donne le pas moyen entre deux places voisines de la grille de parking."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::magnet": {
+"by": "reponse_04.txt",
+"h": "41aa6ecf6f6fb7ca",
+"k": "3a972ac31a4927af",
+"out": {
+"resume": "Donne la vitesse qui attire le drone vers sa place et l'écarte des autres drones."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::swap": {
+"by": "reponse_04.txt",
+"h": "6cf7dda55737cea6",
+"k": "dfc1cf9b9d394454",
+"out": {
+"resume": "Donne la place qu'un drone garé peut reprendre à un arrivant voisin, si elle lui est plus favorable."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/parking.py::taken_mask": {
+"by": "reponse_04.txt",
+"h": "6c9cd2acf2e002ca",
+"k": "7613509c39273b4f",
+"out": {
+"resume": "Marque les places déjà prises par les autres drones, sauf celles que je tiens avant eux."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/pilots.py::Ancien.want": {
 "by": "reponse_16.txt",
 "h": "407a0431237707fd",
@@ -25077,10 +26549,42 @@
 "resume": "Donne la commande de pilotage d'un pas, sans évitement entre drones."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur._front_err": {
+"by": "reponse_04.txt",
+"h": "1409e9d2fd357cdb",
+"k": "146c32910088642b",
+"out": {
+"resume": "Donne l'erreur de cap pour mettre le blessé sur la route, un peu devant."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur._line": {
+"by": "reponse_04.txt",
+"h": "a2abaa5d7cd8f050",
+"k": "76e984f0ee803762",
+"out": {
+"resume": "Calcule la ligne lissée à suivre et la vitesse, sauf si elle est encore valable."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur._off": {
+"by": "reponse_04.txt",
+"h": "f9262db1aaae5481",
+"k": "c21c5af62f776d5a",
+"out": {
+"resume": "Donne le levier et l'angle du blessé porté par rapport au cap."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur._steer": {
+"by": "reponse_04.txt",
+"h": "5d67cd799b022328",
+"k": "145ec1afe9f0dd57",
+"out": {
+"resume": "Donne la rotation et la vitesse du porteur pour rester sur la ligne."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/pilots.py::Porteur.want": {
-"by": "reponse_16.txt",
-"h": "c61827c050557454",
-"k": "c2bdc81e1399fba3",
+"by": "reponse_04.txt",
+"h": "2c8ab2a17a52a6ca",
+"k": "bae6449fd7b38898",
 "out": {
 "resume": "Donne la vitesse voulue du drone qui porte un blessé, sur sa ligne lissée."
 }
@@ -25107,6 +26611,14 @@
 "k": "ac7a31812b197921",
 "out": {
 "resume": "Donne la vitesse voulue du pilote rapide, avec arrêt devant l'inconnu."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::Remorque._steer": {
+"by": "reponse_04.txt",
+"h": "0b2cef187b4de121",
+"k": "b98638dc1c817c54",
+"out": {
+"resume": "Donne la rotation de la remorque, qui suit le blessé derrière lui ou bascule."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/pilots.py::_lookup": {
@@ -25155,6 +26667,14 @@
 "k": "9775f12d574fec30",
 "out": {
 "resume": "Calcule la vitesse permise en chaque point de la ligne, selon les virages."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/pilots.py::push_default": {
+"by": "reponse_04.txt",
+"h": "c0aae4234cb1b40f",
+"k": "57d38670c6f19ac2",
+"out": {
+"resume": "Donne la poussée qui fait atteindre la vitesse voulue au pas suivant."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/pilots.py::racing_line": {
@@ -25318,9 +26838,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/route.py::RoutePlanner._block": {
-"by": "reponse_17.txt",
-"h": "59e1983e127be56b",
-"k": "d32dc3f3dc0d1dae",
+"by": "reponse_04.txt",
+"h": "55a0d1d368afb024",
+"k": "efa7353f9bc23c83",
 "out": {
 "resume": "Calcule les distances entre les points de passage d'un bloc de la grille."
 }
@@ -25398,9 +26918,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/route.py::RoutePlanner._refresh": {
-"by": "reponse_17.txt",
-"h": "138f017c1ac3dcbe",
-"k": "b3f20e234882133d",
+"by": "reponse_04.txt",
+"h": "f9bda1a24940f94f",
+"k": "2137157f2696d434",
 "out": {
 "resume": "Recalcule les blocs changés de la zone active puis le graphe de la route."
 }
@@ -25470,9 +26990,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/route.py::RoutePlanner.plan": {
-"by": "reponse_17.txt",
-"h": "9e3816a0954d6f9f",
-"k": "e19caf15696e9a8e",
+"by": "reponse_04.txt",
+"h": "86878c845391c056",
+"k": "2684998e4db1ac98",
 "out": {
 "resume": "Recalcule les coûts de route depuis la position du drone et son chargement."
 }
@@ -25526,17 +27046,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/route.py::_block_graph": {
-"by": "reponse_17.txt",
-"h": "245e538090dd67bb",
-"k": "eea407dbcaea6ec5",
+"by": "reponse_05.txt",
+"h": "9c94af11156e6da4",
+"k": "7be5cc5948ab2510",
 "out": {
 "resume": "Construit une fois le voisinage à 8 cases d'un bloc, réutilisé à chaque calcul."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/route.py::cost_of": {
-"by": "reponse_17.txt",
-"h": "c449ad97a43a4233",
-"k": "416764d59f071521",
+"by": "reponse_05.txt",
+"h": "2ea23ae7f5723526",
+"k": "a667af57c6e9d64a",
 "out": {
 "resume": "Donne le coût de chaque case selon sa distance aux murs et son chargement."
 }
@@ -25595,6 +27115,14 @@
 "k": "5fba5386e87ec6ac",
 "out": {
 "resume": "Choisit les drones qui doivent s'écarter et la place de chacun."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/scanmatch.py::Field.clear": {
+"by": "reponse_05.txt",
+"h": "e0ee2775e13eec97",
+"k": "d0449522c48f10c1",
+"out": {
+"resume": "Vide le champ lissé d'une sous-carte, pour le recalculer à la demande."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/scanmatch.py::Field.get": {
@@ -25941,12 +27469,52 @@
 "resume": "Dit si un obstacle touche le drone, d'après le lidar."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._cov_source_data": {
+"by": "reponse_05.txt",
+"h": "71e114ecaed92d57",
+"k": "1d0cccfa9162a090",
+"out": {
+"resume": "Donne les données de couverture d'une sous-carte, propres ou reçues d'un autre drone."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._drain_finished": {
+"by": "reponse_05.txt",
+"h": "81143531a8de4011",
+"k": "b7f1f6d9fc904ad4",
+"out": {
+"resume": "Finalise les sous-cartes en attente de fermeture."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._finalize_submap": {
+"by": "reponse_05.txt",
+"h": "d47065c35c6ba35e",
+"k": "319fc2fb7e0812c8",
+"out": {
+"resume": "Décide à la fermeture d'une sous-carte si elle est gardée, gardée pour les boucles ou écartée."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._frontend": {
 "by": "reponse_19.txt",
 "h": "b2f7f17064b189ac",
 "k": "85ab2b8055b34d18",
 "out": {
 "resume": "Recale la pose du drone sur la sous-carte de référence à chaque pas."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._get_field": {
+"by": "reponse_05.txt",
+"h": "1cac0a8856076242",
+"k": "144d8a840ddb9d0b",
+"out": {
+"resume": "Donne le champ lissé d'une sous-carte, avec un cache borné pour les sous-cartes finies."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._has_novelty": {
+"by": "reponse_05.txt",
+"h": "f1c3c743223b9c79",
+"k": "405fe00906935919",
+"out": {
+"resume": "Dit si une sous-carte apporte du nouveau par rapport à la carte globale."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._is_wall": {
@@ -25958,11 +27526,19 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._optimize": {
-"by": "reponse_19.txt",
-"h": "362cf110b8372ff3",
-"k": "449298f227830dfe",
+"by": "reponse_05.txt",
+"h": "d398105395bb2676",
+"k": "6adfbbc3cbf8371c",
 "out": {
 "resume": "Lance l'optimisation du graphe de pose et met à jour la transformation monde."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._other_cov_roi": {
+"by": "reponse_05.txt",
+"h": "1a28adb2f02c9081",
+"k": "764f9f5546bd5d75",
+"out": {
+"resume": "Reconstruit la couverture globale d'une zone, en excluant une source donnée."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._plaque": {
@@ -25979,6 +27555,14 @@
 "k": "c22a3b4b1357ce76",
 "out": {
 "resume": "Fusionne la couche couverture d'une sous-carte dans la couverture globale."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._project_patch": {
+"by": "reponse_05.txt",
+"h": "ae63943d41267133",
+"k": "1438892259ee6940",
+"out": {
+"resume": "Projette une zone d'une sous-carte dans la grille globale."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._same_place": {
@@ -25998,17 +27582,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._try_loop": {
-"by": "reponse_19.txt",
-"h": "e01206781d99f628",
-"k": "9a321e5f380b9df4",
+"by": "reponse_05.txt",
+"h": "3ec95a3c9f18c7d9",
+"k": "159cc868d1db0241",
 "out": {
 "resume": "Tente une fermeture de boucle en recalant le scan sur une ancienne sous-carte."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam._update_cov": {
-"by": "reponse_19.txt",
-"h": "ea3e9a7aa7edb60e",
-"k": "fc1dd14a98163ceb",
+"by": "reponse_05.txt",
+"h": "675a60b18bcd8706",
+"k": "b04fde0e81cec1ef",
 "out": {
 "resume": "Replaque les sources de couverture modifiées dans la couche globale."
 }
@@ -26030,17 +27614,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam.render_map": {
-"by": "reponse_19.txt",
-"h": "08821f7e19216bd8",
-"k": "7ac492495292a148",
+"by": "reponse_05.txt",
+"h": "d2049669c297f2f2",
+"k": "51936153b1163b6e",
 "out": {
 "resume": "Assemble la carte globale 3 px, en ne replaquant que ce qui a changé."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam.py::Slam.step": {
-"by": "reponse_19.txt",
-"h": "a0a51bc618711246",
-"k": "49c41d8cecacc3c1",
+"by": "reponse_05.txt",
+"h": "109eae3827d49e2a",
+"k": "d12b9bf20a3b001f",
 "out": {
 "resume": "Traite chaque trame du drone, de la prédiction à la mise à jour."
 }
@@ -26086,33 +27670,33 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm._remote_cov": {
-"by": "reponse_19.txt",
-"h": "430d595ddc471270",
-"k": "0135fb89cc2b4167",
+"by": "reponse_05.txt",
+"h": "a27296622f85b14e",
+"k": "be16b30118224ee2",
 "out": {
 "resume": "Décompresse la couche couverture reçue d'une sous-carte et sa boîte."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm._xreg_one": {
-"by": "reponse_19.txt",
-"h": "2879c00cac98521e",
-"k": "903d1f6ed66339f7",
+"by": "reponse_05.txt",
+"h": "1b62d765d995b7a9",
+"k": "3055ae023d83151a",
 "out": {
 "resume": "Recale une sous-carte reçue sur ma sous-carte qui la recouvre le plus."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm.comm_in": {
-"by": "reponse_19.txt",
-"h": "5a446e765af14a5f",
-"k": "5a5aad3bb2ae0af2",
+"by": "reponse_05.txt",
+"h": "ebf3d8f511b55a0c",
+"k": "568746244528008f",
 "out": {
 "resume": "Reçoit une sous-carte ou une correction d'un autre drone et la range."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm.comm_out": {
-"by": "reponse_19.txt",
-"h": "fa84a96c50a6cd6d",
-"k": "cf3edd9d175f2dd5",
+"by": "reponse_05.txt",
+"h": "0ed9473e4b7656d6",
+"k": "a0b9671fa8b852ee",
 "out": {
 "resume": "Prépare les sous-cartes et corrections que ce drone publie."
 }
@@ -26126,9 +27710,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::SlamComm.cross_register": {
-"by": "reponse_19.txt",
-"h": "0aa4014d7c9ca7b6",
-"k": "cbd0518958274453",
+"by": "reponse_05.txt",
+"h": "a7b4adb465260116",
+"k": "33584d933ee55528",
 "out": {
 "resume": "Recale les sous-cartes reçues en attente sur mes sous-cartes voisines."
 }
@@ -26165,6 +27749,14 @@
 "resume": "Convertit toute position reçue d'un autre drone dans mon repère."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::_decode_crop": {
+"by": "reponse_05.txt",
+"h": "970ef95ddefd7e28",
+"k": "6c06e460bedb4e84",
+"out": {
+"resume": "Redonne en nombres décimaux une zone de carte reçue sous forme compressée."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/slam_comm.py::_on": {
 "by": "reponse_19.txt",
 "h": "337b6013891cec68",
@@ -26182,9 +27774,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/submap.py::SubmapSet.insert": {
-"by": "reponse_20.txt",
-"h": "61d3afc2856d4b7c",
-"k": "91decc820af9b06b",
+"by": "reponse_05.txt",
+"h": "c90de7cf5a1c4241",
+"k": "fc7b9d6eef0838fc",
 "out": {
 "resume": "Ajoute un scan à la sous-carte active, en ouvre une nouvelle si besoin."
 }
@@ -26197,10 +27789,18 @@
 "resume": "Donne la sous-carte de référence pour recaler la pose courante."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/tracks.py::Track._measure_drone": {
+"by": "reponse_05.txt",
+"h": "6c3c23dc533d2c0e",
+"k": "3909e6709f15aaa1",
+"out": {
+"resume": "Intègre une mesure de drone dans sa piste, avec un filtre à vitesse constante."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::Track._measure_v2": {
-"by": "reponse_20.txt",
-"h": "ebbdc1a31eb2ee95",
-"k": "3e71450c953294f1",
+"by": "reponse_05.txt",
+"h": "b1a8d828443988c7",
+"k": "562b30a8f356910c",
 "out": {
 "resume": "Met à jour un blessé par filtre de Kalman et range son mouvement."
 }
@@ -26222,9 +27822,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::Track.measure": {
-"by": "reponse_20.txt",
-"h": "8badf7fc9b2ccac2",
-"k": "00d7b642b2b1dd70",
+"by": "reponse_05.txt",
+"h": "58427fdeb1ec36cd",
+"k": "2ccf14ef59ac310c",
 "out": {
 "resume": "Intègre une mesure dans la piste, pour un drone ou un blessé."
 }
@@ -26237,12 +27837,28 @@
 "resume": "Donne la distance d'un point à la piste perdue, ou à sa trajectoire."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/tracks.py::Track.p_drone": {
+"by": "reponse_05.txt",
+"h": "5c3296b43e7dfdd2",
+"k": "e8d6bc05016a49fb",
+"out": {
+"resume": "Donne l'incertitude de la position prévue d'un drone."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::Track.p_pred": {
 "by": "reponse_20.txt",
 "h": "fcf0e506ef997e7d",
 "k": "be290e0f219ffbb6",
 "out": {
 "resume": "Donne l'incertitude de la position prévue au pas demandé."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/tracks.py::Tracker._assoc_drones": {
+"by": "reponse_05.txt",
+"h": "611011e3606b2383",
+"k": "1406e12a042a23b5",
+"out": {
+"resume": "Associe les détections de drones aux pistes, la plus proche d'abord."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::Tracker._assoc_v2": {
@@ -26270,11 +27886,19 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::Tracker.update": {
-"by": "reponse_20.txt",
-"h": "8a1bae551debb1ee",
-"k": "2975395e66bc4851",
+"by": "reponse_05.txt",
+"h": "efd824b79a706f1c",
+"k": "e1abccbc83f0b7d5",
 "out": {
 "resume": "Met à jour les pistes du lidar et renvoie les rayons à retirer de la carte."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/tracks.py::drone_objects": {
+"by": "reponse_05.txt",
+"h": "6c6bc61b3a3faedf",
+"k": "929284a37bf7678f",
+"out": {
+"resume": "Transforme les rayons sémantiques en une détection par drone, avec son centre."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/tracks.py::lidar_sees_empty": {
@@ -26437,6 +28061,14 @@
 "resume": "Dit si une place est prouvée vide, sans objet dans le lidar."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/wfusion.py::sem_sees_empty": {
+"by": "reponse_06.txt",
+"h": "29f10c0634f31768",
+"k": "c98117b7e0537d1b",
+"out": {
+"resume": "Dit si le sémantique voit une place comme vide, sans blessé. Renvoie faux si un blessé y est vu, rien si on ne sait pas."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/wfusion.py::velocity_test": {
 "by": "reponse_20.txt",
 "h": "5556782823456199",
@@ -26462,9 +28094,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/world.py::World._zones_out": {
-"by": "reponse_20.txt",
-"h": "89aeb9b5d853f8e7",
-"k": "787b8c1ac8e5826a",
+"by": "reponse_06.txt",
+"h": "9cd61ddea8c50126",
+"k": "9de26ca0bd876688",
 "out": {
 "resume": "Prépare les passages et soupçons de zones à publier."
 }
@@ -26502,17 +28134,17 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/world.py::World.comm_in": {
-"by": "reponse_20.txt",
-"h": "c45dfcdfd23e14a4",
-"k": "a61015455831a265",
+"by": "reponse_06.txt",
+"h": "77af77a419449de1",
+"k": "43b40622a3a68219",
 "out": {
 "resume": "Reçoit une donnée d'état d'un autre drone et la range."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/world.py::World.comm_out": {
-"by": "reponse_21.txt",
-"h": "057574120da8c6c1",
-"k": "571dee597657f30a",
+"by": "reponse_06.txt",
+"h": "e704a0f8ae63905e",
+"k": "172f510f486a2cf4",
 "out": {
 "resume": "Prépare les états du monde à publier à ce pas, comme le drone et les épaves."
 }
@@ -26547,6 +28179,14 @@
 "k": "f8d825312bd70929",
 "out": {
 "resume": "Annule les annonces d'un blessé que je viens de saisir."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/world.py::World.taken_places": {
+"by": "reponse_06.txt",
+"h": "89de4a8323d4b170",
+"k": "5e38251fe9343235",
+"out": {
+"resume": "Liste les places où un blessé a été pris, qu'il soit mien ou reçu."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/world.py::World.wounded": {
@@ -26613,6 +28253,14 @@
 "resume": "Relit les cellules sans radio de la sémantique quand leur nombre change."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Wreck.moved": {
+"by": "reponse_06.txt",
+"h": "f62b1de1f2899a97",
+"k": "5f80e6343ccdb591",
+"out": {
+"resume": "Dit si l'épave a réellement bougé, en comparant des moyennes de positions récentes."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._beacon_near": {
 "by": "reponse_21.txt",
 "h": "9a6a330facfdaeec",
@@ -26645,12 +28293,52 @@
 "resume": "Note un passage de zone radio ou GPS, entrée ou sortie."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._dead_known": {
+"by": "reponse_06.txt",
+"h": "d37a2b7149f9f617",
+"k": "20d87da508ca78c7",
+"out": {
+"resume": "Dit si un drone muet est mort dans une zone déjà connue."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._disc": {
+"by": "reponse_06.txt",
+"h": "634ceb1c6f40e498",
+"k": "71c2f00871e06e9b",
+"out": {
+"resume": "Donne les points autour d'une épave vue, hors murs, à vérifier vides."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._discs": {
-"by": "reponse_21.txt",
-"h": "39706586b3cf1c44",
-"k": "fd77eb82d8ad062b",
+"by": "reponse_06.txt",
+"h": "4ff98fd6c166542a",
+"k": "075388d0ad5a73a2",
 "out": {
 "resume": "Calcule les zones rouges et oranges à éviter, selon les épaves et soupçons."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._heard_oranges": {
+"by": "reponse_06.txt",
+"h": "d093b319e39260d2",
+"k": "0186f96ba7eac68d",
+"out": {
+"resume": "Garde les oranges d'épaves signalées par les autres, non encore levées."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._is_orange": {
+"by": "reponse_06.txt",
+"h": "bedc100a8b6e118e",
+"k": "b3ae3f5d0ec96a38",
+"out": {
+"resume": "Dit si une épave vue avec radio reste une possible épave à éviter."
+}
+},
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._look": {
+"by": "reponse_06.txt",
+"h": "50be106360d653d9",
+"k": "3a4c0e2b08b1c338",
+"out": {
+"resume": "Vérifie les places orange dans le champ du lidar et note celles vues vides."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._mute_explained": {
@@ -26670,9 +28358,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._refresh_suspects": {
-"by": "reponse_21.txt",
-"h": "8413bf130fd70f1e",
-"k": "bd14f58a9f1f37ff",
+"by": "reponse_06.txt",
+"h": "527ae3cbdffa7a2e",
+"k": "95bd6dba15cad52f",
 "out": {
 "resume": "Lève les soupçons résolus et ajoute ceux reçus des autres."
 }
@@ -26685,34 +28373,50 @@
 "resume": "Demande si un drone vivant est relayé près d'un point."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._resolved": {
+"by": "reponse_06.txt",
+"h": "8a515111ea623004",
+"k": "a3fa1a0fcfec03f5",
+"out": {
+"resume": "Dit si un soupçon est résolu, par preuve ou par place vue vide après un délai."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._silences": {
-"by": "reponse_21.txt",
-"h": "3071e1ef11685fce",
-"k": "7cd1068b9be32296",
+"by": "reponse_06.txt",
+"h": "6a74a5cc008f2b12",
+"k": "4e59a980ad27eb28",
 "out": {
 "resume": "Soupçonne un voisin proche qui se tait alors que ma radio marche."
 }
 },
+"s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._strip": {
+"by": "reponse_06.txt",
+"h": "1ea637f181d5c1eb",
+"k": "ef73542808b6367d",
+"out": {
+"resume": "Liste les points où peut se trouver l'épave d'un suspect, sur sa ligne de glissade."
+}
+},
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._unexplained_mute": {
-"by": "reponse_21.txt",
-"h": "e19730ba270687c5",
-"k": "b661e447263ce9df",
+"by": "reponse_06.txt",
+"h": "2d23aa4784558ddc",
+"k": "dff54ddf4477dc75",
 "out": {
 "resume": "Liste les drones muets qu'aucune zone ni épave connue n'explique."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._watch": {
-"by": "reponse_21.txt",
-"h": "0fd8110bcaa59df6",
-"k": "e4c144d03fe0b7fd",
+"by": "reponse_06.txt",
+"h": "836d7633f3ed99d2",
+"k": "e9bdcfeeb2787861",
 "out": {
 "resume": "Désigne un témoin qui regarde une coupure ou une épave possible."
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones._wrecks": {
-"by": "reponse_21.txt",
-"h": "62ba5bc1fbb0dd1e",
-"k": "e8cbaf0d7ce7e460",
+"by": "reponse_06.txt",
+"h": "f8a94da126841d7d",
+"k": "7be1933213284ac4",
 "out": {
 "resume": "Repère les épaves : drones que personne n'annonce et qui restent sur place."
 }
@@ -26742,9 +28446,9 @@
 }
 },
 "s:src/swarm_rescue/solutions/agent_slam/zones.py::Zones.step": {
-"by": "reponse_21.txt",
-"h": "e2cc959d85e4504f",
-"k": "3159410abe90f146",
+"by": "reponse_06.txt",
+"h": "8f10d1dc703ac070",
+"k": "98e5e4cb355d3457",
 "out": {
 "resume": "Traite un pas de zone, avec passages, soupçons, épaves et témoins."
 }
@@ -29109,6 +30813,78 @@
 "resume": "Vérifie qu'un drone freine sans doubler dans un passage à un drone."
 }
 },
+"s:tests/agent_slam/test_carry_side.py::_drive": {
+"by": "reponse_06.txt",
+"h": "e10497193c4147d3",
+"k": "4ddcf7e8f6404f5b",
+"out": {
+"resume": "Lance le pilote sur une route droite avec blessé porté et renvoie sa commande."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::corridor": {
+"by": "reponse_06.txt",
+"h": "e0dc0219d936c178",
+"k": "e01ce1b3a2b7c6ce",
+"out": {
+"resume": "Construit un couloir de test de largeur donnée et son planificateur de route."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_flip_place_crowd_turn_short": {
+"by": "reponse_06.txt",
+"h": "7600cb2ba69aeec2",
+"k": "f5e738b6c493c441",
+"out": {
+"resume": "Vérifie que le demi-tour est refusé si le monde est trop proche ou la route trop courte."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_flip_place_width": {
+"by": "reponse_06.txt",
+"h": "b3d28f07e3e11c7d",
+"k": "2f65117257609b7b",
+"out": {
+"resume": "Vérifie que le demi-tour est accepté dans un couloir large et refusé dans un couloir étroit."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_flip_turns_toward_free_side": {
+"by": "reponse_06.txt",
+"h": "4e50873b28feb06b",
+"k": "ab03ba93e02a2ed6",
+"out": {
+"resume": "Vérifie que le blessé tourne du côté libre, quand la route longe un mur."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_front_reached": {
+"by": "reponse_06.txt",
+"h": "64c12de6174b6e40",
+"k": "274a0ee057d55dc7",
+"out": {
+"resume": "Vérifie quand le front de la route est considéré atteint, selon la distance et le décalage."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_remorque_flip_turns_in_chosen_sense_and_keeps_going": {
+"by": "reponse_06.txt",
+"h": "77508299ac3a67a5",
+"k": "11a5ef056a655a47",
+"out": {
+"resume": "Vérifie que la remorque tourne dans le sens choisi et continue d'avancer."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_remorque_never_stops_for_heading": {
+"by": "reponse_06.txt",
+"h": "48512111e6e351d1",
+"k": "3d1bf8c664d5133b",
+"out": {
+"resume": "Vérifie que la remorque part sans s'arrêter quand le blessé est derrière, le porteur tournant sur place."
+}
+},
+"s:tests/agent_slam/test_carry_side.py::test_side_at_grasp_no_rotation": {
+"by": "reponse_06.txt",
+"h": "40e56c7b853b517b",
+"k": "0c7732da04b15fd0",
+"out": {
+"resume": "Vérifie de quel côté se trouve le blessé à la saisie, sans rotation."
+}
+},
 "s:tests/agent_slam/test_comm_convergence.py::_exchange": {
 "by": "reponse_21.txt",
 "h": "b6ee54797b30e595",
@@ -29203,6 +30979,14 @@
 "k": "6924d76878ed1d13",
 "out": {
 "resume": "Vérifie l'ordre de traitement des messages reçus selon leur priorité et leur disponibilité."
+}
+},
+"s:tests/agent_slam/test_comm_convergence.py::test_world_ignores_stale_relayed_drone_position": {
+"by": "reponse_06.txt",
+"h": "91822baf97ae7505",
+"k": "1d4b23577ca0511a",
+"out": {
+"resume": "Vérifie qu'une position de drone relayée en retard ne remplace pas une plus récente."
 }
 },
 "s:tests/agent_slam/test_comm_convergence.py::test_zcell_keys_are_bounded_and_received_cells_feed_the_other_drone": {
@@ -29358,9 +31142,9 @@
 }
 },
 "s:tests/agent_slam/test_coverage_frontiers.py::test_sub_payload_legacy_bytes_still_read": {
-"by": "reponse_22.txt",
-"h": "3ffd92039d17fa53",
-"k": "ee1ecd07a92f04e1",
+"by": "reponse_06.txt",
+"h": "58be7e7bc6c5e49a",
+"k": "0ea7a2286869cb65",
 "out": {
 "resume": "Vérifie que l'ancien format de couverture reste lisible à la réception."
 }
@@ -29429,6 +31213,14 @@
 "resume": "Vérifie que la zone sans radio se propage depuis les cellules et s'arrête à la ligne d'entrée."
 }
 },
+"s:tests/agent_slam/test_diffuse.py::test_nocom_lobe_not_clamped_by_single_bounce_cell": {
+"by": "reponse_06.txt",
+"h": "b163b0777bf7aa10",
+"k": "2b2d9d51050d5d70",
+"out": {
+"resume": "Vérifie qu'une cellule de rebond unique ne coupe pas le lobe de la zone sans radio."
+}
+},
 "s:tests/agent_slam/test_diffuse.py::test_nocom_never_crosses_the_entry_line_even_from_a_straddling_cell": {
 "by": "reponse_23.txt",
 "h": "eb20dbb2806133e3",
@@ -29437,10 +31229,66 @@
 "resume": "Vérifie que la zone sans radio ne franchit jamais la ligne d'entrée, même depuis une cellule à cheval."
 }
 },
+"s:tests/agent_slam/test_drones_v2.py::_objects": {
+"by": "reponse_06.txt",
+"h": "72d94d9637d475a4",
+"k": "6e4d2e8b7908ba95",
+"out": {
+"resume": "Construit les objets drones détectés à partir d'une scène simulée de lidar et de sémantique."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::_ray_circle": {
+"by": "reponse_06.txt",
+"h": "ab54c18dedfa3f69",
+"k": "88918954b6379951",
+"out": {
+"resume": "Calcule la distance d'un rayon au cercle d'un drone, ou l'infini s'il ne le touche pas."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::_scene": {
+"by": "reponse_06.txt",
+"h": "2a50e7f68fcca51d",
+"k": "21889f215203f711",
+"out": {
+"resume": "Simule un observateur à l'origine et renvoie les mesures lidar et sémantique de drones."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::test_deux_drones_proches_restent_deux": {
+"by": "reponse_06.txt",
+"h": "dc7a1d63c6c726d3",
+"k": "fc0472ab6eef189a",
+"out": {
+"resume": "Vérifie que deux drones très proches restent détectés comme deux objets."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::test_drone_immobile_une_seule_piste_et_peu_de_saut": {
+"by": "reponse_06.txt",
+"h": "9a4e494811a10abb",
+"k": "b5798dfb39c56300",
+"out": {
+"resume": "Vérifie qu'un drone immobile reste suivi par une seule piste, même avec du bruit."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::test_drone_qui_roule_suivi_avec_sa_vitesse": {
+"by": "reponse_06.txt",
+"h": "72938254386e4f5b",
+"k": "67b9b18a09aa2ce9",
+"out": {
+"resume": "Vérifie qu'un drone en mouvement est suivi avec la bonne vitesse."
+}
+},
+"s:tests/agent_slam/test_drones_v2.py::test_un_drone_vu_par_plusieurs_rayons_donne_une_detection": {
+"by": "reponse_06.txt",
+"h": "3ccb5f60691c1090",
+"k": "daaa918af33d98a1",
+"out": {
+"resume": "Vérifie qu'un drone vu par plusieurs rayons ne donne qu'une seule détection."
+}
+},
 "s:tests/agent_slam/test_foundations.py::_nav": {
-"by": "reponse_23.txt",
-"h": "a1078b0622e57915",
-"k": "c0eccdbe124a335e",
+"by": "reponse_06.txt",
+"h": "3edc5200fce660f0",
+"k": "8c54eeadee93b9cd",
 "out": {
 "resume": "Construit un navigateur de test avec une pose et un chemin fixes."
 }
@@ -29470,9 +31318,9 @@
 }
 },
 "s:tests/agent_slam/test_hand_brain.py::_body": {
-"by": "reponse_23.txt",
-"h": "221a64a00e714c7e",
-"k": "ded29127f73d7999",
+"by": "reponse_07.txt",
+"h": "553950f346d4b803",
+"k": "c2c5996bffe05608",
 "out": {
 "resume": "Construit un corps de drone factice qui enregistre les messages publiés pour les tests de main."
 }
@@ -29509,10 +31357,34 @@
 "resume": "Prépare une main de test bloquée qui livre vers un point pour tester le dégagement."
 }
 },
+"s:tests/agent_slam/test_hand_brain.py::test_a_wounded_bid_counts_the_same_for_the_auction_and_for_the_end_of_the_swarm": {
+"by": "reponse_07.txt",
+"h": "2cf43c3d766fc544",
+"k": "74bf51f89548656d",
+"out": {
+"resume": "Vérifie qu'une enchère sur un blessé compte pareil pour l'enchère et pour la fin de partie."
+}
+},
+"s:tests/agent_slam/test_hand_brain.py::test_budget_carrying_back_takes_longer": {
+"by": "reponse_07.txt",
+"h": "890ab2a3bad092a8",
+"k": "9cc2dd786c85a6f1",
+"out": {
+"resume": "Vérifie qu'en ramenant un blessé le temps restant ne suffit plus, alors que l'exploration passe."
+}
+},
+"s:tests/agent_slam/test_hand_brain.py::test_budget_leaves_earlier_when_others_must_enter_too": {
+"by": "reponse_07.txt",
+"h": "705c03f58cf6135d",
+"k": "68a452376cdd6b7b",
+"out": {
+"resume": "Vérifie que chaque drone encore dehors avance l'heure de départ pour rentrer."
+}
+},
 "s:tests/agent_slam/test_hand_brain.py::test_budget_must_go_home_and_fits_time_agree": {
-"by": "reponse_23.txt",
-"h": "911fc7f4ed88b045",
-"k": "1de32ff5e6587ad4",
+"by": "reponse_07.txt",
+"h": "acf58f349a5b48e1",
+"k": "c67be937511e5f88",
 "out": {
 "resume": "Vérifie que le budget de fin de partie décide du retour à la base de la même façon que le calcul du temps."
 }
@@ -29563,6 +31435,14 @@
 "k": "41ab3cd95603426b",
 "out": {
 "resume": "Vérifie qu'une approche dont le blessé disparaît devient un événement et bloque la reprise."
+}
+},
+"s:tests/agent_slam/test_hand_brain.py::test_drones_outside_counts_only_those_still_to_enter": {
+"by": "reponse_07.txt",
+"h": "de7709ca1e179dae",
+"k": "2b3abd934115608a",
+"out": {
+"resume": "Vérifie que seuls les drones encore à faire entrer sont comptés comme dehors."
 }
 },
 "s:tests/agent_slam/test_hand_brain.py::test_drop_blocked_one_rule_for_both_cases": {
@@ -29621,10 +31501,74 @@
 "resume": "Vérifie qu'une suspension libère la tâche pour les autres drones."
 }
 },
+"s:tests/agent_slam/test_hand_brain.py::test_the_bid_of_a_lost_drone_frees_the_wounded_unless_he_bids_again": {
+"by": "reponse_07.txt",
+"h": "674631714813d66b",
+"k": "2faa50a648cd0b10",
+"out": {
+"resume": "Vérifie qu'un drone perdu libère le blessé qu'il avait réservé, sauf s'il renchérit."
+}
+},
+"s:tests/agent_slam/test_hand_brain.py::test_waiting_in_a_queue_is_not_being_stuck": {
+"by": "reponse_07.txt",
+"h": "1ab0e9616512858f",
+"k": "c0fd1fdb301144bc",
+"out": {
+"resume": "Vérifie qu'attendre dans une file n'est pas considéré comme bloqué."
+}
+},
+"s:tests/agent_slam/test_hand_brain.py::test_walltime_env_wins_over_the_class": {
+"by": "reponse_07.txt",
+"h": "1b8c86e6354e568b",
+"k": "68d2659b284e7845",
+"out": {
+"resume": "Vérifie que la variable d'environnement l'emporte sur le réglage de la classe pour le temps réel."
+}
+},
+"s:tests/agent_slam/test_hide_bodies.py::_slam": {
+"by": "reponse_07.txt",
+"h": "ce1da071a3fdd679",
+"k": "e8812a8432b1b194",
+"out": {
+"resume": "Construit un SLAM factice avec des pistes et des corps supplémentaires pour les tests."
+}
+},
+"s:tests/agent_slam/test_hide_bodies.py::test_petit_groupe_loin_du_blesse_garde": {
+"by": "reponse_07.txt",
+"h": "f9dd10b94e744cfe",
+"k": "aa5bf4b99c7fe606",
+"out": {
+"resume": "Vérifie qu'un petit groupe loin du blessé n'est pas effacé."
+}
+},
+"s:tests/agent_slam/test_hide_bodies.py::test_place_d_un_blesse_pris_reste_propre": {
+"by": "reponse_07.txt",
+"h": "9a516c205db93cf8",
+"k": "4fc27b7a66bb6d6b",
+"out": {
+"resume": "Vérifie que la place d'un blessé pris reste effacée, sans toucher une place dite vide."
+}
+},
+"s:tests/agent_slam/test_hide_bodies.py::test_restes_du_blesse_effaces_au_dela_du_disque": {
+"by": "reponse_07.txt",
+"h": "c988b01226f61f63",
+"k": "340b65571e893aae",
+"out": {
+"resume": "Vérifie que les restes d'un blessé sont effacés au-delà du rayon fixe, et que la route est prévenue."
+}
+},
+"s:tests/agent_slam/test_hide_bodies.py::test_vrai_mur_a_cote_du_blesse_garde": {
+"by": "reponse_07.txt",
+"h": "2fd23284a374b2c9",
+"k": "d2bba775a6aeb389",
+"out": {
+"resume": "Vérifie qu'un vrai mur près du blessé n'est pas effacé."
+}
+},
 "s:tests/agent_slam/test_missions.py::_body": {
-"by": "reponse_23.txt",
-"h": "1a450cf052d914fe",
-"k": "26519fbc6b370ab3",
+"by": "reponse_07.txt",
+"h": "5974b438ea7098ef",
+"k": "396ba84dc4fbed2c",
 "out": {
 "resume": "Construit un corps de drone factice avec un but et des retours d'état pour les tests de mission."
 }
@@ -29651,6 +31595,22 @@
 "k": "0498dbdfed1a601d",
 "out": {
 "resume": "Vérifie qu'un drone en attente reste en attente tant que l'essaim travaille."
+}
+},
+"s:tests/agent_slam/test_missions.py::test_late_returns_even_while_the_swarm_works": {
+"by": "reponse_07.txt",
+"h": "1dc3cbe5e83f72e4",
+"k": "0faf7a42181a125a",
+"out": {
+"resume": "Vérifie qu'à l'heure de rentrer le drone rentre tout de suite, même si d'autres travaillent."
+}
+},
+"s:tests/agent_slam/test_missions.py::test_late_still_takes_a_wounded_that_fits": {
+"by": "reponse_07.txt",
+"h": "8f9edbf9d8743890",
+"k": "9f9c47f9e738d95a",
+"out": {
+"resume": "Vérifie qu'un drone en retard prend encore un blessé faisable, sans calculer les frontières."
 }
 },
 "s:tests/agent_slam/test_missions.py::test_return_without_home_falls_back_to_idle": {
@@ -29699,6 +31659,14 @@
 "k": "426b83a6aa5b5520",
 "out": {
 "resume": "Vérifie qu'un recul de circulation se poursuit sans autre drone en vue."
+}
+},
+"s:tests/agent_slam/test_nav_fixes.py::test_follow_file_stays_behind_slower_leader": {
+"by": "reponse_07.txt",
+"h": "a51797b8ea469a70",
+"k": "5114f73407bad6a3",
+"out": {
+"resume": "Vérifie qu'un drone reste derrière un chef plus lent dans sa file, et ignore ceux hors file."
 }
 },
 "s:tests/agent_slam/test_nav_fixes.py::test_keep_right_never_simplified_into_wall": {
@@ -29773,6 +31741,126 @@
 "resume": "Vérifie qu'un drone qui cède au porteur se range sur le côté et non en arrière."
 }
 },
+"s:tests/agent_slam/test_pair.py::_Duo.carrier_only": {
+"by": "reponse_07.txt",
+"h": "dee6b7e3bc70f41a",
+"k": "c7181ac01b268069",
+"out": {
+"resume": "Fait avancer le porteur seul dans le duo de test, en tenant le blessé s'il le doit."
+}
+},
+"s:tests/agent_slam/test_pair.py::_Duo.radio": {
+"by": "reponse_07.txt",
+"h": "20fcfb89c942801c",
+"k": "7c8e977a00ce889e",
+"out": {
+"resume": "Transmet les messages du porteur et de l'aide, seulement quand la radio est up."
+}
+},
+"s:tests/agent_slam/test_pair.py::_Duo.step": {
+"by": "reponse_07.txt",
+"h": "d38f2e4d6e19ab60",
+"k": "91349050e5684aed",
+"out": {
+"resume": "Avance d'un pas le duo de test : déplacement, aide, porteur et radio."
+}
+},
+"s:tests/agent_slam/test_pair.py::test_carrier_keeps_pulling_until_handoff_without_a_grasp": {
+"by": "reponse_07.txt",
+"h": "bd41a28501903211",
+"k": "a6fe5942e884fe31",
+"out": {
+"resume": "Vérifie que le porteur continue de tirer jusqu'à la remise, même sans prise de l'aide."
+}
+},
+"s:tests/agent_slam/test_pair.py::test_carrier_says_when_it_no_longer_holds": {
+"by": "reponse_07.txt",
+"h": "2116f1fb3fc4b718",
+"k": "7c8da3bdbef327a0",
+"out": {
+"resume": "Vérifie que le porteur retire son annonce une seule fois quand il ne tient plus."
+}
+},
+"s:tests/agent_slam/test_pair.py::test_helper_opens_when_the_carrier_names_another": {
+"by": "reponse_07.txt",
+"h": "7643e67f8b632de5",
+"k": "7684f6b2bdd8d10a",
+"out": {
+"resume": "Vérifie que l'aide lâche quand le porteur désigne un autre partenaire."
+}
+},
+"s:tests/agent_slam/test_pair.py::test_helper_opens_when_the_radio_drops": {
+"by": "reponse_07.txt",
+"h": "046a428f6ddba76f",
+"k": "417c35e6603554a6",
+"out": {
+"resume": "Vérifie que l'aide ouvre la pince quand la radio tombe, et que le porteur garde le blessé."
+}
+},
+"s:tests/agent_slam/test_pair.py::test_one_owner_whenever_the_helper_grasps": {
+"by": "reponse_07.txt",
+"h": "a1100d1c3c574639",
+"k": "57bc11c35e767735",
+"out": {
+"resume": "Vérifie qu'un seul drone tient le blessé à la fois quand l'aide accroche."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_a_parked_drone_is_not_a_queue_head": {
+"by": "reponse_07.txt",
+"h": "ca8cebe883af8eac",
+"k": "7578aa550f3c4e3b",
+"out": {
+"resume": "Vérifie qu'un drone garé n'est pas considéré comme tête de file."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_a_place_belongs_to_whoever_took_it_first": {
+"by": "reponse_07.txt",
+"h": "95963c561057cba0",
+"k": "45438c6e72384b29",
+"out": {
+"resume": "Vérifie que la place revient au premier qui l'a prise, puis au plus proche en cas d'égalité."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_in_the_zone_at_the_very_end_i_stay": {
+"by": "reponse_07.txt",
+"h": "9b23994973932ad9",
+"k": "cf2259a2fc46cf55",
+"out": {
+"resume": "Vérifie qu'un drone déjà dans la zone à la fin reste à sa place sans en chercher une autre."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_magnet_pulls_to_the_place_and_pushes_close_drones": {
+"by": "reponse_07.txt",
+"h": "ab7570ce43f6cbab",
+"k": "41d7ea585773a09c",
+"out": {
+"resume": "Vérifie que l'aimant attire le drone vers sa place et repousse les drones proches."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_no_double_booking_after_a_few_rounds": {
+"by": "reponse_07.txt",
+"h": "b93050caa92fc639",
+"k": "8095ce67b0b6b923",
+"out": {
+"resume": "Vérifie que deux drones ne réservent jamais la même place après quelques tours."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_no_swap_when_my_place_is_not_on_his_way_or_he_is_far_or_parked": {
+"by": "reponse_07.txt",
+"h": "200b6ba113f9919e",
+"k": "494c508075e81524",
+"out": {
+"resume": "Vérifie qu'il n'y a pas d'échange de place si le drone n'est pas sur le chemin ou est loin."
+}
+},
+"s:tests/agent_slam/test_parking.py::test_parked_drone_on_the_way_swaps_with_the_arriving_one": {
+"by": "reponse_07.txt",
+"h": "752bcdd878a25447",
+"k": "9f4f09220e8fd421",
+"out": {
+"resume": "Vérifie qu'un drone garé sur le chemin échange sa place avec celui qui arrive."
+}
+},
 "s:tests/agent_slam/test_regions_share.py::_plan": {
 "by": "reponse_23.txt",
 "h": "ecdfb6709aa91259",
@@ -29830,9 +31918,9 @@
 }
 },
 "s:tests/agent_slam/test_routes.py::_body_at": {
-"by": "reponse_24.txt",
-"h": "9d9ad28ccb9e12dc",
-"k": "80ce928efc78a7ab",
+"by": "reponse_07.txt",
+"h": "d45ddd3b0c1f5635",
+"k": "97a92dc17c05db9c",
 "out": {
 "resume": "Construit un drone factice garé à une place donnée pour les tests de retour à la base."
 }
@@ -29917,12 +32005,180 @@
 "resume": "Vérifie que deux vues proches désignent les mêmes drones à déplacer."
 }
 },
+"s:tests/agent_slam/test_slam_memory.py::_ray_to_box": {
+"by": "reponse_07.txt",
+"h": "5a3df135c2a8c219",
+"k": "3683eaaf22c37bda",
+"out": {
+"resume": "Simule les rayons du lidar vers une boîte carrée autour de la position donnée."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_comm_zero_zlib_reference_sharing_and_active_copy": {
+"by": "reponse_07.txt",
+"h": "6ca1a8c8c8bd90fd",
+"k": "450c9cbf9c488510",
+"out": {
+"resume": "Vérifie que les sous-cartes partagées sont en lecture seule, et que les finies sont partagées sans copie."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_field_lru_bounded_and_evicts_oldest": {
+"by": "reponse_07.txt",
+"h": "1472e7dc3f236515",
+"k": "18c29a6a1ee571f7",
+"out": {
+"resume": "Vérifie que le cache des champs garde un nombre borné et évince le plus ancien."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_gps_shifted_redundant_submap_filtered": {
+"by": "reponse_07.txt",
+"h": "f9c781c2b5b5a3bc",
+"k": "7637305ff4309463",
+"out": {
+"resume": "Vérifie qu'un décalage GPS sur un mur connu ne fait pas passer une sous-carte pour une porte ouverte."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_grid_compact_fallbacks_and_empty": {
+"by": "reponse_07.txt",
+"h": "122efe840e65d3e1",
+"k": "342ee3de321491a2",
+"out": {
+"resume": "Vérifie les cas limites de compaction de grille, vide ou valeurs atypiques, sans perte de données."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_grid_compact_lossless_and_readonly": {
+"by": "reponse_07.txt",
+"h": "372257ea141e295b",
+"k": "16777c8633a5c75a",
+"out": {
+"resume": "Vérifie que la compaction de grille est sans perte et que ses tableaux sont en lecture seule."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_loop_anchor_kept_even_when_remote_covers_map": {
+"by": "reponse_08.txt",
+"h": "82ebe3b011ccbff4",
+"k": "b82a5a695b842cb4",
+"out": {
+"resume": "Vérifie qu'une sous-carte redondante reste gardée localement pour la fermeture de boucle."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_narrow_30px_door_not_filtered": {
+"by": "reponse_08.txt",
+"h": "00172c82cb3cf071",
+"k": "cc5082a98933d3db",
+"out": {
+"resume": "Vérifie qu'une porte étroite de 30 px dans un mur connu n'est jamais filtrée comme redondante."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_new_exploration_kept_and_nocom_reconnection": {
+"by": "reponse_08.txt",
+"h": "c19aa3a86c398431",
+"k": "98b71bd2e7c08108",
+"out": {
+"resume": "Vérifie que l'exploration nouvelle est gardée et renvoyée à la reconnexion sans radio."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_opened_door_flip_never_filtered": {
+"by": "reponse_08.txt",
+"h": "57f4089bbdfd6298",
+"k": "1b7173ba12041ad5",
+"out": {
+"resume": "Vérifie qu'une porte ouverte n'est jamais filtrée comme redondante et qu'elle est publiée."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_persistent_ghost_wall_bounded": {
+"by": "reponse_08.txt",
+"h": "efb131a47592e377",
+"k": "04b3642d39a02718",
+"out": {
+"resume": "Vérifie qu'un faux mur fantôme ne déclenche qu'un nombre borné de confirmations d'ouverture."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_redundant_submap_skipped_and_not_stacked": {
+"by": "reponse_08.txt",
+"h": "2e7449f315c3c054",
+"k": "c433f0617b268bff",
+"out": {
+"resume": "Vérifie qu'une sous-carte redondante n'est pas publiée ni empilée sur la carte."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_rend_and_cov_src_retain_no_crops_and_handle_move": {
+"by": "reponse_08.txt",
+"h": "2930231813f6861b",
+"k": "97b8907e6c16eca9",
+"out": {
+"resume": "Vérifie que le rendu ne garde pas de découpes et qu'un déplacement de sous-carte est pris en compte."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_route_planner_lightweight_intra": {
+"by": "reponse_08.txt",
+"h": "2f3594dd2388eef6",
+"k": "aec68d403e7c8785",
+"out": {
+"resume": "Vérifie que le planificateur de route trouve une case atteignable avec des blocs légers."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_scattered_ghost_pixels_do_not_trigger_real_open": {
+"by": "reponse_08.txt",
+"h": "bfca345dddfc71da",
+"k": "6916966b356ac221",
+"out": {
+"resume": "Vérifie que des pixels fantômes isolés ne gardent pas une sous-carte redondante."
+}
+},
+"s:tests/agent_slam/test_slam_memory.py::test_submap_finish_compacts_and_clears_field": {
+"by": "reponse_08.txt",
+"h": "d4f011897022cf7d",
+"k": "ca3c54c0e11689ec",
+"out": {
+"resume": "Vérifie qu'une sous-carte finie est compactée et que son champ est libéré."
+}
+},
+"s:tests/agent_slam/test_submission.py::test_a_dead_drone_stops_computing": {
+"by": "reponse_08.txt",
+"h": "35bfba867250dc37",
+"k": "1daac7c22a3c4232",
+"out": {
+"resume": "Vérifie qu'un drone mort ne lit plus ses capteurs après sa mort."
+}
+},
 "s:tests/agent_slam/test_wfusion.py::_ar1": {
 "by": "reponse_24.txt",
 "h": "7f4457e2697091a4",
 "k": "016fdd6a5402c2c2",
 "out": {
 "resume": "Produit un bruit corrélé qui imite le GPS et le compas du simulateur."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::_ghost_body": {
+"by": "reponse_08.txt",
+"h": "cc508d1e0714e8fb",
+"k": "bfac4a15612bc27e",
+"out": {
+"resume": "Construit le strict nécessaire d'un corps pour tester les fantômes."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::_wall_scene": {
+"by": "reponse_08.txt",
+"h": "bf1a56bc75591354",
+"k": "91e494aa6400b6de",
+"out": {
+"resume": "Construit une scène lidar avec un blessé collé à un bout de mur."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::test_absence_au_semantique_contre_un_mur": {
+"by": "reponse_08.txt",
+"h": "8e6a71ac7f503b7e",
+"k": "8ad94bdfbbddfa0c",
+"out": {
+"resume": "Vérifie que le sémantique voit une place vide contre un mur, mais ne tranche pas sous un obstacle."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::test_blesse_grave_comme_un_mur_garde_ses_points": {
+"by": "reponse_08.txt",
+"h": "e013e9f506ec079b",
+"k": "1bcdc93d884736e8",
+"out": {
+"resume": "Vérifie que le centre reste sur le blessé quand la carte l'a gravé comme un mur."
 }
 },
 "s:tests/agent_slam/test_wfusion.py::test_categorie_du_groupe_la_plus_fraiche": {
@@ -29965,12 +32221,36 @@
 "resume": "Vérifie qu'une piste perdue sans preuve de mouvement reste classée fixe."
 }
 },
+"s:tests/agent_slam/test_wfusion.py::test_le_lidar_seul_ne_confirme_pas": {
+"by": "reponse_08.txt",
+"h": "dbcc5369b3277558",
+"k": "f7307e13f1391a24",
+"out": {
+"resume": "Vérifie qu'un petit groupe lidar seul reste suivi sans être confirmé."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::test_le_mur_derriere_ne_tire_pas_le_centre": {
+"by": "reponse_08.txt",
+"h": "673c08faf83ee149",
+"k": "b0065228d666b432",
+"out": {
+"resume": "Vérifie qu'un mur derrière le blessé ne déplace pas le centre de sa piste."
+}
+},
 "s:tests/agent_slam/test_wfusion.py::test_mobile_reconnu_et_definitif": {
 "by": "reponse_24.txt",
 "h": "6eec8eeab89d5944",
 "k": "f8e4870faafad3e5",
 "out": {
 "resume": "Vérifie qu'un blessé reconnu mobile le reste même quand il s'arrête."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::test_piste_fantome_contre_un_mur_effacee_et_annoncee": {
+"by": "reponse_08.txt",
+"h": "25caebaa4e6ddc09",
+"k": "4a65d833d9ecec84",
+"out": {
+"resume": "Vérifie qu'une piste fantôme posée sur un mur est effacée et annoncée."
 }
 },
 "s:tests/agent_slam/test_wfusion.py::test_points_lidar_sur_un_mur_ignores": {
@@ -29987,6 +32267,14 @@
 "k": "a3f43803bb61d7e3",
 "out": {
 "resume": "Vérifie qu'une saisie retire l'annonce du même blessé sans effacer le voisin."
+}
+},
+"s:tests/agent_slam/test_wfusion.py::test_vrai_blesse_vu_jamais_efface": {
+"by": "reponse_08.txt",
+"h": "06d0830fad3ae2b4",
+"k": "eba8a37a25fdbf26",
+"out": {
+"resume": "Vérifie qu'un vrai blessé revu régulièrement n'est jamais effacé."
 }
 },
 "s:tests/agent_slam/test_wfusion.py::test_vu_porte_n_efface_pas_un_voisin_a_30_px": {
@@ -30149,6 +32437,30 @@
 "resume": "Vérifie que la liste des blessés n'est recalculée que lorsque les données changent."
 }
 },
+"s:tests/agent_slam/test_zones.py::_alone": {
+"by": "reponse_08.txt",
+"h": "c548344b8785eaf8",
+"k": "d43df6af52d22d88",
+"out": {
+"resume": "Construit une zone de test avec quatre drones isolés, loin de la base."
+}
+},
+"s:tests/agent_slam/test_zones.py::_cut": {
+"by": "reponse_08.txt",
+"h": "94172a9f1c4dda8a",
+"k": "3b59b50cd179fc03",
+"out": {
+"resume": "Simule un voisin qui se tait après un pas donné, puis parle à nouveau ou non."
+}
+},
+"s:tests/agent_slam/test_zones.py::_cut_then_seen": {
+"by": "reponse_08.txt",
+"h": "0554737ee3525aad",
+"k": "dbf21d6df743ba15",
+"out": {
+"resume": "Simule un voisin silencieux vu arrêté pendant plusieurs pas, puis retiré ou posé ailleurs."
+}
+},
 "s:tests/agent_slam/test_zones.py::_death": {
 "by": "reponse_25.txt",
 "h": "2d5621a6b1910d8a",
@@ -30163,6 +32475,14 @@
 "k": "163300914abf3d6a",
 "out": {
 "resume": "Simule un drone qui entre dans une zone sans radio en se taisant à son entrée."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_a_death_elsewhere_stays_unexplained_whatever_the_number_of_known_wrecks": {
+"by": "reponse_08.txt",
+"h": "7f115f577cdd2413",
+"k": "51e9828e6ff79766",
+"out": {
+"resume": "Vérifie qu'un muet n'est expliqué que par une épave proche de lui, pas par le nombre d'épaves."
 }
 },
 "s:tests/agent_slam/test_zones.py::test_a_drone_entering_far_from_the_known_gate_is_explained_by_shared_inside_points": {
@@ -30182,10 +32502,13 @@
 }
 },
 "s:tests/agent_slam/test_zones.py::test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm": {
-"by": "reponse_25.txt",
-"h": "543b938d32531772",
-"k": "1c2c7c6b8f7419cc",
+"by": "reponse_08.txt",
+"h": "b0b244f03d2cfec6",
+"k": "df5dd0f32270a5ea",
 "out": {
+"resume": "Vérifie qu'un drone vivant immobile dans la zone sans radio n'est confirmé mort qu'après le délai."
+},
+"prev": {
 "resume": "Vérifie qu'un drone vivant immobile dans la zone n'est confirmé mort qu'après le délai."
 }
 },
@@ -30195,6 +32518,22 @@
 "k": "c55b0cb2ddd6b0fc",
 "out": {
 "resume": "Vérifie qu'un drone muet, vu juste avant le bord de la zone, reste expliqué."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_a_radio_cut_heard_before_i_lost_my_radio_stays_orange": {
+"by": "reponse_08.txt",
+"h": "e3bdae42693d7de6",
+"k": "5e51890174e5c7a2",
+"out": {
+"resume": "Vérifie que les bulles apprises avant la coupure radio restent des obstacles orange."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_a_seen_wreck_is_shared_as_orange_and_lifted_by_a_shared_empty_place": {
+"by": "reponse_08.txt",
+"h": "9862ea50a0cb71a6",
+"k": "36f27a2ec152ac4f",
+"out": {
+"resume": "Vérifie qu'une épave vue est partagée en orange, puis levée par une place partagée vue vide."
 }
 },
 "s:tests/agent_slam/test_zones.py::test_a_silence_is_judged_once_and_not_after_my_own_radio_cut": {
@@ -30221,6 +32560,14 @@
 "resume": "Vérifie qu'un drone immobile juste hors de la zone reste signalé avec prudence."
 }
 },
+"s:tests/agent_slam/test_zones.py::test_a_still_drone_outside_the_nocom_zone_is_orange_only_with_my_radio": {
+"by": "reponse_08.txt",
+"h": "2b856e469a7ce956",
+"k": "4768c41847231db7",
+"out": {
+"resume": "Vérifie qu'un drone immobile et muet hors de la zone sans radio n'est orange que si ma radio marche."
+}
+},
 "s:tests/agent_slam/test_zones.py::test_a_suspect_is_lifted_by_a_living_drone_ahead_without_gps": {
 "by": "reponse_25.txt",
 "h": "4d8ddcd149a376cc",
@@ -30237,6 +32584,22 @@
 "resume": "Vérifie qu'un suspect est levé quand un corps de drone est déjà passé au point devant."
 }
 },
+"s:tests/agent_slam/test_zones.py::test_a_suspicion_does_not_fade_with_time_only_with_news": {
+"by": "reponse_08.txt",
+"h": "0b682566b4e202a8",
+"k": "c30fec313cf354d2",
+"out": {
+"resume": "Vérifie qu'un soupçon ne s'efface pas avec le temps seul, mais avec une nouvelle."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_a_wreck_anywhere_in_the_place_is_never_seen_empty": {
+"by": "reponse_08.txt",
+"h": "15aa31276370426a",
+"k": "b6384cdd0b0d3a7b",
+"out": {
+"resume": "Vérifie que la maille de points couvre toute la place d'une épave, sans la voir vide."
+}
+},
 "s:tests/agent_slam/test_zones.py::test_a_wreck_in_front_of_a_nocom_entry_is_kept_and_confirmed": {
 "by": "reponse_25.txt",
 "h": "aa0c9319f2375749",
@@ -30245,12 +32608,108 @@
 "resume": "Vérifie qu'une épave devant une entrée sans radio est gardée et confirmée."
 }
 },
+"s:tests/agent_slam/test_zones.py::test_an_isolated_drone_makes_no_disc_on_a_drone_it_hears": {
+"by": "reponse_08.txt",
+"h": "187032bd56185f16",
+"k": "d3f3d3d9f4b84ed6",
+"out": {
+"resume": "Vérifie qu'un drone isolé n'ajoute aucun disque sur un drone qu'il entend."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_an_isolated_drone_marks_a_silent_still_drone_orange_and_watches_it": {
+"by": "reponse_08.txt",
+"h": "1c31b79b8a59b36e",
+"k": "c703114f63ccd537",
+"out": {
+"resume": "Vérifie qu'un drone isolé marque en orange un drone silencieux immobile et le surveille."
+}
+},
 "s:tests/agent_slam/test_zones.py::test_colleagues_stopping_inside_a_known_nocom_zone_make_no_orange_disc": {
 "by": "reponse_25.txt",
 "h": "93fc3dcba0a3b024",
 "k": "70f7bd4b8b772fd7",
 "out": {
 "resume": "Vérifie que des collègues arrêtés dans une zone connue ne créent aucun disque orange."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_drones_v2_moving_track_gets_no_orange_disc": {
+"by": "reponse_08.txt",
+"h": "f771d5992931333b",
+"k": "003e92e4772ae48a",
+"out": {
+"resume": "Vérifie qu'une piste de drone en mouvement ne produit pas de disque orange, même sans radio."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_fleet_alive_suspect_dead_then_alive_again": {
+"by": "reponse_08.txt",
+"h": "3c999709b66ab5a4",
+"k": "8387ae4418e666b4",
+"out": {
+"resume": "Vérifie l'état d'un drone qui passe de vivant à suspect, puis mort, puis à nouveau vivant."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_isolated_but_one_was_last_heard_here_confirms_at_the_normal_threshold": {
+"by": "reponse_08.txt",
+"h": "32638c7cca532a9e",
+"k": "278ab5ce6a919bae",
+"out": {
+"resume": "Vérifie qu'un drone isolé mais entendu en dernier ici est confirmé au seuil normal."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_orange_expires_after_300_steps_only_if_its_place_was_seen_empty": {
+"by": "reponse_08.txt",
+"h": "849f4eb2d38c0980",
+"k": "021ed296c211b11c",
+"out": {
+"resume": "Vérifie qu'une orange expire après ORANGE_T pas seulement si sa place a été vue vide."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_orange_place_stops_at_the_wall": {
+"by": "reponse_09.txt",
+"h": "2e1441acf4e378bc",
+"k": "79e22673e15b7cab",
+"out": {
+"resume": "Vérifie qu'une place orange s'arrête au mur, sans passer de l'autre côté."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_radio_partition_confirms_only_after_the_slow_threshold": {
+"by": "reponse_09.txt",
+"h": "50ae63ad6f6e42ac",
+"k": "5be89571416b0d6b",
+"out": {
+"resume": "Vérifie qu'un drone isolé sans radio devient rouge au seuil lent et pas au seuil normal."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_red_falls_when_the_dead_speaks_again": {
+"by": "reponse_09.txt",
+"h": "f97760f019b7004c",
+"k": "1add1551133af371",
+"out": {
+"resume": "Vérifie que le rouge tombe quand le drone mort reparle."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_see_free_needs_the_ray_and_its_neighbours_beyond_the_point": {
+"by": "reponse_09.txt",
+"h": "50bbcf59b8d3374d",
+"k": "a79c4bddad33392f",
+"out": {
+"resume": "Vérifie qu'une place libre demande le rayon et ses voisins jusqu'au point visé."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_silence_at_220px_still_suspect_when_closing_within_radio_range": {
+"by": "reponse_09.txt",
+"h": "936de75bb1ca5f2d",
+"k": "2569b56ce1a7c980",
+"out": {
+"resume": "Vérifie qu'un voisin entendu à 220 px qui se tait en se rapprochant devient suspect."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_slow_roller_never_counts_as_wreck_even_with_underestimated_speed": {
+"by": "reponse_09.txt",
+"h": "320d510e56b391ee",
+"k": "4ef7ded043b6f2b8",
+"out": {
+"resume": "Vérifie qu'un drone lent ne compte jamais comme épave, même avec une vitesse sous-estimée."
 }
 },
 "s:tests/agent_slam/test_zones.py::test_stillness_restarts_after_the_drone_was_out_of_sight": {
@@ -30269,12 +32728,68 @@
 "resume": "Vérifie que le modèle de zone sans radio apprend à partir des points vus à l'intérieur."
 }
 },
+"s:tests/agent_slam/test_zones.py::test_two_possible_dead_leave_the_wreck_unnamed_and_red_for_good": {
+"by": "reponse_09.txt",
+"h": "351f95f41096a858",
+"k": "ee6acff64bc1f97d",
+"out": {
+"resume": "Vérifie qu'une épave à deux morts possibles reste sans nom et rouge pour de bon."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_witness_on_the_same_side_faces_the_cut": {
+"by": "reponse_09.txt",
+"h": "42e050934a138471",
+"k": "ea7ca9c9fdf9fac0",
+"out": {
+"resume": "Vérifie que le témoin du même côté se place derrière la coupure, dans son axe."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_witness_waits_on_its_own_side_of_bubble": {
+"by": "reponse_09.txt",
+"h": "5f8711f90eba960e",
+"k": "58552783ce94e4f4",
+"out": {
+"resume": "Vérifie que le témoin attend de son côté de la bulle, sans la traverser."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_world_carries_the_name_of_the_dead_the_oranges_and_the_empty_places": {
+"by": "reponse_09.txt",
+"h": "094eb441361b6c26",
+"k": "7cf68c1be8733c1a",
+"out": {
+"resume": "Vérifie que le monde transmet le nom des morts, des oranges et des places vides."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_wreck_confirmed_despite_noisy_speed_estimate": {
+"by": "reponse_09.txt",
+"h": "737702215d9923c8",
+"k": "6e9f622f447f2f57",
+"out": {
+"resume": "Vérifie qu'une épave devient rouge malgré une estimation de vitesse bruitée."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_wreck_confirmed_from_raw_sensors": {
+"by": "reponse_09.txt",
+"h": "f542ad6819e381ea",
+"k": "16ba418cd4b62a3f",
+"out": {
+"resume": "Vérifie qu'un drone mort vu avec des capteurs bruités devient rouge, de bout en bout."
+}
+},
 "s:tests/agent_slam/test_zones.py::test_wreck_hysteresis_keeps_observation_under_jitter": {
 "by": "reponse_25.txt",
 "h": "f8e9c7e35eb9a1fc",
 "k": "de09155146dc20c2",
 "out": {
 "resume": "Vérifie qu'une épave garde son observation malgré un petit bruit de position."
+}
+},
+"s:tests/agent_slam/test_zones.py::test_wreck_removed_from_a_list_by_identity": {
+"by": "reponse_09.txt",
+"h": "793b29d97b03130d",
+"k": "560ad15e65072001",
+"out": {
+"resume": "Vérifie qu'on retire une épave par identité, sans comparer les positions."
 }
 },
 "s:tests/agent_slam/test_zones.py::wire": {
