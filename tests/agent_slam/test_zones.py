@@ -361,7 +361,7 @@ def _mute_world():
 
 
 def test_wreck_confirmed_despite_noisy_speed_estimate():
-    """La vitesse estimée d'une épave dépasse STILL_V un pas sur six (bruit, 15 à 19 % mesurés) : elle devient rouge."""
+    """La vitesse estimée d'une épave monte à 0,9 px/pas un pas sur six (bruit, comme mesuré) : elle devient rouge."""
     z = Zones(FakeSem())
     wire(z, _mute_world())
     rng = np.random.default_rng(5)
