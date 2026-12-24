@@ -36,12 +36,13 @@ Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     situation                                                                     orange   rouge
     radio, un voisin vient de se taire (bulle orange aussitôt devant la coupure)  3        10
     radio, un drone manque sans coupure entendue                                  3        40
-    sans radio, HORS NoComZone connue                                             20       120
+    radio, drone immobile et muet, sans rien d'autre                              20       non
+    sans radio, HORS NoComZone connue                                             jamais   120
     DANS la NoComZone connue                                                      jamais   120
-PROBLÈME OUVERT, observateur SANS radio (hors et dans la NoComZone connue) : rien ne distingue vite un mort d'un vivant
-arrêté. Hors zone connue, de faux oranges sur des vivants peuvent bloquer des drones ; dans les deux cas le rouge n'a
-qu'une faible marge. Piste simple : ne poser aucun orange sans radio. À décider après avoir demandé aux organisateurs
-si zone sans radio et zone mortelle peuvent se toucher ou se superposer (docs/BUGS_OUVERTS.md).
+Observateur SANS radio : rien ne distingue vite un mort d'un vivant arrêté, donc aucun orange (il tombait aussi sur des
+vivants et pouvait bloquer des drones). Restent les zones apprises avant la coupure, et le rouge à 120 pas, à faible
+marge. Coût : une KillZone encore inconnue, vue seulement sans radio, n'est plus évitée avant le rouge. À revoir selon
+la réponse des organisateurs (une zone mortelle peut-elle toucher une zone sans radio ? docs/BUGS_OUVERTS.md).
 
 Zone confirmée : disque interdit (route) ; provisoire : interdit aussi tant qu'il dure (prudence).
 
@@ -77,7 +78,7 @@ OBS_SEEN = 6            # pas réellement observés immobile avant confirmation 
 OBS_KILL = 15           # pas réellement observés immobile avant confirmation sans soupçon (zone comm)
 KILL_CONFIRM = 40       # pas d'immobilité avant confirmation sans soupçon (zone comm)
 PRUD_MIN = 3            # pas : épave possible en alerte (soupçon / muet) : disque de prudence aussitôt
-NOCOM_PRUD = 20         # pas : immobile, muet, vu sans radio HORS NoComZone connue : prudence (freiner avant une KillZone)
+NOCOM_PRUD = 20         # pas : immobile, muet, sans alerte, HORS NoComZone connue, MA radio active : prudence
 NOCOM_OBS_PRUD = 14     # pas réellement observés pour cette prudence
 NOCOM_PRUD_LIFE = 45    # pas : mémoire courte hors vue d'une épave possible sans alerte
 NOCOM_CONFIRM = 120     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent. Un vivant
@@ -638,8 +639,8 @@ class Zones:
 
     def _discs(self, t) -> None:
         """Rouge : épaves confirmées et leur capsule. Orange (prudence) : épave en alerte vue avec radio fraîche, ou
-        drone immobile et muet vu sans radio HORS de la NoComZone connue ; soupçons en cours. Jamais d'orange pour une
-        épave possible dans la NoComZone connue."""
+        drone immobile et muet vu avec radio HORS de la NoComZone connue ; soupçons en cours. Jamais d'orange pour une
+        épave possible dans la NoComZone connue, ni quand JE suis sans radio (les soupçons déjà reçus restent)."""
         comm_fresh = self._comm_fresh(t)
         d = []
         for w in self.wrecks:
@@ -652,7 +653,7 @@ class Zones:
                 continue
             seen = w.t_last - w.t_first
             if ((comm_fresh and w.had_comm and w.alert and seen >= PRUD_MIN and w.obs >= PRUD_MIN)
-                    or (seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)):
+                    or (self._comm and seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)):   # sans radio : jamais
                 d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
         d += [(*s.ahead(), KILL_R, False) for s in self.live_suspects.values()]
         self.discs = d
