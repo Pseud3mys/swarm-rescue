@@ -29,8 +29,20 @@ Avec une radio (crochets à remplir par la couche com, inactifs sinon) :
   - remote : World (gates(kind), suspects_rx, wrecks(), drones, me).
 
 Zones dans une NoComZone connue : AUCUN disque orange (un collègue qui saisit, attend ou freine n'est pas une épave) ;
-le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas (NOCOM_OBS_CONFIRM réellement observés).
+le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas, tous observés (NOCOM_OBS_CONFIRM).
 Une épave n'est jamais effacée parce qu'elle est près d'une entrée sans radio (une KillZone peut border la NoComZone).
+
+Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
+    situation                                                                     orange   rouge
+    radio, un voisin vient de se taire (bulle orange aussitôt devant la coupure)  3        10
+    radio, un drone manque sans coupure entendue                                  3        40
+    sans radio, HORS NoComZone connue                                             20       120
+    DANS la NoComZone connue                                                      jamais   120
+PROBLÈME OUVERT, observateur SANS radio (hors et dans la NoComZone connue) : rien ne distingue vite un mort d'un vivant
+arrêté. Hors zone connue, de faux oranges sur des vivants peuvent bloquer des drones ; dans les deux cas le rouge n'a
+qu'une faible marge. Piste simple : ne poser aucun orange sans radio. À décider après avoir demandé aux organisateurs
+si zone sans radio et zone mortelle peuvent se toucher ou se superposer (docs/BUGS_OUVERTS.md).
+
 Zone confirmée : disque interdit (route) ; provisoire : interdit aussi tant qu'il dure (prudence).
 
     z = Zones(semantic) ; z.step(t, pos, comm_ok, gps_ok, drone_tracks, carrying) ; z.discs -> [(x, y, r, confirmé)]
@@ -68,9 +80,10 @@ PRUD_MIN = 3            # pas : épave possible en alerte (soupçon / muet) : di
 NOCOM_PRUD = 20         # pas : immobile, muet, vu sans radio HORS NoComZone connue : prudence (freiner avant une KillZone)
 NOCOM_OBS_PRUD = 14     # pas réellement observés pour cette prudence
 NOCOM_PRUD_LIFE = 45    # pas : mémoire courte hors vue d'une épave possible sans alerte
-NOCOM_CONFIRM = 400     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent
-                        # (un mort ne bouge plus ; à 150, des drones vivants coincés dans la zone se confirmaient morts)
-NOCOM_OBS_CONFIRM = 160 # pas réellement observés immobile avant ce rouge
+NOCOM_CONFIRM = 120     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent. Un vivant
+                        # sans radio est resté presque immobile 101 pas au plus (22 parties du 2026-12-20 et 24, F01) ;
+                        # était 400. Marge faible : un vivant coincé plus longtemps en vue d'un autre passe au rouge
+NOCOM_OBS_CONFIRM = 120 # pas réellement observés immobile avant ce rouge (était 160)
 PROV_LIFE = 600         # pas : un disque provisoire sans nouvelle tombe
 COMM_GRACE = 25         # pas après retour radio avant de se fier aux silences globaux (world.drones se rafraîchit)
 # --- soupçons
