@@ -24,8 +24,8 @@ Constaté dans les boîtes noires :
 
 - Graine 2 : cinq morts, dont quatre à la même entrée de la zone mortelle (pas 232, 523, 1492 et 1737). Un témoin
   regarde l'épave pendant 150 pas puis abandonne ; aucune épave n'est jamais confirmée et le soupçon tombe. Ensuite
-  deux porteurs tournent avec leur blessé du même côté de la zone, l'un 1788 pas avant de mourir à son bord, l'autre
-  2316 pas jusqu'à la limite.
+  deux porteurs font des allers-retours à côté de la zone sans passer : l'un meurt à son bord après 1788 pas de portage,
+  l'autre porte encore son blessé à la limite de pas, après 2316.
 - Graine 3 : trois morts au même endroit (pas 179, 900 et 964). Aucun témoin, aucune épave confirmée. Exploration
   arrêtée à 89,5 %, les drones restent en file au sud de la zone jusqu'au retour.
 - Graine 1, et les trois parties F02 du 20/12 : épave confirmée au plus tard au pas 990, un seul mort.
