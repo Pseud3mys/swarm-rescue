@@ -18,7 +18,7 @@
   hors de `wrecks`, plus d'orange en NoComZone connue, plus d'effacement d'épave près d'une entrée, `ALIVE_NOGPS_R`
   dans `alive_ahead`, hystérésis 30/25, silence jugé une fois. En plus, vus dans les journaux M02 graine 11 (déjà sur
   `main`) : « vu immobile » comptait le temps hors de vue (rouges sur des drones vivants immobiles depuis 12 à 40 pas)
-  -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (drones vivants coincés
+  -> remise à zéro après `SEEN_GAP = 20` pas hors de vue ; `NOCOM_CONFIRM` 150 -> 400 pas (120 depuis le 2026-12-24 ; drones vivants coincés
   « home » 157 à 192 pas) ; un drone idle (ou garé sans but) sans radio repart vers son dernier point avec radio
   (`Body._leave_nocom`). Tests : `tests/agent_slam/test_zones.py`. Fait depuis : `zcell` partagé (`9417655`) et `COV_BODY`
   branché sur les soupçons seulement (`body_visited`, `since_t = 0` ; pas sur les épaves, décision du 2026-12-16,
@@ -34,6 +34,13 @@
   `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
   `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
   noire M02 avant de changer le lobe.
+- **Orange et rouge posés par un observateur SANS radio (2026-12-24, à décider plus tard)** : hors et dans la `NoComZone`
+  connue, seul le temps d'immobilité distingue un mort d'un vivant arrêté. Hors zone connue, l'orange à 20 pas tombe aussi
+  sur des vivants (rejeu de 5 parties M02 : 69 pas-drone sur des vivants, 360 sur des morts) et peut bloquer des drones.
+  Rouge baissé de 400 à 120 pas (demande d'Alexandre) : plus long arrêt mesuré d'un vivant sans radio, 101 pas (F01) ;
+  des vivants coincés 157 à 192 pas avaient fait passer ce seuil de 150 à 400 le 2026-12-16, avant `Body._leave_nocom`.
+  Piste simple (Alexandre) : ne poser aucun orange sans radio. **À demander aux organisateurs** : une zone mortelle peut-elle
+  toucher ou recouvrir une zone sans radio ? Sinon ce cas n'arrive jamais. Tableau des seuils : en tête de `zones.py`.
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
 - **Drone isolé en `NoComZone` (`m02_cov`)** : sur `MapMedium02` (`m02_cov`), `D3` est resté ~800 pas (`t=1400..2200`) sans radio à tenter d'atteindre une frontière en `(-241, -120)` avant de se débloquer et rentrer (sans impact sur le score officiel **95,13**, 6/6 au pas 1385, mais retarde l'arrêt anticipé). Toujours là sur `main` @ `a9b7a90` : voir § 2, point 1.
 
