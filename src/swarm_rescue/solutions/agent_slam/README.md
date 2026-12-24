@@ -1,8 +1,8 @@
 # agent_slam : nouvel agent (localisation, carte, carte sémantique, planification, conduite)
 
 Plan écrit le 2026-12-10, mis à jour avec ce qui a été codé. État étape par étape : § 12. Mesures et essais ratés :
-`perf/slam/RESULTATS.md`. L'ancien agent (`solutions/swarm/`) reste intact et reste celui du concours tant que
-celui-ci ne le bat pas.
+`perf/slam/RESULTATS.md`. **Depuis le 2026-12-24, c'est l'agent soumis** (`my_drone_eval.py`). L'ancien agent
+(`solutions/swarm/` et `solutions/drone.py`) reste dans le dépôt : **il faut le garder** (repli et comparaison).
 
 En bref : un drone seul se localise, cartographie, trace sa route, vole sans contact et suit les blessés. La com de la
 carte marche à 10 drones. La mission (sauvetage complet) n'est qu'une ébauche.
@@ -423,6 +423,26 @@ l'aide finit « porteur arrivé » (sur F02, presque toutes les fins « radio »
 tenait vient de se retirer (sinon les deux tenaient le même blessé devant le centre). Aide hors de la route d'un porteur
 qui pousse encore : elle le suit sur sa trace (90 px) au lieu d'attendre. Chaîne tassée : l'aide recule.
 
+Un seul propriétaire (24/12). M02 graine 11 : le porteur jugeait l'aide « trop tard » à 260 px et l'oubliait, elle
+accrochait un pas après, et les deux tiraient le même blessé jusqu'à la fin (5/6 sauvés, 75,7). Maintenant le blessé est
+au **porteur** jusqu'à ce qu'il retire son annonce ; il ne lâche que si une aide vient de dire « je tiens » ; l'aide ne
+livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur ou s'il ne la reconnaît pas. Plus de
+« trop tard » : l'aide peut accrocher jusqu'au relais (110 px), et celle qui tient est l'aide, choisie ou pas. Tests :
+`tests/agent_slam/test_pair.py`.
+
+
+**Point ouvert : l'aide accroche trop tard, ou jamais** (Alexandre, 24/12 ; pas corrigé, à traiter plus tard). Une aide à
+vide va plus vite qu'un porteur : elle ne devrait avoir de mal ni à le rattraper, ni à saisir le blessé. Or :
+  - sur 6 parties avec zones (M02 graines 11 à 15, F01 graine 11, code d'avant le 24/12), 28 aides sont parties et
+    **6 seulement ont accroché**, une par partie. Les autres finissent par « radio » (13), « porteur arrivé » (6) ou
+    « tâche » (3) ;
+  - une accroche tardive ne fait rien gagner : banc droit, pince retenue exprès, accroche à 260 / 194 / 125 px de la fin
+    -> sauvé au pas 467 / 466 / 473, contre 462 quand le porteur finit seul et 426 avec une accroche tôt (613 px).
+
+À regarder d'abord (hypothèses, lues dans `Pair.help_step`, pas mesurées) : l'aide doit atteindre un point d'attente à
+70 px (`WAIT`), à la vitesse du porteur et en ligne droite (`straight`), avant de glisser à 3 px/pas au plus ; elle
+referme seulement dans l'axe (`AXIS_TOL`, `GRASP_ALIGN`), et recommence après `SLIDE_MAX` pas ; devant la chaîne, elle
+s'écarte et attend. À mesurer : le temps passé dans chaque état, et la cause de chaque aide sans accroche.
 
 **À faire : un pilote dédié au portage à deux** (demande d'Alexandre, 20/12). Aujourd'hui le porteur à deux garde le
 pilote de remorque avec un profil de vitesse « à deux » (`ACC_PAIR` 0,275, `V_MAX_PAIR` 5,5 : seule la physique est

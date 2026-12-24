@@ -29,6 +29,7 @@ def _kind(entity_type) -> int:
 
 class SlamDrone(DroneAbstract):
     BRAIN = os.environ.get("SLAM_BRAIN") or None
+    USE_WALLTIME = None               # fin de partie au temps réel : None = SLAM_WALLTIME (bancs) ; MyDroneEval : True
 
     def __init__(self, identifier=None, misc_data=None, **kwargs):
         super().__init__(identifier=identifier, misc_data=misc_data, **kwargs)
@@ -43,7 +44,7 @@ class SlamDrone(DroneAbstract):
 
     def _make_brain(self):
         return Body(self.size_area, brains.make(self.BRAIN), t_limit=self._t_limit, me=int(self.identifier or 0),
-                    wall_limit=self._wall_limit)
+                    wall_limit=self._wall_limit, use_walltime=self.USE_WALLTIME)
 
     def _read_frame(self) -> Frame:
         sem = np.zeros((N_SEM, 4), np.float32)
@@ -66,8 +67,11 @@ class SlamDrone(DroneAbstract):
         )
 
     def define_message_for_all(self):
-        if self._brain is None or self.is_dead or not hasattr(self._brain, "sense"):
+        if self._brain is None or not hasattr(self._brain, "sense"):
             return None                                   # premier pas : l'agent naît dans control
+        if self._frame is not None:                       # control n'a pas été appelé au pas précédent : je suis mort
+            return None                                   # (is_dead n'est pas dans PARTICIPANT_API ; santé non nulle
+                                                          # pour un mort de KillZone)
         t0 = time.perf_counter()
         self._frame = self._read_frame()
         got = [m for _, m in self.communicator.received_messages] if not self.communicator_is_disabled() else []

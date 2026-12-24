@@ -26,6 +26,12 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Changed
+- **La soumission (`my_drone_eval.py`) joue `agent_slam`** (2026-12-24), avec la fin de partie calée aussi sur la limite de
+  temps réel (`SlamDrone.USE_WALLTIME`). L'ancien agent (`solutions/drone.py`, `solutions/swarm/`) est **à garder** :
+  repli et comparaison. `SlamDrone` ne lit plus `is_dead`, hors de `PARTICIPANT_API`.
+- `agent_slam`, portage à deux : un seul propriétaire du blessé, le porteur, jusqu'à ce qu'il annonce l'avoir lâché. Avant,
+  une aide jugée « trop tard » pouvait accrocher juste après, et les deux se bloquaient jusqu'à la fin (M02 graine 11 :
+  5/6 sauvés). Plus de « trop tard ». Tests : `tests/agent_slam/test_pair.py`.
 - `agent_slam` (Étape A, `c6a6212`) : correction définitive de l'OOM sur `MapGrande01` sans `zlib`.
   Compaction en lecture seule (`writeable=False`) dans `gridmap.py` (`L` en `int8` × `0,1` exact avec repli `float32`,
   `hits` en COO `i32+u16`, `cov_cls` en `uint8`, `cov_t` en `uint16`/`int32`), partage direct par référence en radio
