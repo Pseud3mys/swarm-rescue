@@ -21,7 +21,7 @@ Sans radio (ce que le drone sait seul) :
   - passages d'une zone sans radio / sans GPS : MON signal se coupe ou revient -> passage = dernière position avec le
     signal, orienté vers l'intérieur (sens de marche des 10 derniers pas) ; envoyé à la sémantique (zone_cross,
     zone_inside) ; entrée puis sortie de la même zone -> lien ;
-  - épave possible : une piste de drone immobile (< STILL_R px), suivie au sémantique.
+  - épave possible : une piste de drone immobile (déplacement moyen, `Wreck.moved`), suivie au sémantique.
 Avec une radio (crochets à remplir par la couche com, inactifs sinon) :
   - heard(origine, t, pos, vel) : voisin entendu (balise) ;
   - missing(t) -> origines muettes : une épave possible qu'un drone muet a pu atteindre devient CONFIRMÉE ;
@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -52,7 +52,12 @@ AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier poi
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
 STILL_R = 25.0          # px : ... et elle est restée immobile si elle n'a pas bougé de plus (hystérésis < MATCH_R)
 STILL_R_V2 = 12.0       # px : suivi drones v2 (Kalman) : dérive max d'une vraie épave (saut p90 = 2,1 px)
-STILL_V = 0.65          # px/pas : suivi drones v2 (n >= 5) : au-delà, le drone roule visiblement (pas une épave)
+STILL_V = 0.65          # px/pas : suivi drones v2 (n >= 5) : au-delà, un arrêt ne COMMENCE pas à être compté. Une fois
+                        # commencé, seul le déplacement le rompt : la vitesse estimée d'un drone immobile dépasse ce
+                        # seuil 15 à 19 % du temps (bruit), elle remettait le compte des vraies épaves à zéro
+DRIFT_N = 6             # pas observés par moyenne de position (bruit de position divisé par deux environ)
+DRIFT_ROLL = 4.0        # px : deux moyennes qui se suivent plus écartées que ça : il roule (0,65 px/pas)
+DRIFT_START = 6         # pas observés : arrêt établi ; avant, la vitesse estimée suffit encore à le rompre
 SEEN_GAP = 20           # pas : perdue de vue plus longtemps, l'immobilité recommence à zéro (un drone vivant a pu
                         # partir et un autre, ou lui, revenir là : sinon « vu immobile » comptait toute l'absence)
 SEEN_MIN = 10           # pas : épave possible vue au moins ça : confirmable par une bulle de soupçon
@@ -116,6 +121,25 @@ class Wreck:
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
     inside: bool = False                # dans la NoComZone connue (régime lent, pas d'orange)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    seen: deque = field(default_factory=lambda: deque(maxlen=2 * DRIFT_N))   # dernières positions vues (x, y)
+
+    def restart(self, pos, t, had_comm) -> None:
+        """L'arrêt recommence ici : le drone a bougé, a donné signe de vie, ou est resté trop longtemps hors de vue."""
+        self.t_first, self.pos, self.obs, self.had_comm, self.alert = t, pos.copy(), 1, had_comm, False
+        self.seen.clear()
+        self.seen.append((float(pos[0]), float(pos[1])))
+
+    def moved(self, still_r) -> bool:
+        """Déplacement réel, sur des moyennes de DRIFT_N positions : loin du début de l'arrêt, ou en train de rouler."""
+        p = list(self.seen)
+        n = min(len(p), DRIFT_N)
+        ax, ay = sum(q[0] for q in p[-n:]) / n, sum(q[1] for q in p[-n:]) / n
+        if math.hypot(ax - self.pos[0], ay - self.pos[1]) > still_r:
+            return True
+        if len(p) < 2 * DRIFT_N:
+            return False
+        bx, by = sum(q[0] for q in p[:DRIFT_N]) / DRIFT_N, sum(q[1] for q in p[:DRIFT_N]) / DRIFT_N
+        return math.hypot(ax - bx, ay - by) > DRIFT_ROLL
 
 
 class NoComModel:
@@ -426,18 +450,24 @@ class Zones:
             if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
                 continue                                       # lidar seul n'en est pas la preuve)
             v2 = getattr(q, "Pk", None) is not None and getattr(q, "n", 0) >= 5
-            moving = v2 and math.hypot(float(q.vel[0]), float(q.vel[1])) > STILL_V
+            fast = v2 and math.hypot(float(q.vel[0]), float(q.vel[1])) > STILL_V
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             if w is None or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) >= MATCH_R:
-                if not moving:
-                    self.wrecks.append(Wreck(q.pos.copy(), t, t, 1, comm_fresh))
+                if not fast:
+                    w = Wreck(q.pos.copy(), t, t, 1, comm_fresh)
+                    w.seen.append((float(q.pos[0]), float(q.pos[1])))
+                    self.wrecks.append(w)
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
-            still_r = STILL_R_V2 if v2 else STILL_R
-            if (moving or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > still_r or t - w.t_last > SEEN_GAP
-                    or (self._comm and self.alive_at(q.pos, t))):
-                w.t_first, w.pos, w.obs, w.had_comm, w.alert = t, q.pos.copy(), 1, comm_fresh, False
+            if w.t_last != t:
+                w.seen.append((float(q.pos[0]), float(q.pos[1])))
+            if v2:                                     # déplacement moyen ; la vitesse seulement avant l'arrêt établi
+                moved = w.moved(STILL_R_V2) or (fast and w.obs < DRIFT_START)
+            else:
+                moved = math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R
+            if moved or t - w.t_last > SEEN_GAP or (self._comm and self.alive_at(q.pos, t)):
+                w.restart(q.pos, t, comm_fresh)
             else:
                 if w.t_last != t:
                     w.obs += 1

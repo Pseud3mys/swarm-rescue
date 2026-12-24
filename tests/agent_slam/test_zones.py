@@ -348,4 +348,52 @@ def test_drones_v2_moving_track_gets_no_orange_disc():
     assert not orange(z) and not any(wr.confirmed for wr in z.wrecks)
 
 
+def _v2(x, y, t, v=(0.0, 0.0)):
+    return SimpleNamespace(pos=np.array((x, y), float), vel=np.array(v, float), t=t, t_sem=t, lost=False,
+                           Pk=np.eye(4), n=t + 10)
 
+
+def _mute_world():
+    """Le drone 1 n'a plus donné de nouvelle depuis le pas 0, là où l'épave est vue."""
+    w = FakeWorld()
+    w.drones[1] = (0, 0.0, 0.0, None, False, True)
+    return w
+
+
+def test_wreck_confirmed_despite_noisy_speed_estimate():
+    """La vitesse estimée d'une épave dépasse STILL_V un pas sur six (bruit, 15 à 19 % mesurés) : elle devient rouge."""
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    rng = np.random.default_rng(5)
+    for t in range(61, 130):
+        x, y = rng.normal(0.0, 1.5, 2)
+        z.step(t, (-120.0, 0.0), comm_ok=True, gps_ok=True,
+               drone_tracks=[_v2(x, y, t, (0.9, 0.0) if t % 6 == 0 else (0.1, 0.0))])
+    assert any(w.confirmed for w in z.wrecks)
+
+
+def test_slow_roller_never_counts_as_wreck_even_with_underestimated_speed():
+    """Un drone qui avance de 0,8 px/pas, vitesse estimée sous STILL_V : le déplacement seul empêche orange et rouge."""
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    for t in range(61, 200):
+        z.step(t, (-120.0, 0.0), comm_ok=False, gps_ok=True, drone_tracks=[_v2(0.8 * (t - 61), 0.0, t, (0.5, 0.0))])
+        assert not orange(z)
+    assert not any(w.confirmed for w in z.wrecks)
+
+
+def test_wreck_confirmed_from_raw_sensors():
+    """Bout en bout, capteurs et pose bruités -> Tracker -> Zones : un drone mort vu à 110 px devient rouge."""
+    from swarm_rescue.solutions.agent_slam.tracks import DRONE, Tracker
+    from tests.agent_slam.test_drones_v2 import LIDAR_A, _scene
+    tr, z, rng = Tracker(), Zones(FakeSem()), np.random.default_rng(0)
+    c, e = (103.4, 37.4), np.zeros(2)                  # e : erreur de pose lente (σ ~3,5 px)
+    w = FakeWorld()
+    w.drones[1] = (0, *c, None, False, True)
+    wire(z, w)
+    for t in range(61, 180):
+        lid, sem = _scene([c], rng, noise=2.5)
+        e = 0.98 * e + rng.normal(0.0, 0.7, 2)
+        tr.update(t, (e[0], e[1], 0.0), lid, LIDAR_A, sem, lambda p: np.zeros(len(p), bool))
+        z.step(t, e, comm_ok=True, gps_ok=True, drone_tracks=[q for q in tr.tracks if q.kind == DRONE])
+    assert any(k.confirmed for k in z.wrecks)
