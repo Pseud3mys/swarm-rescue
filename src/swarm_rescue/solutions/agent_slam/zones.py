@@ -35,7 +35,8 @@ Une épave n'est jamais effacée parce qu'elle est près d'une entrée sans radi
 Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     situation                                                                     orange   rouge
     radio, un voisin vient de se taire (bulle orange aussitôt devant la coupure)  3        10
-    radio, un drone manque sans coupure entendue                                  3        40
+    radio, sans coupure entendue, un muet annoncé en dernier près de là           3        40
+    radio, aucun muet entendu pour la dernière fois près de là (SLIDE)            3        120
     radio, drone immobile et muet, sans rien d'autre                              20       non
     sans radio, HORS NoComZone connue                                             jamais   120
     DANS la NoComZone connue                                                      jamais   120
@@ -99,8 +100,6 @@ ALIVE_NOGPS_R = 95.0    # px : preuve de vie élargie quand moi ou le voisin som
 SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
 SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
 MUTE_OWN = 30           # pas : un voisin que J'AI entendu se taire, sans nouvelle relayée depuis : muet (sans attendre STALE)
-MUTE_MAX = 2            # muets inexpliqués au plus en même temps (au-delà : partition radio, pas des morts)
-WRECK_CLUSTER = 110.0   # px : épaves confirmées plus proches (de proche en proche) = une seule mort
 # --- NoComZone connue
 NOCOM_BACK = 35.0       # px : le lobe commence ça avant le passage (dernière position avec radio)
 NOCOM_DEPTH = 240.0     # px : profondeur du lobe derrière une entrée sans radio connue (dans son axe)
@@ -137,6 +136,9 @@ class Wreck:
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
     inside: bool = False                # dans la NoComZone connue (régime lent, pas d'orange)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    slow: bool = False                  # aucun muet n'a été annoncé près de là : rouge au seuil lent
+    proof: Optional[tuple] = None       # (origine, x, y) : assez vue immobile dans la bulle de ce muet ; vaut encore
+                                        # hors de vue, le temps que son silence atteigne MUTE_OWN
     seen: deque = field(default_factory=lambda: deque(maxlen=2 * DRIFT_N))   # dernières positions vues (x, y)
 
     def restart(self, pos, t, had_comm) -> None:
@@ -412,28 +414,19 @@ class Zones:
             return self.nocom.heading_into(xy, n[2])
         return self.nocom.heading_into(xy, None)      # sans sens : la marge couvre DRONE_EVERY pas de marche
 
-    def _confirmed_clusters(self) -> int:
-        """Morts déjà expliquées : épaves confirmées (locales + reçues) regroupées de proche en proche."""
+    def _dead_known(self, d) -> bool:
+        """Ce muet est mort dans une zone déjà connue : une épave confirmée (la mienne ou reçue) est à portée de
+        glissade de sa dernière position. Jugé drone par drone, jamais en comptant les muets et les épaves."""
         pts = [w.pos for w in self.wrecks if w.confirmed]
         if self.remote is not None:
-            pts += [np.array(p, float) for p in self.remote.wrecks()]
-        n, seen = 0, [False] * len(pts)
-        for i in range(len(pts)):
-            if seen[i]:
-                continue
-            n += 1
-            stack, seen[i] = [i], True
-            while stack:
-                a = pts[stack.pop()]
-                for j in range(len(pts)):
-                    if not seen[j] and math.hypot(pts[j][0] - a[0], pts[j][1] - a[1]) < WRECK_CLUSTER:
-                        seen[j] = True
-                        stack.append(j)
-        return n
+            pts += self.remote.wrecks()
+        return any(math.hypot(d[1] - p[0], d[2] - p[1]) < SLIDE for p in pts)
 
     def _unexplained_mute(self, mute, at=None, t_seen=None) -> list:
-        """Drones muets non expliqués par la NoComZone connue ni par une épave déjà confirmée,
-        et (si `at`/`t_seen` sont fournis) qui ont physiquement pu atteindre l'épave avant `t_seen`."""
+        """Drones muets non expliqués par la NoComZone connue ni par une épave déjà confirmée près de leur dernière
+        position, et (si `at`/`t_seen` sont fournis) qui ont physiquement pu atteindre l'épave avant `t_seen`.
+        Leur nombre ne compte pas : isolé, je n'ai de nouvelle de personne, mais un drone arrêté que je VOIS à portée
+        radio sans l'entendre reste suspect (F02, 2026-12-24 : sept morts sans alerte à cause d'un maximum de 2)."""
         if not mute:
             return []
         unexp = []
@@ -443,22 +436,23 @@ class Zones:
             if d is not None:
                 if self._mute_explained(o, d):
                     continue                           # entré dans la zone sans radio connue : vivant là-bas
+                if at is None and self._dead_known(d):
+                    continue                           # mort, et sa zone est déjà rouge
                 if at is not None and t_seen is not None:
                     if d[0] > t_seen + 5:
                         continue                       # encore entendu vivant après l'apparition de cette épave
                     if math.hypot(d[1] - at[0], d[2] - at[1]) > max(0, t_seen - d[0]) * 7.5 + 140.0:
                         continue                       # trop loin lors de sa dernière balise pour être arrivé là
             unexp.append(o)
-        if not unexp or (at is None and len(unexp) > MUTE_MAX):
-            return []
-        return unexp if len(unexp) > self._confirmed_clusters() else []
+        return unexp
 
     def _wrecks(self, t, drone_tracks) -> None:
         """Épave : une piste de drone que personne n'annonce (pas un drone qui parle là) et qui reste à sa place.
         L'observation se cumule d'un passage à l'autre (premier/dernier pas + nombre de pas réellement observés).
         Confirmée en zone radio :
           - dans une bulle de soupçon : si CE drone suspect lui-même est muet (_mute_own ou dans missing) ;
-          - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place.
+          - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place ; seuil lent si
+            aucun n'a été annoncé pour la dernière fois à moins de SLIDE de là.
         Dans la NoComZone connue, ou vue sans radio fraîche : rouge après NOCOM_CONFIRM / NOCOM_OBS_CONFIRM pas
         effectivement observés, sans orange avant."""
         comm_fresh = self._comm_fresh(t)
@@ -476,6 +470,8 @@ class Zones:
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
+            if w.proof is not None and math.hypot(q.pos[0] - w.proof[1], q.pos[1] - w.proof[2]) > STILL_R:
+                w.proof = None                         # il est reparti : vivant
             if w.t_last != t:
                 w.seen.append((float(q.pos[0]), float(q.pos[1])))
             if v2:                                     # déplacement moyen ; la vitesse seulement avant l'arrêt établi
@@ -499,12 +495,21 @@ class Zones:
         for w in self.wrecks:
             if not w.confirmed:
                 if self._comm and self.alive_at(w.pos, t):
+                    w.proof = None
                     continue                           # un drone vivant émet de là : pas une épave
                 seen, obs = w.t_last - w.t_first, w.obs
                 w.inside = self.nocom.contains(w.pos, strict=True)
                 inb = [(o, s) for o, s in sus if self._on_line(s, w.pos)]
-                reach = bool(unexp) and bool(self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first))
+                who = self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first)
+                reach = bool(who)
                 w.alert = bool(inb) or reach
+                last = self.remote.drones if self.remote is not None else {}
+                w.slow = not any(o not in last or math.hypot(last[o][1] - w.pos[0], last[o][2] - w.pos[1]) < SLIDE
+                                 for o in who)
+                if comm_fresh and not w.inside and t == w.t_last and seen >= SEEN_MIN and obs >= OBS_SEEN:
+                    o = next((o for o, s in inb if o in self.suspects), None)
+                    if o is not None:
+                        w.proof = (o, float(w.pos[0]), float(w.pos[1]))
                 if w.had_comm and w.alert:
                     life = PROV_LIFE if (seen >= SEEN_MIN and obs >= OBS_SEEN) else 10
                 else:
@@ -515,10 +520,12 @@ class Zones:
                     # dans la zone sans radio connue ou vu sans radio fraîche : seulement une longue immobilité réelle
                     ok = (t - w.t_last == 0) and seen >= NOCOM_CONFIRM and obs >= NOCOM_OBS_CONFIRM
                 else:
+                    kill, need = (NOCOM_CONFIRM, NOCOM_OBS_CONFIRM) if w.slow else (KILL_CONFIRM, OBS_KILL)
                     ok = (
-                        ((t - w.t_last <= 3) and seen >= SEEN_MIN and obs >= OBS_SEEN
+                        (w.proof is not None and self._mute_own(w.proof[0], t))
+                        or ((t - w.t_last <= 3) and seen >= SEEN_MIN and obs >= OBS_SEEN
                          and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
-                        or ((t - w.t_last == 0) and reach and seen >= KILL_CONFIRM and obs >= OBS_KILL)
+                        or ((t - w.t_last == 0) and reach and seen >= kill and obs >= need)
                     )
                 if ok:
                     w.confirmed = True                 # il manque quelqu'un : épave confirmée
@@ -580,16 +587,22 @@ class Zones:
             return
         for o, s in self.suspects.items():
             if s.t == t and self._nearest((s.x, s.y), t, pos, o):
-                c = np.array(s.ahead(), float)              # de MON côté de la bulle, hors d'elle : derrière la coupure
-                d = pos - c                                 # (WATCH_BACK) envoyait le témoin à travers la zone quand
-                n = float(np.linalg.norm(d))                # il arrivait de l'autre côté (M02 g11 : D9 mort en témoin)
-                p = c + d / n * (KILL_R + WATCH_BACK) if n > 1.0 else pos.copy()
+                # J'arrive du même côté que lui : derrière la coupure, face à elle (il est passé par là : la vue est libre,
+                # par exemple dans l'axe d'une porte). Sinon de MON côté de la bulle, hors d'elle : derrière la coupure
+                # enverrait le témoin à travers la zone (M02 g11 : D9 mort en témoin).
+                c = np.array(s.ahead(), float)
+                d = pos - c
+                n = float(np.linalg.norm(d))
+                if (pos[0] - s.x) * s.ux + (pos[1] - s.y) * s.uy < 0.0:
+                    p = np.array((s.x - WATCH_BACK * s.ux, s.y - WATCH_BACK * s.uy))
+                else:
+                    p = c + d / n * (KILL_R + WATCH_BACK) if n > 1.0 else pos.copy()
                 self.watch = dict(pt=p, t0=t, s=o)
                 self.log.append((t, "témoin", o))
                 return
         if self._mute and self._comm_fresh(t):
             for w in self.wrecks:
-                if (not w.confirmed and w.t_last == t and w.had_comm and SEEN_MIN <= w.t_last - w.t_first < KILL_CONFIRM
+                if (not w.confirmed and w.t_last == t and w.had_comm and SEEN_MIN <= w.t_last - w.t_first < (NOCOM_CONFIRM if w.slow else KILL_CONFIRM)
                         and w.obs >= OBS_SEEN and not w.inside
                         and self._nearest(w.pos, t, pos, None)):
                     self.watch = dict(pt=pos.copy(), t0=t, w=w.pos.copy())
@@ -609,7 +622,9 @@ class Zones:
         return self.remote is not None and any(self._on_line(s, p) for p in self.remote.wrecks())
 
     def _resolved(self, s, t, o) -> bool:
-        return (t - s.t > PROV_LIFE or (self.news is not None and self.news(o) > s.t)
+        """Seulement des preuves : le temps qui passe n'en est pas une (un muet qui le reste est plus sûrement mort). Les
+        soupçons tombaient après 600 pas, et l'essaim retournait mourir au même endroit (F02, 2026-12-24)."""
+        return ((self.news is not None and self.news(o) > s.t)
                 or self.alive_ahead(s, t) or self.nocom.heading_into((s.x, s.y), (s.ux, s.uy))
                 or self._body_ahead(s) or self._has_confirmed_on(s))
 
@@ -622,7 +637,7 @@ class Zones:
     def _refresh_suspects(self, t) -> None:
         for o, s in list(self.suspects.items()):
             if self._resolved(s, t, o):
-                self.suspects.pop(o)                   # trop vieux, nouvelles relayées, preuve de vie, entrée ou déjà confirmé
+                self.suspects.pop(o)                   # nouvelles relayées, preuve de vie, entrée ou déjà confirmé
                 self.log.append((t, "soupçon levé", o))
         live = dict(self.suspects)
         if self.remote is not None:                    # soupçons des autres : le plus récent par origine

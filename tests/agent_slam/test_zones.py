@@ -325,15 +325,108 @@ def test_witness_waits_on_its_own_side_of_bubble():
     assert z.watch["pt"][0] > c[0] + Z.KILL_R
 
 
-def test_radio_partition_does_not_confirm_wrecks():
-    """Plus de MUTE_MAX drones muets en même temps = partition radio (drone isolé), pas des morts."""
-    z = Zones(FakeSem())
-    w = FakeWorld()
+def _alone():
+    """Isolé : quatre drones sans nouvelle depuis longtemps (F02, 900 px de la base)."""
+    z, w = Zones(FakeSem()), FakeWorld()
     wire(z, w)
     for o in (1, 2, 3, 4):
-        w.drones[o] = (10, -200.0, 0.0, "explore", False, True)
-    assert z._unexplained_mute([1, 2, 3, 4]) == []
-    assert z._unexplained_mute([1]) == [1]
+        w.drones[o] = (10, -900.0, 0.0, "explore", False, True)
+    return z, w
+
+
+def test_an_isolated_drone_marks_a_silent_still_drone_orange_and_watches_it():
+    """F02 graines 2 et 3 : isolé (sans nouvelle de personne), il voyait l'épave 15 pas puis entrait dans la zone."""
+    z, _ = _alone()
+    for t in range(200, 216):
+        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+        assert bool(orange(z)) == (t >= 200 + Z.PRUD_MIN)
+    assert z.watch is not None and not any(x.confirmed for x in z.wrecks)
+
+
+def test_radio_partition_confirms_only_after_the_slow_threshold():
+    """Isolé, aucun muet annoncé près de là : rouge à NOCOM_CONFIRM, pas à KILL_CONFIRM."""
+    z, _ = _alone()
+    red = None
+    for t in range(200, 340):
+        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+        if red is None and any(x.confirmed for x in z.wrecks):
+            red = t
+    assert red is not None and Z.NOCOM_CONFIRM <= red - 200 <= Z.WATCH_T
+
+
+def test_isolated_but_one_was_last_heard_here_confirms_at_the_normal_threshold():
+    z, w = _alone()
+    w.drones[1] = (100, -60.0, 0.0, "explore", False, True)
+    for t in range(200, 202 + Z.KILL_CONFIRM):
+        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+    assert any(x.confirmed for x in z.wrecks)
+
+
+def test_a_death_elsewhere_stays_unexplained_whatever_the_number_of_known_wrecks():
+    """Un muet est expliqué par une épave proche de LUI, pas parce qu'il y a autant d'épaves que de muets."""
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    w.wrecks_rx = [(0.0, 0.0), (900.0, 0.0)]
+    w.drones[1] = (10, 20.0, 0.0, "explore", False, True)       # mort dans la première zone
+    w.drones[2] = (10, 450.0, 0.0, "explore", False, True)      # loin des deux
+    assert z._unexplained_mute([1, 2]) == [2]
+
+
+def test_a_suspicion_does_not_fade_with_time_only_with_news():
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    for t in range(1, 1500):
+        if t <= 5:
+            w.drones[1] = (t, 0.0, -5.0 * t, "explore", False, True)
+            z.heard(1, t, (0.0, -5.0 * t), (0.0, -5.0))
+        z.step(t, (-60.0, 60.0), comm_ok=True, gps_ok=True)
+    assert 1 in z.suspects and orange(z)
+    w.drones[1] = (1500, 300.0, 300.0, "explore", False, True)
+    z.step(1500, (-60.0, 60.0), comm_ok=True, gps_ok=True)
+    assert 1 not in z.suspects and not orange(z)
+
+
+def test_an_isolated_drone_makes_no_disc_on_a_drone_it_hears():
+    z, w = _alone()
+    for t in range(200, 340):
+        w.drones[5] = (t, 0.0, 0.0, "explore", False, True)
+        z.heard(5, t, (0.0, 0.0), (0.0, 0.0))
+        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+        assert not z.discs
+
+
+def _cut_then_seen(then):
+    """Le voisin 1 se tait au pas 5 en avançant vers -y ; je le vois arrêté 12 pas, puis `then(t)` (sa place ou None)."""
+    z, w = Zones(FakeSem()), FakeWorld()
+    wire(z, w)
+    for t in range(1, 60):
+        if t <= 5:
+            w.drones[1] = (t, 0.0, -5.0 * t, "explore", False, True)
+            z.heard(1, t, (0.0, -5.0 * t), (0.0, -5.0))
+        xy = (0.0, -80.0) if 12 <= t < 24 else then(t) if t >= 24 else None
+        z.step(t, (-60.0, 60.0), comm_ok=True, gps_ok=True, drone_tracks=[] if xy is None else [_v2(*xy, t)])
+    return z
+
+
+def test_wreck_seen_long_enough_is_confirmed_even_out_of_sight():
+    """Un porteur passe, voit l'épave, s'éloigne avant les MUTE_OWN pas de silence (F02 graine 3)."""
+    assert any(x.confirmed for x in _cut_then_seen(lambda t: None).wrecks)
+
+
+def test_a_drone_that_leaves_again_is_not_confirmed():
+    z = _cut_then_seen(lambda t: (4.0 * (t - 23), -80.0) if t < 34 else None)
+    assert not any(x.confirmed for x in z.wrecks)
+
+
+def test_witness_on_the_same_side_faces_the_cut():
+    """Porte de F02 : de côté, le mur cachait l'épave ; le témoin se met derrière la coupure, dans l'axe."""
+    z = Zones(FakeSem())
+    wire(z, FakeWorld())
+    for t in range(1, 12):
+        if t <= 5:
+            z.heard(1, t, (0.0, -5.0 * t), (0.0, -5.0))
+        z.step(t, (-60.0, 40.0), comm_ok=True, gps_ok=True)
+    assert np.allclose(z.watch["pt"], (0.0, -25.0 + Z.WATCH_BACK))
 
 
 def test_silence_at_220px_still_suspect_when_closing_within_radio_range():
