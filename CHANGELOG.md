@@ -26,6 +26,9 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- Boîte noire et vidéo de debug de `agent_slam` (2026-12-25) : l'erreur de position ne contient plus le déplacement du pas
+  (jusqu'à 10 px). La boîte noire a un champ `vrai`, la vraie pose au moment de `est` ; `dr` ne change pas de sens, et
+  `bb.read()` complète les anciennes. `bb.py resume` donne l'erreur. Le comportement des drones ne change pas.
 - `agent_slam`, zones mortelles (2026-12-25) : un drone sans radio ne pose plus de rouge, et ce qu'il a vu sans radio ne
   compte pas quand la radio revient. Un vivant arrêté dans un bouchon passait pour mort (F01 graine 2). Avec radio, rien
   ne change.
