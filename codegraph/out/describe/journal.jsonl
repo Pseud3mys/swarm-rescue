@@ -21,3 +21,11 @@
 {"date": "2026-12-08 12:33", "commit": "79b5df3+", "paquets": 1, "jetons_entree": 1137, "jetons_sortie": 78, "stats": {"acceptées": 1}}
 {"date": "2026-12-08 12:33", "commit": "79b5df3+", "paquets": 1, "jetons_entree": 1074, "jetons_sortie": 62, "stats": {"acceptées": 1}}
 {"date": "2026-12-08 12:35", "commit": "79b5df3+", "paquets": 1, "jetons_entree": 974, "jetons_sortie": 60, "stats": {"acceptées": 1}}
+{"date": "2026-12-18 19:48", "commit": "bf38622+", "paquets": 26, "jetons_entree": 397070, "jetons_sortie": 47029, "stats": {"acceptées": 1060}}
+{"date": "2026-12-18 19:50", "commit": "bf38622+", "paquets": 4, "jetons_entree": 58105, "jetons_sortie": 8792, "stats": {"acceptées": 185}}
+{"date": "2026-12-18 19:52", "commit": "bf38622+", "paquets": 2, "jetons_entree": 28172, "jetons_sortie": 5337, "stats": {"acceptées": 85}}
+{"date": "2026-12-18 19:53", "commit": "bf38622+", "paquets": 1, "jetons_entree": 11402, "jetons_sortie": 1571, "stats": {"acceptées": 31}}
+{"date": "2026-12-18 19:54", "commit": "bf38622+", "paquets": 1, "jetons_entree": 3780, "jetons_sortie": 645, "stats": {"acceptées": 8}}
+{"date": "2026-12-24 20:20", "commit": "b4ad3a1+", "paquets": 9, "jetons_entree": 136391, "jetons_sortie": 16395, "stats": {"acceptées": 337}}
+{"date": "2026-12-24 20:21", "commit": "b4ad3a1+", "paquets": 3, "jetons_entree": 32286, "jetons_sortie": 3607, "stats": {"acceptées": 69}}
+{"date": "2026-12-24 20:22", "commit": "b4ad3a1+", "paquets": 1, "jetons_entree": 11448, "jetons_sortie": 1790, "stats": {"acceptées": 30}}

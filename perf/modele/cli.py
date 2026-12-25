@@ -1,5 +1,5 @@
 """MODÈLE RÉEL de l'essaim, sans simulateur : ce qu'une bonne coordination peut obtenir sur une carte, avec les
-mêmes informations que l'agent. Noms (docs/README.md) : modèle oracle = tout connu au pas 0 ; modèle réel = ce modèle ; agent réel / agent oracle = le simulateur. Mêmes réglages sur toutes les cartes (modele/reglages.py). Détail : modele/__init__.py.
+mêmes informations que l'agent. Noms (docs/ESSAIM_ETAT.md) : modèle oracle = tout connu au pas 0 ; modèle réel = ce modèle ; agent réel / agent oracle = le simulateur. Mêmes réglages sur toutes les cartes (modele/reglages.py). Détail : modele/__init__.py.
 
     python perf/modele_ref.py compare [cartes...] [--range 250 1e6] [--drones 10 6] [--seeds 3] [--var pred=1 "nav=1,ww=800"]
                                      [--sans-ancien]
