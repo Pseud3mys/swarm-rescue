@@ -1,0 +1,176 @@
+"""Route (route.py) : jamais à travers un mur ; pris dans une zone interdite, on en sort par le côté libre ; hors d'une
+zone, on n'y entre pas. Cas d'origine : F01 graine 3, vers le pas 3000 (couloir, zone étirée en bandes fines)."""
+from types import SimpleNamespace
+
+import numpy as np
+
+from swarm_rescue.solutions.agent_slam.base import Navigator
+from swarm_rescue.solutions.agent_slam.config import DRONE_R
+from swarm_rescue.solutions.agent_slam.route import CELL, RoutePlanner
+
+RES = 3.0
+W, H = 900, 480                       # px ; couloir du haut : y de 390 à 474, ouvert à l'ouest (x < 150) sur la pièce
+
+
+def corridor(open_east=False):
+    walls = np.zeros((int(W / RES), int(H / RES)), bool)
+    walls[:2, :] = walls[-2:, :] = walls[:, :2] = walls[:, -2:] = True
+    walls[int(150 / RES):int((750 if open_east else W) / RES), int(378 / RES):int(390 / RES)] = True       # 12 px
+    return walls
+
+
+def planner(walls, zone=None):
+    L = np.where(walls, 3.0, -2.0).astype(np.float32)
+    P = RoutePlanner(np.zeros(2), L.shape, 1.0)
+    if zone is not None:
+        z = np.zeros(P.occ.shape, bool)
+        for x0, x1, y0, y1 in zone:
+            z[int(x0 / CELL):int(x1 / CELL), int(y0 / CELL):int(y1 / CELL)] = True
+        P.set_zone_mask(z, [(1.0, 1.0, 90.0)])
+    P.update(L)
+    return P
+
+
+def cells(P, path, res=CELL):
+    path = np.asarray(path, float)
+    pts = np.concatenate([a + (b - a) * np.linspace(0, 1, 200)[:, None] for a, b in zip(path[:-1], path[1:])])
+    c = ((pts - P.origin) // res).astype(int)
+    return c[:, 0], c[:, 1]
+
+
+def crosses_wall(P, path):
+    return bool((P.L[cells(P, path, RES)] > P.lo_occ).any() or P._mocc[cells(P, path)].any())
+
+
+# rond de la zone (tout le couloir) et ses deux bandes fines, qui dépassent le drone vers l'ouest
+BANDS = [(420, 500, 390, 474), (318, 420, 414, 420), (318, 420, 444, 450)]
+TARGET = np.array((400.0, 200.0))     # dans la pièce, juste de l'autre côté du mur
+
+
+def test_drone_caught_in_a_zone_leaves_by_the_free_side_not_through_the_wall():
+    for y in (417.0, 432.0, 447.0):                                  # sur une bande, ou entre les deux
+        P = planner(corridor(), BANDS)
+        P.plan(np.array((400.0, y)), False)
+        assert P.in_zone
+        found = P.nearest_reachable(TARGET, 30.0)
+        assert found is not None
+        path = P.path(found[1])
+        assert not crosses_wall(P, path)
+        assert path[:, 0].min() < 150.0 and path[:, 0].max() < 420.0  # par l'ouest, sans traverser le rond
+        out = P.exit_path()
+        assert not crosses_wall(P, out) and out[-1][0] < 320.0
+
+
+def test_drone_outside_a_zone_never_enters_it():
+    P = planner(corridor(), [(420, 500, 390, 474)])
+    for x, y in ((250.0, 425.0), (250.0, 399.0)):                    # au large, puis collé au mur (corps trop près)
+        P.plan(np.array((x, y)), False)
+        assert not P.in_zone and P.exit_path() is None
+        assert P.nearest_reachable(np.array((800.0, 425.0)), 30.0) is None
+        assert P.nearest_reachable(TARGET, 30.0) is not None
+
+
+def test_no_route_when_only_a_wall_or_a_zone_separates():
+    walls = corridor()
+    walls[:int(150 / RES), int(378 / RES):int(390 / RES)] = True     # couloir fermé aux deux bouts
+    P = planner(walls)
+    P.plan(np.array((400.0, 399.0)), False)                          # collé au mur mince
+    assert P.nearest_reachable(TARGET, 30.0) is None
+    P = planner(walls, [(6, 896, 390, 474)])                         # tout le couloir est une zone : aucune sortie
+    P.plan(np.array((400.0, 425.0)), False)
+    assert P.in_zone and P.exit_path() is None and P.nearest_reachable(TARGET, 30.0) is None
+
+
+def test_a_small_free_hole_inside_a_zone_is_not_an_exit():
+    P = planner(corridor(), [(300, 500, 390, 474)])
+    z = P._zone.copy()
+    z[int(396 / CELL):int(432 / CELL), int(408 / CELL):int(444 / CELL)] = False
+    P.set_zone_mask(z, [(1.0, 1.0, 90.0)])
+    P.update(P.L)
+    start = np.array((414.0, 426.0))
+    ix, iy = P.cell(start)
+    assert not P.occ[ix, iy] and P.clear[ix, iy] >= DRONE_R
+    P.plan(start, False)
+    assert P.in_zone
+    out = P.exit_path()
+    assert out is not None and not crosses_wall(P, out)
+    assert out[-1][0] < 300.0 or out[-1][0] > 500.0
+
+
+def test_start_placed_inside_a_wall_stays_on_the_side_it_came_from():
+    P = planner(corridor())
+    P.plan(np.array((400.0, 410.0)), False)
+    P.plan(np.array((400.0, 381.0)), False)                          # erreur de position : dans le mur, plus près de l'autre côté
+    assert P._start[1] > 390.0
+    path = P.path(P.nearest_reachable(TARGET, 30.0)[1])
+    assert not crosses_wall(P, path) and path[:, 0].min() < 150.0
+
+
+def test_far_part_of_the_route_does_not_cut_wall_corners():
+    walls = np.zeros((int(1200 / RES), int(600 / RES)), bool)
+    walls[:2, :] = walls[-2:, :] = walls[:, :2] = walls[:, -2:] = True
+    for i, x in enumerate(range(150, 1100, 100)):                    # chicanes minces
+        a, b = (0, 480) if i % 2 else (120, 600)
+        walls[int(x / RES):int((x + 9) / RES), int(a / RES):int(b / RES)] = True
+    P = planner(walls)
+    for y in range(60, 560, 20):
+        P.plan(np.array((60.0, y)), False)
+        path = P.path(P.nearest_reachable(np.array((1150.0, 300.0)), 30.0)[1])
+        assert not crosses_wall(P, path)
+
+
+def test_one_new_wall_cell_on_the_route_is_enough_to_move_it():
+    """update() ignore un changement de moins de 2 cases par bloc : la route passait à travers jusqu'au suivant."""
+    walls = np.zeros((int(1200 / RES), int(600 / RES)), bool)
+    walls[:2, :] = walls[-2:, :] = walls[:, :2] = walls[:, -2:] = True
+    P = planner(walls)
+    P._flush()
+    P.plan(np.array((60.0, 300.0)), False)
+    goal = np.array((1150.0, 300.0))
+    P.path(P.nearest_reachable(goal, 30.0)[1])
+    c = P.coarse_cells(P.nearest_reachable(goal, 30.0)[1])[120]
+    P.L[2 * c[0]:2 * c[0] + 2, 2 * c[1]:2 * c[1] + 2] = 3.0
+    P.update(P.L)
+    P.plan(np.array((60.0, 300.0)), False)
+    assert not P._pending
+    assert not crosses_wall(P, P.path(P.nearest_reachable(goal, 30.0)[1]))
+
+
+# ---------------------------------------------------------------------------------------------- Navigator
+def navigator(P, pos):
+    nav = Navigator((W, H), controller="pilotes")
+    nav.planner, nav.pos = P, np.asarray(pos, float)
+    nav.pose = SimpleNamespace(x=pos[0], y=pos[1], theta=0.0, vx=0.0, vy=0.0)
+
+    def replan(t, carrying):
+        nav._last_plan = t
+        P.plan(nav.pos, carrying)
+    nav.replan = replan
+    replan(0, False)
+    return nav
+
+
+def test_old_route_is_dropped_when_a_zone_closes_it():
+    P = planner(corridor())
+    nav = navigator(P, (250.0, 425.0))
+    far = np.array((800.0, 425.0))
+    assert nav.set_goal(far, 30.0)
+    z = np.zeros(P.occ.shape, bool)
+    z[int(420 / CELL):int(500 / CELL), int(390 / CELL):int(474 / CELL)] = True
+    P.set_zone_mask(z, [(460.0, 425.0, 40.0)])
+    P.update(P.L)
+    nav.replan(5, False)
+    assert not nav.set_goal(far, 30.0)
+    assert nav.path is None and nav.goal is None
+    assert nav.set_goal(TARGET)                                      # route libre : gardée même si le but suivant est refusé
+    keep = nav.path
+    assert not nav.set_goal(far, 30.0) and nav.path is keep
+
+
+def test_without_any_goal_a_drone_caught_in_a_zone_still_drives_out():
+    nav = navigator(planner(corridor(), BANDS), (400.0, 432.0))
+    f = SimpleNamespace(t=1, carrying=False, lidar=None, angles=np.zeros(0), sem=None)
+    fwd, _ = nav.command(f)                                          # cap 0 (vers l'est) : reculer = aller à l'ouest
+    assert nav.path is None and fwd < -0.2
+    nav2 = navigator(planner(corridor(), BANDS), (200.0, 425.0))     # hors de la zone : reste au repos
+    assert np.allclose(nav2.command(f), 0.0)
