@@ -34,7 +34,8 @@
   `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
   `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
   noire M02 avant de changer le lobe.
-- **Porteur coincé contre un mur au bord d'une zone sans GPS (2026-12-25, ouvert)** : F03 graine 7, vers (540, -310), avec
+- **Porteur coincé contre un mur au bord d'une zone sans GPS (2026-12-25 ; il se décoince maintenant même avec un voisin et renvoie
+  son aide ; l'erreur de position reste)** : F03 graine 7, vers (540, -310), avec
   et sans la PR 18. Position estimée fausse d'environ 25 px, et pas de décoincement car un autre drone est à moins de
   `UNSTICK_FREE`. Détail : `docs/eval_main_2026-12-25/RAPPORT.md`.
 - ~~**Faux rouge sans radio (2026-12-25)**~~ : corrigé, décision d'Alexandre. Un drone SANS radio ne pose plus jamais de
@@ -43,7 +44,8 @@
   parties enregistrées : 18 rouges posés sans radio, tous sur des vivants ; 119 rouges sur des morts, tous posés avec radio.
   Reste : un observateur AVEC radio qui voit un vivant arrêté 120 pas dans la zone sans radio (rare : 3 cas dans ces parties,
   aucun avec le main du 25/12). Compte : `perf/eval_main/faux_rouges.py`.
-- **Deux porteurs tiennent le même blessé et tirent en sens contraire (2026-12-25, ouvert)** : F01 graine 2, D5 et D7, sans
+- **Deux porteurs tiennent le même blessé et tirent en sens contraire (2026-12-25 ; corrigé : l'un lâche après 10 pas, `Hand._twin_step` ;
+  la double saisie elle-même reste possible sans radio)** : F01 graine 2, D5 et D7, sans
   radio, dès le pas 244, avec des buts différents ((17, 149) et (-73, 113)). Avec l'ancien code des rouges, ils y restent
   jusqu'à la fin (82,18, 13/14 sauvés, aucun mort) ; avec le nouveau, D5 s'use contre l'autre et meurt au pas 2140, puis D7
   repart (81,68, 13/14, un mort). Le blocage commence avant le premier rouge : il n'en vient pas. Parties :

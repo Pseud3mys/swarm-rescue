@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from swarm_rescue.solutions.agent_slam.body import Body
 from swarm_rescue.solutions.agent_slam.brains.common import QUEUE, EndOfGameBudget
@@ -291,11 +292,53 @@ def test_carrier_stuck_alone_unsticks_then_replans():
     assert h._unstick_step(_frame(t_end)) is None and h.nav.replans == [t_end]
 
 
-def test_carrier_stuck_in_a_jam_leaves_it_to_traffic():
-    from swarm_rescue.solutions.agent_slam.handling import UNSTICK_T
+def test_carrier_stuck_in_a_jam_leaves_it_to_traffic_first():
+    """Un voisin tout près retarde le décoincement, il ne l'annule plus (F03 g7) ; la file n'est pas un blocage."""
+    from swarm_rescue.solutions.agent_slam.handling import UNSTICK_JAM
     h = _unstick_hand(others=[(40.0, 0.0)])
-    assert all(h._unstick_step(_frame(t)) is None for t in range(0, 3 * UNSTICK_T))
-    assert h.n_unstick == 0
+    assert all(h._unstick_step(_frame(t)) is None for t in range(0, UNSTICK_JAM))
+    assert h.n_unstick == 0 and h._unstick_step(_frame(UNSTICK_JAM)) is not None
+    h = _unstick_hand(others=[(40.0, 0.0)])
+    h.nav.queued = True
+    assert all(h._unstick_step(_frame(t)) is None for t in range(0, 3 * UNSTICK_JAM))
+
+
+def test_progress_is_route_gained_not_distance_moved():
+    """Avancer et reculer de 15 px sur place ne compte pas comme un progrès."""
+    h = _unstick_hand()
+    for t in range(50):
+        h.nav.pos = np.array((15.0 * (t % 2), 0.0))
+        n = h._progress(t)
+    assert n >= 45
+    h.nav.pos = np.array((40.0, 0.0))
+    assert h._progress(50) == 0
+
+
+# ---------------------------------------------------------------------------------------- deux drones, un blessé
+def _twins(angle, stay=10 ** 6):
+    """Deux mains qui viennent de saisir le même blessé, face à face sur l'axe `angle`. -> celles qui ont ouvert."""
+    from swarm_rescue.solutions.agent_slam.tracks import DRONE
+    u, out = np.array((np.cos(angle), np.sin(angle))), []
+    for k, s in enumerate((-1.0, 1.0)):
+        h = _hand(pos=tuple(s * 24.0 * u), tracks=[Track(DRONE, -s * 24.0 * u, 0)])
+        h.nav.pose.theta = angle + (0.0 if s < 0 else np.pi) + 0.08 * s         # caps estimés un peu faux
+        h.state, h._twin = "porte", (0, 0)
+        for t in range(1, 80):
+            h.nav.slam.tracker.tracks[0].t = t if t < stay else -10
+            if h._twin_step(SimpleNamespace(t=t)):
+                out.append(k)
+                break
+        assert (h.state == "cede") is (k in out)
+    return out
+
+
+@pytest.mark.parametrize("angle", [0.0, np.pi / 2, np.pi, -np.pi / 2, 0.4, 2.8])
+def test_only_one_of_two_drones_on_the_same_wounded_lets_go(angle):
+    assert len(_twins(angle)) == 1
+
+
+def test_a_drone_that_only_passes_by_does_not_make_me_let_go():
+    assert _twins(0.0, stay=6) == []
 
 
 # ---------------------------------------------------------------------------------------------- offres et drones perdus
