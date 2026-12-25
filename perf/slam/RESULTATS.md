@@ -632,3 +632,15 @@ se croyait précis dans l'axe du couloir : il retenait le filtre local, qui comp
 n'entre pas dans ce filtre, seulement dans le graphe, où le lien entre deux nœuds (10 pas) est donné à 0,5 px + 1 % : il
 rattrape donc lentement. Avec `_slide_cov` dans ce recalage aussi, rejeu de ce porteur, pas 1500 à 3200, deux tirages : 95e
 centile 27 -> 12 px, maximum 33 -> 16 px. Sur F03 et F02 hors ligne, rien ne change (11 et 12 px sans GPS).
+
+**Parties complètes**, version finale contre main (0e111da), toutes zones, une partie par ligne. Erreur de pose de tous les
+drones, 95e centile puis maximum, px ; calcul en ms par pas et par drone, 4 parties à la fois :
+
+| Partie | Score main -> branche | Sans GPS | Avec GPS | Calcul |
+|---|---|---|---|---|
+| F01 graine 3 | 94,12 -> 95,11 | - | 13,1 / 68 -> 8,4 / 19 | 22,8 -> 24,4 |
+| F02 graine 1 | 85,40 -> 85,44 | - | 10,2 / 20 -> 8,3 / 18 | 19,7 -> 22,0 |
+| F03 graine 7 | 94,59 -> 95,87 | 29,6 / 46 -> 8,9 / 19 | 11,9 / 47 -> 7,3 / 18 | 19,0 -> 21,1 |
+
+Le score varie d'une partie à l'autre à réglages égaux (main, F01 graine 3 : 95,85 puis 94,12 ; F03 graine 7 : 93,44 puis 94,59, avec
+des versions de main un peu différentes) : le gain de score reste à confirmer, celui de position est net.
