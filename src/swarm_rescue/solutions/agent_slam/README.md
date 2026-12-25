@@ -593,8 +593,16 @@ plus de cases connues gagne.
 de 16 drones, relais désigné, balise (position, vitesse, porte, GPS) dans chaque paquet.
 
 
-Codé et mesuré (`perf/slam/RESULTATS.md`, étapes 4c). Le recalage entre sous-cartes de deux drones est codé mais
-coupé : avec GPS il n'y avait presque rien à corriger. À reprendre pour une carte sans GPS.
+Codé et mesuré (`perf/slam/RESULTATS.md`, étapes 4c). Deux recalages différents entre drones :
+
+- `cross_register` place la carte de l'autre sur la mienne, sans toucher à ma pose. **Coupé** (`xreg_per_step = 0`) : avec
+  GPS il n'y avait presque rien à corriger.
+- `cross_link` corrige **ma pose**, **seulement sans GPS** (`xd_on`). Chaque sous-carte part avec la variance de position
+  de son auteur (16 px² avec GPS, puis +0,25 px² par px parcouru). Tous les 10 pas au plus, un drone sans GPS prend la
+  sous-carte proche d'un drone mieux placé que lui, la recale sur la sienne, et en tire une position absolue dans son graphe.
+  L'incertitude du lien vient de tous les décalages qui collent presque aussi bien (`_slide_cov`) : petite quand les murs
+  fixent la position, grande dans la direction qu'ils ne fixent pas. Sans cela, le lien glissait le long des couloirs en
+  se croyant précis. Mesures : `perf/slam/RESULTATS.md`, § Recalage entre drones sans GPS.
 
 ### 10.8 À décider ensemble
 

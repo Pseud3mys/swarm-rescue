@@ -104,7 +104,7 @@ def main():
     ap.add_argument("--delay", type=int, default=1, help="pas entre fabrication et lecture (1 : define_message_for_all)")
     ap.add_argument("--xreg", type=int, default=0, help="1 : avec recalage croisé (4c.3, coupé par défaut), sous-cartes non recalées à demi-poids")
     ap.add_argument("--sem", type=int, default=1, help="carte sémantique par drone ; 2 : sans échange de blocs ni zones")
-    ap.add_argument("--xd", type=int, default=0, help="1 : autres drones dans le graphe (4d, essayé, pas gardé)")
+    ap.add_argument("--xd", type=int, default=1, help="0 : sans recalage de la pose sur la carte des autres, sans GPS (cross_link)")
     ap.add_argument("--set", nargs="*", help="paramètres, ex. xreg_max_sig=10")
     a = ap.parse_args()
     p = Params()

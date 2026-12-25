@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
+- `agent_slam` : sans GPS, un drone recale sa pose sur la carte d'un drone mieux placé (`slam_comm.cross_link`, `Params.xd_on`,
+  actif). L'incertitude du lien se mesure en essayant les décalages voisins : elle est large dans une direction que les murs ne
+  fixent pas. `perf/slam/RESULTATS.md`.
 - `agent_slam` : le bord du terrain est un mur connu et le centre de secours une boîte partagée par l'essaim : plus de
   frontière hors du terrain ni dans le centre, même quand leur mur est troué sur la carte (`frontiers.py`, `world.py`).
 - `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `auto` par défaut, `devant`, `derriere`) ;
@@ -28,6 +31,11 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam`, localisation (2026-12-25) : les fermetures de boucle étaient toutes refusées (plancher de 3 px compris dans
+  l'incertitude, comparé à un seuil de 3 px), et l'odomètre mesurait 1 % trop court (bruit d'angle de 8°).
+- `agent_slam`, localisation (2026-12-25) : même avec GPS, un porteur se trompait de 40 px dans l'axe d'un long couloir (F01 graine 3).
+  Le recalage du scan se croyait précis dans cet axe et retenait le filtre contre l'odomètre. Son incertitude vient maintenant des
+  décalages qui collent aussi bien (`_slide_cov`), comme pour le recalage entre drones.
 - `agent_slam`, aide au porteur (2026-12-25) : la mission d'aide reste en jeu jusqu'à l'accroche et va au drone au repos
   le mieux placé (`Pair._cost`) ; un porteur qui n'avance plus renvoie son aide puis se décoince même avec un voisin ;
   deux drones qui ont saisi le même blessé : l'un lâche après 10 pas. README de l'agent, partie portage à deux.
