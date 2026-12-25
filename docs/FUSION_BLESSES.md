@@ -51,5 +51,10 @@ Reste ouvert : une même mesure et une même association pour blessés et drones
 pareil).
 
 Faux murs dans la carte (`map_events._hide_bodies`) : le disque effacé (14 px) laissait des restes. Les petits groupes noirs
-isolés le sont maintenant jusqu'à 24 px (`wounded_crumb_px`) ; un mur qui continue au-delà est gardé. La place d'un blessé
-pris reste effacée (`World.taken_places`).
+isolés le sont maintenant jusqu'à 24 px (`wounded_crumb_px`) ; un mur qui continue au-delà est gardé.
+
+Seul un corps **vu à ce pas** (`Tracker.seen` : sémantique, ou petit groupe lidar à sa place) efface le disque et retire ses
+rayons du scan, blessé comme drone. Avant, une position supposée le faisait aussi, jusqu'à 150 pas (600 si fixe) : elle
+perçait de vrais murs et réveillait des drones rentrés vers de fausses frontières. À la dernière place vue d'un corps
+immobile, à celle d'un blessé annoncé par un autre ou déjà pris (`World.taken_places`), seuls les petits groupes isolés
+sont effacés.

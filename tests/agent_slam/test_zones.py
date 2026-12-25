@@ -663,3 +663,63 @@ def test_see_free_needs_the_ray_and_its_neighbours_beyond_the_point():
     assert Body._see_free(b, front).tolist() == [True, False]
     r[91] = 95.0                                           # un corps arrête le rayon voisin
     assert not Body._see_free(b, front)[0]
+
+
+# ---------------------------------------------------------------------------------------------- nom des drones vus
+def _named_run(z, steps, off, t0=61, talks=lambda t: True, me=(-120.0, 0.0), body=(0.0, 0.0), extra=lambda t: []):
+    """Je vois un drone immobile en `body` ; le voisin 2 s'annonce à `off(t)` px de là. -> premier pas rouge ou None."""
+    red = None
+    for t in range(t0, t0 + steps):
+        if talks(t):
+            z.heard(2, t, (body[0] + off(t), body[1]), (0.0, 0.0))
+        q = _v2(*body, t)
+        q.id = 7
+        z.step(t, me, comm_ok=True, gps_ok=True, drone_tracks=[q] + extra(t))
+        if red is None and any(w.confirmed for w in z.wrecks):
+            red = t
+    return red
+
+
+def test_a_talking_drone_i_follow_is_never_a_wreck_however_wrong_its_position():
+    """F01 graine 3, 2026-12-25 : 46 px entre le drone vu et sa position annoncée, un muet ailleurs -> rouge à tort."""
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    assert _named_run(z, 200, lambda t: min(6.0 + 0.3 * (t - 61), 60.0)) is None
+    assert not orange(z)
+
+
+def test_a_talking_drone_first_seen_with_a_wrong_position_is_recognised():
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    assert _named_run(z, 200, lambda t: 60.0) is None
+
+
+def test_a_wreck_stays_red_when_the_talking_neighbour_is_seen_elsewhere():
+    """Le voisin qui parle est vu à sa place, à 60 px : il n'explique pas le corps immobile."""
+    def other(t):
+        q = _v2(60.0, 0.0, t)
+        q.id = 8
+        return [q]
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    assert _named_run(z, 80, lambda t: 60.0, extra=other) is not None
+
+
+def test_a_named_drone_that_goes_silent_can_still_turn_red():
+    z = Zones(FakeSem())
+    w = _mute_world()
+    wire(z, w)
+    w.drones[2] = (100, 40.0, 0.0, "explore", False, True)
+    red = _named_run(z, 200, lambda t: 40.0, talks=lambda t: t <= 100)
+    assert red is not None and red > 100
+
+
+def test_a_moving_neighbour_does_not_explain_a_still_body():
+    z = Zones(FakeSem())
+    wire(z, _mute_world())
+    red = None
+    for t in range(61, 130):
+        z.heard(2, t, (-60.0, 60.0), (5.0, 0.0))
+        z.step(t, (-120.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
+        red = red or any(w.confirmed for w in z.wrecks)
+    assert red

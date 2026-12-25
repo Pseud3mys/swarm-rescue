@@ -156,8 +156,8 @@ class MapEvents:
                 else:
                     self.openings.append((t, mid, float(size)))
 
-    def _hide_crumbs(self, L, cx, cy, rad) -> list:
-        """Autour du disque effacé d'un blessé, jusqu'à wounded_crumb_px : les restes de lui (petits groupes noirs qui ne
+    def _hide_crumbs(self, L, cx, cy) -> list:
+        """Autour de la place d'un corps, jusqu'à wounded_crumb_px : les restes de lui (petits groupes noirs qui ne
         vont pas plus loin) sont effacés aussi. Un vrai mur, lui, continue au-delà : il est gardé, sans trou."""
         r, R = self.p.res, self.p.wounded_crumb_px
         ox, oy = float(self.grid.origin[0]), float(self.grid.origin[1])
@@ -185,22 +185,19 @@ class MapEvents:
         return [(i0, i1, j0, j1)]
 
     def _hide_bodies(self, L) -> list:
-        """Efface de la carte rendue (pas des sous-cartes) les cases noires sous un corps suivi : ses points ont pu être
-        inscrits avant qu'il soit reconnu (vu de loin, collé à un mur). -> boîtes à redessiner (avant et maintenant)."""
+        """Efface de la carte rendue (pas des sous-cartes) les cases noires sous un corps vu à ce pas : ses points ont pu
+        être inscrits avant qu'il soit reconnu (vu de loin, collé à un mur). Un corps pas vu à ce pas n'efface jamais un
+        mur : à sa dernière place vue, seulement les petits groupes isolés (_hide_crumbs). -> boîtes à redessiner (avant
+        et maintenant)."""
         p, r = self.p, self.p.res
         inv_r = 1.0 / r
         ox, oy = float(self.grid.origin[0]), float(self.grid.origin[1])
         W, H = L.shape
         now = []
         t = self.traj[-1][0] if self.traj else 0
-        bodies = [(q.at(t), q.kind) for q in self.tracker.bodies()]
-        # blessés connus des autres (mémoire partagée, world.py) : une sous-carte reçue garde les points que son drone a
-        # inscrits sous un blessé avant de le reconnaître ; sans ça, des cases noires restaient sous les blessés
-        for c in getattr(self, "extra_bodies", ()):
-            bodies.append((c, 1))
-        for c, kind in bodies:
-            cx, cy = float(c[0]), float(c[1])
-            rad = p.drone_hide_px if kind == 3 else p.wounded_hide_px
+        for q in self.tracker.seen(t):
+            cx, cy = float(q.pos[0]), float(q.pos[1])
+            rad = p.drone_hide_px if q.kind == 3 else p.wounded_hide_px
             lo0 = max(int(math.floor((cx - rad - ox) * inv_r)), 0)
             lo1 = max(int(math.floor((cy - rad - oy) * inv_r)), 0)
             hi0 = min(int(math.ceil((cx + rad - ox) * inv_r)) + 1, W)
@@ -213,8 +210,12 @@ class MapEvents:
             sub = L[lo0:hi0, lo1:hi1]
             sub[inside & (sub > 0)] = 0.0
             now.append((lo0, hi0, lo1, hi1))
-            if kind != 3:
-                now += self._hide_crumbs(L, cx, cy, rad)
+            if q.kind != 3:
+                now += self._hide_crumbs(L, cx, cy)
+        # pas vus à ce pas, et blessés connus des autres (mémoire partagée, world.py) : une sous-carte reçue garde les
+        # points que son drone a inscrits sous un blessé avant de le reconnaître
+        for c in (*self.tracker.unseen_places(t), *getattr(self, "extra_bodies", ())):
+            now += self._hide_crumbs(L, float(c[0]), float(c[1]))
         boxes = getattr(self, "_body_boxes", []) + now
         self._body_boxes = now
         return boxes
