@@ -42,6 +42,7 @@ supprimées, `CHANGELOG.md`).
 | `Params.use_graph` | `True` | `False` = étape 1 du SLAM (sans graphe de poses), gardée pour comparer | `config.py` |
 | `Params.global_insert` | `False` | carte globale tenue à chaque scan (sinon rendue à la demande) | `config.py` |
 | `Params.xreg_per_step` | `0` | recalage croisé entre drones (`SlamComm.cross_register`) : appelé seulement par `perf/slam/multi_bench.py` | `config.py` |
+| `Params.xd_on` | `True` | `False` = sans GPS, plus de recalage de ma pose sur la carte des autres (`SlamComm.cross_link`) | `config.py` |
 | `Navigator.fast` | `False` | pilote `sprint` (jamais mis à `True` en production) | `base.py` |
 
 À chaque ajout d'un interrupteur : une ligne ici, et une ligne dans `CHANGELOG.md`.

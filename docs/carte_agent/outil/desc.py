@@ -189,6 +189,10 @@ slam_comm.py::_payload_size|Taille d'une donnée à émettre.
 slam_comm.py::_decode_crop|Décode une sous-carte reçue.
 slam_comm.py::SlamComm._correction|Correction de pose d'une sous-carte.
 slam_comm.py::SlamComm._xreg_one|Recale une sous-carte reçue sur ma carte (coupé : xreg_per_step = 0).
+slam_comm.py::SlamComm.cross_link|Sans GPS, corrige ma pose avec la carte d'un drone mieux placé.
+slam_comm.py::SlamComm._link_candidate|Choisit la sous-carte reçue la plus utile pour me recaler.
+slam_comm.py::SlamComm._register_remote|Recale les murs d'une sous-carte reçue sur ma sous-carte.
+slam_comm.py::SlamComm._slide_cov|Incertitude du recalage : les décalages qui collent presque aussi bien.
 slam_comm.py::SlamComm._remote_crop|Contenu d'une sous-carte reçue.
 slam_comm.py::SlamComm._remote_L|Occupation d'une sous-carte reçue, dans sa boîte.
 slam_comm.py::_apply|Applique une transformation à des points.

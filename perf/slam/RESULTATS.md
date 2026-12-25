@@ -608,3 +608,39 @@ F02 :
 Les murs fins de F02 sont peu nombreux (105 points) : leur colonne est bruitée.
 
 **Choix** (utilisateur) : poids entier + doux, appliqué au code.
+
+## Recalage entre drones sans GPS (2026-12-25)
+
+`cross_link` (4d, écarté plus haut car jugé avec GPS) a été repris pour les zones sans GPS. Localisation des 10 drones
+rejouée hors ligne avec leur radio, trajectoires enregistrées. Erreur de pose sans GPS, 95e centile, px :
+
+| Cas | Avant | Boucles et odomètre réparés | Avec le recalage entre drones |
+|---|---|---|---|
+| F03, graine 7, 2 parties | 35 | 21 | 12 |
+| F02, GPS coupé à l'est de x = -350, 2 parties | 32 | 22 | 13 |
+
+- **Ce qui bloquait la version 4d sans GPS** : l'incertitude était prise à l'origine du repère de l'autre drone (à 700 px de
+  là, 10 px annoncés au lieu de 4, refus au-delà de 6), et les murs devaient déjà se recouvrir avant le recalage.
+- **Glissement le long des couloirs** : la courbure locale du recalage y voit une position nette. `_slide_cov` essaie les
+  décalages dans toute la fenêtre et en tire la covariance. Sur F02, moins de 1 % des liens sortent de deux fois
+  l'incertitude annoncée. Aucune règle propre aux couloirs.
+- **Coût hors ligne** : 0,3 à 0,5 ms par pas et par drone en moyenne, pointe de 30 à 40 ms au pas d'un recalage (4 rejeux à la fois).
+- **Limite** : sur une grande zone sans GPS ni radio, personne n'a de carte sûre à offrir et le gain est faible.
+
+**Le même défaut avec GPS** (F01 graine 3, porteur lent dans le couloir du haut). Le recalage du scan sur ma propre sous-carte
+se croyait précis dans l'axe du couloir : il retenait le filtre local, qui comptait 64 px quand le drone en faisait 142. Le GPS
+n'entre pas dans ce filtre, seulement dans le graphe, où le lien entre deux nœuds (10 pas) est donné à 0,5 px + 1 % : il
+rattrape donc lentement. Avec `_slide_cov` dans ce recalage aussi, rejeu de ce porteur, pas 1500 à 3200, deux tirages : 95e
+centile 27 -> 12 px, maximum 33 -> 16 px. Sur F03 et F02 hors ligne, rien ne change (11 et 12 px sans GPS).
+
+**Parties complètes**, version finale contre main (0e111da), toutes zones, une partie par ligne. Erreur de pose de tous les
+drones, 95e centile puis maximum, px ; calcul en ms par pas et par drone, 4 parties à la fois :
+
+| Partie | Score main -> branche | Sans GPS | Avec GPS | Calcul |
+|---|---|---|---|---|
+| F01 graine 3 | 94,12 -> 95,11 | - | 13,1 / 68 -> 8,4 / 19 | 22,8 -> 24,4 |
+| F02 graine 1 | 85,40 -> 85,44 | - | 10,2 / 20 -> 8,3 / 18 | 19,7 -> 22,0 |
+| F03 graine 7 | 94,59 -> 95,87 | 29,6 / 46 -> 8,9 / 19 | 11,9 / 47 -> 7,3 / 18 | 19,0 -> 21,1 |
+
+Le score varie d'une partie à l'autre à réglages égaux (main, F01 graine 3 : 95,85 puis 94,12 ; F03 graine 7 : 93,44 puis 94,59, avec
+des versions de main un peu différentes) : le gain de score reste à confirmer, celui de position est net.

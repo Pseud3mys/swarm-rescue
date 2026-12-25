@@ -130,14 +130,22 @@ class Params:
     xreg_max_sig: float = 6.0          # px : direction la moins bien fixée (incertitude gonflée par le nombre de murs)
     xreg_far: int = 8                  # sous-cartes d'écart au-delà desquelles un décalage voisin est peu sûr
     xreg_w_raw: float = 1.0            # poids d'une sous-carte reçue dont le décalage n'est pas mesuré
-    # autres drones dans le graphe (4d) : sa sous-carte recalée sur ma sous-carte de référence -> position absolue de
-    # mon nœud d'ancrage d'après lui (ancrée à son GPS, biais indépendant du mien)
-    xd_period: int = 10                # pas entre deux recalages au plus
-    xd_radius: float = 300.0           # px : sous-carte reçue candidate (centre à moins de ça de mon ancre)
-    xd_max_links: int = 3              # drones différents liés à une même sous-carte à moi
-    xd_sig_xy: float = 6.0             # px : incertitude du lien (sa pose absolue ~ un GPS, plus le recalage)
-    xd_sig_deg: float = 1.5            # degrés
-    xd_gate: float = 30.0              # px : lien refusé s'il place mon nœud plus loin que ça
+    # recalage entre drones sans GPS (slam_comm.cross_link) : la sous-carte d'un drone mieux placé, recalée sur ma
+    # sous-carte de référence, donne la position absolue de mon nœud d'ancrage
+    xd_on: bool = True
+    xd_period: int = 10                # pas entre deux essais au plus
+    xd_retry: int = 60                 # pas avant de réessayer la même sous-carte reçue
+    xd_radius: float = 200.0           # px : sous-carte reçue candidate (centre à moins de ça de mon ancre)
+    xd_max_links: int = 3              # liens par sous-carte à moi
+    xd_better: float = 0.7             # sa variance de position doit être sous cette part de la mienne
+    xd_min_pts: int = 40               # murs comparables au moins
+    xd_min_score: float = 0.5
+    xd_win: tuple = (15.0, 45.0)       # px : fenêtre de recherche, entre ces bornes selon la dérive possible
+    # _slide_cov : sert aussi au recalage du scan sur ma propre sous-carte (slam.py)
+    xd_slide_k: float = 25.0           # netteté : poids exp(-k x perte de score) d'un décalage possible
+    xd_slide_unknown: float = 0.3      # poids d'un mur qui tombe dans mon inconnu (il ne dément qu'à moitié)
+    pos_var_gps: float = 16.0          # px² : variance de ma position avec GPS
+    pos_var_dist: float = 0.25         # px² par px parcouru sans GPS
 
     # ================================================================== RECALAGE (scanmatch.py)
     sm_blur_cells: float = 1.0         # lissage du champ de vraisemblance (cases)
@@ -152,6 +160,7 @@ class Params:
     sm_prior_xy: float = 2.0           # px : poids de la pose prévue dans le recalage (écart-type)
     sm_prior_th: float = math.radians(3.0)
     sm_floor_xy: float = 3.0           # px : plancher de l'écart-type renvoyé (haut : corrections progressives)
+    sm_slide_win: float = 24.0         # px : décalages essayés pour savoir ce que les murs fixent (_slide_cov)
     sm_floor_th: float = math.radians(1.0)
     sm_n_eff: float = 20.0             # points indépendants équivalents (impacts voisins corrélés)
     sm_skip_period: int = 2            # recalage tous les N pas quand le suivi est sûr (à chaque pas en portant,
