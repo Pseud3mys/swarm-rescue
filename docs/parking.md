@@ -63,3 +63,22 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
 
 `garé`, `décalé` (garé, je change de place pour en accueillir un autre), `place changée` (en route, l'affectation m'en
 donne une autre), `place hors zone`.
+
+## Mesures de l'affectation commune (2026-12-25)
+
+Toutes les zones, cerveau enchere. « main » : boîtes noires du 24/12 (afd91ed ; F01 graine 2 rejouée). Attente : pas
+passés près de la zone, à l'arrêt, loin de sa place. Comptes par drone qui se gare, `scripts/cmp.py` et `inutile.py` dans
+`audits/attribution_places_2026-12-25` (fichiers du projet).
+
+| Partie | Attente, main -> nouveau | Le plus long pour se garer | Garés déplacés |
+|---|---|---|---|
+| F01 g1 | 97 -> 111 | 78 -> 78 | 27 -> 14 |
+| F01 g2 | 3693 -> 93 | 3751 -> 103 | 7 -> 6 |
+| F01 g3 | 1008 -> 137 | 274 -> 110 | 42 -> 12 |
+| F01 g5 | 1278 -> 93 | 446 -> 85 | 27 -> 13 |
+| F01 g8 | 581 -> 88 | 240 -> 119 | 23 -> 8 |
+| M02 g1 | 93 -> 82 | 49 -> 81 | 22 -> 5 |
+| M02 g2 | 262 -> 28 | 160 -> 76 | 11 -> 10 |
+
+Aucun garé n'est revenu à son ancienne place dans les 60 pas avec le nouveau code. Le score ne dépend presque pas du
+parking (il compte le dernier sauvetage), et deux parties de même graine divergent avant le premier retour.
