@@ -493,7 +493,8 @@ l'arrêt complet doit rester rare.
 - **Glissement** : la marche perdue de face est rendue de côté, dans le même sens de rotation pour les deux. Deux forces
   égales face à face ne s'annulent donc pas. Il commence avant le contact, d'après la rencontre prévue.
 - **Murs vus** : les impacts du lidar repoussent aussi (à moins de 24 px du centre), et la part de la route qui entre dans un
-  mur suit le mur. Une carte ou une position fausse ne pousse plus un drone dans le vrai mur sans fin.
+  mur suit le mur. De face (bout de mur), il glisse vers le côté dégagé. Ces murs écartent aussi la route elle-même, comme un élastique
+  (`forces.bend`, 30 px au plus, vite oublié) : sans cela, une route fausse le ramenait contre le mur à chaque pas.
 - **Aide d'un porteur** (`nav.mate`) : seule exception, elle vient au contact du blessé, donc ne repousse pas le porteur.
 - **Repos** : un garé n'a pas de route, tout contact le déplace ; sa place le rappelle (`parking.magnet`).
 

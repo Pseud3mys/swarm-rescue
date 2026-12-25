@@ -16,6 +16,7 @@ import numpy as np
 
 from .config import CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
+from .carry_side import route_dir
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
 from . import forces
@@ -33,6 +34,8 @@ MODES = {
 }
 
 
+BEND_END = 60.0          # px du but : plus d'écart de route
+WALL_MEM = 5             # pas : impacts de mur gardés pour les forces
 MATE_R = 75.0            # px : l'aide choisie est le drone le plus proche de mon blessé, à moins de ça (attente à 70 px)
 
 
@@ -55,6 +58,8 @@ class Navigator:
         self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
         self.held = False                 # un autre drone m'enlève plus de la moitié de ma marche ce pas (forces.py)
         self.kind = "explore"             # ce que je fais : force avec laquelle je tiens ma route (forces.DRIVE)
+        self.bend = np.zeros(2)           # écart de ma route, dû aux murs vus (forces.bend)
+        self._walls: list = []            # impacts de mur proches des derniers pas (le bruit d'un rayon ne décide pas seul)
         self.mate = False                 # j'ai une aide (pair.py) : le drone près de mon blessé ne me repousse pas
         self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
@@ -228,7 +233,10 @@ class Navigator:
         seen = None
         if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
             seen = self.planner.seen_ahead(self.path, self.pos)
-        s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
+        on_route = want is None and self.path is not None and len(self.path) > 1
+        if not on_route or float(np.linalg.norm(self.path[-1] - self.pos)) < BEND_END:
+            self.bend = np.zeros(2)                              # près du but : le but lui-même, pas une route écartée
+        s = DriveIn(pos=self.pos - self.bend, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
@@ -237,7 +245,9 @@ class Navigator:
         v_pilot, rule = np.array(v, float), ""
         who, on_body, body_vel = None, None, None
         if self.forces:                                          # couche par défaut : les autres drones et les murs vus
-            v, who, on_body, body_vel = self._forces(f, pose, vel, v, ignore, want is None)
+            v, who, on_body, body_vel, shift = self._forces(f, pose, vel, v, ignore, want is None)
+            if on_route and float(np.linalg.norm(self.path[-1] - self.pos)) >= BEND_END:
+                self.bend = forces.bend(self.bend, shift)
             rule = "F" if self.held else ""
         u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
         u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded,
@@ -258,7 +268,7 @@ class Navigator:
 
     def _forces(self, f, pose, vel, v, ignore, on_route: bool):
         """Forces des autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, rayons
-        posés sur un autre drone ou son blessé, vitesse (monde) de ce corps par rayon)."""
+        posés sur un autre drone ou son blessé, vitesse (monde) de ce corps par rayon, écart de route dû aux murs)."""
         mine = [(self.pos, DRONE_R)]
         if f.carrying and self.load is not None:
             mine.append((self.load.center(self.pos, pose.theta), WOUNDED_R))
@@ -285,7 +295,10 @@ class Navigator:
                 wall = hit & ~on_body & (r < 80.0)
                 if self.slam.tracker.on_wounded is not None:
                     wall &= ~self.slam.tracker.on_wounded
-                walls = P[wall]
+                self._walls = (self._walls + [P[wall]])[-WALL_MEM:]
+                walls = np.concatenate(self._walls)
+            else:
+                self._walls = []
         near = others
         if self.mate and f.carrying and len(mine) > 1 and others:     # mon aide : elle vient au contact de mon blessé
             i = min(range(len(others)), key=lambda i: float(np.linalg.norm(others[i][0][0][0] - mine[1][0])))
@@ -298,10 +311,11 @@ class Navigator:
             k = forces.drive("binome" if self.pair else "porteur", left)
         else:
             k = forces.drive("repos" if on_route and self.path is None else self.kind)
-        v, lost = forces.glide(v, vel, k, mine, near, walls)
+        way = route_dir(self.path, self.pos) if on_route else None
+        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
-        return v, who if self.held else None, on_body, body_vel
+        return v, who if self.held else None, on_body, body_vel, shift
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""

@@ -30,7 +30,7 @@ def _meet(a, b, width, n=400, y=(0.0, 0.0)):
         new = []
         for i in (0, 1):
             vmax = 3.4 if roles[i] == "porteur" else 8.0
-            v, _ = F.glide(E * S[i] * vmax, V[i], F.drive(roles[i]), D[i], [[D[1 - i], V[1 - i]]], _walls(width, P[i]))
+            v, _, _ = F.glide(E * S[i] * vmax, V[i], F.drive(roles[i]), D[i], [[D[1 - i], V[1 - i]]], _walls(width, P[i]))
             dv = v - V[i]
             m = float(np.linalg.norm(dv))
             new.append(V[i] + dv * min(1.0, (0.18 if roles[i] == "porteur" else 0.5) / max(m, 1e-9)))
@@ -55,8 +55,8 @@ def test_two_carriers_head_on_slide_past_each_other():
 
 
 def test_both_turn_the_same_way_around_the_contact():
-    a, _ = F.glide(3 * E, np.zeros(2), 1.0, _disks((0, 0), 1, False), [[_disks((38, 0), -1, False), np.zeros(2)]])
-    b, _ = F.glide(-3 * E, np.zeros(2), 1.0, _disks((38, 0), -1, False), [[_disks((0, 0), 1, False), np.zeros(2)]])
+    a, _, _ = F.glide(3 * E, np.zeros(2), 1.0, _disks((0, 0), 1, False), [[_disks((38, 0), -1, False), np.zeros(2)]])
+    b, _, _ = F.glide(-3 * E, np.zeros(2), 1.0, _disks((38, 0), -1, False), [[_disks((0, 0), 1, False), np.zeros(2)]])
     assert a[1] < -0.3 and b[1] > 0.3                      # chacun à sa droite
 
 
@@ -76,15 +76,15 @@ def test_priority_order_and_nearest_carrier_first():
 
 
 def test_behind_a_slower_drone_i_do_not_push():
-    v, _ = F.glide(8 * E, 2 * E, 1.0, _disks((0, 0), 1, False), [[_disks((36, 0), 1, False), 2 * E]])
+    v, _, _ = F.glide(8 * E, 2 * E, 1.0, _disks((0, 0), 1, False), [[_disks((36, 0), 1, False), 2 * E]])
     assert v[0] < 2.5
 
 
 def test_parked_neighbours_do_not_move_and_a_passer_pushes_a_parked_drone():
     me = _disks((0, 0), 1, False)
-    v, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((45.0, 0.0)), DRONE_R)], np.zeros(2)]])
+    v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((45.0, 0.0)), DRONE_R)], np.zeros(2)]])
     assert np.allclose(v, 0.0)
-    v, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((34.0, 0.0)), DRONE_R)], -E]])
+    v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((34.0, 0.0)), DRONE_R)], -E]])
     assert v[0] < -0.5
 
 
@@ -93,11 +93,38 @@ def test_a_seen_wall_deflects_a_wrong_route():
     want = 3.4 * np.array((math.cos(-0.7), math.sin(-0.7)))
     x = np.arange(-60.0, 60.0, 4.0)
     wall = np.column_stack((x, np.full(len(x), -16.0)))
-    v, _ = F.glide(want, np.zeros(2), F.drive("porteur"), _disks((0, 0), 1, False), [], wall)
+    v, _, _ = F.glide(want, np.zeros(2), F.drive("porteur"), _disks((0, 0), 1, False), [], wall)
     assert v[0] > 1.0 and v[1] >= 0.0
 
 
 def test_far_from_everything_nothing_changes():
     want = np.array((5.0, 1.0))
-    v, lost = F.glide(want, want, 1.0, _disks((0, 0), 1, False), [[_disks((0, 90), 1, False), 5 * E]], _walls(120.0, (0, 0)))
+    v, lost, _ = F.glide(want, want, 1.0, _disks((0, 0), 1, False), [[_disks((0, 90), 1, False), 5 * E]], _walls(120.0, (0, 0)))
     assert np.allclose(v, want) and lost == 0.0
+
+
+def test_a_carried_wounded_rounds_the_tip_of_a_wall():
+    """F03 graine 7 : le blessé bute au bout d'un mur que la route (position fausse) traverse au bord. Il en fait le tour."""
+    tip = np.array([(x, y) for x in np.arange(0.0, 32.0, 4.0) for y in (-2.0, 2.0)])
+    P, V, B = np.array((-120.0, 0.0)), np.zeros(2), np.zeros(2)
+    for t in range(400):
+        want = np.array((3.4, 0.25 * (B[1] - P[1])))
+        near = tip[np.linalg.norm(tip - P, axis=1) < 80.0]
+        v, _, shift = F.glide(want, V, F.drive("porteur"), _disks(P, 1, True), [], near, E)
+        B = F.bend(B, shift)
+        dv = v - V
+        V = V + dv * min(1.0, 0.18 / max(float(np.linalg.norm(dv)), 1e-9))
+        P = P + V
+        if P[0] > 60.0:
+            break
+    assert P[0] > 60.0 and t < 300
+
+
+def test_the_bend_is_bounded_and_forgotten():
+    b = np.zeros(2)
+    for _ in range(100):
+        b = F.bend(b, np.array((0.0, 1.0)))
+    assert abs(b[1] - F.BEND_MAX) < 1e-6
+    for _ in range(300):
+        b = F.bend(b, np.zeros(2))
+    assert np.linalg.norm(b) < 0.5

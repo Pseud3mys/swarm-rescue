@@ -15,7 +15,8 @@ Chaque drone est une particule amortie. Sa route le tire ; ce qu'il touche le re
 Tout vient des capteurs de ce pas (lidar et pistes, dans mon repère) : une carte ou une position fausse, ou l'absence
 de radio, n'y changent rien. Le filtre `motion.safety` reste derrière, comme dernier frein.
 
-    v, held = glide(want, vel, drive, mine, others, walls)
+    v, held, shift = glide(want, vel, drive, mine, others, walls, way)
+    ecart = bend(ecart, shift)                             # le pilote suit sa route écartée d'autant
 """
 from __future__ import annotations
 
@@ -32,6 +33,10 @@ NEAR_GOAL_D = 200.0        # ... et de moins en moins sur cette longueur de rout
 REACH = 16.0               # px entre deux corps : le contact commence (deux garés voisins, à 45 px : rien)
 WALL_REACH = 10.0          # px entre un corps et un mur (centre à 24 px : une route normale ne sent rien)
 STIFF = 4.0                # force corps contre corps ; à mi-portée elle vaut 1 : un explorateur ne peut plus avancer
+BLUNT = 0.6                # contre un mur, part de ma route le long de lui en deçà de laquelle je bute de face
+OPEN_R = 60.0              # px : murs regardés pour trouver le côté dégagé
+BEND_V, BEND_MAX = 1.0, 30.0   # px par pas de contact plein, et au plus (l'erreur de position sans GPS atteint 25 px)
+BEND_KEEP = 0.98           # par pas sans contact : l'écart s'oublie en une centaine de px
 HORIZON = 25.0             # pas : rencontres prévues
 MISS = 14.0                # px entre deux corps : en deçà, on va se frôler
 AHEAD = 1.5                # force d'une rencontre prévue juste devant
@@ -65,16 +70,19 @@ def _slide(n, u):
     return -right if float(right @ u) < -TURN else right
 
 
-def glide(want, vel, drive_me, mine, others, walls=None):
+def glide(want, vel, drive_me, mine, others, walls=None, way=None):
     """want : vitesse voulue par ma route (0 : repos) ; vel : ma vitesse ; mine : [(centre, rayon)] mes disques, le
     drone d'abord ; others : [[(centre, rayon), ...], vitesse] par drone vu (son corps, puis le blessé qu'il porte) ;
-    walls : impacts lidar (n, 2) sur des murs. -> (vitesse, part de ma marche que d'autres drones me prennent)."""
+    walls : impacts lidar (n, 2) sur des murs ; way : sens de la route (unité), sans la correction de position du pilote,
+    qui peut être fausse (None : le sens de want). -> (vitesse, part de ma marche que d'autres
+    drones me prennent, côté où les murs vus écartent ma route)."""
     want = np.asarray(want, float)
     vel = np.asarray(vel, float)
     sp = float(np.linalg.norm(want))
     u = want / sp if sp > 0.3 else np.zeros(2)
     ref = max(sp, V_REST)
-    push, turn, lost, room = np.zeros(2), np.zeros(2), 0.0, []
+    me = np.asarray(mine[0][0], float)
+    push, turn, lost, shift = np.zeros(2), np.zeros(2), 0.0, np.zeros(2)
 
     def touch(F):                                          # une force de contact : recul, et la marche perdue de côté
         nonlocal push, turn
@@ -132,15 +140,32 @@ def glide(want, vel, drive_me, mine, others, walls=None):
             f = float(np.linalg.norm(W))
             if f > 1e-6:
                 n = W / f
-                into = min(float(want @ n), 0.0)           # ma route entre dans le mur : cette part suit le mur
-                along = want - into * n
-                a = float(np.linalg.norm(along))
                 g = min(f, 1.0)
-                want = want - g * into * n
-                if a > 0.2 * sp:
-                    want = want + along / a * (g * (sp - a))
+                if float(want @ n) < 0.0:                  # ma marche entre dans le mur : elle le suit
+                    t = np.array((-n[1], n[0]))
+                    c = float((u if way is None else way) @ t)
+                    if abs(c) < BLUNT:                     # de face (bout de mur) : vers le côté dégagé
+                        d = me - walls
+                        dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
+                        c = float(((np.maximum(OPEN_R - dist, 0.0) / dist) @ d) @ t)
+                    t = t if c >= 0.0 else -t
+                    want = (1.0 - g) * want + t * (g * sp)
+                    if way is not None:                    # de quel côté le mur écarte ma route : l'autre part de n
+                        side = n + t                       # et du glissement, en travers de la route
+                        side = side - float(side @ way) * way
+                        shift = g * side / max(float(np.linalg.norm(side)), 1.0)
                 turn = turn - n * min(float(turn @ n), 0.0) * g      # ne pas glisser dans le mur
                 push = push + W
     v = want + ref * (push + turn)
     n = float(np.linalg.norm(v))
-    return (v * (ref / n) if n > ref else v), min(lost, 1.0)
+    return (v * (ref / n) if n > ref else v), min(lost, 1.0), shift
+
+
+def bend(b, shift):
+    """La route est un élastique que les murs vus écartent : écart (px, monde) à ajouter à ma route au pas suivant. Sans
+    lui, une route qui passe dans un mur (position fausse) me ramène contre lui dès que je m'en décolle."""
+    if float(np.linalg.norm(shift)) < 0.05:
+        return b * BEND_KEEP
+    b = b + shift * BEND_V
+    n = float(np.linalg.norm(b))
+    return b * (BEND_MAX / n) if n > BEND_MAX else b
