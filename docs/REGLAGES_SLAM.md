@@ -21,17 +21,12 @@ La fusion des blessés n'a plus de variable : la v2 (`wfusion.py`, `docs/FUSION_
 | `SLAM_DRONES` | `2` | suivi des drones v2 (`tracks.py`, Kalman) ; autre valeur : ancien suivi | `tracks.py` |
 | `SLAM_ZDIFF` | `1` | zones mortelles et sans radio diffusées en « goutte d'eau » (`diffuse.py`) ; `0` : disques | `diffuse.py` |
 | `SLAM_NOCOM_PIX` | `1` | `zones.py` lit la forme diffusée de la zone sans radio (et non les lobes) ; `0` : lobes | `diffuse.py` |
-| `SLAM_AVOID` | `1` | glisser à droite devant un drone (`avoid.give_way`) ; `0` : coupé | `base.py` |
-| `SLAM_FILE` | `1` | file d'attente `Q` derrière un drone lent ; `0` : coupée | `base.py` |
-| `SLAM_GW_CARRIED` | `1` | `give_way` voit aussi les blessés portés | `base.py` |
-| `SLAM_STOP_MEM` | `300` | pas : un drone arrêté depuis plus que ça n'est plus une tête de file | `avoid.py` |
-| `SLAM_BEHIND_D` | `12` | px : distance minimale derrière un drone avant de le dépasser | `avoid.py` |
-| `SLAM_LEAD_V` | `0.3` | px/pas : vitesse de tête, porteur coincé qui tourne (0,8 essayé) | `avoid.py` |
-| `SLAM_GW_NARROW` | `0` | **essai** : pas de dépassement dans un passage à un drone | `avoid.py` |
+| `SLAM_FORCES` | `1` | forces entre drones et murs vus (`forces.py`) ; `0` : coupées, filtre de sécurité seul (essais) | `base.py` |
 | `PILOT_DBG` | coupé | trace du pilote tous les 10 pas (sans préfixe `SLAM_`) | `base.py` |
 | `SWARM_DEBUG`, `SWARM_RESCUE_ALLOW_TRUE_STATE` | `0` | réservés à l'agent `swarm` et aux bancs (`swarm_bench.py` les fixe) | `solutions/drone.py` |
 
-Retirées : `SLAM_FUSION` (fusion v2 seule, 18/12), `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F` (règles de bouchon B, E, F, S, C
+Retirées : `SLAM_AVOID`, `SLAM_FILE`, `SLAM_GW_CARRIED`, `SLAM_GW_NARROW`, `SLAM_STOP_MEM`, `SLAM_BEHIND_D`, `SLAM_LEAD_V` (file et
+glisser à droite, remplacés par `forces.py`, 25/12), `SLAM_FUSION` (fusion v2 seule, 18/12), `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F` (règles de bouchon B, E, F, S, C
 supprimées, `CHANGELOG.md`).
 
 ## Interrupteurs dans le code (pas de variable)

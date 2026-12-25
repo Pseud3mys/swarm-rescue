@@ -16,6 +16,7 @@ au même endroit plus de 400 pas. Une marge plus grande ne corrige pas cela : el
 
 Donc : quand je rentre, un drone arrivé à sa place (place et position annoncées par radio, `("spot",)`) n'est plus une
 tête de file. Les drones encore en route restent suivis. C'est la même règle que l'approche finale (`parking.md`).
+(Depuis le 25/12, la file n'existe plus : un garé est poussé, `forces.py`.)
 
 Deuxième cause, vue sur F03 (avant et après la première correction) : un drone garé s'écarte **hors de la zone** pour
 laisser passer un porteur, et y attend encore à la fin. Un drone écarté dehors revient maintenant quand il ne lui reste

@@ -392,7 +392,7 @@ class Body:
         if self.read_walls and f.t % 5 == 0:              # blessés collés : lire leur nom dans la carte
             self.reader.step(self.slam.tracker.tracks, f.t, self.slam.render_map(), self.p.lo_occ, pos)
         self._ghosts(f, pos)
-        self.nav.parked = self._parked_others(f.t) if self.kind == RETURN and not f.carrying else []
+        self.nav.kind, self.nav.mate = self._role(), self.pair is not None and self.pair.partner is not None
         h = self.hand
         P = self.pair
         if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
@@ -442,6 +442,14 @@ class Body:
         cmd = self._park_drive(f, pos)
         fwd, lat = cmd if cmd is not None else self.nav.command(f)
         return fwd, lat, self.nav.rotation(), int(f.carrying)
+
+    def _role(self) -> str:
+        """Ce que je fais, pour la force avec laquelle je tiens ma route (forces.DRIVE ; en portant : base)."""
+        if self.kind == "wounded" or self.hand.state in BUSY or (self.pair is not None and self.pair.helping is not None):
+            return "blesse"
+        if self.kind in (RETURN, IDLE):
+            return "repos" if self.goal is None else "retour"
+        return "explore"
 
     def go_idle(self) -> None:
         """Mission IDLE (missions.py) : rester sur place, sans route ni but. Hors radio, `_leave_nocom` le ramène
@@ -526,9 +534,8 @@ class Body:
         t0, p0 = self._progress
         if p0 is None or np.linalg.norm(pos - p0) > 15.0:
             self._progress = (t, pos.copy())
-        elif self.nav.queued:                              # je fais la queue derrière un drone : ce pas ne compte pas.
-            self._progress = (t0 + 1, p0)                  # Sans remise à zéro : un bouchon mêle file et évitement, et
-                                                           # n'était jamais vu comme un blocage (F01 graine 2, 24/12)
+        elif self.nav.held and t % 2:                      # retenu par un autre drone : un pas sur deux compte, mais
+            self._progress = (t0 + 1, p0)                  # un bouchon finit par être vu comme un blocage
         elif t - t0 > 60:
             if self.goal is not None:
                 self.blacklist.append((self.goal.copy(), t + 200))
@@ -696,11 +703,6 @@ class Body:
                         self._arrived if pub is None else pub[3])
         return out, set(held.values())
 
-    def _parked_others(self, t_now: int) -> list:
-        """Positions des autres drones arrivés à leur place : ils n'iront pas plus loin, ne pas faire la file derrière."""
-        return [v[2] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL
-                and float(np.linalg.norm(v[2] - v[1])) <= pk.PARKED_R]
-
     def drones_outside(self, t) -> int:
         """Autres drones qui ont encore à entrer dans la zone de retour (fin de partie, EndOfGameBudget). Sans nouvelle
         d'un drone : compté dehors, sauf si une épave confirmée est là où il était."""
@@ -756,8 +758,8 @@ class Body:
         - ma place : celle que me donne l'affectation commune (pk.assign), refaite à chaque appel sur les annonces ;
         - garé = à moins de PARK_R px de ma place ET dans la zone de retour (capteur officiel is_inside_return_area,
           exactement ce que compte le score), gardé tant que je suis à moins de PARK_KEEP px et dans la zone ;
-        - loin de ma place : la route ; à moins de PARK_NEAR px : approche directe (_park_drive, attirée par la place,
-          repoussée par les drones proches) ;
+        - loin de ma place : la route ; à moins de PARK_NEAR px : approche directe (_park_drive, attirée par la
+          place ; les forces de forces.py tiennent l'écart aux voisins) ;
         - sur ma place mais hors zone PARK_OUT_N pas : la place est rentrée vers le centre (_spot_nudge).
         Écarté pour un porteur (_yield_check) : ma place ne change pas, j'y reviens ensuite."""
         if self.home is None:
@@ -850,8 +852,7 @@ class Body:
                 float(np.linalg.norm(q.vel)) > 0.5          # pousser (repos de la conduite), je reviendrai
                 and float(np.linalg.norm(q.at(f.t) - pos)) < 40.0 for q in others):
             return None
-        want = pk.magnet(pos, spot, [q.at(f.t) for q in others])
-        return self.nav.command(f, want=want, file=False)
+        return self.nav.command(f, want=pk.magnet(pos, spot))   # l'écart aux voisins : forces.py
 
     # ------------------------------------------------------------------ laisser passer un porteur (base)
     def _free_pt(self, q) -> bool:

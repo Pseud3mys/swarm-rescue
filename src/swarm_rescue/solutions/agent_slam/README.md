@@ -2,7 +2,7 @@
 
 > **État au 2026-12-24 (à lire avant le reste).** Ce document est la **conception** écrite le 2026-12-10 ; ses §§ 5 à 8
 > (SLAM, sémantique, route, conduite) décrivent encore bien le code. Ce qui a changé depuis : `agent_slam` joue des parties
-> complètes à 10 drones (cerveau `enchere`, `brains/`), avec trafic entre drones (`avoid.py`, § 9), zones diffusées
+> complètes à 10 drones (cerveau `enchere`, `brains/`), avec trafic entre drones (`forces.py`, § 9), zones diffusées
 > (`diffuse.py`), régions partagées, routes annoncées (`routes.py`), fusion des blessés v2 (`wfusion.py`), portage à deux
 > (`pair.py`, `carry_side.py`), fiche par drone (`fleet.py`), parking (`parking.py`) et retour de fin de partie. Les §§ 9.2,
 > 10.4 et 12 sont périmés et portent un bandeau. Où trouver quoi : [`docs/README.md`](../../../../docs/README.md) (point
@@ -379,7 +379,7 @@ par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 
 | Option | Principe | État |
 |---|---|---|
-| `pilotes` (par défaut) | le contrôleur par défaut (bouchons, évitement, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
+| `pilotes` (par défaut) | le contrôleur par défaut (forces entre drones et murs vus `forces.py`, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
 | `ancien` | les mêmes couches avec le pilote `ancien` partout, porté compris : suivi de route et filtre de sécurité (`motion.py`), comme avant | le moins cher (0,3 ms/pas) |
 | `courbe` | route lissée, vitesse selon la courbure | essai : plus lent en zone connue |
 | `mpc` | conduites candidates simulées avec la physique exacte (`control.py`) | 6 à 10 ms/pas |
@@ -496,17 +496,37 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
 - le filtre de sécurité travaille sur le **lidar brut** : le drone doit toujours pouvoir s'arrêter avant chaque
   impact ;
 - un mur droit longé ne fait freiner que la vitesse vers lui ;
-- si le freinage ôte presque toute la vitesse voulue, le drone glisse le long de l'obstacle ;
+- c'est un dernier frein : glisser le long d'un mur ou d'un drone est l'affaire des forces (9.2) ;
 - un blessé est approché de plus près qu'un mur : le toucher ne coûte rien.
 
 Aucun point de vie perdu sur les boucles d'essai des trois finales. (Écrit le 10/12 : les drones entre eux sont traités depuis, voir 9.2.)
 
-### 9.2 Drones entre eux (proposition, à valider ensemble)
+### 9.2 Drones entre eux : des particules qui glissent (`forces.py`)
 
-> **Périmé (2026-12-24).** Ce qui est codé est dans `avoid.py` : glisser à droite devant un drone (`give_way`), file `Q`
-> derrière un drone lent et poussée au repos ; le filtre de sécurité du lidar. Les règles de bouchon B, E, F, S, C ont été
-> **retirées** (`CHANGELOG.md`, « Removed »). Les voies décalées et passages réservés proposés plus bas ont été **retirés**
-> (`docs/routes_base.md`). Réglages : `docs/REGLAGES_SLAM.md` ; mesure du temps perdu : `perf/slam/bouchons.py`.
+Demande d'Alexandre (25/12/2026) : pas de places d'attente ni de tour de rôle, un seul système, « des particules qui
+glissent les unes sur les autres, poussées par une force sur leur chemin » ; la priorité est une différence de force ;
+l'arrêt complet doit rester rare.
+
+- **Contact** : tout ce qui est solide repousse, d'autant plus fort que l'écart est petit. Un porteur est deux disques, son
+  corps et le blessé. La force est la même des deux côtés.
+- **Priorité** : chacun divise la force reçue par celle avec laquelle il tient sa route (`forces.DRIVE`) : repos 0,5 ;
+  explorateur et retour 1 ; vers un blessé 1,5 ; porteur 3, un peu plus près du but ; portage à deux 4. L'écart se
+  resserre jusqu'à ce que le plus faible recule. Personne n'a besoin de savoir qui est l'autre : ni radio, ni numéro.
+- **Glissement** : la marche perdue de face est rendue de côté, dans le même sens de rotation pour les deux. Deux forces
+  égales face à face ne s'annulent donc pas. Il commence avant le contact, d'après la rencontre prévue.
+- **Murs vus** : les impacts du lidar repoussent aussi (à moins de 24 px du centre), et la part de la route qui entre dans un
+  mur suit le mur. De face (bout de mur), il glisse vers le côté dégagé. Ces murs écartent aussi la route elle-même, comme un élastique
+  (`forces.bend`, 40 px au plus, vite oublié) : sans cela, une route fausse le ramenait contre le mur à chaque pas.
+- **Aide d'un porteur** (`nav.mate`) : seule exception, elle vient au contact du blessé, donc ne repousse pas le porteur.
+- **Repos** : un garé n'a pas de route, tout contact le déplace ; sa place le rappelle (`parking.magnet`).
+
+Remplace : la file `Q`, « glisser à droite » (`give_way`), la poussée au repos (`idle_push`), la répulsion propre au parking
+et le glissement du filtre de sécurité. `motion.safety` reste derrière, comme dernier frein.
+
+**Limite connue** : dans un passage à un seul drone, deux forces égales face à face restent bloquées ; `Body._stuck` finit par
+changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête de `forces.py`.
+
+#### Avant : l'ancien agent et la proposition du 10/12 (historique, non retenue)
 
 **Ce que fait l'ancien agent** (`brain_avoid.py`, 656 lignes, plus `pathing._lanes`, le stationnement et le
 freinage du contrôleur) :

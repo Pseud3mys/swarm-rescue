@@ -85,7 +85,7 @@ SAVE_PT_R = 50.0        # px : lâché à moins de ça d'un point de surface du 
 SAVE_SEEN_R = 45.0      # ... sauf si un blessé libre nouveau est vu à moins de ça de la charge (tombé devant)
 # Décoincement du porteur (repris de solutions/swarm, brain_motion._start_recovery) : en portant sur la route (pas à
 # la dépose, qui a sa propre règle), si ma route restante n'a pas raccourci de UNSTICK_D px depuis UNSTICK_T pas
-# (UNSTICK_JAM pas avec un drone à moins de UNSTICK_FREE px : le trafic d'abord ; pas passés dans une file non comptés ;
+# (UNSTICK_JAM pas avec un drone à moins de UNSTICK_FREE px : les forces d'abord ; retenu par un drone, un pas sur deux compte ;
 # _progress, lu aussi par le binôme : pair.STALL_T), le pilote est coupé UNSTICK_N pas : je m'éloigne de l'obstacle le plus proche (lidar), dévié de ±40°, en tournant
 # d'au plus ±UNSTICK_TURN (sens alterné à chaque essai : un blessé calé contre un mur se décroche d'un côté ou de
 # l'autre), puis route refaite depuis la nouvelle position.
@@ -736,12 +736,12 @@ class Hand(WallDrop):
 
     def _progress(self, t) -> int:
         """Pas depuis que la route restante a raccourci de UNSTICK_D px. La distance de route, pas la position : un porteur
-        qui avance et recule sur place ne progresse pas. Un pas passé dans une file (règle Q) ne compte pas."""
+        qui avance et recule sur place ne progresse pas. Retenu par un autre drone (forces.py), un pas sur deux compte."""
         nav = self.nav
         left = self._route_left()[0]
         if self._uprog is None or nav.path is None or not self._uprog[0] - UNSTICK_D < left < self._uprog[0] + NEW_ROUTE:
             self._uprog = (left, t)
-        elif getattr(nav, "queued", False):
+        elif getattr(nav, "held", False) and t % 2:        # même règle que Body._stuck
             self._uprog = (self._uprog[0], self._uprog[1] + 1)
         return t - self._uprog[1]
 

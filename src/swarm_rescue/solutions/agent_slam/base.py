@@ -14,11 +14,12 @@ import time
 
 import numpy as np
 
-from .config import DRONE_R, Params
+from .config import CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
+from .carry_side import route_dir
 from .control import SAFE, drive
 from .pilots import PILOTS, DriveIn, push_default, secure_default
-from .avoid import follow_file, give_way, idle_push
+from . import forces
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
 from .slam import Frame, Slam
@@ -33,7 +34,9 @@ MODES = {
 }
 
 
-PARKED_NEAR = 20.0       # px : une piste de drone à moins de ça d'un garé annoncé, c'est lui
+BEND_END = 60.0          # px du but : plus d'écart de route
+WALL_MEM = 5             # pas : impacts de mur gardés pour les forces
+MATE_R = 75.0            # px : l'aide choisie est le drone le plus proche de mon blessé, à moins de ça (attente à 70 px)
 
 
 class Navigator:
@@ -53,7 +56,11 @@ class Navigator:
         self.fast = False                 # « aller vite » : grands trajets en zone connue (sprint)
         self.pilot = None                 # nom du pilote du dernier pas
         self.pilot_rot = None             # rotation voulue par le pilote (porteur), sinon None
-        self.queued = False               # la règle Q (file) me retient ce pas, derrière un drone qui va dans mon sens
+        self.held = False                 # un autre drone m'enlève plus de la moitié de ma marche ce pas (forces.py)
+        self.kind = "explore"             # ce que je fais : force avec laquelle je tiens ma route (forces.DRIVE)
+        self.bend = np.zeros(2)           # écart de ma route, dû aux murs vus (forces.bend)
+        self._walls: list = []            # impacts de mur proches des derniers pas (le bruit d'un rayon ne décide pas seul)
+        self.mate = False                 # j'ai une aide (pair.py) : le drone près de mon blessé ne me repousse pas
         self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
         self.load = None                  # pilots.Load du blessé tenu (posé par Hand à la saisie), pour le porteur
@@ -61,13 +68,8 @@ class Navigator:
         self.carry_flip = 0               # bascule : sens de rotation du cap
         self.pair = False                 # blessé porté à deux (binôme accroché) : profil de vitesse à deux
         self.mode = "libre"
-        # Trafic entre drones (avoid.py) : Q « file » (ne pas coller un drone qui va dans mon sens) + glisser à droite
-        # (give_way) qui voit aussi les blessés portés par les autres + poussée au repos.
-        self.avoid = os.environ.get("SLAM_AVOID", "1") != "0"   # glisser à droite (avoid.give_way) ; SLAM_AVOID=0 : coupé
-        self.follow = os.environ.get("SLAM_FILE", "1") != "0"   # Q « file » ; SLAM_FILE=0 : coupée
-        self.gw_carried = os.environ.get("SLAM_GW_CARRIED", "1") != "0"   # give_way voit les blessés portés
+        self.forces = os.environ.get("SLAM_FORCES", "1") != "0"   # drones et murs vus (forces.py) ; 0 : coupé (essais)
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
-        self.parked: list = []            # drones garés (Body, quand je rentre) : pas des têtes de file (règle Q)
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.pose = None
         self.pos = None
@@ -179,16 +181,15 @@ class Navigator:
         err = (math.atan2(vy, vx) - pose.theta + math.pi) % (2 * math.pi) - math.pi
         return float(np.clip(1.5 * err, -0.6, 0.6)) if abs(err) > 0.1 else 0.0
 
-    def command(self, f: Frame, want=None, ignore=None, file: bool = True):
+    def command(self, f: Frame, want=None, ignore=None):
         """-> (avant, latéral), chacun dans [-1, 1] quel que soit le contrôleur (le simulateur refuse au-delà ; le passage
         monde -> drone d'un vecteur du disque unité peut dépasser 1 d'un arrondi). `want` : vitesse imposée (approche à
-        vue) ; `ignore` : rayons du corps qu'on vise ; file=False : sans la règle Q (approche de place de parking : elle
-        a sa propre répulsion, parking.magnet, et un garé n'est pas une tête de file)."""
-        self.queued = False
-        fwd, lat = self._command(f, want, ignore, file)
+        vue) ; `ignore` : rayons du corps qu'on vise."""
+        self.held = False
+        fwd, lat = self._command(f, want, ignore)
         return float(np.clip(fwd, -1.0, 1.0)), float(np.clip(lat, -1.0, 1.0))
 
-    def _command(self, f: Frame, want=None, ignore=None, file: bool = True):
+    def _command(self, f: Frame, want=None, ignore=None):
         t0 = time.perf_counter()
         pose = self.pose
         c, s = math.cos(pose.theta), math.sin(pose.theta)
@@ -197,7 +198,7 @@ class Navigator:
         if self.controller == "courbe":
             return self._command_curve(f, pose, vel, m, want, ignore, t0)
         if self.controller in ("pilotes", "ancien"):             # « ancien » : le pilote ancien partout, même porté
-            return self._command_pilots(f, pose, vel, m, want, ignore, t0, file)
+            return self._command_pilots(f, pose, vel, m, want, ignore, t0)
         hits, radius = np.zeros((0, 2)), np.zeros(0)
         if f.lidar is not None:
             r = np.asarray(f.lidar, float)
@@ -239,7 +240,7 @@ class Navigator:
         self._lap("conduite", t0)
         return float(u[0]), float(u[1])
 
-    def _command_pilots(self, f, pose, vel, m, want, ignore, t0, file: bool = True):
+    def _command_pilots(self, f, pose, vel, m, want, ignore, t0):
         if self.controller == "ancien":
             name = "ancien"
         else:
@@ -257,45 +258,27 @@ class Navigator:
         seen = None
         if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
             seen = self.planner.seen_ahead(self.path, self.pos)
-        s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=path, lidar=f.lidar, angles=f.angles,
+        on_route = want is None and path is not None and len(path) > 1
+        if not on_route or float(np.linalg.norm(path[-1] - self.pos)) < BEND_END:
+            self.bend = np.zeros(2)                              # près du but : le but lui-même, pas une route écartée
+        s = DriveIn(pos=self.pos - self.bend, theta=pose.theta, vel=vel, path=path, lidar=f.lidar, angles=f.angles,
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
                     carry=self.carry_side, flip=self.carry_flip, pair=self.pair and f.carrying)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
-        who = None
-        if self.avoid or self.follow:                            # couche par défaut : les autres drones
-            seen_d = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
-            others = [(q.at(f.t), q.vel) for q in seen_d]
-            resting = path is None and want is None and not f.carrying
-            if resting:                                          # garé / idle : s'écarter doucement si un autre passe
-                if others and float(np.linalg.norm(v)) < 0.3:
-                    v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
-                    rule = "P" if float(np.linalg.norm(v)) > 0.3 else ""
-            elif self.follow and file and others:                # Q « file »
-                v, who = follow_file(self.pos, v, [(q.at(f.t), q.vel, q.heading, q.heading_t) for q in seen_d
-                                                       if not self._is_parked(q.at(f.t))], f.t)
-                rule = "Q" if who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
-                self.queued = rule == "Q"
-            if others and self.avoid and want is None and path is not None:   # route suivie seulement : pas
-                obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
-                if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge
-                    for c in self.slam.tracker.carried_now:      # avec son porteur (piste de drone la plus proche)
-                        c = np.asarray(c, float)
-                        if float(np.linalg.norm(c - self.pos)) < 30.0 and f.carrying:
-                            continue                             # le mien
-                        near = min(others, key=lambda o: float(np.linalg.norm(o[0] - c)))
-                        if float(np.linalg.norm(near[0] - c)) < 45.0:
-                            obst = obst + [(c, near[1])]
-                v0 = v
-                v = give_way(self.pos, vel, v, obst, self.room)
-                if not rule and float(np.linalg.norm(v - v0)) > 0.3:
-                    rule = "G"
+        who, on_body, body_vel = None, None, None
+        if self.forces:                                          # couche par défaut : les autres drones et les murs vus
+            v, who, on_body, body_vel, shift = self._forces(f, pose, vel, v, ignore, want is None, path)
+            if on_route and float(np.linalg.norm(path[-1] - self.pos)) >= BEND_END:
+                self.bend = forces.bend(self.bend, shift)
+            rule = "F" if self.held else ""
         u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
-        u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded)
+        u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded,
+                           on_body, body_vel)
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
-        # après les règles de trafic, commande avant / après le filtre de sécurité, règle, drone suivi (Q)
+        # après les forces, commande avant / après le filtre de sécurité, règle (F : un drone me retient), drone le plus proche
         self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), float(np.linalg.norm(u0)),
                        float(np.linalg.norm(u)), rule, who)
         if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
@@ -308,8 +291,62 @@ class Navigator:
         self._lap("conduite", t0)
         return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()
 
-    def _is_parked(self, p) -> bool:
-        return any(float(np.linalg.norm(np.asarray(p, float) - g)) < PARKED_NEAR for g in self.parked)
+    def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None):
+        """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone). Forces des autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, rayons
+        posés sur un autre drone ou son blessé, vitesse (monde) de ce corps par rayon, écart de route dû aux murs)."""
+        path = self.path if path is None else path
+        mine = [(self.pos, DRONE_R)]
+        if f.carrying and self.load is not None:
+            mine.append((self.load.center(self.pos, pose.theta), WOUNDED_R))
+        seen = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
+        others = [[[(q.at(f.t), DRONE_R)], q.vel] for q in seen]
+        for c in self.slam.tracker.carried_now:                  # blessé porté : un disque de son porteur
+            if others:
+                o = min(others, key=lambda o: float(np.linalg.norm(o[0][0][0] - c)))
+                if float(np.linalg.norm(o[0][0][0] - c)) < CARRIER_MATCH_R:
+                    o[0].append((np.asarray(c, float), WOUNDED_R))
+        walls = on_body = body_vel = None
+        if f.lidar is not None:
+            r = np.asarray(f.lidar, float)
+            hit = np.isfinite(r) & (r < 150.0)
+            a = f.angles + pose.theta
+            P = self.pos + np.where(hit, r, 0.0)[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
+            on_body, body_vel = np.zeros(len(r), bool), np.zeros((len(r), 2))
+            for disks, vo in others:
+                for q, rq in disks:
+                    on = hit & (np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < rq + 6.0)
+                    on_body |= on
+                    body_vel[on] = vo
+            if on_route or ignore is None:                       # manœuvre au contact d'un corps : le filtre de sécurité seul
+                wall = hit & ~on_body & (r < 80.0)
+                if ignore is not None:                           # rayons sur le blessé visé ou le centre de secours
+                    wall &= ~ignore
+                if self.slam.tracker.on_wounded is not None:
+                    wall &= ~self.slam.tracker.on_wounded
+                self._walls = (self._walls + [P[wall]])[-WALL_MEM:]
+                walls = np.concatenate(self._walls)
+            else:
+                self._walls = []
+        near = others
+        if self.mate and f.carrying and len(mine) > 1 and others:     # mon aide : elle vient au contact de mon blessé
+            i = min(range(len(others)), key=lambda i: float(np.linalg.norm(others[i][0][0][0] - mine[1][0])))
+            if float(np.linalg.norm(others[i][0][0][0] - mine[1][0])) < MATE_R:
+                near = others[:i] + others[i + 1:]
+        if f.carrying:
+            left = None
+            if path is not None and len(path) > 1:
+                left = float(np.linalg.norm(np.diff(path, axis=0), axis=1).sum())
+            k = forces.drive("binome" if self.pair else "porteur", left)
+        else:
+            kind = "repos" if on_route and path is None else self.kind
+            if kind == "repos" and self.path is None and path is not None:
+                kind = "retour"                                  # sans but, mais il sort d'une zone interdite : il avance
+            k = forces.drive(kind)
+        way = route_dir(path, self.pos - self.bend) if on_route else None
+        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way)
+        self.held = lost > 0.5
+        who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
+        return v, who if self.held else None, on_body, body_vel, shift
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""

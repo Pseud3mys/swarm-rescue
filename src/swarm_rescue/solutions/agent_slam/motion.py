@@ -53,7 +53,7 @@ def follow(path, pos, carrying: bool, v_cap: float = None, seen: float = None) -
 
 
 SWEEP = 16.0          # px : demi-largeur balayée ; au-delà, un mur longé ne limite que la vitesse de côté
-SLIDE = 0.3           # le freinage enlève plus de 70 % de la vitesse voulue : glisser le long de l'obstacle
+GUARD_BODY = DRONE_R + 1.0   # px : idem SAFE_R pour un rayon sur un drone ou un blessé porté (les forces tiennent l'écart)
 
 
 def _fit_line(x, y):
@@ -114,12 +114,15 @@ def _along_walls(P, guard):
     return out
 
 
-def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool, soft=None) -> np.ndarray:
+def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool, soft=None, body=None,
+           body_vel=None) -> np.ndarray:
     """cmd, vitesse : repère du drone. Chaque rayon limite la vitesse vers lui à ce qu'on peut encore freiner.
 
-    Deux exceptions (reprises de swarm/controller.py) : un mur qu'on longe ne limite que la vitesse vers lui, pas la
-    marche ; si le freinage ôte presque toute la vitesse voulue, elle est réorientée le long de l'obstacle.
-    soft : rayons sur un blessé, approchés de plus près (le toucher ne coûte rien)."""
+    Une exception (reprise de swarm/controller.py) : un mur qu'on longe ne limite que la vitesse vers lui, pas la marche.
+    Dernier frein seulement : glisser le long d'un mur ou d'un drone est l'affaire des forces (forces.py).
+    soft : rayons sur un blessé, approchés de plus près (le toucher ne coûte rien).
+    body, body_vel : rayons sur un autre drone ou le blessé qu'il porte, et sa vitesse (n, 2) dans mon repère : s'il
+    s'éloigne, je peux le suivre d'autant."""
     acc = ACC_CARRY if carrying else ACC
     brake = 0.6 * acc
     guard = SAFE_R
@@ -135,7 +138,10 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     room = d - guard
     if soft is not None:
         room = room + 4.0 * soft[use]
-    N_all, room_all = N, room                     # pour la normale moyenne du glissement
+    away = np.zeros(len(d))
+    if body is not None:
+        room = np.where(body[use], d - GUARD_BODY, room)
+        away = np.maximum((body_vel[use] * N).sum(1), 0.0) * body[use]
     want = DRAG * vel_body + acc * cmd_body       # vitesse voulue après la commande
     speed = math.hypot(float(want[0]), float(want[1]))
     if speed > 0.3:
@@ -150,7 +156,8 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
         if extra_n:
             N = np.vstack((N[keep], extra_n))
             room = np.concatenate((room[keep], extra_room))
-    vlim = np.where(room > 0, np.sqrt(2.0 * brake * np.maximum(room, 0.0)), np.maximum(0.2 * room, -1.0))
+            away = np.concatenate((away[keep], np.zeros(len(extra_n))))
+    vlim = np.where(room > 0, np.sqrt(2.0 * brake * np.maximum(room, 0.0)), np.maximum(0.2 * room, -1.0)) + away
     b = (vlim - DRAG * (N @ vel_body)) / acc      # contrainte : N u <= b
 
     def solve(c):
@@ -167,22 +174,4 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
                 c = c / m
         return c
 
-    out = solve(cmd_body)
-    if speed > 0.5 and float((DRAG * vel_body + acc * out) @ want) / speed < SLIDE * speed:
-        w = np.maximum(60.0 - (room_all + guard), 0.0)
-        nm = w @ N_all
-        nn = math.hypot(float(nm[0]), float(nm[1]))
-        if nn > 1e-6:
-            tg = np.array((-nm[1], nm[0])) / nn
-            dot_tg = float(tg @ want)
-            if abs(dot_tg) < 0.3 * speed:       # de face (autre drone) : chacun glisse à SA droite
-                if float(tg[0] * want[1] - tg[1] * want[0]) < 0.0:
-                    tg = -tg
-            elif dot_tg < 0.0:
-                tg = -tg
-            slid = (tg * speed - DRAG * vel_body) / acc
-            m = math.hypot(float(slid[0]), float(slid[1]))
-            slid = solve(slid / m if m > 1.0 else slid)
-            if float((DRAG * vel_body + acc * slid) @ tg) > float((DRAG * vel_body + acc * out) @ tg):
-                out = slid
-    return out
+    return solve(cmd_body)

@@ -83,14 +83,14 @@ def push_default(v_next, vel, carrying, pair=False):
     return u / n if n > 1.0 else u
 
 
-def secure_default(u, vel, theta, lidar, angles, ignore, carrying, soft=None):
-    """Filtre de sécurité du contrôleur par défaut (motion.safety : murs, longer un mur, glisser, de face à droite),
-    en repère monde."""
+def secure_default(u, vel, theta, lidar, angles, ignore, carrying, soft=None, body=None, body_vel=None):
+    """Filtre de sécurité du contrôleur par défaut (motion.safety : freiner avant chaque impact, longer un mur),
+    en repère monde. body, body_vel : rayons sur un autre drone et sa vitesse (monde)."""
     if lidar is None:
         return u
     R = np.array(((math.cos(theta), math.sin(theta)), (-math.sin(theta), math.cos(theta))))
     return R.T @ motion.safety(R @ np.asarray(u, float), R @ np.asarray(vel, float), lidar, angles, ignore, carrying,
-                               soft)
+                               soft, body, None if body is None else np.asarray(body_vel, float) @ R.T)
 
 
 # ---------------------------------------------------------------------------------------------- ligne de course
@@ -365,8 +365,8 @@ class Load:
 # ---------------------------------------------------------------------------------------------- pilotes
 class Pilot:
     """Un pilote ne fait que le suivi de la ligne : want(s) -> (vitesse voulue au pas suivant, monde ; cap ou None).
-    Tout le reste est le contrôleur par défaut, le même pour tous (base.Navigator._command_pilots) : bouchons et
-    évitement (avoid.py), poussée (push_default), sécurité (secure_default = motion.safety)."""
+    Tout le reste est le contrôleur par défaut, le même pour tous (base.Navigator._command_pilots) : forces
+    entre drones et murs (forces.py), poussée (push_default), sécurité (secure_default = motion.safety)."""
     name = ""
     last_ms = (0.0, 0.0)      # (suivi, sécurité) du dernier pas
 

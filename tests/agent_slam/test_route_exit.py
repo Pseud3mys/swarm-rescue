@@ -174,3 +174,17 @@ def test_without_any_goal_a_drone_caught_in_a_zone_still_drives_out():
     assert nav.path is None and fwd < -0.2
     nav2 = navigator(planner(corridor(), BANDS), (200.0, 425.0))     # hors de la zone : reste au repos
     assert np.allclose(nav2.command(f), 0.0)
+
+
+def test_a_drone_leaving_a_zone_holds_its_route_like_one_going_home(monkeypatch):
+    """PR 28 + PR 29 : sans but, `path` est vide mais la sortie de zone est une vraie route, pas du repos."""
+    from swarm_rescue.solutions.agent_slam import forces
+    P = planner(corridor(), BANDS)
+    nav = navigator(P, np.array((400.0, 432.0)))
+    nav.kind, seen, glide = "repos", [], forces.glide
+    monkeypatch.setattr(forces, "glide", lambda *a, **k: (seen.append((a[2], a[6])), glide(*a, **k))[1])
+    f = SimpleNamespace(t=100, carrying=False, lidar=None, angles=None, sem=None)
+    nav.command(f)
+    k, way = seen[-1]
+    assert nav.path is None and k == forces.DRIVE["retour"]
+    assert way is not None and way[0] < 0.0                          # vers l'ouest, le côté libre

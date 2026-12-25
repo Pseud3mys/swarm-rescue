@@ -67,30 +67,10 @@ def test_more_drones_than_places():
     assert len(got) == len(S) == len(set(got.values()))
 
 
-def test_magnet_pulls_to_the_place_and_pushes_close_drones():
-    v = P.magnet((0.0, 0.0), (30.0, 0.0), [])
+def test_magnet_pulls_to_the_place():
+    v = P.magnet((0.0, 0.0), (30.0, 0.0))
     assert v[0] > 0 and abs(v[1]) < 1e-9
-    v2 = P.magnet((0.0, 0.0), (30.0, 0.0), [(5.0, 20.0)])
-    assert v2[1] < 0                                               # repoussé loin du voisin
-    assert np.linalg.norm(P.magnet((0.0, 0.0), (300.0, 0.0), [(1.0, 0.0)])) <= P.V_MAX + 1e-9
-
-
-def test_a_parked_drone_is_not_a_queue_head():
-    """Un drone arrivé à sa place n'ira pas plus loin : qui rentre ne fait pas la file derrière lui (F01 graine 2 du
-    20/12 : cinq drones arrêtés à l'entrée jusqu'à la fin). Un drone encore en route, lui, est suivi."""
-    from types import SimpleNamespace
-
-    from swarm_rescue.solutions.agent_slam.base import Navigator
-    from swarm_rescue.solutions.agent_slam.body import Body
-
-    spot = np.array((100.0, 0.0))
-    heard = {1: (50, spot, np.array((104.0, 3.0)), True),          # à sa place
-             2: (50, spot, np.array((10.0, 0.0)), True),           # encore en route
-             3: (0, spot, np.array((100.0, 0.0)), True)}           # annonce périmée
-    parked = Body._parked_others(SimpleNamespace(me=0, _spot_heard=heard), 55)
-    assert len(parked) == 1 and np.allclose(parked[0], (104.0, 3.0))
-    nav = SimpleNamespace(parked=parked)
-    assert Navigator._is_parked(nav, (110.0, 0.0)) and not Navigator._is_parked(nav, (10.0, 0.0))
+    assert np.linalg.norm(P.magnet((0.0, 0.0), (300.0, 0.0))) <= P.V_MAX + 1e-9
 
 
 def test_in_the_zone_at_the_very_end_i_stay():

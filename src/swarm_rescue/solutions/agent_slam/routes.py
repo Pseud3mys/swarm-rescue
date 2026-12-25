@@ -1,7 +1,7 @@
 """Routes des porteurs annoncées par radio, et garés qui s'écartent juste le temps qu'un porteur passe (base seulement).
 
 Pour l'instant ce module ne sert QU'À LA BASE (zone de retour). Les bouchons ailleurs restent gérés sans radio
-(avoid.py). Doc : docs/routes_base.md.
+(forces.py). Doc : docs/routes_base.md.
 
 1. Annonce. Un porteur publie, tous les ROUTE_EVERY pas, le début de sa route (au plus ROUTE_LEN px, un point tous les
    ROUTE_STEP px) : flux « etat », clé ("route",), durée de vie ROUTE_TTL pas. Un drone qui l'entend la garde

@@ -3,7 +3,7 @@
     python perf/slam/retour.py PARTIE [PARTIE...]
 
 Par drone vivant : pas du dernier départ vers la maison, pas de l'entrée définitive dans la zone de retour, marge
-avant le dernier pas joué (limite de pas ou de temps réel), pas perdus dehors dans la file (règle Q). Un drone « NON » finit dehors : 2 points de moins.
+avant le dernier pas joué (limite de pas ou de temps réel), pas perdus dehors retenu par un autre drone (forces ; anciennes parties : file Q). Un drone « NON » finit dehors : 2 points de moins.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def analyse(path) -> dict:
         enter = len(steps) - 1
         while inside and enter > 0 and dr[enter - 1][7]:
             enter -= 1
-        wait = sum(1 for d, a in zip(dr[go:], ag[go:]) if not d[7] and (a.get("tr") or [""] * 5)[4] == "Q")
+        wait = sum(1 for d, a in zip(dr[go:], ag[go:]) if not d[7] and (a.get("tr") or [""] * 5)[4] in ("Q", "F"))
         rows.append(dict(id=i, kind=ag[-1].get("k"), go=steps[go]["t"], enter=steps[enter]["t"] if inside else None,
                          left=steps[-1]["t"] - steps[enter]["t"] if inside else None, wait=wait))
     return dict(head=head, fin=fin or {}, steps=len(steps), limit=limit, rows=rows)
