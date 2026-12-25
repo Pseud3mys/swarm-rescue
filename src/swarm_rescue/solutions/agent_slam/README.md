@@ -504,6 +504,11 @@ et le glissement du filtre de sécurité. `motion.safety` reste derrière, comme
 **Limite connue** : dans un passage à un seul drone, deux forces égales face à face restent bloquées ; `Body._stuck` finit par
 changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête de `forces.py`.
 
+**À faire plus tard** (demande d'Alexandre, 26/12/2026, pas maintenant) : une seule petite règle de file, pour que deux drones
+qui vont dans le même sens ne se doublent pas dans un petit couloir et ne s'y cognent pas. Mesuré sans règle, sur 9 parties :
+un drone qui en suit un autre est à l'arrêt 1 % du temps (13 % avec l'ancienne file `Q`), mais 10 points de vie perdus en
+file au lieu de 3.
+
 #### Avant : l'ancien agent et la proposition du 10/12 (historique, non retenue)
 
 **Ce que fait l'ancien agent** (`brain_avoid.py`, 656 lignes, plus `pathing._lanes`, le stationnement et le
