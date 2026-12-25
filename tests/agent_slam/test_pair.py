@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 
 from swarm_rescue.solutions.agent_slam.missions import IDLE
-from swarm_rescue.solutions.agent_slam.pair import FRESH, HANDOFF, MIN_LEFT, PICK_KEEP, Pair
+from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, PICK_KEEP, REACH_N, STALL_FREE,
+                                                    STALL_T, Pair)
+from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 CARRIER, HELPER = 9, 3
 
@@ -15,7 +17,7 @@ CARRIER, HELPER = 9, 3
 class _Hand:
     def __init__(self):
         self.state, self.mode, self.pair_hold, self.handoff = "porte", "secours", False, None
-        self.target, self.left = np.array((0.0, 0.0)), 1000.0
+        self.target, self.left, self.stall = np.array((0.0, 0.0)), 1000.0, 0
 
     def _route_left(self):
         return self.left, None
@@ -150,3 +152,76 @@ def test_carrier_says_when_it_no_longer_holds():
     d.carrier_only()
     d.carrier_only()
     assert d.C.sent == [(("binome",), None)] and not d.C.pair.announced
+
+
+def test_a_carrier_that_no_longer_advances_sends_its_helper_away():
+    """F03 g7 (25/12) : porteur contre un mur 4 300 pas, l'aide accrochée jusqu'au bout. Il la renvoie, elle ouvre, et il
+    n'en reprend pas avant d'avoir avancé."""
+    d = _Duo(600.0, HELPER)
+    d.H.holds = True
+    for _ in range(3):
+        d.step()
+    assert d.C.pair.partner == HELPER
+    d.C.body.hand.stall = STALL_T + 1
+    for _ in range(PICK_KEEP + 5):
+        d.step(0.0)
+    assert not d.H.holds and d.helper_out == "ouvre" and d.C.holds and not d.C.body.hand.pair_hold
+    d.C.body.hand.stall = 0
+    d.C.pair.offers[HELPER] = (d.t + 1, CARRIER, 1, 0.0, 0)
+    d.step(0.0)
+    assert d.C.pair.partner is None and d.H.pair.carriers[CARRIER]["partner"] == NOBODY
+    d.step(STALL_FREE + 1.0)
+    d.C.pair.offers[HELPER] = (d.t + 1, CARRIER, 1, 0.0, 0)
+    d.step()
+    assert d.C.pair.partner == HELPER
+
+
+# ---------------------------------------------------------------------------------------------- le chemin de l'aide
+def _helper(x, others=(), heard=(), room=100.0):
+    """Aide en (x, 0), porteur en (0, 0) qui va vers les x négatifs, blessé en (28, 0) ; couloir de demi-largeur `room`."""
+    d = _Drone(HELPER, False, x)
+    clear = np.zeros((200, 200))
+    for j in range(200):
+        clear[:, j] = max(0.0, room - abs((j + 0.5) * 6.0 - 600.0))
+    d.body.nav.planner = SimpleNamespace(origin=np.array((-600.0, -600.0)), clear=clear, known=clear > 0,
+                                         plan=lambda p, c: None, nearest_reachable=lambda p, r: None)
+    tracks = [SimpleNamespace(kind=DRONE, lost=False, t=100, at=lambda t, q=q: np.array(q, float)) for q in others]
+    d.body.slam.tracker = SimpleNamespace(carried_now=[], tracks=tracks)
+    d.body.zones = SimpleNamespace(neigh={i + 20: (100, np.array(q, float)) for i, q in enumerate(heard)})
+    d.body.hand.state = "idle"
+    d.pair.carriers[CARRIER] = dict(t=100, pos=np.zeros(2), vel=np.zeros(2), w=np.array((28.0, 0.0)), left=800.0,
+                                    target=None, partner=HELPER, path=[np.array((-k * 40.0, 0.0)) for k in range(6)])
+    return d
+
+
+def test_the_way_to_the_wounded_must_be_free_of_any_drone():
+    """Un drone vide sur le chemin le ferme comme un porteur, vu ou seulement entendu ; à côté ou derrière moi, non."""
+    free = _helper(220.0).pair._reach(100, np.array((220.0, 0.0)), CARRIER)
+    assert free == pytest.approx(220.0 - 98.0)
+    for kw, ok in ((dict(others=[(150.0, 5.0)]), False), (dict(heard=[(150.0, 5.0)]), False),
+                   (dict(others=[(150.0, 60.0)]), True), (dict(others=[(260.0, 0.0)]), True),
+                   (dict(others=[(4.0, 3.0)]), True)):                        # (4, 3) : le porteur lui-même
+        assert (_helper(220.0, **kw).pair._reach(100, np.array((220.0, 0.0)), CARRIER) is not None) is ok, kw
+
+
+def test_a_helper_in_front_needs_room_to_let_the_chain_pass():
+    H = np.array((-120.0, 0.0))
+    assert _helper(-120.0, room=100.0).pair._reach(100, H, CARRIER) is not None
+    assert _helper(-120.0, room=42.0).pair._reach(100, H, CARRIER) is None       # couloir de 84 px (F03)
+
+
+def test_helping_ends_when_the_way_closes():
+    d = _helper(220.0, others=[(150.0, 5.0)])
+    d.pair.helping, d.pair.state = CARRIER, "approche"
+    d.body.nav.command = lambda f, want=None: (0.0, 0.0)
+    d.body.nav.due = lambda t: False
+    d.pair._goal_t, d.pair._goal = 99, np.array((98.0, 0.0))
+    d.body.nav.rotation = lambda: 0.0
+    for t in range(100, 100 + REACH_N + 6):
+        d.pair.carriers[CARRIER]["t"] = t
+        for q in d.body.slam.tracker.tracks:
+            q.t = t
+        if d.pair.helping is None:
+            break
+        d.pair.help_step(d.frame(t))
+    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "chemin fermé")

@@ -84,17 +84,20 @@ DROP_RETRY = 3          # faces bloquées de suite sans autre face : tout est r�
 SAVE_PT_R = 50.0        # px : lâché à moins de ça d'un point de surface du centre : livré...
 SAVE_SEEN_R = 45.0      # ... sauf si un blessé libre nouveau est vu à moins de ça de la charge (tombé devant)
 # Décoincement du porteur (repris de solutions/swarm, brain_motion._start_recovery) : en portant sur la route (pas à
-# la dépose, qui a sa propre règle), si je veux avancer et que j'ai fait moins de UNSTICK_D px en UNSTICK_T pas, et que
-# je ne suis pas dans un bouchon (aucun autre drone vu à moins de UNSTICK_FREE px : sinon c'est au trafic de régler),
-# le pilote est coupé UNSTICK_N pas : je m'éloigne de l'obstacle le plus proche (lidar), dévié de ±40°, en tournant
+# la dépose, qui a sa propre règle), si ma route restante n'a pas raccourci de UNSTICK_D px depuis UNSTICK_T pas
+# (UNSTICK_JAM pas avec un drone à moins de UNSTICK_FREE px : le trafic d'abord ; pas passés dans une file non comptés ;
+# _progress, lu aussi par le binôme : pair.STALL_T), le pilote est coupé UNSTICK_N pas : je m'éloigne de l'obstacle le plus proche (lidar), dévié de ±40°, en tournant
 # d'au plus ±UNSTICK_TURN (sens alterné à chaque essai : un blessé calé contre un mur se décroche d'un côté ou de
 # l'autre), puis route refaite depuis la nouvelle position.
 UNSTICK_T = 60          # pas sans progrès
-UNSTICK_D = 10.0        # px
+UNSTICK_JAM = 150       # pas sans progrès, un autre drone tout près (l'aide, elle, est partie à pair.STALL_T). Avant, un
+                        # voisin annulait toute manœuvre : F03 g7, porteur contre un mur 4 300 pas, son aide à 45 px
+UNSTICK_D = 10.0        # px de route
+NEW_ROUTE = 60.0        # px : route restante plus longue que la meilleure de plus que ça : autre route, compte refait
 UNSTICK_N = 30          # pas de manœuvre
 UNSTICK_V = 1.5         # px/pas
 UNSTICK_TURN = 60.0     # deg
-UNSTICK_FREE = 70.0     # px : un autre drone plus près que ça : bouchon, pas de décoincement
+UNSTICK_FREE = 70.0     # px : un autre drone plus près que ça : bouchon (UNSTICK_JAM)
 # côté « auto » (carry_side.py)
 FLIP_LATE = 150.0       # px de route restante : bascule forcée (même étroit ou avec du monde)
 FLIP_EVERY = 5          # pas entre deux examens du tronçon de bascule
@@ -103,8 +106,18 @@ DROP_HYST = (1.15, 50.0)  # « auto » : changer de place de dépose seulement s
                           # nouvelle + 50 px de route (_keep_drop)
 DROP_HYST_T = 80          # pas après le début du portage où cette retenue joue (après : la carte vue en route décide ;
                           # retenue sur tout le portage mesurée plus lente, MapCouloir01 graine 4 : 914 pas contre 542)
-CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")   # états où le blessé est en main
-BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart")
+# Deux drones sur le même blessé : saisi au même pas, chacun le tire vers son but (F01 g2, sans radio, 6 955 pas). Le blessé
+# tenu m'est invisible, mais l'autre drone est de l'autre côté de ma charge, et il y reste depuis ma saisie. Règle sans
+# radio, la même pour les deux : celui qui voit l'autre du côté TWIN_KEEP garde, l'autre ouvre et recule (« cede »).
+TWIN_R = (36.0, 62.0)   # px entre les deux drones (mesuré 45 à 54)
+TWIN_A = 0.6            # rad : l'autre vu dans la direction de ma charge, à ça près
+TWIN_T = 40             # pas depuis la saisie, sans un seul pas où l'autre n'y est pas (TWIN_GAP pas manqués permis)
+TWIN_GAP = 5
+TWIN_KEEP = math.pi / 4   # rad (monde) : loin des axes, où sont les couloirs : les deux caps estimés donnent le même choix
+CEDE_N = 25             # pas de recul après avoir ouvert
+
+CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart", "cede")   # états où le blessé est en main
+BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart", "cede")
 ASIDE_N = 35            # pas : porteur qui a lâché pour son aide (binôme, pair.py) : il s'écarte de la route
 
 
@@ -196,7 +209,9 @@ class Hand(WallDrop):
         self._drop_wait = None          # (pas, place) : attente devant la face de dépose sans la voir
         self._drop_fails = 0            # faces bloquées pour ce blessé
         # décoincement en portant (UNSTICK_*)
-        self._uprog = None              # (position, pas) : dernier progrès de UNSTICK_D px
+        self._uprog = None              # (route restante la plus courte, pas) : dernier progrès de UNSTICK_D px
+        self.stall = 0                  # pas sans progrès sur la route du portage (_progress ; 0 hors route)
+        self._twin = None               # (pas de la saisie, dernier pas où un autre drone est de l'autre côté du blessé)
         self._unstick = None            # manœuvre en cours : dict(end, dir, theta)
         self.n_unstick = 0              # essais (sens alterné ; mesure)
 
@@ -384,7 +399,35 @@ class Hand(WallDrop):
         self._pre_take = None
         self._drop_fails = 0
         self._drop_wait = None
+        self._twin = (f.t, f.t)
         self.events.append(("grasped", np.array(at, float)))
+
+    def _twin_step(self, f) -> bool:
+        """Un autre drone tient-il aussi mon blessé (TWIN_*) ? -> True : c'est à moi de céder, j'ouvre ce pas."""
+        if self._twin is None or self.pair_hold:           # déjà jugé, ou l'autre est mon aide
+            return False
+        t, pos = f.t, self.nav.pos
+        t0, seen = self._twin
+        a0 = self.nav.pose.theta + self.off
+        for q in self.nav.slam.tracker.tracks:
+            if q.kind != DRONE or q.lost or t - q.t > 3:
+                continue
+            d = np.asarray(q.at(t), float) - pos
+            a = math.atan2(d[1], d[0])
+            if TWIN_R[0] < float(np.linalg.norm(d)) < TWIN_R[1] and abs(_wrap(a - a0)) < TWIN_A:
+                break
+        else:
+            if t - seen > TWIN_GAP:
+                self._twin = None                          # personne de l'autre côté : je le tiens seul
+            return False
+        self._twin = (t0, t)
+        if t - t0 < TWIN_T or math.cos(a - TWIN_KEEP) > 0.0:
+            return False
+        self._twin = None
+        self._aside = -d / max(float(np.linalg.norm(d)), 1e-6) * 2.0
+        self.log.append((t, "deux sur le même blessé"))
+        self._set("cede")
+        return True
 
     def hand_off(self, t) -> None:
         """Binôme (pair.py) : je porte devant en remorque, mon aide tient par l'arrière ; près de la fin je lâche et je
@@ -415,6 +458,15 @@ class Hand(WallDrop):
                 return 0.0, 0.0, 0.0, 0
             fwd, lat = nav.command(f, want=self._aside)
             return fwd, lat, 0.0, 0
+        if s == "cede":                                    # un autre le tient aussi : je le lui laisse
+            if self._t - self.t0 >= CEDE_N:
+                self._handed = True
+                self._let_go(saved=True)
+                self._no_take = self._t + NO_TAKE
+                self._set("fini")
+                return 0.0, 0.0, 0.0, 0
+            fwd, lat = nav.command(f, want=self._aside)
+            return fwd, lat, 0.0, 0
         if f.carrying and s not in BUSY:                   # blessé en main sans saisie de ma part (départ, reprise)
             self.track, self._pre_take = None, None
             self._grasped(f)
@@ -434,6 +486,8 @@ class Hand(WallDrop):
             self._drop_wait = None
         if s in ("tenu", "porte", "depose", "recul", "aligne", "pousse") and f.carrying:
             self._follow(f)
+            if self._twin_step(f):
+                return 0.0, 0.0, 0.0, 0
         if s == "recul":
             if not f.carrying:
                 self._set("porte")
@@ -678,6 +732,17 @@ class Hand(WallDrop):
             return P[-1]
         return np.array((np.interp(dist, s, P[:, 0]), np.interp(dist, s, P[:, 1])))
 
+    def _progress(self, t) -> int:
+        """Pas depuis que la route restante a raccourci de UNSTICK_D px. La distance de route, pas la position : un porteur
+        qui avance et recule sur place ne progresse pas. Un pas passé dans une file (règle Q) ne compte pas."""
+        nav = self.nav
+        left = self._route_left()[0]
+        if self._uprog is None or nav.path is None or not self._uprog[0] - UNSTICK_D < left < self._uprog[0] + NEW_ROUTE:
+            self._uprog = (left, t)
+        elif getattr(nav, "queued", False):
+            self._uprog = (self._uprog[0], self._uprog[1] + 1)
+        return t - self._uprog[1]
+
     def _unstick_step(self, f):
         """Décoincement du porteur sur la route (UNSTICK_*). -> commande (avant, latéral, rotation, pince) pendant la
         manœuvre, sinon None (le pilote garde la main)."""
@@ -690,18 +755,16 @@ class Hand(WallDrop):
                 rot = self._turn_to(U["theta"]) if U["theta"] is not None else 0.0
                 return fwd, lat, rot, 1
             self._unstick = None                           # fini : route refaite d'ici, progrès remis à zéro
-            self._uprog = (pos.copy(), t)
+            self._uprog = None
             nav.request_replan(t)
             return None
-        if self._uprog is None or float(np.linalg.norm(pos - self._uprog[0])) > UNSTICK_D or nav.path is None:
-            self._uprog = (pos.copy(), t)
+        self.stall = self._progress(t)
+        if self.stall < UNSTICK_T:
             return None
-        if t - self._uprog[1] < UNSTICK_T:
-            return None
-        for q in nav.slam.tracker.tracks:                  # un autre drone tout près : bouchon, le trafic s'en charge
-            if q.kind == DRONE and not q.lost and t - q.t <= 3 and float(np.linalg.norm(q.pos - pos)) < UNSTICK_FREE:
-                self._uprog = (pos.copy(), t)
-                return None
+        if self.stall < UNSTICK_JAM and any(q.kind == DRONE and not q.lost and t - q.t <= 3
+                                            and float(np.linalg.norm(q.pos - pos)) < UNSTICK_FREE
+                                            for q in nav.slam.tracker.tracks):
+            return None                                    # un autre drone tout près : le trafic a encore la main
         self.n_unstick += 1
         sgn = 1.0 if self.n_unstick % 2 else -1.0
         theta = nav.pose.theta
@@ -726,6 +789,7 @@ class Hand(WallDrop):
 
     def _carry(self, f):
         nav = self.nav
+        self.stall = 0                                     # refait par _unstick_step sur la route
         tgt = self.target
         ld = self.load()
         to_tgt = float(np.linalg.norm(tgt - ld))
