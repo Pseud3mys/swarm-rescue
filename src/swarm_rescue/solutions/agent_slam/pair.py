@@ -16,6 +16,12 @@ Règles (choix d'Alexandre, 19/12) :
     même blessé : M02 g11 24/12, bloqués du pas 1343 à la fin) ;
   - pas de « trop tard » : l'aide peut accrocher jusqu'à HANDOFF (Alexandre, 24/12 : elle va plus vite que le porteur),
     et celle qui tient est l'aide du porteur, choisie ou pas ;
+  - tant que personne n'a accroché, la mission d'aide est REMISE EN JEU (Alexandre, 25/12) : tous les drones au repos
+    s'offrent avec leur coût (`_cost`, en pas : chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus), et le
+    porteur garde le moins cher. Un drone au repos entre l'aide et le porteur est plus près : la mission devient la
+    sienne. Une aide qui n'arriverait pas avant le relais ne s'offre pas, et s'arrête : même coût, même limite ;
+  - le porteur qui n'avance plus (Hand.stall, STALL_T pas) renvoie son aide et n'en reprend pas avant d'avoir avancé :
+    la chaîne le retenait contre un mur (F03 g7) et son aide, toujours là, empêchait tout décoincement ;
   - virages : l'aide reste accrochée et suit la trace du porteur (Alexandre, 20/12).
 
 Radio (flux « etat », relayé mais de courte durée de vie) :
@@ -35,6 +41,7 @@ from .missions import IDLE, RETURN
 from .pilots import push_default, secure_default
 from .route import CELL
 from .routes import route_points
+from .tracks import DRONE
 
 RADIO = 250.0             # px : balise du porteur entendue directement et plus près que ça
 TTL = 4                   # pas : durée de vie d'une annonce (relais inutiles)
@@ -75,8 +82,23 @@ TENSE = (42.0, 52.0)      # px porteur -> moi : poussée nulle en deçà du prem
 BACK_K = 0.6              # en deçà du premier : recul vers lui (commande, pleine 10 px plus près)
 FAR = 90.0                # px : aide plus loin que ça de sa place derrière le blessé (ou sans vue) : par la route
 RADIO_OFFER = 200.0       # px : offre seulement à un porteur plus près que ça (marge sur la portée radio, 250)
-QUEUE_W = 40.0            # px : un autre porteur à moins de ça de la ligne moi -> mon porteur, et plus près ...
-QUEUE_N = 25              # ... autant de pas de suite : je suis derrière une autre chaîne, j'arrête d'aider celle-là
+V_HELP = 4.0              # px/pas : aide à vide
+V_CARRY = 2.5             # px/pas : porteur (médiane mesurée 2,3 en 3 parties)
+ON_WAY = 150.0            # pas : ce que coûte un drone sur mon chemin (F03 25/12 : quelqu'un entre les deux, 0 accrochée sur
+                          # 9 en 150 pas, contre 18 sur 42) ...
+AHEAD = 60.0              # ... et devoir laisser passer la chaîne quand je suis devant
+SWITCH = 15.0             # pas : une autre aide prend la mission si elle coûte moins que ça de moins
+NOBODY = -1               # « aide choisie » de l'annonce : le porteur n'en veut pas (il n'avance pas)
+STALL_T = 100             # pas sans progrès du porteur (handling.Hand.stall) : il renvoie son aide ...
+STALL_FREE = 60.0         # ... jusqu'à avoir gagné ça de route (px) ...
+STALL_KEEP = 300          # ... ou ce temps (pas)
+REACH_W = 26.0            # px : un drone à moins de ça de mon chemin est dessus (deux demi-drones) ...
+REACH_C = 38.0            # ... le porteur : ça (son blessé tourne avec lui) ...
+REACH_END = 15.0          # ... sauf aux deux bouts (px de chemin) : celui qui est à côté de moi n'est pas devant moi
+REACH_EVERY = 5           # pas entre deux examens
+REACH_N = 25              # pas de suite sans pouvoir arriver à temps : fin de l'aide
+SAME_D = 40.0             # px : un drone vu et un drone entendu à moins de ça : le même (poses sans GPS, 16 px d'écart)
+REACH_AT = 60.0           # px : plus près que ça du blessé, j'y suis : le chemin n'est plus jugé
 ASIDE_CLEAR = 48.0        # px : aide devant la chaîne, sa place d'attente au moins à ça de la route ...
 ASIDE_WALL = 20.0         # ... et des murs
 FOLLOW_D = 90.0           # px : porteur qui pousse encore, l'aide le suit à ça derrière lui, sur sa trace
@@ -133,6 +155,27 @@ def _seg_dist(P, q) -> float:
     return float(np.sqrt((((A + AB * u[:, None]) - q) ** 2).sum(1).min()))
 
 
+def _onward(path, C, m) -> np.ndarray:
+    """Route annoncée du porteur (courte), prolongée tout droit de 200 px : juste après son dernier point, la chaîne
+    passera encore."""
+    if path is None or len(path) < 2:
+        return np.asarray([C, C + m * 200.0], float)
+    P = np.asarray(path, float)
+    e = P[-1] - P[-2]
+    return np.vstack((P, P[-1] + e / (float(np.linalg.norm(e)) + 1e-9) * 200.0))
+
+
+def _on_way(P, q, w) -> bool:
+    """q est-il sur la ligne brisée P : à moins de w px d'elle, ailleurs qu'à ses deux bouts (REACH_END px) ?"""
+    A, AB = P[:-1], np.diff(P, axis=0)
+    L = np.linalg.norm(AB, axis=1)
+    u = np.clip(((q - A) * AB).sum(1) / np.maximum(L ** 2, 1e-9), 0.0, 1.0)
+    d = np.linalg.norm(A + AB * u[:, None] - q, axis=1)
+    i = int(np.argmin(d))
+    s = float(L[:i].sum() + u[i] * L[i])
+    return bool(d[i] < w and REACH_END < s < float(L.sum()) - REACH_END)
+
+
 def _free(pl, q, need) -> bool:
     """Case de q connue, libre, à `need` px au moins d'un mur (grille de route)."""
     c = np.floor((np.asarray(q, float) - pl.origin) / CELL).astype(int)
@@ -176,7 +219,7 @@ class Pair:
     def __init__(self, body):
         self.body = body
         self.carriers: dict = {}        # porteur -> (t, pos, vel, W, reste, cible, aide choisie, route) dans MON repère
-        self.offers: dict = {}          # aide -> (t, porteur, derrière, eta, état)
+        self.offers: dict = {}          # aide -> (t, porteur, derrière, coût, état)
         self.partner = None             # porteur : l'aide choisie
         self.helping = None             # aide : le porteur aidé
         self.state = None               # aide : approche, glisse, tient, detache
@@ -192,7 +235,9 @@ class Pair:
         self.n_fold = 0
         self._aside, self._aside_t = None, -10 ** 9
         self._goal, self._goal_t = np.zeros(2), -1
-        self._queue_n = 0               # aide : pas de suite derrière une autre chaîne (file de couloir)
+        self._shut_n = 0                # aide : pas de suite où je n'arriverais pas à temps
+        self._my_cost = 0.0             # aide : mon coût (pas), redit au porteur à chaque annonce
+        self._stalled = None            # porteur : (route restante, pas) du dernier blocage, tant que je refuse les aides
         self._fold_n = 0
         self.t_join = None
         self.announced = False          # porteur : mon état est publié (à retirer dès que je ne tiens plus)
@@ -223,6 +268,7 @@ class Pair:
         if not (f.carrying and h.state in ("porte", "depose") and h.mode == "secours" and nav.pose is not None):
             if self.partner is not None or h.pair_hold:
                 self._carrier_end()
+            self._stalled = None
             if not f.carrying:                                 # posé ou tombé ; si je tiens encore (autre manœuvre) :
                 self._released(t)                              # silence, l'aide ouvre
             return
@@ -231,10 +277,13 @@ class Pair:
         if self.partner is not None and self.partner not in offers:
             self.log.append((t, f"aide {self.partner} perdue"))
             self.partner = None
-        if self.partner is None and offers and left > MIN_LEFT and f.comm_ok:
-            self.partner = min(offers, key=lambda o: (not offers[o][2], offers[o][3]))
-            self.log.append((t, f"aide {self.partner} choisie"))
-        held_by = [o for o, v in offers.items() if int(v[4]) == 2 and t - int(v[0]) <= FRESH]
+        alone = self._alone(t, h, left)
+        held_by = [o for o, v in offers.items() if int(v[4]) == 2 and t - int(v[0]) <= FRESH and not alone]
+        if not held_by and offers and left > MIN_LEFT and f.comm_ok and not alone:   # pas accrochée : remise en jeu
+            o = min(offers, key=lambda o: offers[o][3])
+            if self.partner is None or offers[o][3] < offers[self.partner][3] - SWITCH:
+                self.partner = o
+                self.log.append((t, f"aide {o} choisie"))
         if held_by and self.partner not in held_by:            # elle tient : c'est mon aide, choisie ou pas
             self.partner = min(held_by)
             self.log.append((t, f"aide {self.partner} accrochée"))
@@ -254,9 +303,24 @@ class Pair:
         b.net.publish("etat", ("binome",), (t, float(nav.pos[0]), float(nav.pos[1]), float(pose.vx), float(pose.vy),
                                             float(w[0]), float(w[1]), float(left),
                                             None if tgt is None else float(tgt[0]), None if tgt is None else float(tgt[1]),
-                                            self.partner, tuple((float(p[0]), float(p[1])) for p in pts)),
+                                            NOBODY if alone else self.partner, tuple((float(p[0]), float(p[1])) for p in pts)),
                       t=t, ttl=TTL)
         self.announced = True
+
+    def _alone(self, t, h, left) -> bool:
+        """Je n'avance plus : je renvoie mon aide (elle ouvre) et je n'en prends pas avant d'avoir avancé. Pas à
+        l'arrivée : à HANDOFF, le relais décide."""
+        if h.stall > STALL_T and left > HANDOFF:
+            if self._stalled is None:
+                self.log.append((t, "n'avance plus, sans aide"))
+                if self.partner is not None:
+                    self.body.events.append((t, "aide renvoyée", self.partner))
+            self._stalled = (left, t)
+            if self.partner is not None:
+                self._carrier_end()
+        elif self._stalled is not None and (left < self._stalled[0] - STALL_FREE or t - self._stalled[1] > STALL_KEEP):
+            self._stalled = None
+        return self._stalled is not None
 
     def _released(self, t) -> None:
         """Je ne tiens plus le blessé : mon annonce est retirée. L'aide qui tient en devient propriétaire, les autres
@@ -284,7 +348,8 @@ class Pair:
                 and float(np.linalg.norm(c["pos"] - pos)) < RADIO)
 
     def offer(self, f) -> None:
-        """Drone au repos : une offre au porteur le plus proche entendu en direct (derrière lui ou pas, eta)."""
+        """Drone au repos : une offre, avec mon coût, au porteur que j'atteins le plus vite. Aussi à un porteur qui a déjà
+        choisi une aide, tant qu'elle n'a pas accroché : il garde la meilleure."""
         b, t, pos = self.body, f.t, self.body.nav.pos
         if t - self._offer_t < OFFER_EVERY:
             return
@@ -293,42 +358,87 @@ class Pair:
             if (not self._direct(o, t, pos) or c["left"] < MIN_LEFT
                     or float(np.linalg.norm(c["pos"] - pos)) > RADIO_OFFER):
                 continue
-            if c["partner"] is not None and c["partner"] != b.me:
-                continue
-            dC = float(np.linalg.norm(c["pos"] - pos))
-            seg = np.asarray([pos, c["pos"]], float)
-            if any(o2 != o and t - c2["t"] <= FRESH and float(np.linalg.norm(c2["pos"] - pos)) < dC
-                   and _seg_dist(seg, c2["pos"]) < QUEUE_W for o2, c2 in self.carriers.items()):
-                continue                                        # un autre porteur entre lui et moi : pas lui
-            m = route_dir(c["path"], c["pos"])
-            behind_ = m is not None and float((pos - c["pos"]) @ m) < -20.0
-            eta = float(np.linalg.norm(c["w"] - pos)) / 4.0 + (0.0 if behind_ else 60.0)
-            if best is None or (not behind_, eta) < (not best[1], best[2]):
-                best = (o, behind_, eta)
+            if c["partner"] == NOBODY or any(v[1] == o and int(v[4]) == 2 and t - int(v[0]) <= PICK_KEEP
+                                             for v in self.offers.values()):
+                continue                                        # il n'en veut pas, ou une autre a accroché
+            cost = self._cost(t, pos, o)
+            if cost is not None and (best is None or cost < best[1]):
+                best = (o, cost)
         if best is None:
             return
         at = self.carriers[best[0]]["w"]                        # l'aide finit au centre, comme un portage : même durée
         if b.budget is not None and not b.budget.fits_time(b, t, pos, at, float(np.linalg.norm(at - pos)), carry=True):
             return
         self._offer_t = t
-        b.net.publish("etat", ("aide",), (t, best[0], int(best[1]), float(best[2]), 0), t=t, ttl=TTL)
+        b.net.publish("etat", ("aide",), (t, best[0], 1, float(best[1]), 0), t=t, ttl=TTL)
         c = self.carriers[best[0]]
         if c["partner"] == b.me:                              # choisie : on y va
             self.helping, self.state = best[0], "approche"
+            self._my_cost = float(best[1])
             self.crumbs, self._w_last, self.ccrumbs = [], None, []
+            self._shut_n = 0
             self.log.append((t, f"aide le porteur {best[0]}"))
             b.events.append((t, "aide", int(best[0])))
 
     # ------------------------------------------------------------------ aide : conduite
-    def _queued(self, t, H, c) -> bool:
-        """Un autre porteur entendu est entre mon porteur et moi, sur la ligne (à QUEUE_W px près), QUEUE_N pas de suite."""
-        C = c["pos"]
-        dC = float(np.linalg.norm(C - H))
-        seg = np.asarray([H, C], float)
-        between = any(o != self.helping and t - c2["t"] <= FRESH and float(np.linalg.norm(c2["pos"] - H)) < dC
-                      and _seg_dist(seg, c2["pos"]) < QUEUE_W for o, c2 in self.carriers.items())
-        self._queue_n = self._queue_n + 1 if between else 0
-        return self._queue_n >= QUEUE_N
+    def _others(self, t, C, carrier) -> list:
+        """Positions des autres drones que le porteur `carrier` (en C) : vus, et entendus (balise directe) s'ils ne sont pas vus."""
+        b = self.body
+        P = [np.asarray(q.at(t), float) for q in b.slam.tracker.tracks
+             if q.kind == DRONE and not q.lost and t - q.t <= FRESH]
+        n_seen = len(P)
+        for o, n in b.zones.neigh.items():
+            if (o != carrier and t - n[0] <= FRESH
+                    and all(float(np.linalg.norm(n[1] - q)) > SAME_D for q in P[:n_seen])):
+                P.append(np.asarray(n[1], float))
+        if P:                                                   # le porteur lui-même : le plus proche de sa place
+            i = int(np.argmin([float(np.linalg.norm(q - C)) for q in P]))
+            if float(np.linalg.norm(P[i] - C)) < SAME_D:
+                P.pop(i)
+        return P
+
+    def _cost(self, t, H, o):
+        """Pas pour arriver derrière le blessé du porteur `o` ; None : pas de chemin, ou trop long pour y être avant le
+        relais (le porteur finirait seul de toute façon)."""
+        r = self._reach(t, H, o)
+        if r is None:
+            return None
+        L, n, ahead = r
+        cost = L / V_HELP + ON_WAY * n + (AHEAD if ahead else 0.0)
+        return cost if cost < (self.carriers[o]["left"] - HANDOFF) / V_CARRY else None
+
+    def _reach(self, t, H, o):
+        """Mon chemin jusqu'à l'arrière du blessé du porteur `o` : (longueur en px, drones dessus, je suis devant). Le
+        porteur compte s'il est dessus. None : pas de chemin (devant la chaîne : pas de place pour la laisser passer)."""
+        n = 0
+        c = self.carriers[o]
+        C, W, path = c["pos"], c["w"], c["path"]
+        back = W - C
+        back = back / (float(np.linalg.norm(back)) + 1e-9)
+        m = route_dir(path, C)
+        if m is None:
+            m = -back
+        ahead = float((H - C) @ m) > -20.0 and (path is None or len(path) < 2
+                                                or _seg_dist(np.asarray(path, float), H) < ON_ROUTE)
+        if ahead:                                               # j'attends à l'écart qu'elle passe : rien entre nous
+            if self._aside_place(H, C, m, path) is None:
+                return None
+            Q = np.asarray([H, C], float)
+        else:
+            P = W - m * WAIT
+            if self._sight(H, P):
+                Q = np.asarray([H, P], float)
+            else:
+                pl = self.body.nav.planner
+                pl.plan(H, False)
+                hit = pl.nearest_reachable(P, 40.0)
+                way = None if hit is None else pl.path(hit[1])
+                if way is None:                                 # pas de route, ou un mur / une zone neuve la ferme
+                    return None
+                Q = np.vstack((H, np.asarray(way, float)))
+            n += _on_way(Q, C, REACH_C)
+        n += sum(_on_way(Q, q, REACH_W) for q in self._others(t, C, o))
+        return float(np.linalg.norm(np.diff(Q, axis=0), axis=1).sum()), n, ahead
 
     def _sight(self, a, b) -> bool:
         """Segment a -> b libre (grille de route, 10 px des murs)."""
@@ -336,26 +446,31 @@ class Pair:
         n = max(2, int(float(np.linalg.norm(b - a)) / 12.0))
         return all(_free(pl, a + (b - a) * (i / n), 10.0) for i in range(1, n))
 
-    def _aside_step(self, f, H, C, m, path, t):
+    def _aside_place(self, H, C, m, path):
         """Aide devant la chaîne : une place hors de sa route (à ASIDE_CLEAR px au moins de la route, dégagée des murs,
-        connue), la plus proche, plutôt pas plus loin devant ; j'y vais et j'y attends que la chaîne passe."""
+        connue), la plus proche, plutôt pas plus loin devant ; None : pas de place."""
+        pl = self.body.nav.planner
+        P = _onward(path, C, m)
+        best, bc = None, 1e9
+        for r in (0.0, 40.0, 60.0, 80.0, 110.0, 140.0):
+            for k in range(16 if r else 1):
+                a = 2 * math.pi * k / 16
+                Q = H + r * np.array((math.cos(a), math.sin(a)))
+                if _seg_dist(P, Q) < ASIDE_CLEAR or not _free(pl, Q, ASIDE_WALL):
+                    continue
+                if r and not all(_free(pl, H + (Q - H) * x, 12.0) for x in (0.25, 0.5, 0.75)):
+                    continue
+                cost = r + 0.5 * max(0.0, float((Q - C) @ m))
+                if cost < bc:
+                    best, bc = Q, cost
+        return best
+
+    def _aside_step(self, f, H, C, m, path, t):
+        """J'y vais et j'y attends que la chaîne passe."""
         nav = self.body.nav
-        pl = nav.planner
-        P = np.asarray(path, float) if path is not None and len(path) >= 2 else np.asarray([C, C + m * 200.0], float)
+        P = _onward(path, C, m)
         if self._aside is None or t - self._aside_t >= 10 or _seg_dist(P, self._aside) < ASIDE_CLEAR:
-            best, bc = None, 1e9
-            for r in (0.0, 40.0, 60.0, 80.0, 110.0, 140.0):
-                for k in range(16 if r else 1):
-                    a = 2 * math.pi * k / 16
-                    Q = H + r * np.array((math.cos(a), math.sin(a)))
-                    if _seg_dist(P, Q) < ASIDE_CLEAR or not _free(pl, Q, ASIDE_WALL):
-                        continue
-                    if r and not all(_free(pl, H + (Q - H) * x, 12.0) for x in (0.25, 0.5, 0.75)):
-                        continue
-                    cost = r + 0.5 * max(0.0, float((Q - C) @ m))
-                    if cost < bc:
-                        best, bc = Q, cost
-            self._aside, self._aside_t = best, t
+            self._aside, self._aside_t = self._aside_place(H, C, m, path), t
         Q = self._aside
         if Q is None:                                       # pas de place : conduite normale (comme avant)
             return PASS
@@ -381,14 +496,14 @@ class Pair:
         return -WALL_K * np.array((float((w * np.cos(a[k])).sum()), float((w * np.sin(a[k])).sum()))) / max(1, int(k.sum())) * 3.0
 
     def _say(self, t, code) -> None:
-        self.body.net.publish("etat", ("aide",), (t, self.helping, 1, 0.0, code), t=t, ttl=TTL)
+        self.body.net.publish("etat", ("aide",), (t, self.helping, 1, self._my_cost, code), t=t, ttl=TTL)
 
     def stop_helping(self, t, why) -> None:
         self.log.append((t, f"fin d'aide ({why})"))
         self.body.events.append((t, "fin aide", why))
         self.body.net.publish("etat", ("aide",), None, t=t, ttl=TTL)
         self.helping, self.state = None, None
-        self._queue_n = 0
+        self._shut_n = 0
         self._ignored_n = 0
         self.body.nav.request_replan(t)
 
@@ -417,9 +532,16 @@ class Pair:
         self._ignored_n = self._ignored_n + 1 if held and not named else 0
         if self._ignored_n > PICK_KEEP or (not held and not named and c["partner"] is not None):
             return self._quit(t, "pas choisie", held)
-        if not held and self._queued(t, H, c):                  # une autre chaîne entre mon porteur et moi (file de
-            self.stop_helping(t, "file")                        # couloir) : je ne le rejoindrai pas ; je me
-            return None                                         # propose de nouveau (au porteur juste devant moi)
+        if not held and float(np.linalg.norm(c["w"] - H)) > REACH_AT and c["left"] > HANDOFF:
+            if t % REACH_EVERY == 0:                            # la règle du choix, relue en route
+                cost = self._cost(t, H, self.helping)
+                self._shut_n = self._shut_n + REACH_EVERY if cost is None else 0
+                self._my_cost = float(cost) if cost is not None else self._my_cost + ON_WAY
+            if self._shut_n >= REACH_N:
+                self.stop_helping(t, "pas à temps")
+                return None
+        else:
+            self._shut_n, self._my_cost = 0, float(np.linalg.norm(c["w"] - H)) / V_HELP
         W = c["w"]
         seen = [np.asarray(q, float) for q in b.slam.tracker.carried_now]   # le blessé vu porté (mon repère) : plus
         if seen:                                                            # juste que l'estimation du porteur

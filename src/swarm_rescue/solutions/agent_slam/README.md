@@ -142,7 +142,7 @@ Fichiers (un rôle par fichier) :
 | `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
 | `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, `auto` par défaut depuis le 20/12 ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
-| `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
+| `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière ; jamais hors du terrain (`size_area`) ni dans le centre de secours (contour partagé par `world.py`) |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
 
 ---
@@ -440,6 +440,20 @@ livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur o
 « trop tard » : l'aide peut accrocher jusqu'au relais (110 px), et celle qui tient est l'aide, choisie ou pas. Tests :
 `tests/agent_slam/test_pair.py`.
 
+Déclencheur, arrêt et choix de l'aide (25/12). Analyse de F03 : quand un drone était entre l'aide choisie et le porteur, 0
+aide sur 9 avait accroché en 150 pas, contre 18 sur 42 sinon ; et un porteur contre un mur ne se décoinçait jamais tant
+que son aide restait à côté. Trois règles, sans cas particulier de carte :
+  - **la mission d'aide est remise en jeu jusqu'à l'accroche** (demande d'Alexandre). Tous les drones au repos s'offrent
+    avec leur coût en pas (`Pair._cost` : chemin jusqu'à l'arrière du blessé, plus `ON_WAY` par drone sur ce chemin, plus
+    `AHEAD` devant la chaîne), et le porteur garde le moins cher. Un drone au repos qui arrive entre l'aide et le porteur
+    prend donc la mission. Une aide qui n'arriverait pas avant le relais ne s'offre pas, ou s'arrête. Remplace la file
+    `_queued` ;
+  - le **progrès** du porteur est la route restante qui raccourcit (`Hand._progress`), plus sa position. Bloqué `STALL_T`
+    pas, il renvoie son aide et n'en reprend pas avant d'avoir avancé (`Pair._alone`) ; il se décoince ensuite même avec
+    un drone tout près (`UNSTICK_JAM`) ;
+  - **double saisie** : sans radio, deux drones qui voient le même blessé y vont tous les deux, et le simulateur les laisse
+    le saisir ensemble. Celui qui voit un autre drone de l'autre côté de sa charge depuis la saisie (`TWIN_T` = 10 pas) le
+    sait ; une règle de direction que chacun calcule seul en fait lâcher un des deux (`Hand._twin_step`).
 
 **Point ouvert : l'aide accroche trop tard, ou jamais** (Alexandre, 24/12 ; pas corrigé, à traiter plus tard). Une aide à
 vide va plus vite qu'un porteur : elle ne devrait avoir de mal ni à le rattraper, ni à saisir le blessé. Or :
