@@ -406,9 +406,15 @@ class Tracker:
     def wounded(self, t):
         return [k for k in self.tracks if k.kind == WOUNDED and not k.lost]
 
-    def bodies(self):
-        """Pistes dont les points ne sont pas des murs : suivies, plus les drones fixes perdus de vue."""
-        return [q for q in self.tracks if not q.lost or (q.kind == DRONE and q.cat == FIXED)]
+    def seen(self, t):
+        """Pistes mesurées à ce pas (sémantique, ou petit groupe lidar à leur place) : elles seules disent « ceci n'est
+        pas un mur ». Une position supposée (piste prolongée ou gardée sans la voir) peut être sur un vrai mur."""
+        return [q for q in self.tracks if not q.lost and q.t == t]
+
+    def unseen_places(self, t):
+        """Dernières positions vues des corps qui ne bougent sans doute pas (blessés, drones fixes), pas vus à ce pas."""
+        return [q.pos for q in self.tracks if q.t != t
+                and ((q.kind == WOUNDED and not q.lost) or (q.kind == DRONE and q.cat == FIXED))]
 
     def _assoc_v2(self, dets, t, used) -> None:
         """Fusion v2 : blessés vus libres ce pas -> pistes. Rayons sur un même blessé regroupés (wf.CLUSTER_R) ;
@@ -721,9 +727,8 @@ class Tracker:
         mask = np.zeros(len(r), bool)
         self.on_wounded = np.zeros(len(r), bool)
         ob2 = ON_BODY * ON_BODY
-        for q, qx, qy in keep_pts:
-            if q.lost and not (q.kind == DRONE and q.cat == FIXED):
-                continue
+        for q in self.seen(t):                  # vus à ce pas seulement : sous une position supposée, l'impact est
+            qx, qy = float(q.pos[0]), float(q.pos[1])       # peut-être un vrai mur (il est gravé et sert au recalage)
             if (qx - px0) ** 2 + (qy - py0) ** 2 > 315.0 * 315.0:
                 continue
             on = hit & ((Px - qx) ** 2 + (Py - qy) ** 2 < ob2)

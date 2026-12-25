@@ -197,6 +197,8 @@ def main():
                 R["last_rescue"] = R["t"]
         if bb is not None and R["t"] > 0:
             bb.step(R["t"], list(the_map.drones))
+        elif bb is not None:
+            bb.start(list(the_map.drones))
     the_map.explored_map.update_drones = upd_all
     if a.debug_video:                                    # après tous les drones de chaque pas (comme record_debug.py)
         from slam_view import Recorder
