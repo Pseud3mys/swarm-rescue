@@ -190,7 +190,7 @@ class EnchereBrain(AuctionBase):
 
     def execute_task(self, body, t, task, w) -> bool:
         if task[0] == "f":
-            if body.set_mission("explore", task[2]):
+            if body.set_mission("explore", task[2], sight=True):
                 self.state = "explore"
             else:
                 body.blacklist.append((task[2].copy(), t + 200))
