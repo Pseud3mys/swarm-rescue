@@ -82,3 +82,6 @@ passés près de la zone, à l'arrêt, loin de sa place. Comptes par drone qui s
 
 Aucun garé n'est revenu à son ancienne place dans les 60 pas avec le nouveau code. Le score ne dépend presque pas du
 parking (il compte le dernier sauvetage), et deux parties de même graine divergent avant le premier retour.
+
+Bruit d'une partie à l'autre : main rejoué le 25/12 donne 93,9 sur F01 g1 (95,3 la veille) et 94,7 sur F01 g3 (95,9) ; le
+nouveau code, 93,4 et 94,8. Avec cette relecture de main, l'attente est de 159 pas (g1) et le plus long 388 pas (g3).
