@@ -13,7 +13,7 @@ import pytest
 
 from swarm_rescue.solutions.agent_slam import isolated as iso_mod
 from swarm_rescue.solutions.agent_slam.config import Params
-from swarm_rescue.solutions.agent_slam.frontiers import SHADOW_R, _shadow_disc, pieces
+from swarm_rescue.solutions.agent_slam.frontiers import SHADOW_R, _axes, _in_box, _shadow_disc, pieces
 from swarm_rescue.solutions.agent_slam.gridmap import (COV_BODY, COV_LIDAR, COV_SCALE, COV_SEM, COV_SEM_R, Grid)
 from swarm_rescue.solutions.agent_slam.isolated import BORN_WALL, DOUBT, SEEN, WALL, IsolatedFilter
 from swarm_rescue.solutions.agent_slam.route import CELL, RoutePlanner
@@ -356,7 +356,7 @@ def test_shadow_disc_stops_at_wall():
     assert not m[gx >= 6.0].any(), "ombre derrière le mur"
     assert not m[d > SHADOW_R + 0.01].any(), "ombre hors du disque"
     assert m[(d < 15.0) & (gx[:, None] < -6.0)].all()
-    # corps sur un mur (centre de secours gravé) : disque entier
+    # corps sur un mur : disque entier
     sl2, m2 = _shadow_disc(rp, (1.5, 0.0), 0, 0, rp.known.shape)
     assert m2.sum() > m.sum()
 
@@ -370,3 +370,54 @@ def test_frontier_found_in_open_unknown():
     rp = _planner(L, origin)
     out = pieces(rp, near=None)
     assert out and max(f.pocket for f in out) > 0
+
+
+def _holed_room(hole=16):
+    """La salle de _room_map (libre x < 0, inconnu au-delà), avec un trou de `hole` cases 3 px dans son mur de droite."""
+    L, origin = _room_map(wall_cells=2)
+    ix0 = int((0.0 - origin[0]) / 3.0)
+    L[ix0:ix0 + 2, 100 - hole // 2:100 + hole // 2] = -2.0
+    return _planner(L, origin)
+
+
+@pytest.mark.parametrize("hole,margin", [(16, 0.0), (120, 0.0), (120, 10.0)])
+def test_no_frontier_at_the_field_edge(hole, margin):
+    """Mur extérieur percé, même sur 360 px : ni dehors, ni dans les derniers px avant le bord (l'épaisseur du mur), rien
+    n'est à explorer. Le même trou dans un mur intérieur (terrain plus grand) reste une frontière."""
+    rp = _holed_room(hole)
+    rp._ox += 300.0 - margin                                   # le mur percé tombe à `margin` px du bord x = 300
+    assert pieces(rp, near=None, size=(600.0, 600.0)) == []
+    assert pieces(rp, near=None, size=(900.0, 600.0))
+
+
+def test_no_frontier_inside_the_rescue_centre():
+    """Trou dans le bord du centre de secours : l'intérieur n'est pas à explorer dès que deux faces voisines sont vues,
+    même par des drones différents ; l'inconnu à côté du centre le reste."""
+    from swarm_rescue.solutions.agent_slam.world import World
+    rp = _holed_room()
+    left = (3.0, -60.0, 3.0, 60.0)
+    w = World(0)
+    assert w.centre(None) is None
+    assert pieces(rp, near=None, centre=w.centre(left))        # une seule face : on ne sait pas encore ce qu'il y a derrière
+    w.centre_rx[1] = (3.0, -60.0, 120.0, -60.0)                # la face du bas, vue par un autre
+    assert w.centre(left) == (3.0, -60.0, 120.0, 60.0)
+    assert pieces(rp, near=None, centre=w.centre(left)) == []
+    m = _in_box(_axes(rp, 0, 0, rp.known.shape), w.centre(left))
+    assert m[rp.cell((60.0, 0.0))]
+    assert not m[rp.cell((60.0, 75.0))] and not m[rp.cell((135.0, 0.0))]
+
+
+def test_centre_box_is_shared():
+    """Chaque drone publie la boîte du centre qu'il a vue, seulement quand elle change ; les autres la joignent à la leur."""
+    from swarm_rescue.solutions.agent_slam.net import Item
+    from swarm_rescue.solutions.agent_slam.world import World, box_of
+    a, b = World(0), World(1)
+
+    def sent(box):
+        return [d for _, k, d in a.comm_out(0, None, "idle", False, [], None, [], centre=box) if k == ("centre",)]
+    assert sent(None) == []
+    box = box_of([(0.0, 0.2), (0.0, 60.0), (40.0, 0.0)])
+    assert sent(box) == [(0.0, 0.0, 40.0, 60.0)]
+    assert sent(box_of([(6.0, 6.0)], box)) == []
+    b.comm_in(Item(0, "etat", ("centre",), 1, box, 0, None))
+    assert b.centre((50.0, 10.0, 50.0, 20.0)) == (0.0, 0.0, 50.0, 60.0)
