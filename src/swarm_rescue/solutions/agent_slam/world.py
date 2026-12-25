@@ -13,6 +13,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("w_abs", gx, gy, dur) (x, y, r, kind)                               Absent : plus de blessé là au pas Item.t ; case de
                                                                        ABS_Q px ; dur = kind annule toutes les catégories
   ("secours",)          (x, y)                                         quand il change de plus de MOVE px
+  ("centre",)           ((x, y), ...)                                  contour convexe des points de sa surface que j'ai
+                                                                       vus, à chaque changement : corps plein, rien à
+                                                                       explorer dedans (frontiers.never_explore)
   ("epave", (x, y), n)  (pas de la coupure, x, y, numéro du mort)      épave confirmée (zones.py), une fois par mort ;
                                                                        numéro None : inconnu
   ("oranges",)          [(x, y, pas)]                                  mes épaves possibles (orange), remplacées à chaque
@@ -50,6 +53,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 from . import wfusion as wf
@@ -117,6 +121,7 @@ class World:
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
         self.wounded_rx: dict = {}      # (origine, id) -> (pas vu, x, y, cat, tag) : Present reçus non annulés
         self.rescue_rx: dict = {}       # origine -> (x, y)
+        self.centre_rx: dict = {}       # origine -> [(x, y)] : contour du centre de secours vu par les autres, en mon repère
         self.wrecks_rx: dict = {}       # (origine, clé) -> (pas de la coupure, x, y, numéro du mort ou None)
         self.oranges_rx: dict = {}      # origine -> [(x, y, pas)] : épaves possibles vues par les autres
         self.empties_rx: dict = {}      # (origine, clé) -> (pas, x, y) : places orange vues vides par les autres
@@ -128,6 +133,7 @@ class World:
         self._wcache = None             # (clé, groupes) : wounded()
         self.on_absent = None           # crochet de l'agent : on_absent((pas, x, y, r, kind)) (pistes, cible)
         self._pub_r = None
+        self._pub_ce: tuple = ()        # contour du centre publié
         self._pub_wrecks: set = set()
         self.gates_rx: dict = {}        # (origine, kind, x, y) -> (x, y, ux, uy), en mon repère
         self.homes_rx: dict = {}        # origine -> (x, y) : places de départ (la mienne comprise), en mon repère
@@ -188,6 +194,8 @@ class World:
             self._absent(it.origin, int(it.t), move(x, y), float(r), str(kind))
         elif k == "secours":
             self.rescue_rx[it.origin] = move(*it.data)
+        elif k == "centre":
+            self.centre_rx[it.origin] = [move(x, y) for x, y in it.data]
         elif k == "epave":
             t, x, y, who = it.data
             self.wrecks_rx[(it.origin, *it.key[1:])] = (t, *move(x, y), who)
@@ -319,7 +327,8 @@ class World:
             out.append((("w_pres", i), None, int(t)))
         return out
 
-    def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True) -> list:
+    def comm_out(self, t, pos, kind, carrying, tracks, rescue, wrecks, zones=None, gps_ok: bool = True,
+                 centre=()) -> list:
         """[(flux, clé, données)] à publier ce pas."""
         out = []
         if t - self._last_drone >= DRONE_EVERY and pos is not None:
@@ -329,6 +338,12 @@ class World:
         if rescue is not None and (self._pub_r is None or np.linalg.norm(rescue - self._pub_r) > MOVE):
             self._pub_r = np.array(rescue, float)
             out.append(("etat", ("secours",), (float(rescue[0]), float(rescue[1]))))
+        if len(centre) >= 3:                                # points de surface du centre vus par moi (Slam.rescue_pts)
+            hull = cv2.convexHull(np.array(sorted(centre), np.float32))[:, 0]
+            hull = tuple((float(x), float(y)) for x, y in hull)
+            if hull != self._pub_ce:
+                self._pub_ce = hull
+                out.append(("etat", ("centre",), hull))
         for w in wrecks:
             key = (int(round(w[0] / 20)), int(round(w[1] / 20)))
             who, t_dead = (w[2], w[3]) if len(w) > 2 else (None, -1)
@@ -459,6 +474,11 @@ class World:
         if own is not None:
             return own
         return np.array(self.rescue_rx[min(self.rescue_rx)], float) if self.rescue_rx else None
+
+    def centre(self, own) -> list:
+        """Points de la surface du centre de secours vus par l'essaim : les miens (own) et les contours reçus. Un drone
+        seul n'en voit souvent qu'une face."""
+        return [*own, *(p for q in self.centre_rx.values() for p in q)]
 
     def wrecks(self) -> list:
         """Épaves confirmées par les autres, sauf celles dont le « mort » a reparlé depuis sa coupure."""

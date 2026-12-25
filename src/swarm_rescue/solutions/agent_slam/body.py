@@ -242,7 +242,7 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "w_pres", "w_abs", "secours", "epave", "porte", "soupcons", "oranges", "vide", "home",
+        for k in ("drone", "w_pres", "w_abs", "secours", "centre", "epave", "porte", "soupcons", "oranges", "vide", "home",
                   "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
@@ -352,7 +352,8 @@ class Body:
         self.world.home = self.home
         for st, key, data, *_ in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,
-                                                          self.rescue, wrecks, self.zones, gps_ok=gps_ok)):
+                                                          self.rescue, wrecks, self.zones, gps_ok=gps_ok,
+                                                          centre=self.slam.rescue_pts)):
             net.publish(st, key, data, t=t)
         for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
             net.publish(st, key, data, t=t_fact)
@@ -533,11 +534,11 @@ class Body:
 
     def frontiers(self):
         """Frontières à explorer (frontiers.py) : couche couverture sémantique de la carte (slam.cov_cls >= COV_SEM),
-        ombres des blessés présents au sol (libre / perdu / posé) et du centre de secours comptées comme vues."""
+        ombres des blessés présents au sol (libre / perdu / posé) comptées comme vues ; rien à explorer hors du
+        terrain ni dans le centre de secours."""
         sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks, self.t)]
-        if self.rescue is not None:
-            sh.append(self.rescue)
-        return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM))
+        return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM), size=self.slam.size,
+                                        centre=self.world.centre(self.slam.rescue_pts))
 
     # ------------------------------------------------------------------ la main (handling.Hand)
     def _hand_step(self, f: Frame, pos):

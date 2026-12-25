@@ -8,10 +8,12 @@ entrée de salle vue en biais était ignorée ; une ombre de quelques cases comp
 
 Ici, sur la grille 6 px de la route :
   - case frontière : libre connue, où tient un drone, au bord d'une case inconnue ;
-  - ombres : l'inconnu à moins de SHADOW_R (disque) d'un blessé connu ou du centre de secours compte comme vu (un corps
-    cache toujours un peu de sol derrière lui, ce n'est pas à explorer) ; le disque s'arrête aux murs de la carte
-    (composante 4-connexe hors murs qui contient le corps), sauf si le corps est lui-même sur un mur (centre de
-    secours, gravé comme un mur) ;
+  - ombres : l'inconnu à moins de SHADOW_R (disque) d'un blessé connu compte comme vu (un corps cache toujours un peu
+    de sol derrière lui, ce n'est pas à explorer) ; le disque s'arrête aux murs de la carte (composante 4-connexe hors
+    murs qui contient le corps), sauf si le corps est lui-même sur un mur ;
+  - jamais à explorer (never_explore) : ce qui n'est pas du sol, trou dans un mur ou pas. L'extérieur du terrain
+    (size_area, donné par le simulateur) et l'intérieur du centre de secours : c'est un corps plein et convexe, donc
+    l'enveloppe convexe des points de sa surface vus par l'essaim est toujours dedans ;
   - 4-connexité stricte partout (bord d'inconnu, poche derrière un morceau) : rien ne se relie en diagonale ou par
     sondage à travers un mur fin ;
   - une frontière est coupée en morceaux de PIECE px (case // PIECE) : plusieurs drones sur une longue bordure ;
@@ -21,7 +23,7 @@ Ici, sur la grille 6 px de la route :
   - point visé : la case la moins chère du morceau ; coût : trajet depuis moi (route.py, passe 1) ;
   - les zones interdites (zones mortelles) sont des murs pour la route : aucune case frontière n'y est libre.
 
-    pieces(planner, shadows=[(x, y)]) -> [Frontier] par coût croissant
+    pieces(planner, shadows=[(x, y)], size=(W, H), centre=[(x, y)]) -> [Frontier] par coût croissant
 """
 from __future__ import annotations
 
@@ -37,7 +39,7 @@ PIECE = 60.0            # px : longueur d'un morceau de frontière
 DEEP = 14.0             # px : inconnu à plus de ça des murs connus = où tient un corps (couloir fin 45 px)
 BEHIND = 90.0           # px : demi-côté du carré où l'on compte l'inconnu profond derrière un morceau
 MIN_BEHIND = 8          # cases 6 px d'inconnu profond pour qu'un morceau compte (~288 px², capte couloirs 45 px)
-SHADOW_R = 30.0         # px : ombre d'un blessé connu / du centre de secours, comptée comme vue
+SHADOW_R = 30.0         # px : ombre d'un blessé connu, comptée comme vue
 MIN_CELLS = 1           # une entrée très étroite (1 case 6 px) compte si l'inconnu profond derrière >= MIN_BEHIND
 
 
@@ -84,7 +86,25 @@ def _shadow_disc(planner, xy, X0, Y0, shape) -> tuple:
     return (slice(ax, bx), slice(ay, by)), disc
 
 
-def pieces(planner, shadows=(), near=None) -> list:
+def never_explore(planner, X0, Y0, shape, size=None, centre=()) -> np.ndarray:
+    """Cases (fenêtre [X0:, Y0:]) qui ne sont pas du sol : hors du terrain `size` (W, H), centré sur l'origine du
+    monde, ou dans l'enveloppe convexe de `centre` (points de la surface du centre de secours)."""
+    out = np.zeros(shape, bool)
+    if size is not None:
+        x = planner._ox + (np.arange(X0, X0 + shape[0]) + 0.5) * CELL
+        y = planner._oy + (np.arange(Y0, Y0 + shape[1]) + 0.5) * CELL
+        out[np.abs(x) > size[0] / 2.0] = True
+        out[:, np.abs(y) > size[1] / 2.0] = True
+    if len(centre) >= 3:
+        q = (np.asarray(centre, np.float64) - (planner._ox, planner._oy)) / CELL - (X0 + 0.5, Y0 + 0.5)
+        hull = cv2.convexHull(np.rint(q[:, ::-1] * 16.0).astype(np.int32))      # cv2 : (iy, ix), en 1/16 de case
+        inside = np.zeros(shape, np.uint8)
+        cv2.fillConvexPoly(inside, hull, 1, lineType=cv2.LINE_8, shift=4)
+        out |= inside > 0
+    return out
+
+
+def pieces(planner, shadows=(), near=None, size=None, centre=()) -> list:
     known, occ, clear = planner.known, planner.occ, planner.clear
     kx, ky = np.flatnonzero(known.any(1)), np.flatnonzero(known.any(0))
     if len(kx) == 0:
@@ -108,14 +128,12 @@ def pieces(planner, shadows=(), near=None) -> list:
     O = occ[X0:X1, Y0:Y1]
     passable = ~O & (cl >= BODY)                                   # distance 3 px : bouche les fentes < 28 px sans fermer les couloirs de 45 px
     free = K & passable                                            # seules les cases vraiment connues (& near) sont des stands frontière
+    K_unk = K | never_explore(planner, X0, Y0, K.shape, size, centre)
     if shadows:
-        K_unk = K.copy()
         for xy in shadows:                                         # ombres : masque l'inconnu derrière sans fabriquer de faux « libre »
             sd = _shadow_disc(planner, xy, X0, Y0, K_unk.shape)
             if sd is not None:
                 K_unk[sd[0]] |= sd[1]
-    else:
-        K_unk = K
     unk = ~K_unk & passable
     edge = free & (cv2.dilate(unk.view(np.uint8), _CROSS4) > 0)
     ix, iy = np.nonzero(edge)
