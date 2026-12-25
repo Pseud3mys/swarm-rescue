@@ -42,13 +42,24 @@ def test_a_pushed_parked_drone_keeps_its_place():
 
 def test_same_answer_whatever_the_order_and_no_double_booking():
     rng = np.random.default_rng(0)
-    for _ in range(200):
+    for _ in range(300):
         d = {o: (rng.uniform(-60, 140, 2), int(rng.integers(6)) if rng.random() < 0.6 else None, bool(rng.random() < 0.7))
              for o in range(5)}
         a = P.assign(S, d)
         assert a == P.assign(S, dict(reversed(list(d.items())))) and len(set(a.values())) == 5
         again = P.assign(S, {o: (v[0], a[o], v[2]) for o, v in d.items()})
         assert again == a                                          # places adoptées : le calcul redonne les mêmes
+
+
+def test_a_newcomer_stopped_at_the_entrance_has_arrived():
+    """F01 graine 5 : arrêté à l'entrée, sa place à 180 px au fond, il doit compter comme arrivé (sinon rien ne se décale)."""
+    line = np.array([(0.0, 40.0 * k) for k in range(5)])
+    straight = [(0.0, y) for y in range(200, -1, -5)]
+    assert P.route_to_zone((0.0, 200.0), straight, line) == 0.0
+    assert P.route_to_zone((0.0, 200.0), None, line) == 0.0
+    # derrière un mur, à 50 px à vol d'oiseau : la route fait le tour
+    around = [(50.0, y) for y in range(0, 401, 10)] + [(x, 400.0) for x in range(40, -1, -10)] + [(0.0, y) for y in range(390, -1, -10)]
+    assert P.route_to_zone((50.0, 0.0), around, line) > P.NEAR_R
 
 
 def test_more_drones_than_places():

@@ -692,16 +692,6 @@ class Body:
                         self._arrived if pub is None else pub[3])
         return out, set(held.values())
 
-    def _near_spot(self, pos, spot) -> bool:
-        """Arrivé près de ma place : par la route (à vol d'oiseau, un drone derrière un mur ferait bouger les garés)."""
-        d = float(np.linalg.norm(np.asarray(spot, float) - pos))
-        path = getattr(self.nav, "path", None)
-        if path is not None and len(path) > 1:
-            q = np.asarray(path, float)[:, :2]
-            k = int(np.argmin(np.linalg.norm(q - pos, axis=1)))
-            d = max(d, float(np.linalg.norm(np.diff(q[k:], axis=0), axis=1).sum()))
-        return d < (pk.NEAR_OUT if self._arrived else pk.NEAR_R)
-
     def _parked_others(self, t_now: int) -> list:
         """Positions des autres drones arrivés à leur place : ils n'iront pas plus loin, ne pas faire la file derrière."""
         return [v[2] for o, v in self._spot_heard.items() if o != self.me and t_now - v[0] <= SPOT_TTL
@@ -741,8 +731,11 @@ class Body:
         """Ma place, tous les SPOT_EVERY pas tant que je rentre (ou dès qu'elle change, ou que j'arrive) ; une
         annonce vide ensuite."""
         spot = self._park_spot if self.kind == RETURN else None
-        self._arrived = spot is not None and self._near_spot(pos, spot)
-        if spot is None:
+        if spot is not None:
+            S = [self._nudged(b) for b in self._home_spots()]
+            self._arrived = pk.route_to_zone(pos, self.nav.path, S) < (pk.NEAR_OUT if self._arrived else pk.NEAR_R)
+        else:
+            self._arrived = False
             if self._spot_pub is not None:
                 self._spot_pub = None
                 self.net.publish("etat", ("spot",), None, t=t, ttl=SPOT_TTL)

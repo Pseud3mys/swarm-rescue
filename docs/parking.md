@@ -29,10 +29,10 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
    annonce par radio (flux `etat`, clé `("spot",)`, tous les 10 pas et à chaque changement, durée de vie 40 pas) sa
    place, sa position et s'il est arrivé. Chacun refait le même calcul sur la même table d'annonces (il s'y compte tel
    qu'il s'est annoncé), à chaque pas une fois garé ou à moins de 40 px de sa place, tous les 5 pas en route.
-   - **Arrivés** (garés, ou à moins de 150 px de route de leur place) : moindre total des distances **au carré**.
+   - **Arrivés** (garés, ou à moins de 150 px de route de la première place, la leur ou non) : moindre total des distances **au carré**.
      Plusieurs décalages d'une place coûtent moins qu'un long trajet : le nouveau prend l'entrée, la ligne se décale d'un
      cran, tous en même temps, et personne ne se croise.
-   - **Pas de mouvement inutile** : un garé compte à sa place, pas là où on l'a poussé, et changer de place coûte 30² px².
+   - **Pas de mouvement inutile** : rester ne coûte rien à un garé, même un peu poussé, et changer de place coûte 15² px².
    - **Encore loin** : ils prennent les places qui restent et ne font bouger personne.
    - Un drone écarté pour un porteur garde sa place (clé `("park",)`), hors du calcul.
    - Remplace « la libre la plus proche » et l'échange à deux (19/12). L'échange ne partait que si l'arrivant était à

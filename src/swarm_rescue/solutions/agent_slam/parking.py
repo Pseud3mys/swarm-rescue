@@ -6,11 +6,11 @@ Trois règles, les mêmes chez tous (docs/parking.md) :
 2. Qui va où : une seule affectation pour tous les drones qui rentrent (`assign`). Chacun annonce par radio (clé
    ("spot",)) sa place, sa position et s'il est arrivé près de la zone ; chacun refait le même calcul sur ces annonces
    (la sienne comprise, telle que les autres l'ont reçue) et trouve donc la même réponse.
-   - Les drones arrivés (garés, ou à moins de NEAR_R px de route de leur place) se partagent les places au moindre total
+   - Les drones arrivés (garés, ou à moins de NEAR_R px de route de la première place) se partagent les places au moindre total
      des distances AU CARRÉ : plusieurs décalages d'une place coûtent moins qu'un long trajet. Un nouveau prend l'entrée,
      toute la ligne se décale d'un cran en même temps vers la place libre, et personne ne se croise.
-   - Un garé compte à sa place, pas là où on l'a poussé, et changer de place coûte KEEP : un garé ne bouge que pour faire
-     de la place.
+   - Rester ne coûte rien à un garé, même un peu poussé, et changer de place coûte KEEP : un garé ne bouge que pour
+     faire de la place. Adopter le résultat ne fait que baisser son coût : le calcul refait redonne le même.
    - Les drones encore loin prennent ce qui reste et ne font bouger personne.
 3. Conduite près de la place (approche finale, sans route) : vitesse vers la place, plus une répulsion des drones
    à moins de REP_R px (distance respectable, même entre deux drones qui visent des places voisines). Le filtre
@@ -22,9 +22,9 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 CLAIM_R = 20.0          # px : une place annoncée est la place de la grille la plus proche, à moins de ça
-NEAR_R = 150.0          # px de route jusqu'à ma place : en deçà je suis arrivé, les garés se décalent pour moi
+NEAR_R = 150.0          # px de route jusqu'à la zone : en deçà je suis arrivé, les garés se décalent pour moi
 NEAR_OUT = 300.0        # px de route : arrivé, je ne redeviens « loin » qu'au-delà
-KEEP = 30.0 ** 2        # px² : ce que coûte un changement de place (les annonces bougent un peu : pas d'aller-retour)
+KEEP = 15.0 ** 2        # px² : ce que coûte un changement de place (les annonces bougent un peu : pas d'aller-retour)
 PARKED_R = 22.0         # px : un drone à moins de ça de sa place y est garé
 REP_R = 36.0            # px entre centres : en deçà, deux drones se repoussent (corps 2 x 14 + 8)
 REP_V = 1.5             # px/pas de répulsion au contact
@@ -39,6 +39,21 @@ def claim_index(S, p) -> int | None:
     d = np.linalg.norm(S - np.asarray(p, float)[:2], axis=1)
     j = int(np.argmin(d))
     return j if d[j] < CLAIM_R else None
+
+
+def route_to_zone(pos, path, S, step: float = 45.0) -> float:
+    """Route qu'il me reste jusqu'à la zone : jusqu'au premier point à moins d'un pas de grille d'une place, la mienne
+    ou non. Pas jusqu'à MA place : au fond, elle est loin même pour un drone arrêté à l'entrée derrière les garés.
+    À vol d'oiseau, un drone derrière un mur ferait bouger les garés. path : ma route, ou None (tout droit)."""
+    S = np.asarray(S, float)
+    pos = np.asarray(pos, float)[:2]
+    if path is None or len(path) < 2:
+        return max(float(np.linalg.norm(S - pos, axis=1).min()) - step, 0.0)
+    q = np.asarray(path, float)[:, :2]
+    q = np.vstack([pos, q[int(np.argmin(np.linalg.norm(q - pos, axis=1))):]])
+    near = np.linalg.norm(q[:, None] - S[None], axis=2).min(axis=1) <= step
+    run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
+    return float(run[int(np.argmax(near))]) if near.any() else float("inf")
 
 
 def assign(S, drones: dict, held=()) -> dict:
@@ -56,11 +71,10 @@ def assign(S, drones: dict, held=()) -> dict:
         for i, o in enumerate(ids):
             p, cur, _ = drones[o]
             p = np.asarray(p, float)[:2]
-            if cur is not None and float(np.linalg.norm(p - S[cur])) <= PARKED_R:
-                p = S[cur]                                 # garé : il compte à sa place
             d = np.linalg.norm(S[free] - p, axis=1)
-            C[i] = d ** 2 if arrived else d
-            C[i] += np.where(np.asarray(free) == cur, 0.0, KEEP if arrived else KEEP ** 0.5)
+            own = np.asarray(free) == cur
+            C[i] = (d ** 2 if arrived else d) + np.where(own, 0.0, KEEP if arrived else KEEP ** 0.5)
+            C[i][own & (d <= PARKED_R)] = 0.0              # garé, même un peu poussé : rester ne lui coûte rien
         C += 1e-6 * np.arange(len(free))                   # départage identique chez tous
         for i, k in zip(*linear_sum_assignment(C)):
             out[ids[i]] = free[k]
