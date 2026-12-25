@@ -347,8 +347,16 @@ places d'attente aux portes (§ 9.2), postes de la com sans radio (`docs/com_san
   neuf arrive sur la route.
 - **Passe 2** : Dijkstra en 3 px dans une bande autour des 250 premiers px. La route est gardée telle quelle (pas de
   lissage : il coupait les murs).
-- **Coûts** : proximité des murs, inconnu plus cher, blessés suivis contournés. Un mur ou un passage où le corps ne
-  tient pas coûte presque l'infini.
+- **Coûts** : proximité des murs, inconnu plus cher, blessés suivis contournés. Puis trois prix bien séparés, du moins
+  au plus cher : passage où le corps ne tient pas (`TIGHT`), case de zone interdite (`ZONE`), mur (`WALL`).
+- **Une route ne traverse jamais un mur** : une cible qui l'exige est refusée. Avant le 25/12, mur et zone avaient le même
+  prix, et un drone pris dans une zone étirée le long d'un couloir partait à travers le mur, plus mince (F01 graine 3).
+- **Pris dans une zone interdite** (le corps la touche, `in_zone`) : la route en sort par le côté libre le plus proche,
+  cherché dans une fenêtre d'au moins 192 px, puis va au but. Une place libre minuscule fermée par la zone n'est pas une
+  sortie. Hors d'une zone, on n'y entre jamais, même coincé contre un mur.
+- **Aucune route** : `set_goal` rend `False`. La route d'avant est abandonnée si un mur ou une zone la ferme. Sans but, un
+  drone pris dans une zone en sort quand même (`Navigator.leave_zone`), puis attend dehors.
+- **Position tombée dans un mur** (erreur de position) : la route part du côté d'où venait le drone.
 - Calcul tous les 5 pas.
 
 - **Rouler à droite** (`_keep_right`, après la route) : dans un passage (largeur en travers de la marche ≤ 120 px),
