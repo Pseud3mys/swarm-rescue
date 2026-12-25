@@ -211,7 +211,7 @@ def test_no_offer_when_the_way_to_the_wounded_has_just_closed():
     d.pair._sight = lambda a, b: False
     d.body.nav.planner.nearest_reachable = lambda p, r: (0.0, (0, 0))
     d.body.nav.planner.path = lambda goal: None
-    assert d.pair._cost(100, H, CARRIER) is None
+    assert d.pair._cost(100, np.array((220.0, 0.0)), CARRIER) is None
 
 
 def test_the_mission_goes_to_the_better_placed_helper_until_one_has_grasped():
