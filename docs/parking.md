@@ -85,3 +85,8 @@ parking (il compte le dernier sauvetage), et deux parties de même graine diverg
 
 Bruit d'une partie à l'autre : main rejoué le 25/12 donne 93,9 sur F01 g1 (95,3 la veille) et 94,7 sur F01 g3 (95,9) ; le
 nouveau code, 93,4 et 94,8. Avec cette relecture de main, l'attente est de 159 pas (g1) et le plus long 388 pas (g3).
+
+Vérification avec le main du 25/12 au soir (main -> nouveau) : MapDepose01 graine 5, le plus long pour se
+garer 170 -> 51 pas, attente 134 -> 42 ; graine 1, 152 -> 76 et 257 -> 53 ; F03 graine 3, 97 -> 114 et 42 -> 57. Aucun
+garé n'est revenu à son ancienne place. MapDepose01 graine 1 finit mal dans les deux cas (67,0 et 72,5) : deux porteurs,
+D5 et D7, avancent côte à côte à environ 0,1 px/pas dans le couloir nord, du pas 400 au pas 2300. Rien à voir avec le parking.
