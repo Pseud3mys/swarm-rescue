@@ -53,6 +53,11 @@ python perf/slam/bouchons.py    PARTIE --top 12                        # bouchon
 La boîte noire contient une ligne par pas (vérité, pose estimée, mission, cible, commande, règle de trafic active,
 événements, blessés connus, disques de zones). Son format est décrit en tête de `perf/slam/bb.py`.
 
+**Erreur de position : `est` moins `vrai`** (même drone, même ligne), jamais `est` moins `dr` : `dr` date d'après le
+déplacement du pas, `est` d'avant, et l'écart contiendrait un pas de vitesse (jusqu'à 10 px). `bb.read()` ajoute `vrai` aux
+boîtes noires d'avant le 2026-12-25 ; un script qui lit le JSON lui-même prend `dr` de la ligne t - 1. `bb.py resume` donne
+l'erreur, avec et sans GPS.
+
 ### Les autres bancs de `perf/slam/` (un mécanisme à la fois, souvent sans simulateur complet)
 
 | Script | Ce qu'il mesure |

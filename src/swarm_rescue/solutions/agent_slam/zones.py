@@ -36,6 +36,12 @@ Zones dans une NoComZone connue : AUCUN disque orange (un collègue qui saisit, 
 le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas, tous observés AVEC radio (NOCOM_OBS_CONFIRM).
 Une épave n'est jamais effacée parce qu'elle est près d'une entrée sans radio (une KillZone peut border la NoComZone).
 
+Nom des drones vus (`_name_tracks`) : un drone que j'entends ET que je vois est vivant, même si sa position annoncée est
+fausse. Sa piste porte son numéro tant que je la suis ; sans nom, elle prend celui d'un voisin entendu à moins de NAME_R
+que je ne vois pas ailleurs. Une piste nommée ne devient ni orange ni rouge. Un rouge déjà posé, lui, reste (décision
+d'Alexandre, 2026-12-25). Avant (F01 graine 3) : 39 px d'erreur de position chez un porteur, deux drones qui se voyaient et
+s'entendaient se sont mis au rouge l'un l'autre, et le passage est resté interdit.
+
 Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     situation                                                                     orange   rouge
     radio, un voisin vient de se taire (bulle orange aussitôt devant la coupure)  3        10
@@ -44,6 +50,7 @@ Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     radio, drone immobile et muet, sans rien d'autre                              20       non
     radio, épave possible DANS la NoComZone connue                                jamais   120
     sans radio, partout                                                           jamais   jamais
+    radio, le drone vu est reconnu comme un voisin que j'entends                  jamais   jamais
 RETIRÉ le 2026-12-25 (décision d'Alexandre) : rouge à 120 pas posé par un observateur SANS radio. Il ne se fiait qu'à
 l'immobilité, et un bouchon rend des vivants immobiles : 18 rouges sur des vivants, aucun sur un mort, en 89 parties
 enregistrées. Les pas vus sans radio ne comptent pas non plus dans les 120 une fois la radio revenue (`Wreck.obs_comm`).
@@ -112,6 +119,11 @@ SILENCE_MAX = 30        # pas : un silence est encore jugé jusque-là (une fois
 NEAR_HEARD = 200.0      # px : distance au voisin quand je l'ai entendu, en deçà un silence est une coupure
 ALIVE_R = 35.0          # px : balise récente à moins de ça d'un drone immobile vu : c'est lui, vivant
 ALIVE_NOGPS_R = 95.0    # px : preuve de vie élargie quand moi ou le voisin sommes sans GPS (dérive SLAM)
+NAME_R = 95.0           # px : un drone vu et un voisin entendu plus loin l'un de l'autre ne sont jamais le même (l'erreur de
+                        # position la plus forte mesurée avec GPS est 49 px ; vus de deux drones, les écarts s'ajoutent)
+NAME_DV = 3.0           # px/pas : au-delà de ALIVE_R, il faut aussi une vitesse vue proche de la vitesse annoncée
+NAME_SWAP = 20.0        # px : une autre piste plus proche d'autant de sa balise prend le nom (deux pistes échangées)
+NAME_GAP = 10           # pas : piste pas revue depuis : le nom est oublié
 SLIDE = 260.0           # px : un drone tué glisse sur sa lancée : épave cherchée de la coupure jusque-là devant elle
 SLIDE_LAT = 60.0        # px : ... à moins de ça de sa ligne de marche
 MUTE_OWN = 30           # pas : un voisin que J'AI entendu se taire, sans nouvelle relayée depuis : muet (sans attendre STALE)
@@ -268,6 +280,7 @@ class Zones:
         self.wrecks: list = []                         # [Wreck] : épaves physiques seulement
         self.suspects: dict = {}                       # origine -> Suspect (les miens)
         self.neigh: dict = {}                          # origine -> (t, pos, vel, distance à moi, carrying, gps_ok)
+        self._names: dict = {}                         # piste de drone -> (numéro du voisin entendu, dernier pas vue)
         self.missing = None                            # crochet radio : t -> [origines muettes] ; None sans radio
         self.news = None                               # crochet : origine -> pas de sa dernière nouvelle (relayée)
         self.alive = None                              # crochet : (x, y, r, depuis, r_sans_gps) -> un drone annoncé là
@@ -333,6 +346,7 @@ class Zones:
         if t % LOOK_EVERY == 0:
             self._look(t)
         self._refresh_suspects(t)
+        self._name_tracks(t, drone_tracks)
         self._wrecks(t, drone_tracks)
         self._discs(t)
         self._watch(t, pos, carrying=carrying)
@@ -427,6 +441,47 @@ class Zones:
                 self.suspects[o] = Suspect(float(p[0]), float(p[1]), float(v[0] / sp), float(v[1] / sp), int(t))
                 self.log.append((t, "soupçon", o))
 
+    # ------------------------------------------------------------------ nom des drones vus
+    @staticmethod
+    def _track_key(q):
+        i = getattr(q, "id", None)
+        return i if i is not None else id(q)
+
+    def _name_tracks(self, t, drone_tracks) -> None:
+        """Numéro de chaque drone que je vois, parmi les voisins que j'entends ce pas-ci (un voisin, une piste)."""
+        self._names = {k: v for k, v in self._names.items() if t - v[1] <= NAME_GAP}
+        if not self._comm:
+            return
+        heard = {o: n for o, n in self.neigh.items() if t - n[0] < LEASE}
+        seen = {self._track_key(q): q for q in drone_tracks if not q.lost and t - getattr(q, "t_sem", q.t) <= 2}
+        gap = {(k, o): math.hypot(q.pos[0] - n[1][0], q.pos[1] - n[1][1]) for k, q in seen.items() for o, n in heard.items()}
+        used = set()
+        for k in sorted(seen, key=lambda k: gap.get((k, self._names.get(k, (None,))[0]), math.inf)):
+            o = self._names.get(k, (None,))[0]
+            if (k, o) not in gap:
+                continue                               # sans nom, ou son voisin s'est tu : le nom reste, mais ne prouve rien
+            free = [gap[j, o] for j in seen if j != k and j not in self._names]
+            if o in used or gap[k, o] >= NAME_R or min(free, default=math.inf) < gap[k, o] - NAME_SWAP:
+                del self._names[k]
+                continue
+            self._names[k] = (o, t)
+            used.add(o)
+        for (k, o), d in sorted(gap.items(), key=lambda e: e[1]):
+            if d >= NAME_R:
+                break
+            if k in self._names or o in used:
+                continue
+            v, w = getattr(seen[k], "vel", None), heard[o][2]
+            if d >= ALIVE_R and v is not None and math.hypot(v[0] - w[0], v[1] - w[1]) > NAME_DV:
+                continue
+            self._names[k] = (o, t)
+            used.add(o)
+
+    def _name_of(self, q, t):
+        """Numéro du voisin que j'entends ce pas-ci et que je reconnais dans cette piste, sinon None."""
+        o, last = self._names.get(self._track_key(q), (None, -1))
+        return o if o is not None and last == t else None
+
     # ------------------------------------------------------------------ épaves
     def _comm_fresh(self, t) -> bool:
         """Radio active et assez fraîche après une sortie de zone sans radio pour que world.drones soit à jour."""
@@ -496,6 +551,7 @@ class Zones:
                 continue
             if w.confirmed:
                 continue                               # confirmée : rien ne la lève
+            name = self._name_of(q, t)
             if w.proof is not None and math.hypot(q.pos[0] - w.proof[1], q.pos[1] - w.proof[2]) > STILL_R:
                 w.proof = None                         # il est reparti : vivant
             if w.t_last != t:
@@ -504,7 +560,7 @@ class Zones:
                 moved = w.moved(STILL_R_V2) or (fast and w.obs < DRIFT_START)
             else:
                 moved = math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R
-            if moved or t - w.t_last > SEEN_GAP or (self._comm and self.alive_at(q.pos, t)):
+            if moved or t - w.t_last > SEEN_GAP or name is not None or (self._comm and self.alive_at(q.pos, t)):
                 w.restart(q.pos, t, comm_fresh, self._comm)
             else:
                 if w.t_last != t:

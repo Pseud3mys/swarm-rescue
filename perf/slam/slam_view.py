@@ -72,6 +72,12 @@ class SlamDebugView(SwarmDebugView):
         self._G = {}                     # me -> (pas, carte rendue) : une seule fois par pas
         self._coarse = {}                # me -> (route fine, points de la route large)
         self._truth = None
+        self.sensed = None               # Recorder : (vraies poses, vrais blessés) au moment des poses estimées
+
+    def _true_pose(self, d) -> tuple:
+        """(position, cap) vrais au même instant que la pose estimée (sinon l'écart affiché contient un pas de vitesse)."""
+        now = (np.array(d.true_position(), float), float(d.true_angle()))
+        return now if self.sensed is None else self.sensed[0].get(id(d), now)
 
     # ------------------------------------------------------------------ construction
     def _geometry(self, drones):
@@ -342,7 +348,7 @@ class SlamDebugView(SwarmDebugView):
             p = b.nav.pos
             est.append(p)
             pens.append(self._pen(col))
-            err += [p, d.true_position()]
+            err += [p, self._true_pose(d)[0]]
             txt = f"{b.me}{letter}"
             if getattr(lab, "_txt", None) != txt:
                 lab.setText(txt, color=col)
@@ -360,7 +366,7 @@ class SlamDebugView(SwarmDebugView):
             tracks += self._belief(d)
             for o in b.net.heard:                           # lien entendu : de l'émetteur vers moi
                 if o in by_id and o < b.me:
-                    links += [by_id[o].true_position(), d.true_position()]
+                    links += [self._true_pose(by_id[o])[0], self._true_pose(d)[0]]
             z = b.zones
             for kind in ("radio", "gps"):
                 gates |= {tuple(np.round(g, 1)) for g in z.gates[kind]}
@@ -383,7 +389,7 @@ class SlamDebugView(SwarmDebugView):
         if rescue is not None:
             spots.append({"pos": rescue, "brush": self._brush(RESCUE), "symbol": "s"})
         big.objects.setData(spots)
-        big.true_wounded.setData(pos=self._true_wounded(drones))
+        big.true_wounded.setData(pos=self._true_wounded(drones) if self.sensed is None else self.sensed[1])
         gx, gy = [], []
         for g in gates:
             gx += [g[0], g[0] + 40 * g[2]]
@@ -420,17 +426,17 @@ class SlamDebugView(SwarmDebugView):
         dead = [d.true_position() for d in drones if d.is_dead or d.removed]
         big.dead.setData([q[0] for q in dead], [q[1] for q in dead])
         alive = [d for d in drones if not (d.removed or d.is_dead)]
-        big.truth.setData(pos=np.array([d.true_position() for d in alive]).reshape(-1, 2))
+        big.truth.setData(pos=np.array([self._true_pose(d)[0] for d in alive]).reshape(-1, 2))
         bx, by = [], []
         for d in alive:
-            c, th = np.asarray(d.true_position(), float), float(d.true_angle())
+            c, th = self._true_pose(d)
             R = np.array([[math.cos(th), -math.sin(th)], [math.sin(th), math.cos(th)]])
             q = c + (R @ (12.0 * np.array([[1, 1], [-1, 1], [-1, -1], [1, -1]]).T)).T
             for i in range(4):
                 bx += [q[i, 0], q[(i + 1) % 4, 0]]
                 by += [q[i, 1], q[(i + 1) % 4, 1]]
         big.bodies.setData(bx, by)
-        errs = [float(np.linalg.norm(d._brain.nav.pos - d.true_position())) for d in live]
+        errs = [float(np.linalg.norm(d._brain.nav.pos - self._true_pose(d)[0])) for d in live]
         roles = Counter(self._role(d)[0] for d in drones)
         carriers = sum(1 for d in alive if d.grasped_wounded_persons())
         extra = self.info() if self.info is not None else ""
@@ -447,7 +453,7 @@ class SlamDebugView(SwarmDebugView):
         G = self._map(d, t)
         panel.img.setImage(_index(G.L, b.p.lo_occ), autoLevels=False)
         panel.est.setData(pos=[b.nav.pos], pen=[self._pen(col)])
-        panel.truth.setData(pos=[d.true_position()] if not (d.removed or d.is_dead) else [])
+        panel.truth.setData(pos=[self._true_pose(d)[0]] if not (d.removed or d.is_dead) else [])
         fine, coarse = self._routes(d)
         panel.routes.setData(*self._xy(fine))
         panel.coarse.setData(*self._xy(coarse))
@@ -460,7 +466,7 @@ class SlamDebugView(SwarmDebugView):
         if zf is not None and getattr(panel, "zimg", None) is not None and zf.kill.shape == panel.zimg.image.shape[:2]:
             panel.zimg.setImage(self._zone_rgba(zf.kill, zf.nocom), autoLevels=False)
         known = float(np.mean(np.abs(G.L) > 0.5))
-        e = float(np.linalg.norm(b.nav.pos - d.true_position())) if not d.removed else float("nan")
+        e = float(np.linalg.norm(b.nav.pos - self._true_pose(d)[0])) if not d.removed else float("nan")
         name = "MORT" if (d.removed or d.is_dead) else self._state(d)
         if name == "aide":
             name = f"aide D{b.pair.helping} {b.pair.state}"
@@ -496,10 +502,15 @@ class Recorder:
         self.frames = 0
         self.ms = 0.0
         self._mini = 0
+        self._last = None
 
     def step(self, t, drones) -> None:
         import time
         from video import even, open_video
+        # appelé après le déplacement du pas, alors que les poses estimées datent d'avant : on dessine la scène d'avant
+        self.view.sensed, self._last = self._last, (
+            {id(d): (np.array(d.true_position(), float), float(d.true_angle())) for d in drones
+             if not (d.removed or d.is_dead)}, self.view._true_wounded(drones))
         if t % self.every != 0 and self.view._win is not None:
             return
         ds = [d for d in drones if getattr(d, "_brain", None) is not None and getattr(d._brain, "sense", None)]

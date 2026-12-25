@@ -13,11 +13,14 @@ PARTIE : chemin du .bb.jsonl, ou nom seul (debug_export/slam/NOM.bb.jsonl).
 
 Contenu, une ligne par pas (après tous les drones) :
   t ; dr : [id, x, y, cap, mort, pv, porte, dans la zone de retour] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
-  ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
+  ag : {id: est [x, y, cap], vrai [x, y, cap] (vraie pose au moment de est), k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
         pk (mission home / idle : [dans la zone (capteur), garé, place, point d'écart, retour d'écart, bloqué]),
         tr (bouchons : |v pilote|, |v après forces|, |cmd|, |cmd après sécurité|, « F » si un drone me retient, lequel),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
+ERREUR DE POSITION = est - vrai, jamais est - dr. À la ligne t, tout ce qui est dans ag (est, but, commande) date d'avant
+le déplacement du pas, dr et wo d'après : est - dr contient en plus un pas de vitesse (jusqu'à 10 px). Les boîtes noires
+d'avant le 2026-12-25 n'ont pas `vrai` : c'est le dr de la ligne t - 1, et read() l'ajoute. dr n'a pas changé de sens.
 Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).
 """
 from __future__ import annotations
@@ -59,6 +62,7 @@ class BlackBox:
     def __init__(self, path, the_map, **head):
         self.path, self.m = path, the_map
         self.f = open(path, "w", encoding="utf-8")
+        self.before = {}                                   # id -> vraie pose avant le déplacement du pas (`vrai`)
         self.cur = {}                                      # id -> (nb événements, nb lignes zones) déjà écrits
         self.cost, self.n, self.prev, self.last = 0.0, 0, None, 0.0   # coût de la boîte noire, pas écrits, horloge
         try:
@@ -87,28 +91,38 @@ class BlackBox:
     def _line(self, d):
         self.f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
 
+    def start(self, drones) -> None:
+        """Avant le premier pas écrit : vraies poses de départ (`vrai` de la première ligne)."""
+        self.before = {int(d.identifier or 0): self._pose(d) for d in drones}
+
+    @staticmethod
+    def _pose(d) -> list:
+        try:
+            p, a = d.true_position(), d.true_angle()
+        except Exception:
+            p, a = (float("nan"), float("nan")), float("nan")
+        return [_r(p[0]), _r(p[1]), _r(a, 2)]
+
     def step(self, t, drones) -> None:
         t0 = time.perf_counter()
         wall = None if self.prev is None else 1e3 * (t0 - self.prev) - self.last   # durée du pas, boîte noire à part
         m = self.m
         dr, ag = [], {}
         for d in drones:
-            try:
-                p, a = d.true_position(), d.true_angle()
-            except Exception:
-                p, a = (float("nan"), float("nan")), float("nan")
-            dr.append([int(d.identifier or 0), _r(p[0]), _r(p[1]), _r(a, 2), bool(d.is_dead), int(d.drone_health),
+            me = int(d.identifier or 0)
+            now, was = self._pose(d), self.before.get(me)
+            self.before[me] = now
+            dr.append([me, *now, bool(d.is_dead), int(d.drone_health),
                        bool(d.grasped_wounded_persons()), bool(getattr(d, "is_inside_return_area", False))])
             b = getattr(d, "_brain", None)
             if b is None or d.is_dead or getattr(b, "nav", None) is None:
                 continue
-            me = int(d.identifier or 0)
             ne, nz = self.cur.get(me, (0, 0))
             ps = getattr(b.nav, "pose", None)
             br = getattr(b, "brain", None)
             z = b.zones
             row = dict(
-                est=_r([ps.x, ps.y, ps.theta]) if ps is not None else None, k=str(b.kind),
+                est=_r([ps.x, ps.y, ps.theta]) if ps is not None else None, vrai=was, k=str(b.kind),
                 g=_r(b.goal), h=str(b.hand.state), b=str(getattr(br, "state", "")),
                 task=_r(getattr(br, "task", None)), cmd=_r(getattr(d, "_cmd_bb", None), 2),
                 radio=bool(z._prev["radio"]), gps=bool(z._prev["gps"]),
@@ -163,7 +177,8 @@ def path_of(name):
 
 
 def read(name):
-    """-> (en-tête, [pas...], fin ou None). Une partie en cours se lit aussi (dernière ligne coupée ignorée)."""
+    """-> (en-tête, [pas...], fin ou None). Une partie en cours se lit aussi (dernière ligne coupée ignorée).
+    `vrai` (vraie pose au moment de `est`) est ajouté aux boîtes noires qui ne l'ont pas : dr de la ligne d'avant."""
     head, steps, fin = None, [], None
     p = path_of(name)
     opener = gzip.open if p.endswith(".gz") else open
@@ -179,8 +194,18 @@ def read(name):
                 fin = d
             else:
                 d["ag"] = {int(k): v for k, v in d["ag"].items()}
+                old = {q[0]: q[1:4] for q in steps[-1]["dr"]} if steps and steps[-1]["t"] == d["t"] - 1 else {}
+                for me, a in d["ag"].items():
+                    a.setdefault("vrai", old.get(me))      # None : première ligne d'une ancienne boîte noire
                 steps.append(d)
     return head, steps, fin
+
+
+def pose_errors(steps):
+    """Erreur de position (px), au même instant : [(pas, drone, erreur, gps)]."""
+    return [(s["t"], me, math.hypot(a["est"][0] - a["vrai"][0], a["est"][1] - a["vrai"][1]), bool(a.get("gps", True)))
+            for s in steps for me, a in s["ag"].items()
+            if a.get("est") and a.get("vrai") and None not in a["est"][:2] + a["vrai"][:2]]
 
 
 def deaths(steps):
@@ -243,6 +268,10 @@ def cmd_resume(a):
         print(f"vitesse : pas {np.mean(pm):.0f} ms (méd {np.median(pm):.0f}, p95 {np.percentile(pm, 95):.0f}) hors boîte "
               f"noire ; boîte noire {np.mean(bm):.2f} ms/pas ({100 * np.mean(bm) / max(np.mean(pm), 1e-9):.1f} %) ; "
               f"agent {np.mean(am):.1f} ms/drone/pas (p95 {np.percentile(am, 95):.0f})")
+    for lab, on in (("avec GPS", True), ("sans GPS", False)):
+        e = [q[2] for q in pose_errors(steps) if q[3] == on]
+        if e:
+            print(f"erreur de position {lab} : méd {np.median(e):.1f} px, p95 {np.percentile(e, 95):.1f}, max {max(e):.1f}")
     print("morts :", deaths(steps))
     hits = chocs(steps)
     print(f"chocs : {len(hits)} ({dict(collections.Counter(h[7] for h in hits))})")
