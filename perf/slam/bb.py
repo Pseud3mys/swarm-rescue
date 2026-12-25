@@ -15,7 +15,7 @@ Contenu, une ligne par pas (après tous les drones) :
   t ; dr : [id, x, y, cap, mort, pv, porte, dans la zone de retour] (vérité) ; wo : [x, y, saisi] (vrais blessés) ;
   ag : {id: est [x, y, cap], k mission, g cible, h main, b cerveau, task, cmd [av, lat, rot, pince], radio, gps,
         pk (mission home / idle : [dans la zone (capteur), garé, place, point d'écart, retour d'écart, bloqué]),
-        tr (bouchons : |v pilote|, |v après trafic|, |cmd|, |cmd après sécurité|, règle S/C/E/F/B/P, bloqueur vu),
+        tr (bouchons : |v pilote|, |v après forces|, |cmd|, |cmd après sécurité|, « F » si un drone me retient, lequel),
         ev (nouveaux événements body.events), zl (nouvelles lignes zones.log), watch (témoin),
         tous les 10 pas : wg (blessés connus [x, y, état, pas, sources]), zd (disques interdits [x, y, r, rouge])}.
 Première ligne : en-tête (carte, graine, zones, cerveau, commit, taille, zones spéciales vraies).

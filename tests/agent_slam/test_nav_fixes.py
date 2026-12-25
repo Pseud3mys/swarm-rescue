@@ -2,7 +2,6 @@
 import math
 import numpy as np
 
-from swarm_rescue.solutions.agent_slam import avoid
 from swarm_rescue.solutions.agent_slam.config import DRONE_R
 from swarm_rescue.solutions.agent_slam.pilots import DriveIn, Rapide
 from swarm_rescue.solutions.agent_slam.route import B, CELL, RoutePlanner
@@ -70,14 +69,3 @@ def test_keep_right_never_simplified_into_wall():
         for k in range(n + 1):
             ix, iy = P.cell(a + d * k / n)
             assert not P._mocc[ix, iy]
-
-
-# ---------------------------------------------------------------------------------------------- trafic
-def test_follow_file_stays_behind_slower_leader():
-    pos, want = np.zeros(2), np.array((3.0, 0.0))
-    leader = (np.array((40.0, 0.0)), np.array((1.0, 0.0)), None, 0)     # devant, dans ma file, plus lent
-    v, who = avoid.follow_file(pos, want, [leader], t=0)
-    assert who is not None and 0.0 <= v[0] < want[0]
-    side = (np.array((40.0, 80.0)), np.array((1.0, 0.0)), None, 0)      # hors de ma file : aucun effet
-    v, who = avoid.follow_file(pos, want, [side], t=0)
-    assert who is None and np.allclose(v, want)

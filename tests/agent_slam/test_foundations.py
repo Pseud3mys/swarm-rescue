@@ -66,7 +66,7 @@ def _nav(controller):
     nav.pose = Pose(0.0, 0.0, math.radians(45.0), 10.5, 3.0)
     nav.pos = np.array((0.0, 0.0))
     nav.path = np.array(((0.0, 0.0), (60.0, 80.0), (200.0, 80.0)))
-    nav.avoid = False
+    nav.forces = False
     return nav
 
 

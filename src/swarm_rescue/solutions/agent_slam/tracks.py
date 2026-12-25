@@ -163,7 +163,6 @@ def drone_objects(px0, py0, th0, rays, r0, hit, Px, Py, angles, wall) -> list:
     return out
 
 
-HEADING_V = 0.8         # px/pas : au-delà, le sens de marche d'une piste est retenu (Track.heading)
 
 
 class Track:
@@ -183,8 +182,6 @@ class Track:
         self.id = None                  # identifiant stable (Tracker._new)
         self.t_sem = t                  # dernier pas reconnu par le sémantique (pas un simple groupe lidar)
         self.tag = None                 # blessé posé par moi : "relais" | "mur" (métadonnée publiée, world.py)
-        self.heading = None             # dernier sens de marche franc (vecteur unité), gardé à l'arrêt (avoid.follow_file)
-        self.heading_t = -10 ** 9       # pas où ce sens a été vu
         self.P = np.eye(2) * 64.0       # fusion v2 (wfusion.py) : covariance de la position (px²)
         self.mob_sure = False           # fusion v2 : vu bouger franchement (jamais remis fixe)
         self.hist: list = []            # fusion v2 : [(pas, x, y, σ)] mesures de la fenêtre wf.HIST_T
@@ -266,9 +263,6 @@ class Track:
                     self.cat = FIXED
         if self.cat != MOBILE:
             self.vel[:] = 0.0
-        sp = float(_n(self.vel))
-        if sp > HEADING_V:
-            self.heading, self.heading_t = self.vel / sp, t
 
     def lost_cat(self) -> str:
         """Catégorie d'un blessé « ? » qu'on perd de vue (gardé : jamais « ? »)."""
@@ -329,8 +323,6 @@ class Track:
         if n > VMAX[DRONE]:
             self.vel *= VMAX[DRONE] / n
             n = VMAX[DRONE]
-        if n > HEADING_V:
-            self.heading, self.heading_t = self.vel / n, t
 
     def p_drone(self, t) -> np.ndarray:
         """Drones v2 : covariance (2x2) de la position prévue au pas t."""
@@ -379,9 +371,6 @@ class Track:
                 self.since = t
             elif t - self.since > STILL_T and self.n > 20:
                 self.cat = FIXED
-        sp = float(_n(self.vel))
-        if sp > HEADING_V:                  # il roule franchement : son sens est retenu (pour quand il s'arrête)
-            self.heading, self.heading_t = self.vel / sp, t
         if self.cat == FIXED:
             self.vel[:] = 0.0
 
@@ -390,7 +379,7 @@ class Tracker:
     def __init__(self):
         self.tracks: list = []
         self.on_wounded = None      # rayons du dernier pas posés sur un blessé suivi (filtre de sécurité)
-        self.carried_now: list = []     # blessés vus portés par un autre ce pas (le porteur passe d'abord : avoid.py).
+        self.carried_now: list = []     # blessés vus portés par un autre ce pas (un disque de plus pour leur porteur : forces.py).
                                         # Aussi quand je porte, même tout près : deux porteurs nez à nez doivent se
                                         # voir porteurs, sinon chacun croit l'autre à vide et aucun ne cède (règle E)
         self.taken_now: list = []       # [(pas vu, position, catégorie)] : mes pistes effacées ce pas, blessé vu porté

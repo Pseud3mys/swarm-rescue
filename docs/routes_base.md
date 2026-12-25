@@ -4,7 +4,7 @@ Code : `src/swarm_rescue/solutions/agent_slam/routes.py`, branché dans `body.py
 `_heard_park`, `_yield_check`, `_park_drive`, `go_home`). Tests : `tests/agent_slam/test_routes.py`.
 
 **Portée volontairement limitée à la base.** La radio de route ne sert qu'aux drones arrêtés près de la zone de retour
-(garés, ou idle). Les bouchons ailleurs (couloirs, face à face) restent gérés sans radio par `avoid.py`.
+(garés, ou idle). Les bouchons ailleurs (couloirs, face à face) restent gérés sans radio par les forces (`forces.py`).
 
 ## Historique
 

@@ -43,21 +43,16 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
    - Essayé puis retiré (19/12) : « la plus loin de moi » pour remplir la zone par le fond. MapDepose01 a deux entrées
      (nord et sud) : les drones traversaient toute la zone en longeant les garés et le centre de secours.
 3. **Conduite.** Loin de ma place : la route. À moins de 40 px : approche directe, attirée par la place
-   (2 px/pas au plus) et repoussée par tout drone à moins de 36 px entre centres. Garé (à moins de 8 px de ma place
-   et dans la zone, capteur officiel) : rien, le repos de la conduite laisse passer les autres (`idle_push`). Cette
-   approche n'applique pas la règle Q : un garé n'est pas une tête de file.
+   (2 px/pas au plus) ; les forces (`forces.py`) tiennent l'écart aux voisins. Garé (à moins de 8 px de ma place
+   et dans la zone, capteur officiel) : rien, les forces laissent passer les autres.
 4. **Après un écart pour un porteur**, un drone qui rentre ne revient pas au point de départ de l'écart : sa place le
    rappelle.
 
-## File (règle Q, `avoid.follow_file`)
+## Écart aux autres drones
 
-- `BEHIND_D = 12` px (essai de 8375c20, devenu le défaut) : je ne suis un drone que si je suis derrière lui dans SON
-  sens de marche ; deux drones presque côte à côte ne s'attendent plus l'un l'autre (`SLAM_BEHIND_D=0` : ancien
-  comportement). MapDepose01 g3 : 2 pv perdus au lieu de 8, g5 : 14 au lieu de 17.
-- Essayé puis laissé coupé : ne plus suivre un drone arrêté depuis plus de 60 pas (`SLAM_STOP_MEM=60`, défaut 300 =
-  comme avant). La file contournait plus tôt, mais avec plus de contacts (g3 : 18 pv perdus contre 9). Avec le
-  parking réécrit, la file ne bute plus sur un garé : l'approche de place n'applique pas Q, et plus personne ne
-  ressort de la zone à contresens.
+Depuis le 25/12, aucune règle propre au parking : l'écart vient des forces communes à toute la conduite (`forces.py`, README
+de l'agent § 9.2). La file `Q` et la poussée au repos sont retirées. Un garé est la particule la plus faible : qui passe le
+pousse, puis sa place le rappelle.
 
 ## Journal
 

@@ -1,8 +1,8 @@
-"""Banc des drones entre eux (agent_slam/avoid.py) : TOUS les drones de la carte avec le cerveau brain.py, sans radio.
+"""Banc des drones entre eux (agent_slam/forces.py) : TOUS les drones de la carte avec le cerveau brain.py, sans radio.
 Mesures (vérité) : pas-paires de contact (centres < 30 px), vie perdue, sauvés, pas-drone de bouchon (un autre à
 moins de 60 px et les deux à moins de 0,3 px/pas), ms/pas par drone.
 
-    python perf/slam/traffic_bench.py --map MapBouchon01 --steps 1500 [--avoid] [--no-gap]
+    python perf/slam/traffic_bench.py --map MapBouchon01 --steps 1500 [--avoid]
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def main():
         def control(self):
             if self._brain is None:
                 self._brain = Brain(self.size_area, t_limit=a.steps)
-                self._brain.nav.avoid = a.avoid
+                self._brain.nav.forces = a.avoid
             t0 = time.perf_counter()
             cmd = super().control()
             R["ms"].append(self.ms[-1] if self.ms else 0.0)          # SLAM (define_message_for_all) + control

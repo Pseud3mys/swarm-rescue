@@ -1,4 +1,4 @@
-"""Parking « aimants » : chaque place attire un drone, chaque drone repousse les autres. Pur numpy, sans Body.
+"""Parking « aimants » : chaque place attire un drone. Pur numpy, sans Body.
 
 Trois règles, les mêmes chez tous (docs/parking.md) :
 
@@ -12,9 +12,8 @@ Trois règles, les mêmes chez tous (docs/parking.md) :
    - Rester ne coûte rien à un garé, même un peu poussé, et changer de place coûte KEEP : un garé ne bouge que pour
      faire de la place. Adopter le résultat ne fait que baisser son coût : le calcul refait redonne le même.
    - Les drones encore loin prennent ce qui reste et ne font bouger personne.
-3. Conduite près de la place (approche finale, sans route) : vitesse vers la place, plus une répulsion des drones
-   à moins de REP_R px (distance respectable, même entre deux drones qui visent des places voisines). Le filtre
-   de sécurité lidar reste le dernier mot.
+3. Conduite près de la place (approche finale, sans route) : vitesse vers la place. L'écart aux autres drones
+   vient des forces communes à toute la conduite (forces.py).
 """
 from __future__ import annotations
 
@@ -26,8 +25,6 @@ NEAR_R = 150.0          # px de route jusqu'à la zone : en deçà je suis arriv
 NEAR_OUT = 300.0        # px de route : arrivé, je ne redeviens « loin » qu'au-delà
 KEEP = 15.0 ** 2        # px² : ce que coûte un changement de place (les annonces bougent un peu : pas d'aller-retour)
 PARKED_R = 22.0         # px : un drone à moins de ça de sa place y est garé
-REP_R = 36.0            # px entre centres : en deçà, deux drones se repoussent (corps 2 x 14 + 8)
-REP_V = 1.5             # px/pas de répulsion au contact
 V_MAX = 2.0             # px/pas au plus en approche finale (le contact coûte 1 pv, quelle que soit la vitesse)
 
 
@@ -82,16 +79,10 @@ def assign(S, drones: dict, held=()) -> dict:
     return out
 
 
-def magnet(pos, spot, others, v_max: float = V_MAX) -> np.ndarray:
-    """Vitesse voulue (monde) : attirée par la place, repoussée par les drones à moins de REP_R px (règle 3)."""
+def magnet(pos, spot, v_max: float = V_MAX) -> np.ndarray:
+    """Vitesse voulue (monde) : attirée par la place (règle 3)."""
     pos = np.asarray(pos, float)
     e = np.asarray(spot, float) - pos
     n = float(np.linalg.norm(e))
     v = e / n * min(v_max, 0.12 * n + 0.3) if n > 1.0 else np.zeros(2)
-    for q in others:
-        d = pos - np.asarray(q, float)
-        dist = float(np.linalg.norm(d))
-        if 1e-3 < dist < REP_R:
-            v = v + d / dist * REP_V * (REP_R - dist) / REP_R
-    sp = float(np.linalg.norm(v))
-    return v / sp * v_max if sp > v_max else v
+    return v
