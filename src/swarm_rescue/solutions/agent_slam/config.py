@@ -90,8 +90,8 @@ class Params:
     free_margin: float = 4.5           # px : le libre s'arrête avant l'impact (bruit lidar 2,5 px)
     free_fan_px: float = 80.0          # px : libre en éventail plein jusque-là, puis seulement le long des rayons
     far_buffer: float = 16.0         # px : rayon sans impact -> libre jusqu'à portée max - ça
-    drone_hide_px: float = 18.0        # px : cases noires effacées autour d'un drone suivi (corps : 12 à 17 px)
-    wounded_hide_px: float = 14.0      # px : idem autour d'un blessé suivi
+    drone_hide_px: float = 18.0        # px : cases noires effacées autour d'un drone vu à ce pas (corps : 12 à 17 px)
+    wounded_hide_px: float = 14.0      # px : idem autour d'un blessé vu à ce pas
     wounded_crumb_px: float = 24.0     # px : et jusque-là, les petits groupes noirs isolés (restes de lui, pas un mur)
     open_solid: float = 3.0            # log-odds : case de mur sûre...
     open_age: int = 100                # ... depuis autant de pas : mur établi
