@@ -432,9 +432,10 @@ class Pair:
                 pl = self.body.nav.planner
                 pl.plan(H, False)
                 hit = pl.nearest_reachable(P, 40.0)
-                if hit is None:
+                way = None if hit is None else pl.path(hit[1])
+                if way is None:                                 # pas de route, ou un mur / une zone neuve la ferme
                     return None
-                Q = np.vstack((H, np.asarray(pl.path(hit[1]), float)))
+                Q = np.vstack((H, np.asarray(way, float)))
             n += _on_way(Q, C, REACH_C)
         n += sum(_on_way(Q, q, REACH_W) for q in self._others(t, C, o))
         return float(np.linalg.norm(np.diff(Q, axis=0), axis=1).sum()), n, ahead
