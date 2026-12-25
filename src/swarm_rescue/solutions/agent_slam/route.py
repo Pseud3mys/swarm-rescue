@@ -32,7 +32,12 @@ DONE_CHANGED = 6        # bloc entièrement vu : fini, il faut un vrai changemen
 OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entre libre et mur ...
 KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
-TIGHT = 1e5             # coût d'un mur ou d'un passage où le corps ne tient pas : pris seulement s'il n'y a rien d'autre
+TIGHT = 1e5             # coût d'un passage où le corps ne tient pas (ou d'un blessé) : pris seulement pour s'en dégager
+ZONE = 1e7              # coût d'une case de zone interdite : traversée seulement par un drone déjà pris dedans
+WALL = 1e10             # coût d'un mur : jamais traversé, une route qui en contient un est refusée (_max_cost)
+EXIT_WIN = 2            # blocs autour du drone (192 px au moins) où l'on cherche la sortie quand il n'est pas au large
+EXIT_FREE = 40          # cases : une place libre plus petite, fermée par une zone, n'est pas une sortie (on y reste pris)
+UNWALL_R = 5            # cases (30 px) : drone placé dans un mur (erreur de position) : départ pris à moins de ça
 BODY_R = WOUNDED_R      # px : rayon d'un blessé, obstacle de route (pas dans la carte)
 FINE_LEN = 250.0        # px de route refaits en 3 px
 BAND = 30.0             # px : demi-largeur de la bande de la passe 2
@@ -47,36 +52,43 @@ LANE_OUT = 60.0         # px : sortie / entrée d'un passage tout droit dans son
 LANE_EXT = 48.0         # px : voie gardée avant / après un passage et à travers ses trous courts (entrées, angles)
 
 
-def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0) -> np.ndarray:
+def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0, wall=None, zone=None) -> np.ndarray:
+    """`wall`, `zone` : cases de `occ` qui sont un vrai mur / une zone interdite (sinon tout `occ` coûte TIGHT)."""
     hard = BODY + (8.0 if carrying else margin)
     soft = hard + 24.0
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
     c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
-    return np.where(occ | (clear < BODY), TIGHT, c).astype(np.float32, copy=False)
+    c = np.where(occ | (clear < BODY), TIGHT, c)
+    if zone is not None:
+        c = np.where(zone, ZONE, c)
+    if wall is not None:
+        c = np.where(wall, WALL, c)
+    return c.astype(np.float32, copy=False)
 
 
-def _block_graph():
-    """Structure CSR des 8 voisins d'un bloc : seules les valeurs changent."""
-    idx = np.arange(B * B).reshape(B, B)
+def _block_graph(n: int = B):
+    """Structure CSR des 8 voisins d'un carré de n x n cases (un bloc) : seules les valeurs changent."""
+    idx = np.arange(n * n).reshape(n, n)
     src, dst, length = [], [], []
     for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
-        a = idx[:B - dx, max(-dy, 0):B - max(dy, 0)]
-        b = idx[dx:, max(dy, 0):B - max(-dy, 0)]
+        a = idx[:n - dx, max(-dy, 0):n - max(dy, 0)]
+        b = idx[dx:, max(dy, 0):n - max(-dy, 0)]
         assert a.shape == b.shape
         for s, d in ((a, b), (b, a)):
             src.append(s.ravel())
             dst.append(d.ravel())
             length.append(np.full(s.size, math.hypot(dx, dy)))
     src, dst, length = np.concatenate(src), np.concatenate(dst), np.concatenate(length)
-    order = np.argsort(src * B * B + dst)
+    order = np.argsort(src * n * n + dst)
     src, dst, length = src[order], dst[order], length[order]
-    indptr = np.concatenate(([0], np.cumsum(np.bincount(src, minlength=B * B)))).astype(np.int32)
-    G = csr_matrix((np.ones(len(src), dtype=np.float64), dst.astype(np.int32), indptr), shape=(B * B, B * B))
+    indptr = np.concatenate(([0], np.cumsum(np.bincount(src, minlength=n * n)))).astype(np.int32)
+    G = csr_matrix((np.ones(len(src), dtype=np.float64), dst.astype(np.int32), indptr), shape=(n * n, n * n))
     return G, src, dst, 0.5 * length
 
 
 _NEIGH = _block_graph()
+_NEIGH_WIN = _block_graph((2 * EXIT_WIN + 1) * B)     # fenêtre de sortie
 
 
 _DILATE_M = np.ones((2 * M - 1, 2 * M - 1), np.uint8)
@@ -110,6 +122,9 @@ class RoutePlanner:
         self._zone_masked = False           # True : _zone vient de set_zone_mask (zones diffusées), pas de disques
         self._bodies: list = []
         self._max_cost = 0.5 * TIGHT
+        self.in_zone = False                # le drone est pris dans une zone interdite (dernier plan)
+        self._exit = None                   # case libre par où il en sort le plus court, sans mur ; None : aucune
+        self._free_from = None              # dernière position hors d'un mur : de quel côté du mur je suis
         # par mode (à vide, portant) : blocs construits, blocs à refaire, graphe de la passe 1
         self._mode = tuple(dict(built=set(), todo=set(), cost={}, blocks={}, intra={}, inter={}, graph=None) for _ in range(2))
         self._pending: set = set()                      # blocs changés, pas encore refaits
@@ -239,11 +254,7 @@ class RoutePlanner:
 
         np.logical_or(self._mocc, self._body, out=self.occ)
 
-        nb0, nb1 = self.nb
-        def per_block(a):               # cases vraies par bloc (moyenne exacte par cv2, bien plus rapide que numpy)
-            m = cv2.resize(a.view(np.uint8).astype(np.float32), (nb1, nb0), interpolation=cv2.INTER_AREA)
-            return np.rint(m * (B * B)).astype(int)
-
+        per_block = self._per_block
         d_occ = self.occ != self._occ0
         done = per_block(self._known0) >= 0.97 * B * B
         new_wall = self._mocc & ~self._occ0
@@ -255,10 +266,23 @@ class RoutePlanner:
         if not moved.any():
             self._zone_dirty = False
             return
+        self._remeasure(moved, d_occ)
+        if self._zone_dirty:
+            self._zone_dirty = False
+            self._flush()
+
+    def _per_block(self, a):
+        """Cases vraies par bloc (moyenne exacte par cv2, bien plus rapide que numpy)."""
+        m = cv2.resize(a.view(np.uint8).astype(np.float32), (self.nb[1], self.nb[0]), interpolation=cv2.INTER_AREA)
+        return np.rint(m * (B * B)).astype(int)
+
+    def _remeasure(self, moved, d_occ) -> None:
+        """Blocs `moved` (et voisins touchés) : distances aux murs remesurées, coûts à refaire (_pending)."""
+        L = self.L
         # la distance au mur d'un voisin dépend des cases changées à moins de M cases
-        d_occ &= np.repeat(np.repeat(moved, B, 0), B, 1)
+        d_occ = d_occ & np.repeat(np.repeat(moved, B, 0), B, 1)
         near = cv2.dilate(d_occ.view(np.uint8), _DILATE_M) > 0
-        stale = moved | (per_block(near) > 0)
+        stale = moved | (self._per_block(near) > 0)
         sbx, sby = np.nonzero(stale)
         # distance aux murs mesurée sur la carte 3 px, découpée autour des blocs stale (+ marge _DT_PAD = 240 px)
         n6x, n6y = self.n6
@@ -287,14 +311,14 @@ class RoutePlanner:
             self._known0[sx0:sx1, sy0:sy1] = self.known[sx0:sx1, sy0:sy1]
             self._zone0[sx0:sx1, sy0:sy1] = self._zone[sx0:sx1, sy0:sy1]
             self._pending.add((bx, by))
-        if self._zone_dirty:
-            self._zone_dirty = False
-            self._flush()
 
     # ------------------------------------------------------------------ blocs (cache)
     def _cost_block(self, bx, by):
         s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin).ravel()
+        return self._cost(s).ravel()
+
+    def _cost(self, s):
+        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin, self._mocc[s], self._zone[s])
 
     def _border(self, m, axis, bx, by):
         """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""
@@ -424,8 +448,8 @@ class RoutePlanner:
         self.stats["plans"] += 1
         if self.stats["plans"] % REFRESH_PLANS == 0:
             self._flush()
-        sx, sy = self.cell(start)
-        self._start = np.asarray(start, float)
+        self._start = self._unwall(np.asarray(start, float))
+        sx, sy = self.cell(self._start)
         kx = np.flatnonzero(self.known.any(1))
         ky = np.flatnonzero(self.known.any(0))
         if len(kx) == 0:
@@ -437,48 +461,146 @@ class RoutePlanner:
         m = self._mode[self.carrying]
         self._refresh(m, {(bx, by) for bx in range(x0, x1) for by in range(y0, y1)})
         self._m = m
-        # le drone : un nœud de plus (une ligne ajoutée au graphe), relié aux points de passage de son bloc
-        self._sb = (sx // B, sy // B)
-        self._sc = (sx % B) * B + sy % B
-        blk = m["intra"][self._sb]
-        G, src, dst, half = _NEIGH
-        cost = m["cost"][self._sb]
-        G.data = half * (cost[src] + cost[dst])
-        self._sd, self._sp = dijkstra(G, indices=self._sc, return_predecessors=True)
+        # le drone : un nœud de plus (une ligne ajoutée au graphe), relié aux points de passage de son bloc ; pris dans
+        # une zone ou trop près d'un mur : relié à ceux de toute la fenêtre de sortie
+        self._from_start(sx, sy)
+        ids_l, d_l = [], []
+        x0, y0, nw = (v // B for v in self._win)
+        for k in ((x0 + i, y0 + j) for i in range(nw) for j in range(nw)):
+            blk = m["intra"].get(k)
+            if blk is not None:
+                d = self._direct(k)
+                ids_l.append(blk["ids"])
+                d_l.append(d[blk["cells"]])
+        ids, dist = np.concatenate(ids_l), np.concatenate(d_l)
         S = m["graph"]
         n = S.shape[0]
-        p = len(blk["ids"])
-        full = csr_matrix((np.concatenate((S.data, self._sd[blk["cells"]])),
-                           np.concatenate((S.indices, blk["ids"].astype(S.indices.dtype))),
-                           np.concatenate((S.indptr, [S.indptr[-1] + p]))), shape=(n + 1, n + 1))
+        full = csr_matrix((np.concatenate((S.data, dist)),
+                           np.concatenate((S.indices, ids.astype(S.indices.dtype))),
+                           np.concatenate((S.indptr, [S.indptr[-1] + len(ids)]))), shape=(n + 1, n + 1))
         self.n = n
         self.g, self.gpred = dijkstra(full, indices=n, return_predecessors=True)
         self._fields: dict = {}
-        if not self.occ[sx, sy] and self.clear[sx, sy] >= BODY:
-            self._max_cost = 0.5 * TIGHT
-        else:
-            bx, by = self._sb
-            sb_sl = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-            s_free = (~self.occ[sb_sl] & (self.clear[sb_sl] >= BODY)).ravel()
-            d_esc = float(self._sd[s_free].min()) if s_free.any() else math.inf
-            if not math.isfinite(d_esc):        # bloc de départ entièrement étroit : sortie par les blocs voisins
-                d_esc = self._escape_cost(bx, by)
-            self._max_cost = (d_esc if math.isfinite(d_esc) else 0.0) + 0.5 * TIGHT
 
-    def _escape_cost(self, bx, by) -> float:
-        """Coût du drone à la case libre (le corps y tient) la plus proche dans les 8 blocs voisins construits."""
-        best = math.inf
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                k = (bx + dx, by + dy)
-                if (dx, dy) == (0, 0) or k not in self._m["intra"]:
-                    continue
-                sl = (slice(k[0] * B, (k[0] + 1) * B), slice(k[1] * B, (k[1] + 1) * B))
-                free = (~self.occ[sl] & (self.clear[sl] >= BODY)).ravel()
-                if free.any():
-                    d, _ = self._field(k)
-                    best = min(best, float(d[free].min()))
-        return best
+    def _unwall(self, start):
+        """Départ de la route. Position dans un mur (erreur de position) : la case hors mur la plus proche, du côté d'où
+        je viens si je le sais ; sinon la route pourrait partir de l'autre côté du mur."""
+        ix, iy = self.cell(start)
+        if not self._mocc[ix, iy]:
+            self._free_from = start.copy()
+            return start
+        k = UNWALL_R
+        X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, self.n6[0]), max(iy - k, 0):min(iy + k + 1, self.n6[1])]
+        ok = ~self._mocc[X, Y]
+        X, Y = X[ok], Y[ok]
+        if len(X) == 0:
+            return start
+        C = self.center(X, Y)
+        order = np.argsort(((C - start) ** 2).sum(1))
+        came = self._free_from
+        if came is not None and float(np.linalg.norm(came - start)) < 2 * k * CELL:
+            cx, cy = self.cell(came)
+            for i in order:
+                if not self._mocc[cx, cy] and self._clear_sight(int(X[i]), int(Y[i]), cx, cy):
+                    return C[i]
+        return C[order[0]]
+
+    def _from_start(self, sx, sy) -> None:
+        """Distances du drone aux cases autour de lui (_win : coin et côté de la fenêtre, _sd, _sp), sortie (_exit) et
+        coût au-delà duquel une cible est refusée (_max_cost). Au large : son bloc suffit et aucune case serrée, zone ou
+        mur n'est permise. Sinon : une fenêtre plus large, et le seul écart permis est la sortie la moins chère."""
+        self._sb = (sx // B, sy // B)
+        w0 = ((self._sb[0] - EXIT_WIN) * B, (self._sb[1] - EXIT_WIN) * B)
+        size = (2 * EXIT_WIN + 1) * B
+        g = (slice(max(w0[0], 0), min(w0[0] + size, self.occ.shape[0])),
+             slice(max(w0[1], 0), min(w0[1] + size, self.occ.shape[1])))
+        zone = self._zone[g]
+        open_ = not self.occ[sx, sy] and self.clear[sx, sy] >= BODY
+        free = None
+        self.in_zone = False
+        if not open_ or zone.any():
+            free = (~self.occ[g] & (self.clear[g] >= BODY)).view(np.uint8)
+            if zone.any():
+                r = int(BODY / CELL) + 1
+                x0, y0 = max(sx - r, 0), max(sy - r, 0)
+                near = np.argwhere(self._zone[x0:sx + r + 1, y0:sy + r + 1]) + (x0, y0)
+                self.in_zone = bool((((near - (sx, sy)) ** 2).sum(1) * CELL ** 2 < BODY ** 2).any())
+                free = self._real_exits(free, zone)
+                if open_ and not free[sx - g[0].start, sy - g[1].start]:
+                    self.in_zone, open_ = True, False          # au large, mais dans un trou fermé par la zone
+        self._max_cost, self._exit = 0.5 * TIGHT, None
+        if open_:
+            self._win = (self._sb[0] * B, self._sb[1] * B, B)
+            G, src, dst, half = _NEIGH
+            cost = self._m["cost"][self._sb]
+        else:
+            self._win = (*w0, size)
+            G, src, dst, half = _NEIGH_WIN
+            cost = np.full((size, size), WALL, np.float32)
+            cost[g[0].start - w0[0]:g[0].stop - w0[0], g[1].start - w0[1]:g[1].stop - w0[1]] = self._cost(g)
+            cost = cost.ravel()
+        G.data = half * (cost[src] + cost[dst])
+        self._sd, self._sp = dijkstra(G, indices=(sx - self._win[0]) * self._win[2] + sy - self._win[1],
+                                      return_predecessors=True)
+        if open_:
+            return
+        ex, ey = np.nonzero(free)
+        ex, ey = ex + g[0].start, ey + g[1].start
+        d = self._sd[(ex - w0[0]) * size + ey - w0[1]]
+        i = int(np.argmin(d)) if len(d) else -1
+        # sortie : jamais par un mur, et par une zone seulement si on y est déjà
+        if i >= 0 and d[i] < (0.5 * WALL if self.in_zone else 0.5 * ZONE):
+            self._exit = (int(ex[i]), int(ey[i]))
+            self._max_cost = float(d[i]) + 0.5 * TIGHT
+
+    @staticmethod
+    def _real_exits(free, zone):
+        """Cases libres (0/1) sans les trous de moins de EXIT_FREE cases bordés par une zone."""
+        n, lab, st, _ = cv2.connectedComponentsWithStats(free, connectivity=4)
+        small = st[:, cv2.CC_STAT_AREA] < EXIT_FREE
+        small[0] = False
+        if small.any():                                      # une place coupée par le bord de la fenêtre n'est pas petite
+            small[np.unique(np.concatenate((lab[0], lab[-1], lab[:, 0], lab[:, -1])))] = False
+        if not small.any():
+            return free
+        r = int(BODY / CELL) + 1
+        by_zone = np.unique(lab[cv2.dilate(zone.view(np.uint8), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0])
+        hole = np.zeros(n, bool)
+        hole[by_zone] = True
+        return np.where((small & hole)[lab], 0, free).astype(np.uint8)
+
+    def _direct(self, k):
+        """Coût direct du drone à chaque case du bloc k (sans point de passage) ; None : hors de la fenêtre."""
+        x0, y0, size = self._win
+        x, y = k[0] * B - x0, k[1] * B - y0
+        if not (0 <= x < size and 0 <= y < size):
+            return None
+        return self._sd.reshape(size, size)[x:x + B, y:y + B].ravel()
+
+    def near_zone(self, p) -> bool:
+        """Zone interdite dans la fenêtre de sortie autour de p (test rapide avant un calcul)."""
+        ix, iy = self.cell(p)
+        k = EXIT_WIN * B
+        return bool(self._zone[max(ix - k, 0):ix + k + 1, max(iy - k, 0):iy + k + 1].any())
+
+    def blocked(self, path, pos) -> bool:
+        """La suite de `path` (après sa projection de `pos`) passe par un mur ou une zone interdite."""
+        path = np.asarray(path, float)
+        a, seg = path[:-1], np.diff(path, axis=0)
+        if len(seg) == 0:
+            return False
+        tt = np.clip(((pos - a) * seg).sum(1) / np.maximum((seg ** 2).sum(1), 1e-9), 0.0, 1.0)
+        k = int(np.argmin(((a + seg * tt[:, None] - pos) ** 2).sum(1)))
+        P = np.vstack((a[k] + tt[k] * seg[k], path[k + 1:]))
+        s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))))
+        q = np.append(np.arange(0.0, s[-1], CELL / 2), s[-1])
+        c = np.floor((np.stack((np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])), 1) - self.origin) / CELL).astype(int)
+        c = np.clip(c, 0, np.array(self.occ.shape) - 1)
+        return bool((self._mocc[c[:, 0], c[:, 1]] | self._zone[c[:, 0], c[:, 1]]).any())
+
+    def exit_path(self):
+        """Route pour sortir d'une zone interdite par le côté libre le plus proche ; None : pas pris, ou aucune sortie."""
+        return self.path(self._exit) if self.in_zone and self._exit is not None else None
 
     def _field(self, k):
         """Coût du drone à chaque case du bloc k, et par quel point de passage (-1 : directement)."""
@@ -491,9 +613,10 @@ class RoutePlanner:
                 d = tot[via, _B2_IDX]
             else:
                 d, via = np.full(B * B, np.inf), np.full(B * B, -1)
-            if k == self._sb:
-                direct = self._sd <= d
-                d = np.where(direct, self._sd, d)
+            sd = self._direct(k)
+            if sd is not None:
+                direct = sd <= d
+                d = np.where(direct, sd, d)
                 via = np.where(direct, -1, via)
             f = self._fields[k] = (d, via)
         return f
@@ -539,6 +662,8 @@ class RoutePlanner:
         r = int(radius / CELL)
         X, Y = np.mgrid[max(tx - r, 0):min(tx + r + 1, self.n6[0]), max(ty - r, 0):min(ty + r + 1, self.n6[1])]
         free = ~self.occ[X, Y]
+        if self.in_zone:                    # pris dans une zone : la cible est dehors, pas au bord où je suis
+            free &= self.clear[X, Y] >= BODY
         X, Y = X[free], Y[free]
         if len(X) == 0:
             return None
@@ -626,12 +751,19 @@ class RoutePlanner:
                 out.append(local(key, c))
                 c = int(pred[c])
 
+        def walk_start(ix, iy, out):            # le début : de la case (ix, iy) au drone, dans la fenêtre de départ
+            x0, y0, size = self._win
+            c = (ix - x0) * size + iy - y0
+            while c >= 0:
+                out.append((x0 + c // size, y0 + c % size))
+                c = int(self._sp[c])
+
         k = (goal[0] // B, goal[1] // B)
         c = (goal[0] % B) * B + goal[1] % B
         _, via = self._field(k)
         out: list = []                          # à l'envers
         if via[c] < 0:
-            walk(self._sp, k, c, out)
+            walk_start(*goal, out)
             return out[::-1]
         intra = self._m["intra"]
 
@@ -649,7 +781,7 @@ class RoutePlanner:
             key, i = where(node)
             cell = int(intra[key]["cells"][i])
             if prev == self.n:
-                walk(self._sp, key, cell, out)
+                walk_start(*local(key, cell), out)
                 break
             pk, pi = where(prev)
             if pk == key:                       # traversée du bloc : de `cell` vers le point d'avant
@@ -660,19 +792,36 @@ class RoutePlanner:
         return out[::-1]
 
     def path(self, goal):
-        """Route (points monde) du drone à la case `goal` : début en 3 px (passe 2), le reste en 6 px."""
+        """Route (points monde) du drone à la case `goal` : début en 3 px (passe 2), le reste en 6 px. None : un mur ou
+        une zone neuve vient de fermer la seule route."""
         cells = np.array(self.coarse_cells(goal))
-        if self._pending and len(cells) > 1 and self.occ[cells[1:, 0], cells[1:, 1]].any():   # mur / zone neuve sur la route
+        for k in range(4):                  # mur / zone neuve sur la route
+            hit = cells[1:][self.occ[cells[1:, 0], cells[1:, 1]]]
+            if not len(hit):
+                break
+            d_occ = self.occ != self._occ0
+            new = np.zeros(self.nb, bool)   # blocs au changement trop petit pour update() (OCC_CHANGED), mais sur la route
+            if k == 3:                      # toujours fermée : tous les blocs changés
+                new = self._per_block(d_occ) > 0
+            else:
+                h = hit[d_occ[hit[:, 0], hit[:, 1]]]
+                new[h[:, 0] // B, h[:, 1] // B] = True
+            if not (self._pending or new.any()):
+                break
+            if new.any():
+                self._remeasure(new, d_occ)
             self._flush()
             self.stats["forces"] = self.stats.get("forces", 0) + 1
             self.plan(self._start, self.carrying)
+            if not self._costs(np.array(goal[:1]), np.array(goal[1:]))[0] < self._max_cost:
+                return None
             cells = np.array(self.coarse_cells(goal))
         pts = self.center(cells[:, 0], cells[:, 1])
         length = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))))
         cut = int(np.searchsorted(length, FINE_LEN, "right"))
         out = self._fine(pts[:cut])
-        if cut < len(pts):                  # au-delà : un sommet tous les 48 px, il sera affiné en s'approchant
-            out = np.concatenate((out, pts[cut:-1:8], pts[-1:]))
+        if cut < len(pts):                  # au-delà : toutes les cases de 6 px (en sauter coupait les coins de mur)
+            out = np.concatenate((out, pts[cut:]))
         return self._keep_right(out)
 
     def _rays(self, Q, V):
@@ -843,7 +992,9 @@ class RoutePlanner:
         hi = np.minimum(((pts.max(0) + pad - self.origin) / res).astype(int) + 1, np.array(self.L.shape))
         L = self.L[lo[0]:hi[0], lo[1]:hi[1]]
         org = self.origin + lo * res
-        occ = L > self.lo_occ
+        wall = L > self.lo_occ
+        occ = wall.copy()
+        zone = np.zeros(L.shape, bool)
         for p in self._bodies:
             u = (p - org) / res - 0.5
             if -6 < u[0] < L.shape[0] + 6 and -6 < u[1] < L.shape[1] + 6:
@@ -853,14 +1004,15 @@ class RoutePlanner:
         if self._zone_masked and self._zone_discs:      # zones diffusées : la case 6 px de chaque case 3 px
             ii = np.clip((lo[0] + np.arange(L.shape[0])) // 2, 0, self._zone.shape[0] - 1)
             jj = np.clip((lo[1] + np.arange(L.shape[1])) // 2, 0, self._zone.shape[1] - 1)
-            occ |= self._zone[np.ix_(ii, jj)]
+            zone = self._zone[np.ix_(ii, jj)]
         for zx, zy, zr in (() if self._zone_masked else self._zone_discs):
             u = (np.array((zx, zy), float) - org) / res - 0.5
             rr = int(math.ceil(zr / res))
             if -rr < u[0] < L.shape[0] + rr and -rr < u[1] < L.shape[1] + rr:
                 disc = np.zeros(L.shape, np.uint8)
                 cv2.circle(disc, (int(round(u[1])), int(round(u[0]))), rr, 1, -1)
-                occ |= disc > 0
+                zone |= disc > 0
+        occ |= zone
         clear = np.minimum(cv2.distanceTransform((~occ).astype(np.uint8), cv2.DIST_L2, 5), 1e3) * res
         mask = np.zeros(L.shape, np.uint8)
         q = ((pts - org) / res).astype(np.int32)[:, ::-1]                  # (colonne = iy, ligne = ix)
@@ -869,7 +1021,7 @@ class RoutePlanner:
         ids = np.full(L.shape, -1, np.int32)
         sel = mask > 0
         ids[sel] = np.arange(n)
-        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying, self.margin)
+        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying, self.margin, wall, zone)
         Wd, Hd = L.shape
         rows, cols, vals = [], [], []
         for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
@@ -887,7 +1039,7 @@ class RoutePlanner:
 
         def snap(p):                              # case de la bande la plus proche
             u = (p - org) / res - 0.5
-            i = int(np.argmin((cx - u[0]) ** 2 + (cy - u[1]) ** 2 + 1e4 * occ[cx, cy]))
+            i = int(np.argmin((cx - u[0]) ** 2 + (cy - u[1]) ** 2 + 1e4 * wall[cx, cy]))
             return i
 
         s, t = snap(self._start), snap(pts[-1])

@@ -73,6 +73,7 @@ class Navigator:
         self.pos = None
         self.goal = None
         self.path = None
+        self._exit_path = (-10 ** 9, None)   # sortie d'une zone interdite sans but : (pas du calcul, route)
         self._last_plan = -10 ** 9
         self.time_ms: dict = {}
 
@@ -118,13 +119,34 @@ class Navigator:
         self.goal = self.path = None
 
     def set_goal(self, target, radius: float = 60.0, sight: bool = False) -> bool:
+        """Route vers `target`. False : aucune sans mur ni zone interdite ; la route d'avant n'est alors gardée que si elle
+        est encore libre."""
         t0 = time.perf_counter()
-        found = self.planner.nearest_reachable(target, radius, sight=sight)
-        if found is not None:
+        path = None
+        for _ in range(2):                    # path() : None si un mur ou une zone neuve ferme la route ; un 2e essai
+            found = self.planner.nearest_reachable(target, radius, sight=sight)
+            path = None if found is None else self.planner.path(found[1])
+            if found is None or path is not None:
+                break
+        if path is not None:
             self.goal = np.asarray(target, float).copy()
-            self.path = self.planner.path(found[1])
+            self.path = path
+        elif self.path is not None and self.planner.blocked(self.path, self.pos):
+            self.clear_goal()
         self._lap("route", t0)
-        return found is not None
+        return path is not None
+
+    def leave_zone(self, t, carrying: bool):
+        """Sans but, mais pris dans une zone interdite : route de sortie (planner.exit_path), refaite tous les PLAN_PERIOD
+        pas ; None : rien à quitter."""
+        if t - self._exit_path[0] >= PLAN_PERIOD:
+            path = None
+            if self.planner.L is not None and self.planner.near_zone(self.pos):
+                if t - self._last_plan >= PLAN_PERIOD:
+                    self.replan(t, carrying)
+                path = self.planner.exit_path()
+            self._exit_path = (t, path)
+        return self._exit_path[1]
 
     def cost_to(self, target, radius: float = 60.0, sight: bool = False):
         found = self.planner.nearest_reachable(target, radius, sight=sight)
@@ -229,10 +251,13 @@ class Navigator:
             self.pilots[name].reset()
             self.pilot = name
         pilot = self.pilots[name]
+        path = self.path
+        if path is None and want is None:
+            path = self.leave_zone(f.t, f.carrying)
         seen = None
         if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
             seen = self.planner.seen_ahead(self.path, self.pos)
-        s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=self.path, lidar=f.lidar, angles=f.angles,
+        s = DriveIn(pos=self.pos, theta=pose.theta, vel=vel, path=path, lidar=f.lidar, angles=f.angles,
                     ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
@@ -243,7 +268,7 @@ class Navigator:
         if self.avoid or self.follow:                            # couche par défaut : les autres drones
             seen_d = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
             others = [(q.at(f.t), q.vel) for q in seen_d]
-            resting = self.path is None and want is None and not f.carrying
+            resting = path is None and want is None and not f.carrying
             if resting:                                          # garé / idle : s'écarter doucement si un autre passe
                 if others and float(np.linalg.norm(v)) < 0.3:
                     v = idle_push(self.pos, others, self.slam.tracker.carried_now, v)
@@ -253,7 +278,7 @@ class Navigator:
                                                        if not self._is_parked(q.at(f.t))], f.t)
                 rule = "Q" if who is not None and float(np.linalg.norm(v)) < 0.8 * float(np.linalg.norm(v_pilot)) else ""
                 self.queued = rule == "Q"
-            if others and self.avoid and want is None and self.path is not None:   # route suivie seulement : pas
+            if others and self.avoid and want is None and path is not None:   # route suivie seulement : pas
                 obst = others                                   # pendant une manœuvre fine (saisie, dépose, place de parking)
                 if self.gw_carried:                              # blessé porté par un autre : un obstacle qui bouge
                     for c in self.slam.tracker.carried_now:      # avec son porteur (piste de drone la plus proche)

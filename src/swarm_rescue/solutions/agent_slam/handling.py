@@ -626,8 +626,8 @@ class Hand(WallDrop):
         self._side_u, self._side_t = here, self._t
         if found is None:
             return
-        P = np.asarray(nav.planner.path(found[1]), float)
-        if len(P) < 2:
+        P = nav.planner.path(found[1])
+        if P is None or len(P) < 2:
             return
         i = int(np.argmin(np.linalg.norm(P - w, axis=1)))
         far = np.flatnonzero(np.linalg.norm(P[i:] - w, axis=1) > 70.0)
