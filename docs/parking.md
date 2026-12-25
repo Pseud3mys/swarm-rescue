@@ -25,19 +25,23 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
 
 1. **Places.** Une grille fixe dans l'emprise des places de départ (`Body._home_spots`), la même chez tous. Une place
    trouvée hors zone (capteur) est rentrée de 12 px vers le centre (`_spot_nudge`, inchangé).
-2. **Qui va où.** Chaque drone qui rentre annonce par radio (flux `etat`, clé `("spot",)`, tous les 10 pas et à
-   chaque changement, durée de vie 40 pas) sa place, le pas et la distance où il l'a prise, et sa position.
-   - Une place est à celui qui l'a prise le premier ; prises dans la même fenêtre de 20 pas (fin de partie : tous
-     rentrent ensemble), au plus proche ; puis au plus petit numéro. Un drone écarté pour un porteur garde la sienne
-     (clé `("park",)`).
-   - Je garde ma place tant qu'elle est à moi et qu'aucune place libre n'est plus proche de moi d'un pas de grille.
-     Sinon je prends la place libre la plus proche.
-   - **Échange (glissement).** Garé, si un drone qui rentre, à moins de 80 px, vise une place voisine de la mienne
-     et que la mienne est sur son chemin (plus proche de lui de 10 px), je prends sa place avec sa priorité, un poil
-     devant ; il voit la sienne prise et prend la plus proche libre : la mienne. Je glisse d'une place, il se gare,
-     personne ne traverse un garé.
-   - Essayé puis retiré : « la plus loin de moi » pour remplir la zone par le fond. MapDepose01 a deux entrées (nord
-     et sud) : les drones traversaient toute la zone en longeant les garés et le centre de secours.
+2. **Qui va où : une seule affectation commune** (`parking.assign`, depuis le 2026-12-25). Chaque drone qui rentre
+   annonce par radio (flux `etat`, clé `("spot",)`, tous les 10 pas et à chaque changement, durée de vie 40 pas) sa
+   place, sa position et s'il est arrivé. Chacun refait le même calcul sur la même table d'annonces (il s'y compte tel
+   qu'il s'est annoncé), à chaque pas une fois garé ou à moins de 40 px de sa place, tous les 5 pas en route.
+   - **Arrivés** (garés, ou à moins de 150 px de route de leur place) : moindre total des distances **au carré**.
+     Plusieurs décalages d'une place coûtent moins qu'un long trajet : le nouveau prend l'entrée, la ligne se décale d'un
+     cran, tous en même temps, et personne ne se croise.
+   - **Pas de mouvement inutile** : un garé compte à sa place, pas là où on l'a poussé, et changer de place coûte 30² px².
+   - **Encore loin** : ils prennent les places qui restent et ne font bouger personne.
+   - Un drone écarté pour un porteur garde sa place (clé `("park",)`), hors du calcul.
+   - Remplace « la libre la plus proche » et l'échange à deux (19/12). L'échange ne partait que si l'arrivant était à
+     moins de 80 px d'un garé voisin de la place libre (F01 graine 2 : 360 pas d'attente), jamais entre deux drones pas
+     encore garés (F01 graine 5 : 415 pas face à face), et un échange sur deux visait une place qu'un autre prenait
+     aussi. Une affectation globale existait avant le 19/12 (coût d**1,15) ; ici le coût est au carré, les drones
+     lointains ne déplacent personne et tous calculent sur les annonces, pas chacun sur sa propre vue.
+   - Essayé puis retiré (19/12) : « la plus loin de moi » pour remplir la zone par le fond. MapDepose01 a deux entrées
+     (nord et sud) : les drones traversaient toute la zone en longeant les garés et le centre de secours.
 3. **Conduite.** Loin de ma place : la route. À moins de 40 px : approche directe, attirée par la place
    (2 px/pas au plus) et repoussée par tout drone à moins de 36 px entre centres. Garé (à moins de 8 px de ma place
    et dans la zone, capteur officiel) : rien, le repos de la conduite laisse passer les autres (`idle_push`). Cette
@@ -57,5 +61,5 @@ Les rustines de la branche `wty3ak` (règle D, point d'entrée, écart ramené d
 
 ## Journal
 
-`garé`, `échange` (j'ai pris la place voisine d'un drone qui rentre, il prend la mienne), `place perdue` (ma place
-était à un autre qui l'avait prise avant, ou une place libre bien plus proche), `place hors zone`.
+`garé`, `décalé` (garé, je change de place pour en accueillir un autre), `place changée` (en route, l'affectation m'en
+donne une autre), `place hors zone`.
