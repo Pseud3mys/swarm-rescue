@@ -616,7 +616,7 @@ rejouée hors ligne avec leur radio, trajectoires enregistrées. Erreur de pose 
 
 | Cas | Avant | Boucles et odomètre réparés | Avec le recalage entre drones |
 |---|---|---|---|
-| F03, graine 7, 2 parties | 33 | 21 | 12 |
+| F03, graine 7, 2 parties | 35 | 21 | 12 |
 | F02, GPS coupé à l'est de x = -350, 2 parties | 32 | 22 | 13 |
 
 - **Ce qui bloquait la version 4d sans GPS** : l'incertitude était prise à l'origine du repère de l'autre drone (à 700 px de
