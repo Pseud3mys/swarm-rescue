@@ -1,19 +1,17 @@
 """Parking « aimants » : chaque place attire un drone, chaque drone repousse les autres. Pur numpy, sans Body.
 
-Trois règles simples, les mêmes chez tous, sans plan global (docs/parking.md) :
+Trois règles, les mêmes chez tous (docs/parking.md) :
 
 1. Places. Une grille fixe dans la zone de retour (Body._home_spots), la même chez tous.
-2. Qui va où (radio, clé ("spot",)). Chaque drone qui rentre annonce sa place, le pas où il l'a prise et sa distance
-   à elle à ce moment. Une place est à celui qui l'a prise le premier ; pris dans la même fenêtre de CLAIM_WIN pas
-   (fin de partie : tous rentrent ensemble), au plus proche ; puis au plus petit numéro. Une place prise ne change
-   plus de main, personne ne se la dispute en route. Je garde ma place tant qu'elle est à moi et qu'aucune place libre
-   n'est plus proche de moi d'au moins un pas de grille (écarté pour un porteur, poussé : l'aimant le plus proche
-   gagne, pas de traversée de la zone). Sinon je prends la place libre la plus PROCHE de moi (essayé : « la plus loin » pour remplir par le fond ; avec deux entrées,
-   MapDepose01 nord et sud, les drones traversaient toute la zone et perdaient des pv en longeant les garés).
-   Échange (glissement) : garé, si un drone qui rentre vise une place VOISINE de la mienne et que la mienne est sur son
-   chemin (il est plus près de ma place que de la sienne), à moins de SWAP_R px de moi, je prends la sienne avec sa
-   priorité (sa clé, un poil devant) : il voit sa place prise et prend la plus proche libre, la mienne. Je glisse
-   d'une place vers le fond, il se gare à l'entrée ; personne ne traverse un garé.
+2. Qui va où : une seule affectation pour tous les drones qui rentrent (`assign`). Chacun annonce par radio (clé
+   ("spot",)) sa place, sa position et s'il est arrivé près de la zone ; chacun refait le même calcul sur ces annonces
+   (la sienne comprise, telle que les autres l'ont reçue) et trouve donc la même réponse.
+   - Les drones arrivés (garés, ou à moins de NEAR_R px de route de la première place) se partagent les places au moindre total
+     des distances AU CARRÉ : plusieurs décalages d'une place coûtent moins qu'un long trajet. Un nouveau prend l'entrée,
+     toute la ligne se décale d'un cran en même temps vers la place libre, et personne ne se croise.
+   - Rester ne coûte rien à un garé, même un peu poussé, et changer de place coûte KEEP : un garé ne bouge que pour
+     faire de la place. Adopter le résultat ne fait que baisser son coût : le calcul refait redonne le même.
+   - Les drones encore loin prennent ce qui reste et ne font bouger personne.
 3. Conduite près de la place (approche finale, sans route) : vitesse vers la place, plus une répulsion des drones
    à moins de REP_R px (distance respectable, même entre deux drones qui visent des places voisines). Le filtre
    de sécurité lidar reste le dernier mot.
@@ -21,13 +19,13 @@ Trois règles simples, les mêmes chez tous, sans plan global (docs/parking.md) 
 from __future__ import annotations
 
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 CLAIM_R = 20.0          # px : une place annoncée est la place de la grille la plus proche, à moins de ça
-CLAIM_WIN = 20          # pas : deux places prises dans la même fenêtre : au plus proche
-NEIGH = 1.6             # x pas de la grille : places voisines (échange)
-SWAP_R = 80.0           # px : un drone qui rentre à moins de ça de moi peut m'échanger ma place
-SWAP_GAIN = 10.0        # px : ma place est sur son chemin si elle est plus proche de lui que la sienne d'au moins ça
-PARKED_R = 22.0         # px : un drone à moins de ça de sa place y est garé (pas d'échange avec lui)
+NEAR_R = 150.0          # px de route jusqu'à la zone : en deçà je suis arrivé, les garés se décalent pour moi
+NEAR_OUT = 300.0        # px de route : arrivé, je ne redeviens « loin » qu'au-delà
+KEEP = 15.0 ** 2        # px² : ce que coûte un changement de place (les annonces bougent un peu : pas d'aller-retour)
+PARKED_R = 22.0         # px : un drone à moins de ça de sa place y est garé
 REP_R = 36.0            # px entre centres : en deçà, deux drones se repoussent (corps 2 x 14 + 8)
 REP_V = 1.5             # px/pas de répulsion au contact
 V_MAX = 2.0             # px/pas au plus en approche finale (le contact coûte 1 pv, quelle que soit la vitesse)
@@ -43,71 +41,45 @@ def claim_index(S, p) -> int | None:
     return j if d[j] < CLAIM_R else None
 
 
-def _key(t0, d0, who):
-    return (int(t0) // CLAIM_WIN, float(d0), who)
-
-
-def taken_mask(me: int, n: int, claims: dict, mine=None) -> np.ndarray:
-    """Places prises par un autre. claims : autre -> (place, pas où il l'a prise, sa distance à elle alors) ;
-    mine : (place, pas, distance) à moi. Une place est à qui l'a prise le premier (même fenêtre : au plus proche,
-    puis au plus petit numéro)."""
-    taken = np.zeros(n, bool)
-    for o, (j, t0, d0) in claims.items():
-        if o == me or j is None or not 0 <= j < n:
-            continue
-        if mine is not None and mine[0] == j and _key(mine[1], mine[2], me) < _key(t0, d0, o):
-            continue                                       # je l'ai prise avant lui : elle reste à moi
-        taken[j] = True
-    return taken
-
-
-def choose(me: int, pos, S, claims: dict, current=None) -> int | None:
-    """Ma place (indice dans S), d'après la règle 2 (en tête du module). current : (place, pas où je l'ai prise, ma
-    distance à elle alors) ou None. None : aucune place libre."""
-    S = np.asarray(S, float)
-    if len(S) == 0:
-        return None
-    taken = taken_mask(me, len(S), claims, current)
-    if taken.all():
-        return None
-    d = np.linalg.norm(S - np.asarray(pos, float)[:2], axis=1)
-    best = int(np.nanargmin(np.where(taken, np.nan, d)))
-    c = None if current is None else current[0]
-    if c is not None and not taken[c] and d[c] < d[best] + grid_step(S):
-        return int(c)                                      # ma place est toujours à moi et pas bien plus loin : je la garde
-    return best
-
-
-def grid_step(S) -> float:
-    """Pas de la grille : distance médiane d'une place à sa plus proche voisine."""
-    S = np.asarray(S, float)
-    if len(S) < 2:
-        return 45.0
-    D = np.linalg.norm(S[:, None, :] - S[None, :, :], axis=2)
-    np.fill_diagonal(D, np.inf)
-    return float(np.median(D.min(axis=1)))
-
-
-def swap(pos, mine: int, S, claims: dict, where: dict):
-    """Échange (règle 2) vu du garé : -> (place, pas, distance) à reprendre (la clé de l'autre, un poil devant), ou
-    None. claims : autre -> (place, pas, distance) ; where : autre -> sa position."""
+def route_to_zone(pos, path, S, step: float = 45.0) -> float:
+    """Route qu'il me reste jusqu'à la zone : jusqu'au premier point à moins d'un pas de grille d'une place, la mienne
+    ou non. Pas jusqu'à MA place : au fond, elle est loin même pour un drone arrêté à l'entrée derrière les garés.
+    À vol d'oiseau, un drone derrière un mur ferait bouger les garés. path : ma route, ou None (tout droit)."""
     S = np.asarray(S, float)
     pos = np.asarray(pos, float)[:2]
-    step = grid_step(S)
-    best = None
-    for o, (j, t0, d0) in claims.items():
-        p = where.get(o)
-        if j is None or j == mine or p is None or not 0 <= j < len(S):
+    if path is None or len(path) < 2:
+        return max(float(np.linalg.norm(S - pos, axis=1).min()) - step, 0.0)
+    q = np.asarray(path, float)[:, :2]
+    q = np.vstack([pos, q[int(np.argmin(np.linalg.norm(q - pos, axis=1))):]])
+    near = np.linalg.norm(q[:, None] - S[None], axis=2).min(axis=1) <= step
+    run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
+    return float(run[int(np.argmax(near))]) if near.any() else float("inf")
+
+
+def assign(S, drones: dict, held=()) -> dict:
+    """Règle 2 : -> {drone: place (indice dans S)}, le même résultat chez tous pour les mêmes annonces.
+    drones : drone -> (position, sa place actuelle ou None, arrivé ?) ; held : places gardées par des drones écartés
+    pour un porteur. S'il manque des places, des drones sont absents du résultat."""
+    S = np.asarray(S, float)
+    free = [j for j in range(len(S)) if j not in set(held)]
+    out = {}
+    for arrived in (True, False):                          # les arrivés d'abord, les autres prennent ce qui reste
+        ids = sorted(o for o, v in drones.items() if bool(v[2]) is arrived)
+        if not ids or not free:
             continue
-        p = np.asarray(p, float)[:2]
-        if float(np.linalg.norm(S[j] - S[mine])) > NEIGH * step or float(np.linalg.norm(p - S[j])) <= PARKED_R:
-            continue                                       # pas une voisine, ou il y est déjà
-        if float(np.linalg.norm(p - pos)) > SWAP_R:
-            continue
-        gain = float(np.linalg.norm(p - S[j])) - float(np.linalg.norm(p - S[mine]))
-        if gain >= SWAP_GAIN and (best is None or gain > best[0]):
-            best = (gain, (int(j), int(t0), float(d0) - 1.0))
-    return None if best is None else best[1]
+        C = np.zeros((len(ids), len(free)))
+        for i, o in enumerate(ids):
+            p, cur, _ = drones[o]
+            p = np.asarray(p, float)[:2]
+            d = np.linalg.norm(S[free] - p, axis=1)
+            own = np.asarray(free) == cur
+            C[i] = (d ** 2 if arrived else d) + np.where(own, 0.0, KEEP if arrived else KEEP ** 0.5)
+            C[i][own & (d <= PARKED_R)] = 0.0              # garé, même un peu poussé : rester ne lui coûte rien
+        C += 1e-6 * np.arange(len(free))                   # départage identique chez tous
+        for i, k in zip(*linear_sum_assignment(C)):
+            out[ids[i]] = free[k]
+        free = [j for j in free if j not in out.values()]
+    return out
 
 
 def magnet(pos, spot, others, v_max: float = V_MAX) -> np.ndarray:

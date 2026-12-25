@@ -282,19 +282,36 @@ def test_wreck_hysteresis_keeps_observation_under_jitter():
     assert len(z.wrecks) == 1 and z.wrecks[0].obs >= 30
 
 
-def test_a_long_still_drone_in_the_nocom_zone_turns_red_only_after_nocom_confirm():
-    """Un drone vivant arrêté 101 pas (le plus long mesuré) dans la NoComZone n'est pas confirmé mort ; un mort l'est après NOCOM_CONFIRM."""
-    sem = FakeSem()
-    z = Zones(sem)
-    w = FakeWorld()
+def _still_in_nocom(steps, comm):
+    """Un drone arrêté dans la NoComZone connue, regardé `steps` pas ; comm(t) : ma radio. Rend (zones, 1er pas rouge)."""
+    z, w = Zones(FakeSem()), FakeWorld()
     wire(z, w)
     w.gates_rx.append((-130.0, 100.0, -1.0, 0.0))
-    for t in range(1, Z.NOCOM_CONFIRM + 30):
-        z.step(t, (-250.0, 100.0), comm_ok=False, gps_ok=True, drone_tracks=[track(-330.0, 60.0, t)])
-        if t == 101:
-            assert not any(wr.confirmed for wr in z.wrecks)
+    red = None
+    for t in range(1, steps + 1):
+        z.step(t, (-100.0, 60.0), comm_ok=comm(t), gps_ok=True, drone_tracks=[track(-250.0, 60.0, t)])
         assert not orange(z)
-    assert any(wr.confirmed for wr in z.wrecks)
+        if red is None and any(wr.confirmed for wr in z.wrecks):
+            red = t
+    return z, red
+
+
+def test_without_radio_a_still_drone_never_turns_red():
+    """Sans radio, un vivant arrêté (bouchon) ressemble à un mort : jamais de rouge (F01 graine 2, 2026-12-25)."""
+    z, red = _still_in_nocom(1000, lambda t: False)
+    assert red is None and not z.discs and not z.confirmed_facts()
+
+
+def test_steps_seen_without_radio_do_not_count_once_the_radio_is_back():
+    """Je ressors : ce que j'ai vu sans radio ne fait pas un rouge au premier pas avec radio."""
+    _, red = _still_in_nocom(700, lambda t: t > 400)
+    assert red is not None and red - 400 >= Z.NOCOM_OBS_CONFIRM - 1
+
+
+def test_with_radio_a_still_drone_in_the_nocom_zone_turns_red_after_nocom_confirm():
+    """Avec radio, rien ne change : rouge après NOCOM_CONFIRM pas, sans orange avant."""
+    _, red = _still_in_nocom(Z.NOCOM_CONFIRM + 30, lambda t: True)
+    assert red == Z.NOCOM_CONFIRM + 1
 
 
 def test_stillness_restarts_after_the_drone_was_out_of_sight():

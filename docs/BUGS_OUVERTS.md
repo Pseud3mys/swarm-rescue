@@ -37,8 +37,17 @@
 - **Porteur coincé contre un mur au bord d'une zone sans GPS (2026-12-25, ouvert)** : F03 graine 7, vers (540, -310), avec
   et sans la PR 18. Position estimée fausse d'environ 25 px, et pas de décoincement car un autre drone est à moins de
   `UNSTICK_FREE`. Détail : `docs/eval_main_2026-12-25/RAPPORT.md`.
-- **Faux rouge sans radio (2026-12-25, ouvert)** : un vivant immobile `NOCOM_CONFIRM` = 120 pas en vue d'un autre passe en
-  rouge et ce rouge ne tombe pas. 8 cas en 24 parties F, tous sur F01. Compte : `perf/eval_main/faux_rouges.py`.
+- ~~**Faux rouge sans radio (2026-12-25)**~~ : corrigé, décision d'Alexandre. Un drone SANS radio ne pose plus jamais de
+  rouge, et ce qu'il a vu sans radio ne compte pas dans les 120 pas une fois la radio revenue (`Wreck.obs_comm`). Avant, un
+  vivant arrêté 120 pas dans un bouchon passait au rouge pour toute la partie (8 cas en 24 parties F, tous sur F01). Dans 89
+  parties enregistrées : 18 rouges posés sans radio, tous sur des vivants ; 119 rouges sur des morts, tous posés avec radio.
+  Reste : un observateur AVEC radio qui voit un vivant arrêté 120 pas dans la zone sans radio (rare : 3 cas dans ces parties,
+  aucun avec le main du 25/12). Compte : `perf/eval_main/faux_rouges.py`.
+- **Deux porteurs tiennent le même blessé et tirent en sens contraire (2026-12-25, ouvert)** : F01 graine 2, D5 et D7, sans
+  radio, dès le pas 244, avec des buts différents ((17, 149) et (-73, 113)). Avec l'ancien code des rouges, ils y restent
+  jusqu'à la fin (82,18, 13/14 sauvés, aucun mort) ; avec le nouveau, D5 s'use contre l'autre et meurt au pas 2140, puis D7
+  repart (81,68, 13/14, un mort). Le blocage commence avant le premier rouge : il n'en vient pas. Parties :
+  `/mnt/project-files/faux_rouges_2026-12-25/`.
 - **Fiche par drone, orange partagé et expirant (2026-12-24, pas encore mesuré en partie)** : `fleet.py` déduit des faits
   datés si un drone est vivant, soupçonné ou mort ; l'épave porte son numéro (`Wreck.who`) et le rouge tombe s'il reparle.
   Une épave sans numéro (coupure non entendue, ou deux muets possibles) reste rouge jusqu'au bout. L'orange expire après
@@ -48,9 +57,9 @@
 - **Observateur SANS radio : orange retiré (2026-12-24), une question reste** : seul le temps d'immobilité y distingue un
   mort d'un vivant arrêté. L'orange à 20 pas tombait aussi sur des vivants (rejeu de 5 parties M02 : 69 pas-drone sur des
   vivants, 360 sur des morts) et pouvait bloquer des drones : `_discs` n'en pose plus sans radio ; les bulles et rouges
-  appris avant restent. Coût : une zone mortelle encore inconnue, vue seulement sans radio, n'est plus évitée avant le
-  rouge. Rouge baissé de 400 à 120 pas (demande d'Alexandre) : plus long arrêt mesuré d'un vivant, 101 pas (F01) ; des
-  vivants coincés 157 à 192 pas avaient fait passer ce seuil de 150 à 400 le 2026-12-16, avant `Body._leave_nocom`.
+  appris avant restent. Coût : une zone mortelle encore inconnue, vue seulement sans radio, n'est pas évitée. Le rouge sans
+  radio (400 pas, puis 120 le 24/12) est retiré aussi le 25/12. Historique : plus long arrêt mesuré
+  d'un vivant, 101 pas (F01) ; des vivants coincés 157 à 192 pas avaient fait passer ce seuil de 150 à 400 le 2026-12-16, avant `Body._leave_nocom`.
   **À demander aux organisateurs** : une zone mortelle peut-elle toucher ou recouvrir une zone sans radio ?
   Tableau des seuils : en tête de `zones.py`.
 - **Rebond `NoComZone` (`nocom_bounce`)** : le premier drone qui entre dans une `NoComZone` inconnue ressort prévenir l'essaim ; la suite (garder un guetteur / limiter le nombre de drones qui entrent simultanément et relayer qui fait quoi) n'est pas encore implémentée.
