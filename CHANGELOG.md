@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
+- `agent_slam` : le bord du terrain est un mur connu et le centre de secours une boîte partagée par l'essaim : plus de
+  frontière hors du terrain ni dans le centre, même quand leur mur est troué sur la carte (`frontiers.py`, `world.py`).
 - `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `auto` par défaut, `devant`, `derriere`) ;
   en `auto`, saisie du côté qui évite de tourner, puis bascule en marche (remorque -> poussée) avant le centre. Saisie
   nez face au blessé, sur un bord plat (relèvement lu aux rayons sémantiques, `SLAM_GRASP_ALIGN`).
