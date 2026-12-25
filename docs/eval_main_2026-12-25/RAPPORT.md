@@ -31,7 +31,7 @@ M02 avec le correctif : g1 94,27 (main 94,30), g2 95,28 (main 95,28). Moyenne de
 
 1. **File et blocage** (PR 17, corrigé dans la PR 18). Un pas de file remettait le compteur de blocage à zéro ; un bouchon
    n'était jamais reconnu. F01 g2 sur main : 89,71, deux drones vivants restés dehors. Avec le correctif : 93,99, tous rentrés.
-2. **Faux rouge sans radio** (ouvert). Un drone vivant presque immobile 120 pas en vue d'un autre passe en rouge
+2. **Faux rouge sans radio** (corrigé ensuite : plus de rouge posé sans radio, voir `docs/BUGS_OUVERTS.md`). Un drone vivant presque immobile 120 pas en vue d'un autre passe en rouge
    (`NOCOM_CONFIRM`, 400 avant le 24/12), et rien ne fait tomber ce rouge. Avec le correctif : 8 cas en 24 parties F, tous sur
    F01 (7 sur g2, 1 sur g3), aucun n'est tombé. Sur g2, un porteur y perd environ 1 500 pas. Sur main, F01 g2 en avait 12.
 3. **Porteur coincé contre un mur** (ouvert). F03 g7 : 76,98 avec le correctif, 83,37 sur main, 95,43 le matin. Deux blessés

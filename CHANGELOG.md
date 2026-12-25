@@ -26,6 +26,9 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam`, zones mortelles (2026-12-25) : un drone sans radio ne pose plus de rouge, et ce qu'il a vu sans radio ne
+  compte pas quand la radio revient. Un vivant arrêté dans un bouchon passait pour mort (F01 graine 2). Avec radio, rien
+  ne change.
 - `agent_slam`, zones mortelles (2026-12-24) : un drone isolé alerte sur l'épave qu'il voit (plus de `MUTE_MAX`), un
   soupçon ne tombe plus qu'avec une preuve, et le témoin se met dans l'axe de la coupure. F02, 3 graines : 76,65 -> 85,35.
   `docs/eval_main_2026-12-24/RAPPORT.md`.

@@ -448,8 +448,8 @@ class Body:
 
     def _leave_nocom(self, f: Frame, pos) -> None:
         """Sans mission (idle, ou garé sans but) et sans radio : je ne reste pas dans une zone sans radio, où un
-        drone immobile et muet finit pris pour une épave (zones.py, NOCOM_CONFIRM). Je reviens à mon dernier point
-        avec radio : je viens de là, il est atteignable, et là-bas on m'entend."""
+        drone immobile et muet finit pris pour une épave par qui le voit avec radio (zones.py, NOCOM_CONFIRM). Je
+        reviens à mon dernier point avec radio : je viens de là, il est atteignable, et là-bas on m'entend."""
         if f.comm_ok or f.carrying or self.hand.state in BUSY:
             return
         if self.kind != IDLE and not (self.kind == RETURN and self.goal is None):

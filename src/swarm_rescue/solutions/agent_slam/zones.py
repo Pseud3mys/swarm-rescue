@@ -33,7 +33,7 @@ une seule coupure l'explique ; s'il reparle, le rouge tombe, chez moi et chez le
 partagés comme les soupçons. Un orange expire après ORANGE_T pas ET une fois sa place vue vide par quelqu'un (`_look`).
 
 Zones dans une NoComZone connue : AUCUN disque orange (un collègue qui saisit, attend ou freine n'est pas une épave) ;
-le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas, tous observés (NOCOM_OBS_CONFIRM).
+le suivi continue en silence et ne passe au rouge qu'après NOCOM_CONFIRM pas, tous observés AVEC radio (NOCOM_OBS_CONFIRM).
 Une épave n'est jamais effacée parce qu'elle est près d'une entrée sans radio (une KillZone peut border la NoComZone).
 
 Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
@@ -42,14 +42,16 @@ Seuils, en pas d'immobilité (« radio » = celle du drone qui REGARDE) :
     radio, sans coupure entendue, un muet annoncé en dernier près de là           3        40
     radio, aucun muet entendu pour la dernière fois près de là (SLIDE)            3        120
     radio, drone immobile et muet, sans rien d'autre                              20       non
-    sans radio, HORS NoComZone connue                                             jamais   120
-    DANS la NoComZone connue                                                      jamais   120
+    radio, épave possible DANS la NoComZone connue                                jamais   120
+    sans radio, partout                                                           jamais   jamais
+RETIRÉ le 2026-12-25 (décision d'Alexandre) : rouge à 120 pas posé par un observateur SANS radio. Il ne se fiait qu'à
+l'immobilité, et un bouchon rend des vivants immobiles : 18 rouges sur des vivants, aucun sur un mort, en 89 parties
+enregistrées. Les pas vus sans radio ne comptent pas non plus dans les 120 une fois la radio revenue (`Wreck.obs_comm`).
 RETIRÉ le 2026-12-24 (décision d'Alexandre) : orange à 20 pas « sans radio, HORS NoComZone connue ». Pour le remettre :
 enlever `self._comm and` dans `_discs` (NOCOM_PRUD = 20 pas, dont NOCOM_OBS_PRUD = 14 réellement observés).
 Observateur SANS radio : rien ne distingue vite un mort d'un vivant arrêté, donc aucun orange (il tombait aussi sur des
-vivants et pouvait bloquer des drones). Restent les zones apprises avant la coupure, et le rouge à 120 pas, à faible
-marge. Coût : une KillZone encore inconnue, vue seulement sans radio, n'est plus évitée avant le rouge. À revoir selon
-la réponse des organisateurs (une zone mortelle peut-elle toucher une zone sans radio ? docs/BUGS_OUVERTS.md).
+vivants et pouvait bloquer des drones). Restent les zones apprises avant la coupure. Coût : une KillZone encore
+inconnue, vue seulement sans radio, n'est pas évitée. À revoir selon la réponse des organisateurs (une zone mortelle peut-elle toucher une zone sans radio ? docs/BUGS_OUVERTS.md).
 
 Zone confirmée : disque interdit (route) ; provisoire : interdit aussi tant qu'il dure (prudence).
 
@@ -89,10 +91,9 @@ PRUD_MIN = 3            # pas : épave possible en alerte (soupçon / muet) : di
 NOCOM_PRUD = 20         # pas : immobile, muet, sans alerte, HORS NoComZone connue, MA radio active : prudence
 NOCOM_OBS_PRUD = 14     # pas réellement observés pour cette prudence
 NOCOM_PRUD_LIFE = 45    # pas : mémoire courte hors vue d'une épave possible sans alerte
-NOCOM_CONFIRM = 120     # pas : en NoComZone ou sans radio fraîche : épave confirmée au seul capteur, filtre lent. Un vivant
-                        # sans radio est resté presque immobile 101 pas au plus (22 parties du 2026-12-20 et 24, F01) ;
-                        # était 400. Marge faible : un vivant coincé plus longtemps en vue d'un autre passe au rouge
-NOCOM_OBS_CONFIRM = 120 # pas réellement observés immobile avant ce rouge (était 160)
+NOCOM_CONFIRM = 120     # pas : MA radio active, mais épave en NoComZone ou radio pas encore fraîche : confirmée au seul
+                        # capteur, filtre lent (était 400). Marge faible : un vivant coincé plus longtemps passe au rouge
+NOCOM_OBS_CONFIRM = 120 # pas réellement observés immobile, avec radio, avant ce rouge (était 160)
 ORANGE_T = 300          # pas : un orange non confirmé expire après ça, SI sa place a été vue vide depuis. Le temps seul ne
                         # suffit pas : sur F02 (24/12, graines 2 et 3), l'orange est tombé à 600 pas sans que personne
                         # ait regardé, et quatre drones sont morts ensuite au même endroit
@@ -145,6 +146,7 @@ class Wreck:
     t_first: int                        # premier pas vu immobile ici
     t_last: int                         # dernier pas vu
     obs: int = 1                        # pas réellement observés immobile
+    obs_comm: int = 0                   # ... dont pas observés avec MA radio active : les seuls qui comptent au rouge lent
     had_comm: bool = False              # vue au moins une fois avec une radio fraîche
     confirmed: bool = False
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
@@ -157,9 +159,10 @@ class Wreck:
     t_dead: int = -1                    # pas de cette coupure : s'il reparle après, l'épave n'est pas la sienne
     seen: deque = field(default_factory=lambda: deque(maxlen=2 * DRIFT_N))   # dernières positions vues (x, y)
 
-    def restart(self, pos, t, had_comm) -> None:
+    def restart(self, pos, t, had_comm, comm) -> None:
         """L'arrêt recommence ici : le drone a bougé, a donné signe de vie, ou est resté trop longtemps hors de vue."""
         self.t_first, self.pos, self.obs, self.had_comm, self.alert = t, pos.copy(), 1, had_comm, False
+        self.obs_comm = int(comm)
         self.seen.clear()
         self.seen.append((float(pos[0]), float(pos[1])))
 
@@ -476,8 +479,8 @@ class Zones:
           - dans une bulle de soupçon : si CE drone suspect lui-même est muet (_mute_own ou dans missing) ;
           - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place ; seuil lent si
             aucun n'a été annoncé pour la dernière fois à moins de SLIDE de là.
-        Dans la NoComZone connue, ou vue sans radio fraîche : rouge après NOCOM_CONFIRM / NOCOM_OBS_CONFIRM pas
-        effectivement observés, sans orange avant."""
+        Dans la NoComZone connue, ou radio pas encore fraîche : rouge après NOCOM_CONFIRM / NOCOM_OBS_CONFIRM pas
+        effectivement observés avec radio, sans orange avant. Sans radio, je ne confirme jamais rien."""
         comm_fresh = self._comm_fresh(t)
         for q in drone_tracks:
             if q.lost or t - getattr(q, "t_sem", q.t) > 2:     # vue par le sémantique : un drone (un amas recalé au
@@ -487,7 +490,7 @@ class Zones:
             w = min(self.wrecks, key=lambda w: math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]), default=None)
             if w is None or math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) >= MATCH_R:
                 if not fast:
-                    w = Wreck(q.pos.copy(), t, t, 1, comm_fresh)
+                    w = Wreck(q.pos.copy(), t, t, 1, int(self._comm), comm_fresh)
                     w.seen.append((float(q.pos[0]), float(q.pos[1])))
                     self.wrecks.append(w)
                 continue
@@ -502,10 +505,11 @@ class Zones:
             else:
                 moved = math.hypot(w.pos[0] - q.pos[0], w.pos[1] - q.pos[1]) > STILL_R
             if moved or t - w.t_last > SEEN_GAP or (self._comm and self.alive_at(q.pos, t)):
-                w.restart(q.pos, t, comm_fresh)
+                w.restart(q.pos, t, comm_fresh, self._comm)
             else:
                 if w.t_last != t:
                     w.obs += 1
+                    w.obs_comm += self._comm
                 if comm_fresh:
                     w.had_comm = True
             w.t_last = t
@@ -547,8 +551,10 @@ class Zones:
                 if t - w.t_last > life:
                     continue
                 if w.inside or not w.had_comm or not comm_fresh:
-                    # dans la zone sans radio connue ou vu sans radio fraîche : seulement une longue immobilité réelle
-                    ok = (t - w.t_last == 0) and seen >= NOCOM_CONFIRM and obs >= NOCOM_OBS_CONFIRM
+                    # dans la zone sans radio connue ou radio pas encore fraîche : seulement une longue immobilité réelle,
+                    # vue avec radio. Sans radio, un vivant arrêté (bouchon) ressemble à un mort : jamais de rouge
+                    ok = (self._comm and (t - w.t_last == 0) and seen >= NOCOM_CONFIRM
+                          and w.obs_comm >= NOCOM_OBS_CONFIRM)
                 else:
                     kill, need = (NOCOM_CONFIRM, NOCOM_OBS_CONFIRM) if w.slow else (KILL_CONFIRM, OBS_KILL)
                     ok = (
