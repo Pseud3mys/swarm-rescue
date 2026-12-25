@@ -332,29 +332,13 @@ def _twins(angle, stay=10 ** 6):
     return out
 
 
-def test_the_drone_nearest_to_a_wounded_has_it_but_not_forever():
-    """Sans radio, deux drones visent le même blessé : le plus loin le laisse ; si l'autre ne le prend pas, il y va."""
-    from swarm_rescue.solutions.agent_slam.handling import OTHER_MAX, OTHER_N
-    from swarm_rescue.solutions.agent_slam.tracks import DRONE
-    w = (60.0, 0.0)
-    far = _hand(pos=(0.0, 0.0), tracks=[Track(DRONE, (90.0, 0.0), 0)])
-    near = _hand(pos=(90.0, 0.0), tracks=[Track(DRONE, (0.0, 0.0), 0)])
-    seen = {"far": [], "near": []}
-    for t in range(1, OTHER_MAX + 20):
-        for k, h in (("far", far), ("near", near)):
-            h.nav.slam.tracker.tracks[0].t = t
-            seen[k].append(h._others_wounded(w, t))
-    assert not any(seen["near"]) and not any(seen["far"][:OTHER_N - 1])
-    assert all(seen["far"][OTHER_N - 1:OTHER_MAX]) and not any(seen["far"][OTHER_MAX + 1:])
-
-
 @pytest.mark.parametrize("angle", [0.0, np.pi / 2, np.pi, -np.pi / 2, 0.4, 2.8])
 def test_only_one_of_two_drones_on_the_same_wounded_lets_go(angle):
     assert len(_twins(angle)) == 1
 
 
 def test_a_drone_that_only_passes_by_does_not_make_me_let_go():
-    assert _twins(0.0, stay=20) == []
+    assert _twins(0.0, stay=6) == []
 
 
 # ---------------------------------------------------------------------------------------------- offres et drones perdus

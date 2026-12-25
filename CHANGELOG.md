@@ -26,6 +26,9 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam`, aide au porteur (2026-12-25) : la mission d'aide reste en jeu jusqu'à l'accroche et va au drone au repos
+  le mieux placé (`Pair._cost`) ; un porteur qui n'avance plus renvoie son aide puis se décoince même avec un voisin ;
+  deux drones qui ont saisi le même blessé : l'un lâche après 10 pas. README de l'agent, partie portage à deux.
 - `agent_slam`, zones mortelles (2026-12-25) : un drone sans radio ne pose plus de rouge, et ce qu'il a vu sans radio ne
   compte pas quand la radio revient. Un vivant arrêté dans un bouchon passait pour mort (F01 graine 2). Avec radio, rien
   ne change.

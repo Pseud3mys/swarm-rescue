@@ -106,19 +106,14 @@ DROP_HYST = (1.15, 50.0)  # « auto » : changer de place de dépose seulement s
                           # nouvelle + 50 px de route (_keep_drop)
 DROP_HYST_T = 80          # pas après le début du portage où cette retenue joue (après : la carte vue en route décide ;
                           # retenue sur tout le portage mesurée plus lente, MapCouloir01 graine 4 : 914 pas contre 542)
-# Un autre drone vu plus près que moi du blessé visé : il est à lui. Sans radio entre nous, chacun a pu le choisir (9 doublons
-# d'enchère sur 10 : drones pas reliés au moment du choix, 25/12). Un drone arrêté là qui ne le prend pas ne le garde pas.
-OTHER_R = 70.0          # px : autour du blessé
-OTHER_GAP = 5.0         # px : plus près que moi d'au moins ça (sinon : TWIN)
-OTHER_N = 3             # pas de suite
-OTHER_MAX = 80          # pas : je lui laisse ce temps, puis j'y vais
 # Deux drones sur le même blessé : saisi au même pas, chacun le tire vers son but (F01 g2, sans radio, 6 955 pas). Le blessé
 # tenu m'est invisible, mais l'autre drone est de l'autre côté de ma charge, et il y reste depuis ma saisie. Règle sans
 # radio, la même pour les deux : celui qui voit l'autre du côté TWIN_KEEP garde, l'autre ouvre et recule (« cede »).
 TWIN_R = (36.0, 62.0)   # px entre les deux drones (mesuré 45 à 54)
 TWIN_A = 0.6            # rad : l'autre vu dans la direction de ma charge, à ça près
-TWIN_T = 40             # pas depuis la saisie, sans un seul pas où l'autre n'y est pas (TWIN_GAP pas manqués permis)
-TWIN_GAP = 5
+TWIN_T = 10             # pas depuis la saisie, sans un seul pas où l'autre n'y est pas (TWIN_GAP pas manqués permis). Dans 9
+                        # parties, personne d'autre n'y reste 6 pas, sauf après un relais (l'ancien porteur) : pas jugé
+TWIN_GAP = 3
 TWIN_KEEP = math.pi / 4   # rad (monde) : loin des axes, où sont les couloirs : les deux caps estimés donnent le même choix
 CEDE_N = 25             # pas de recul après avoir ouvert
 
@@ -209,7 +204,6 @@ class Hand(WallDrop):
         self._prog = None               # (meilleure distance au blessé, pas, heure de l'approche) : progrès
         self._gone = False              # ma piste annulée par un Absent (forget) : pris par un autre, ou plus là
         self._pre_take = None           # où était le blessé visé au dernier pas d'approche (Absent « taken »)
-        self._other = None              # (blessé, premier pas où un autre en est plus près, pas de suite, dernier pas) : OTHER_*
         self._no_take = -1              # pas avant lequel aucune approche tout droit ne repart (take_ok)
         # dépose
         self._bad_drops: list = []      # (face ou place, jusqu'au pas) : mises de côté
@@ -258,24 +252,7 @@ class Hand(WallDrop):
 
     def take_ok(self, target, t) -> bool:
         """Approche tout droit permise : pas juste après un abandon, et voie libre."""
-        return t >= self._no_take and self.line_clear(target, t) and not self._others_wounded(target, t)
-
-    def _others_wounded(self, w, t) -> bool:
-        """Un autre drone, vu, est plus près que moi du blessé en `w` depuis OTHER_N pas (et pas depuis plus de
-        OTHER_MAX) : c'est le sien."""
-        w = np.asarray(w, float)
-        mine = float(np.linalg.norm(w - self.nav.pos)) - OTHER_GAP
-        near = any(q.kind == DRONE and not q.lost and t - q.t <= 3
-                   and float(np.linalg.norm(np.asarray(q.at(t), float) - w)) < min(OTHER_R, mine)
-                   for q in self.nav.slam.tracker.tracks)
-        o = self._other
-        if o is not None and (float(np.linalg.norm(o[0] - w)) > TAKEN_R or t - o[3] > 2 * OTHER_MAX):
-            o = None                                       # un autre blessé, ou vu il y a longtemps
-        if near:
-            self._other = o = (w, t, 1, t) if o is None else (w, o[1], o[2] + (t > o[3]), t)
-        elif o is not None:
-            self._other = o = (w, o[1], 0, o[3])
-        return near and o[2] >= OTHER_N and t - o[1] <= OTHER_MAX
+        return t >= self._no_take and self.line_clear(target, t)
 
     def line_clear(self, target, t) -> bool:
         """Rien entre moi et `target` : ni mur connu (grille de route) ni drone suivi (lidar + sémantique) sur le
@@ -494,6 +471,7 @@ class Hand(WallDrop):
         if f.carrying and s not in BUSY:                   # blessé en main sans saisie de ma part (départ, reprise)
             self.track, self._pre_take = None, None
             self._grasped(f)
+            self._twin = None                              # relais : celui d'en face vient de me le laisser
             fwd, lat = nav.command(f, want=np.zeros(2))
             return fwd, lat, 0.0, 1
         if s in ("idle", "fini", "echec"):
@@ -592,10 +570,9 @@ class Hand(WallDrop):
             self._prog = (d, f.t, self.t0)                 # nouvelle approche, ou progrès
         stalled = f.t - self._prog[1] > PROG_T and not (self.state == "saisie" and d < GRASP_NEAR)   # au contact :
                                                                                                # la pince se ferme
-        other = not taken and self._others_wounded(w, f.t)
-        if not (taken or other or self._cut >= CUT_N or stalled):
+        if not (taken or self._cut >= CUT_N or stalled):
             return False
-        why = "perdu de vue" if lost_tr else "pris par un autre" if taken else "un autre y est" if other else "sans progrès" if stalled else "voie fermée"
+        why = "perdu de vue" if lost_tr else "pris par un autre" if taken else "sans progrès" if stalled else "voie fermée"
         self.events.append(("cut", why))
         self.track, self._cut, self._prog = None, 0, None
         self._set("idle")

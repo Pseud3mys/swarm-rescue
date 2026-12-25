@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from swarm_rescue.solutions.agent_slam.missions import IDLE
-from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, PICK_KEEP, REACH_N, STALL_FREE,
-                                                    STALL_T, Pair)
+from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, REACH_N,
+                                                    STALL_FREE, STALL_T, V_HELP, Pair)
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 CARRIER, HELPER = 9, 3
@@ -194,25 +194,53 @@ def _helper(x, others=(), heard=(), room=100.0):
     return d
 
 
-def test_the_way_to_the_wounded_must_be_free_of_any_drone():
-    """Un drone vide sur le chemin le ferme comme un porteur, vu ou seulement entendu ; à côté ou derrière moi, non."""
-    free = _helper(220.0).pair._reach(100, np.array((220.0, 0.0)), CARRIER)
-    assert free == pytest.approx(220.0 - 98.0)
-    for kw, ok in ((dict(others=[(150.0, 5.0)]), False), (dict(heard=[(150.0, 5.0)]), False),
-                   (dict(others=[(150.0, 60.0)]), True), (dict(others=[(260.0, 0.0)]), True),
-                   (dict(others=[(4.0, 3.0)]), True)):                        # (4, 3) : le porteur lui-même
-        assert (_helper(220.0, **kw).pair._reach(100, np.array((220.0, 0.0)), CARRIER) is not None) is ok, kw
+def test_a_drone_on_the_way_to_the_wounded_costs():
+    """Un drone vide sur le chemin coûte comme un porteur, vu ou seulement entendu ; à côté ou derrière moi, non."""
+    H = np.array((220.0, 0.0))
+    free = _helper(220.0).pair._cost(100, H, CARRIER)
+    assert free == pytest.approx((220.0 - 98.0) / V_HELP)
+    for kw, n in ((dict(others=[(150.0, 5.0)]), 1), (dict(heard=[(150.0, 5.0)]), 1),
+                  (dict(others=[(150.0, 60.0)]), 0), (dict(others=[(260.0, 0.0)]), 0),
+                  (dict(others=[(4.0, 3.0)]), 0)):                            # (4, 3) : le porteur lui-même
+        assert _helper(220.0, **kw).pair._cost(100, H, CARRIER) == pytest.approx(free + n * ON_WAY), kw
+
+
+def test_the_mission_goes_to_the_better_placed_helper_until_one_has_grasped():
+    """Un drone au repos arrive entre l'aide choisie et le porteur : la mission devient la sienne. Une fois accrochée,
+    l'aide reste."""
+    d = _Duo(800.0, HELPER)
+    P, between = d.C.pair, 5
+    def offers(cost, mine, code):
+        P.offers = {HELPER: (d.t, CARRIER, 1, mine, code), between: (d.t, CARRIER, 1, cost, 0)}
+        d.carrier_only()
+        return P.partner
+    assert offers(40.0, 45.0, 0) == HELPER                                   # à peine mieux : pas de va-et-vient
+    assert offers(20.0, 45.0 + ON_WAY, 0) == between
+    P.partner = HELPER
+    assert offers(0.0, 45.0, 2) == HELPER
+
+
+def test_an_idle_drone_offers_even_if_another_is_chosen_but_not_once_it_has_grasped():
+    for code, n in ((0, 1), (2, 0)):
+        d = _helper(150.0)
+        d.body.budget = None
+        d.pair._direct = lambda o, t, pos: True
+        d.pair.carriers[CARRIER]["partner"] = 7
+        d.pair.offers[7] = (100, CARRIER, 1, 90.0, code)
+        d.pair.offer(d.frame(100))
+        assert len(d.sent) == n and d.pair.helping is None
 
 
 def test_a_helper_in_front_needs_room_to_let_the_chain_pass():
     H = np.array((-120.0, 0.0))
-    assert _helper(-120.0, room=100.0).pair._reach(100, H, CARRIER) is not None
-    assert _helper(-120.0, room=42.0).pair._reach(100, H, CARRIER) is None       # couloir de 84 px (F03)
+    assert _helper(-120.0, room=100.0).pair._cost(100, H, CARRIER) is not None
+    assert _helper(-120.0, room=42.0).pair._cost(100, H, CARRIER) is None       # couloir de 84 px (F03)
 
 
-def test_helping_ends_when_the_way_closes():
+def test_helping_ends_when_the_helper_would_be_late():
     d = _helper(220.0, others=[(150.0, 5.0)])
     d.pair.helping, d.pair.state = CARRIER, "approche"
+    d.pair.carriers[CARRIER]["left"] = 400.0
     d.body.nav.command = lambda f, want=None: (0.0, 0.0)
     d.body.nav.due = lambda t: False
     d.pair._goal_t, d.pair._goal = 99, np.array((98.0, 0.0))
@@ -224,4 +252,4 @@ def test_helping_ends_when_the_way_closes():
         if d.pair.helping is None:
             break
         d.pair.help_step(d.frame(t))
-    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "chemin fermé")
+    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "pas à temps")
