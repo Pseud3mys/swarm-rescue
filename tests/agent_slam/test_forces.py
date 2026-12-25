@@ -4,7 +4,9 @@ import math
 import numpy as np
 
 from swarm_rescue.solutions.agent_slam import forces as F
+from swarm_rescue.solutions.agent_slam.base import Navigator
 from swarm_rescue.solutions.agent_slam.config import CARRIER_LEVER, DRONE_R, WOUNDED_R
+from swarm_rescue.solutions.agent_slam.slam import Frame, Pose
 
 E = np.array((1.0, 0.0))
 
@@ -146,3 +148,21 @@ def test_a_wrong_route_beside_a_wall_still_advances():
         P = P + V
         assert P[1] > DRONE_R
     assert P[0] > 400.0
+
+
+def test_a_carrier_on_its_route_feels_the_seen_walls():
+    """Le porteur passe toujours les rayons du centre de secours à ignorer (même vides) : les murs doivent rester vus."""
+    ang = np.linspace(-math.pi, math.pi, 181)
+    with np.errstate(divide="ignore"):
+        r = np.where(np.sin(ang) > 1e-3, 18.0 / np.sin(ang), np.inf)       # un mur à 18 px à ma gauche
+    nav = Navigator((800, 600), controller="pilotes")
+    nav.pose, nav.pos = Pose(0.0, 0.0, 0.0, 0.0, 0.0), np.zeros(2)
+    nav.path = np.array(((0.0, 0.0), (300.0, 0.0)))
+    f = Frame(t=10, odom=None, gps=None, compass=None, lidar=np.minimum(r, 300.0), angles=ang, sem=None, carrying=True,
+              last_cmd=(0.0, 0.0, 0.0))
+    want = np.array((3.0, 0.0))
+    seen = nav._forces(f, nav.pose, np.zeros(2), want, np.zeros(181, bool), True)[0]
+    assert seen[1] < -0.5
+    nav._walls = []
+    hidden = nav._forces(f, nav.pose, np.zeros(2), want, r < 150.0, True)[0]       # rayons sur le centre : pas un mur
+    assert abs(hidden[1]) < 1e-9

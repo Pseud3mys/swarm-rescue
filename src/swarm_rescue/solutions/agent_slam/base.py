@@ -291,8 +291,10 @@ class Navigator:
                     on = hit & (np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < rq + 6.0)
                     on_body |= on
                     body_vel[on] = vo
-            if ignore is None:                                   # approche au contact : le filtre de sécurité seul
+            if on_route or ignore is None:                       # manœuvre au contact d'un corps : le filtre de sécurité seul
                 wall = hit & ~on_body & (r < 80.0)
+                if ignore is not None:                           # rayons sur le blessé visé ou le centre de secours
+                    wall &= ~ignore
                 if self.slam.tracker.on_wounded is not None:
                     wall &= ~self.slam.tracker.on_wounded
                 self._walls = (self._walls + [P[wall]])[-WALL_MEM:]

@@ -89,5 +89,5 @@ def test_command_clipped_for_every_controller(controller):
 
 def test_command_clip_wraps_inner_output(monkeypatch):
     nav = _nav("mpc")
-    monkeypatch.setattr(nav, "_command", lambda f, want=None, ignore=None, file=True: (1.0000004, -1.3))
+    monkeypatch.setattr(nav, "_command", lambda f, want=None, ignore=None: (1.0000004, -1.3))
     assert nav.command(None) == (1.0, -1.0)
