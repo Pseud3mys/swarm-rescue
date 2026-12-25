@@ -293,14 +293,16 @@ def test_carrier_stuck_alone_unsticks_then_replans():
 
 
 def test_carrier_stuck_in_a_jam_leaves_it_to_traffic_first():
-    """Un voisin tout près retarde le décoincement, il ne l'annule plus (F03 g7) ; la file n'est pas un blocage."""
+    """Un voisin tout près retarde le décoincement, il ne l'annule plus (F03 g7) ; retenu par un drone
+    (forces.py), un pas sur deux compte."""
     from swarm_rescue.solutions.agent_slam.handling import UNSTICK_JAM
     h = _unstick_hand(others=[(40.0, 0.0)])
     assert all(h._unstick_step(_frame(t)) is None for t in range(0, UNSTICK_JAM))
     assert h.n_unstick == 0 and h._unstick_step(_frame(UNSTICK_JAM)) is not None
     h = _unstick_hand(others=[(40.0, 0.0)])
-    h.nav.queued = True
-    assert all(h._unstick_step(_frame(t)) is None for t in range(0, 3 * UNSTICK_JAM))
+    h.nav.held = True
+    assert all(h._unstick_step(_frame(t)) is None for t in range(0, 2 * UNSTICK_JAM - 5))
+    assert any(h._unstick_step(_frame(t)) is not None for t in range(2 * UNSTICK_JAM - 5, 2 * UNSTICK_JAM + 5))
 
 
 def test_progress_is_route_gained_not_distance_moved():
@@ -365,20 +367,11 @@ def test_the_bid_of_a_lost_drone_frees_the_wounded_unless_he_bids_again():
     assert br.beaten(body, 120, task, 0.0)
 
 
-def test_waiting_in_a_queue_is_not_being_stuck():
-    for queued, dropped in ((True, False), (False, True)):
+def test_held_by_a_drone_i_am_stuck_later_but_not_never():
+    """Retenu par un autre drone (forces.py), un pas sur deux compte : je patiente plus longtemps, jamais sans fin."""
+    for held, steps, dropped in ((False, 70, True), (True, 100, False), (True, 140, True)):
         b = SimpleNamespace(kind="explore", _progress=(0, np.zeros(2)), goal=np.array((200.0, 0.0)), blacklist=[],
-                            nav=SimpleNamespace(queued=queued, clear_goal=lambda: None))
-        for t in range(1, 100):
+                            nav=SimpleNamespace(held=held, clear_goal=lambda: None))
+        for t in range(1, steps):
             Body._stuck(b, t, np.zeros(2))
         assert bool(b.blacklist) is dropped
-
-
-def test_a_jam_with_some_queue_steps_is_still_being_stuck():
-    """Bouchon sans issue : un pas de file sur trois ne doit pas repousser sans fin le déblocage."""
-    b = SimpleNamespace(kind="explore", _progress=(0, np.zeros(2)), goal=np.array((200.0, 0.0)), blacklist=[],
-                        nav=SimpleNamespace(queued=False, clear_goal=lambda: None))
-    for t in range(1, 100):
-        b.nav.queued = t % 3 == 0
-        Body._stuck(b, t, np.zeros(2))
-    assert b.blacklist

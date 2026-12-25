@@ -392,7 +392,7 @@ travail.
 
 À relire :
 - `agent_slam/tracks.py` : pistes de drones
-- `agent_slam/avoid.py` : rester derrière un drone
+- `agent_slam/forces.py` (ex-`avoid.py`) : rester derrière un drone
 - `net.py` : voisins entendus
 
 ### Étape 8. Mesures
