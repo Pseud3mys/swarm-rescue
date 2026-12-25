@@ -103,6 +103,14 @@
   - ~~simplification du filtrage des amas isolés douteux (`isolated.py`) dès qu'une case est passée à `COV_SEM`~~ : fait (étape 3 du plan d'unification, `IsolatedFilter.promote`).
 - ~~**Correction de pose tardive (fermeture de boucle)**~~ : corrigé (étape 3) : quand une sous-carte bouge, `Slam._update_cov` efface son ancienne boîte (ROI) et y replaque toutes les sources qui la recoupent ; `cov_t` des sous-cartes reçues est daté de `scan_t`, plus de la correction `C_t`. Couverture dérivée du libre 3 px du scan (pooling 2×2 exact) : plus de fuite derrière un mur fin.
 
+- ~~**Frontières hors du terrain et dans le centre de secours**~~ (2026-12-25) : un drone rentré repartait explorer un
+  point collé au mur extérieur ou au centre (F01 graine 3 : `(-103, 539)`, `(5, -19)`). Cause : un mur vu seulement de
+  loin et en biais est troué (les impacts s'étalent sur 3 ou 4 cases, les passages libres des autres scans les annulent),
+  et ce qu'il y a derrière comptait comme « jamais vu ». Règle : le bord du terrain (`slam.size`) est un mur connu, et le
+  centre une boîte connue, lue aux rayons sémantiques et partagée par l'essaim (clé `("centre",)`). Le mur dessiné n'est
+  pas retouché. **Reste** : un mur intérieur vu seulement de loin peut toujours être troué ; ce qu'il y a derrière est
+  alors du vrai terrain, donc le détour n'est pas une fausse exploration, mais la route peut passer par le trou.
+
 ### C. Attribution des tâches & cerveau (`brains/enchere.py`, `brains/essaim.py`)
 - **Arbitrage sauvetage / exploration et relais (modèle réel)** : `EnchereBrain` est volontairement resté un socle simple (enchères locales avec `W_PRIO = 900`, `WLEASE = 250`, pas de verrou `_homing`). L'intégration du cerveau intelligent issu de `perf/modele/` (répartition entre grandes zones, arbitrages de dépose intermédiaire / relais sur `MapGrande01`) reste à faire sur ce socle propre.
 - **Validation longue sur `MapGrande01` (`3400×2200`, 31 blessés)** : le run monitoré sur `be9d9b6` (`docs/replays_2026-12-14/g01_debug.mp4`, `g01.bb.jsonl.gz`) a atteint **2 205 pas** (`65,3 %` explo, `20` visés → `20` saisis → `14` déposés, `0` choc, `0` mort, `16,8 ms/drone/pas`) avant d'être coupé par la limite de temps mural. Un run complet jusqu'à 10 000 pas (avec et sans zones) reste à faire une fois le cerveau multi-zones branché.
