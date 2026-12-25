@@ -36,7 +36,7 @@ from .semantic import SemanticMap
 from .slam import Frame
 from .tracks import DRONE, FIXED, MOBILE, WOUNDED
 from .wallmap import LecteurCarte
-from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, STALE, World, drop_cancelled
+from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, STALE, World, box_of, drop_cancelled
 from . import diffuse
 from . import parking as pk
 from . import wfusion as wf
@@ -89,6 +89,7 @@ class Body:
         self.budget = EndOfGameBudget(t_limit, wall_limit, use_walltime)   # fin de partie (brains/common.py)
         self.home = None
         self.rescue = None            # centre de secours vu (moyenne des points vus)
+        self.centre_box = None        # boîte (x0, y0, x1, y1) des points du centre vus par mon sémantique
         self.kind = IDLE              # mission en cours, posée par le cerveau (missions.py)
         self.blacklist: list = []     # (point, jusqu'au pas)
         self._empty: list = []        # (place d'un blessé annoncé, pas de suite vue vide) : _ghosts
@@ -353,7 +354,7 @@ class Body:
         for st, key, data, *_ in (self.slam.comm_out(t, bool(net.neighbors(t))) + self.sem.comm_out(t)
                                     + self.world.comm_out(t, pos, self.kind, self._carrying, self.slam.tracker.tracks,
                                                           self.rescue, wrecks, self.zones, gps_ok=gps_ok,
-                                                          centre=self.slam.rescue_pts)):
+                                                          centre=self.centre_box)):
             net.publish(st, key, data, t=t)
         for st, key, data, t_fact in self.world.meta_out():         # horodatés au pas du fait (patron P3)
             net.publish(st, key, data, t=t_fact)
@@ -514,6 +515,7 @@ class Body:
         if pts:
             q = np.mean(pts, 0)
             self.rescue = q if self.rescue is None else 0.9 * self.rescue + 0.1 * q
+            self.centre_box = box_of(pts, self.centre_box)
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:
@@ -538,7 +540,7 @@ class Body:
         terrain ni dans le centre de secours."""
         sh = [w.pos for w in self.world.wounded(self.slam.tracker.tracks, self.t)]
         return self.nav.frontier_pieces(sh, near=(self.slam.cov_cls >= COV_SEM), size=self.slam.size,
-                                        centre=self.world.centre(self.slam.rescue_pts))
+                                        centre=self.world.centre(self.centre_box))
 
     # ------------------------------------------------------------------ la main (handling.Hand)
     def _hand_step(self, f: Frame, pos):

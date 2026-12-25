@@ -136,7 +136,7 @@ class Navigator:
         self._lap("route", t0)
         return out
 
-    def frontier_pieces(self, shadows=(), near=None, size=None, centre=()):
+    def frontier_pieces(self, shadows=(), near=None, size=None, centre=None):
         """Frontières en morceaux, jugées sur l'inconnu derrière (frontiers.py)."""
         from .frontiers import pieces
         t0 = time.perf_counter()

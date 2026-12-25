@@ -142,7 +142,7 @@ Fichiers (un rôle par fichier) :
 | `body.py`, `handling.py`, `brains/` | base de l'agent (exécute), main (seule maîtresse de la saisie et de la dépose, événements) et cerveaux interchangeables : `brains/auction.py` met toute mission aux enchères (explorer, chercher, livrer, poser), `enchere` est le cerveau de base (`PLAN_CERVEAU.md`, `docs/AUDIT_UNIFICATION_AGENT_SLAM.md` étape 7) |
 | `carry_side.py` | côté du blessé porté (devant / derrière) et bascule derrière -> devant en route : décisions pures (option `SLAM_CARRY_SIDE`, `auto` par défaut depuis le 20/12 ; plan `conception/portage_deux_drones_plan_2026-12-18.md`, § 7) |
 | `world.py` | mémoire partagée : blessés, drones, centre de secours, épaves de tous |
-| `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière |
+| `frontiers.py` | frontières en morceaux de 60 px, jugées sur l'inconnu derrière ; jamais hors du terrain (`size_area`) ni dans le centre de secours (contour partagé par `world.py`) |
 | `net.py` | com de bas niveau : données à propriétaire et révision, résumés, relais (remplace `comm_map.py`) |
 
 ---
