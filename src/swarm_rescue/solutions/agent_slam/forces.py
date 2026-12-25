@@ -30,7 +30,8 @@ from .config import DRONE_R, WOUNDED_R
 DRIVE = {"repos": 0.5, "explore": 1.0, "retour": 1.0, "blesse": 1.5, "porteur": 3.0, "binome": 4.0}
 NEAR_GOAL = 0.5            # un porteur tout près de son but tient sa route plus fort de cette part ...
 NEAR_GOAL_D = 200.0        # ... et de moins en moins sur cette longueur de route (px) : départage deux porteurs
-REACH = 16.0               # px entre deux corps : le contact commence (deux garés voisins, à 45 px : rien)
+REACH = 16.0               # px entre deux corps : le contact commence
+REACH_REST = 11.0          # idem au repos ou vers ma place de parking : deux garés voisins, à 40 px, ne se poussent pas
 WALL_REACH = 10.0          # px entre un corps et un mur (centre à 24 px : une route normale ne sent rien)
 STIFF = 4.0                # force corps contre corps ; à mi-portée elle vaut 1 : un explorateur ne peut plus avancer
 BLUNT = 0.6                # contre un mur, part de ma route le long de lui en deçà de laquelle je bute de face
@@ -82,6 +83,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
     u = want / sp if sp > 0.3 else np.zeros(2)
     ref = max(sp, V_REST)
     me = np.asarray(mine[0][0], float)
+    reach = REACH_REST if drive_me <= DRIVE["repos"] else REACH
     push, turn, lost, shift = np.zeros(2), np.zeros(2), 0.0, np.zeros(2)
 
     def touch(F):                                          # une force de contact : recul, et la marche perdue de côté
@@ -101,7 +103,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
             for q, rq in disks:
                 d = np.asarray(c, float) - np.asarray(q, float)
                 dist = max(float(np.linalg.norm(d)), 1e-3)
-                F.append(float(contact(dist - r - rq, REACH)))
+                F.append(float(contact(dist - r - rq, reach)))
                 N.append(d / dist)
         lost += touch(_sum(np.array(F), np.array(N)) / drive_me)
         if sp <= 0.3:

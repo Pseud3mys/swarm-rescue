@@ -82,7 +82,7 @@ def test_behind_a_slower_drone_i_do_not_push():
 
 def test_parked_neighbours_do_not_move_and_a_passer_pushes_a_parked_drone():
     me = _disks((0, 0), 1, False)
-    v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((45.0, 0.0)), DRONE_R)], np.zeros(2)]])
+    v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((40.0, 0.0)), DRONE_R)], np.zeros(2)]])
     assert np.allclose(v, 0.0)
     v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((34.0, 0.0)), DRONE_R)], -E]])
     assert v[0] < -0.5
