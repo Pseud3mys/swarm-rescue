@@ -126,5 +126,23 @@ def test_the_bend_is_bounded_and_forgotten():
         b = F.bend(b, np.array((0.0, 1.0)))
     assert abs(b[1] - F.BEND_MAX) < 1e-6
     for _ in range(300):
-        b = F.bend(b, np.zeros(2))
+        b = F.bend(b, None)
     assert np.linalg.norm(b) < 0.5
+
+
+def test_a_wrong_route_beside_a_wall_still_advances():
+    """F03 graine 2 : la route, calculée 25 px trop bas, vise le mur en biais. Le porteur longe le vrai mur."""
+    rng = np.random.default_rng(0)
+    P, V, B, mem = np.array((0.0, 30.0)), np.zeros(2), np.zeros(2), []
+    for _ in range(200):
+        way = np.array((40.0, 1.0 - (P[1] - B[1])))         # vers ma voie (25 px trop bas), 40 px plus loin
+        way = way / np.linalg.norm(way)
+        x = np.arange(P[0] - 60.0, P[0] + 60.0, 4.0)
+        mem = (mem + [np.column_stack((x, rng.normal(0.0, 2.5, len(x))))])[-5:]
+        v, _, shift = F.glide(3.4 * way, V, F.drive("porteur"), _disks(P, -1, True), [], np.vstack(mem), way)
+        B = F.bend(B, shift)
+        dv = v - V
+        V = V + dv * min(1.0, 0.18 / max(float(np.linalg.norm(dv)), 1e-9))
+        P = P + V
+        assert P[1] > DRONE_R
+    assert P[0] > 400.0

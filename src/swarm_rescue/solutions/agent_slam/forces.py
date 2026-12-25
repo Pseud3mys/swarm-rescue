@@ -36,8 +36,9 @@ WALL_REACH = 10.0          # px entre un corps et un mur (centre à 24 px : une 
 STIFF = 4.0                # force corps contre corps ; à mi-portée elle vaut 1 : un explorateur ne peut plus avancer
 BLUNT = 0.6                # contre un mur, part de ma route le long de lui en deçà de laquelle je bute de face
 OPEN_R = 60.0              # px : murs regardés pour trouver le côté dégagé
-BEND_V, BEND_MAX = 1.0, 30.0   # px par pas de contact plein, et au plus (l'erreur de position sans GPS atteint 25 px)
-BEND_KEEP = 0.98           # par pas sans contact : l'écart s'oublie en une centaine de px
+BEND_V, BEND_MAX = 1.0, 40.0   # px par pas de contact plein, et au plus (l'erreur de position sans GPS atteint 35 px)
+BEND_KEEP = 0.98           # par pas loin des murs : l'écart s'oublie en une centaine de px
+WALL_KEEP = 8.0            # px au-delà de WALL_REACH : le mur est encore à côté, l'écart est gardé
 HORIZON = 25.0             # pas : rencontres prévues
 MISS = 14.0                # px entre deux corps : en deçà, on va se frôler
 AHEAD = 1.5                # force d'une rencontre prévue juste devant
@@ -76,7 +77,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
     drone d'abord ; others : [[(centre, rayon), ...], vitesse] par drone vu (son corps, puis le blessé qu'il porte) ;
     walls : impacts lidar (n, 2) sur des murs ; way : sens de la route (unité), sans la correction de position du pilote,
     qui peut être fausse (None : le sens de want). -> (vitesse, part de ma marche que d'autres
-    drones me prennent, côté où les murs vus écartent ma route)."""
+    drones me prennent, écart que les murs vus imposent à ma route, None loin d'eux)."""
     want = np.asarray(want, float)
     vel = np.asarray(vel, float)
     sp = float(np.linalg.norm(want))
@@ -84,7 +85,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
     ref = max(sp, V_REST)
     me = np.asarray(mine[0][0], float)
     reach = REACH_REST if drive_me <= DRIVE["repos"] else REACH
-    push, turn, lost, shift = np.zeros(2), np.zeros(2), 0.0, np.zeros(2)
+    push, turn, lost, shift = np.zeros(2), np.zeros(2), 0.0, None
 
     def touch(F):                                          # une force de contact : recul, et la marche perdue de côté
         nonlocal push, turn
@@ -128,36 +129,41 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
                 side = -side
             turn = turn + side * (AHEAD * k / drive_me)
     if walls is not None and len(walls):                   # un mur ne cède pas : même effet pour tous
-        F, N = [], []
+        F, N, close = [], [], False
         for c, r in mine:
             d = np.asarray(c, float) - walls
             dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
+            close = close or bool((dist - r < WALL_REACH + WALL_KEEP).any())
             f = contact(dist - r, WALL_REACH)
             on = f > 0.0
             F.append(f[on])
             N.append(d[on] / dist[on, None])
+        shift = np.zeros(2) if close else None
         F, N = np.concatenate(F), np.concatenate(N)
-        if len(F):
-            W = _sum(F, N)
-            f = float(np.linalg.norm(W))
-            if f > 1e-6:
-                n = W / f
-                g = min(f, 1.0)
-                if float(want @ n) < 0.0:                  # ma marche entre dans le mur : elle le suit
-                    t = np.array((-n[1], n[0]))
-                    c = float((u if way is None else way) @ t)
-                    if abs(c) < BLUNT:                     # de face (bout de mur) : vers le côté dégagé
-                        d = me - walls
-                        dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
-                        c = float(((np.maximum(OPEN_R - dist, 0.0) / dist) @ d) @ t)
-                    t = t if c >= 0.0 else -t
-                    want = (1.0 - g) * want + t * (g * sp)
-                    if way is not None:                    # de quel côté le mur écarte ma route : l'autre part de n
-                        side = n + t                       # et du glissement, en travers de la route
-                        side = side - float(side @ way) * way
-                        shift = g * side / max(float(np.linalg.norm(side)), 1.0)
-                turn = turn - n * min(float(turn @ n), 0.0) * g      # ne pas glisser dans le mur
-                push = push + W
+        W = (F * F) @ N / float(F.sum()) if len(F) else np.zeros(2)      # moyenne pondérée : un seul rayon bruité pèse peu
+        f = float(np.linalg.norm(W))
+        if f > 1e-6:
+            n = W / f
+            g = min(f, 1.0)
+            into = -float(want @ n)
+            if into > 0.0:                                 # ma marche entre dans le mur : elle le suit
+                t = np.array((-n[1], n[0]))
+                w = u if way is None else way
+                c = float(w @ t)
+                blunt = abs(c) < BLUNT
+                if blunt:                                  # de face (bout de mur) : vers le côté dégagé
+                    d = me - walls
+                    dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
+                    o = (np.maximum(OPEN_R - dist, 0.0) / dist) @ d
+                    side = np.array((-w[1], w[0]))         # jugé en travers de ma route : la normale, elle, est bruitée
+                    c = float(o @ side) * float(side @ t)
+                t = t if c >= 0.0 else -t
+                want = (1.0 - g) * want + t * (g * sp)
+                if way is not None:                        # ce que le mur refuse à ma route, en travers d'elle, l'écarte
+                    shift = n * min(into, 1.0) * min(4.0 * f, 1.0) + (t * g if blunt else 0.0)
+                    shift = shift - float(shift @ way) * way
+            turn = turn - n * min(float(turn @ n), 0.0) * g      # ne pas glisser dans le mur
+            push = push + W
     v = want + ref * (push + turn)
     n = float(np.linalg.norm(v))
     return (v * (ref / n) if n > ref else v), min(lost, 1.0), shift
@@ -166,7 +172,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
 def bend(b, shift):
     """La route est un élastique que les murs vus écartent : écart (px, monde) à ajouter à ma route au pas suivant. Sans
     lui, une route qui passe dans un mur (position fausse) me ramène contre lui dès que je m'en décolle."""
-    if float(np.linalg.norm(shift)) < 0.05:
+    if shift is None:                                      # plus de mur à côté : l'écart s'oublie
         return b * BEND_KEEP
     b = b + shift * BEND_V
     n = float(np.linalg.norm(b))

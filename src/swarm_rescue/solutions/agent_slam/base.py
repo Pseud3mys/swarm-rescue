@@ -311,7 +311,7 @@ class Navigator:
             k = forces.drive("binome" if self.pair else "porteur", left)
         else:
             k = forces.drive("repos" if on_route and self.path is None else self.kind)
-        way = route_dir(self.path, self.pos) if on_route else None
+        way = route_dir(self.path, self.pos - self.bend) if on_route else None
         v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
