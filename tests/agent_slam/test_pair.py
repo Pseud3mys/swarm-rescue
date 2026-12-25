@@ -205,6 +205,15 @@ def test_a_drone_on_the_way_to_the_wounded_costs():
         assert _helper(220.0, **kw).pair._cost(100, H, CARRIER) == pytest.approx(free + n * ON_WAY), kw
 
 
+def test_no_offer_when_the_way_to_the_wounded_has_just_closed():
+    """Route trouvée, puis fermée par un mur ou une zone neuve pendant son calcul : planner.path() rend None."""
+    d = _helper(220.0)
+    d.pair._sight = lambda a, b: False
+    d.body.nav.planner.nearest_reachable = lambda p, r: (0.0, (0, 0))
+    d.body.nav.planner.path = lambda goal: None
+    assert d.pair._cost(100, np.array((220.0, 0.0)), CARRIER) is None
+
+
 def test_the_mission_goes_to_the_better_placed_helper_until_one_has_grasped():
     """Un drone au repos arrive entre l'aide choisie et le porteur : la mission devient la sienne. Une fois accrochée,
     l'aide reste."""
