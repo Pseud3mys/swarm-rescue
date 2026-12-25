@@ -1,4 +1,4 @@
-"""Parking « aimants » (agent_slam/parking.py) : qui prend quelle place, répulsion."""
+"""Parking « aimants » (agent_slam/parking.py) : affectation commune, répulsion."""
 import numpy as np
 
 from swarm_rescue.solutions.agent_slam import parking as P
@@ -8,44 +8,63 @@ S = np.array([(x, y) for x in (0.0, 40.0) for y in (0.0, 40.0, 80.0)])
 
 
 def test_i_take_the_nearest_free_place():
-    assert tuple(S[P.choose(0, (35.0, 75.0), S, {})]) == (40.0, 80.0)
-    assert tuple(S[P.choose(0, (38.0, 70.0), S, {1: (5, 0, 3.0)})]) == (40.0, 40.0)   # prise : la suivante
+    assert P.assign(S, {0: ((35.0, 75.0), None, True)}) == {0: 5}
+    assert P.assign(S, {0: ((38.0, 70.0), None, True)}, held={5}) == {0: 4}      # prise par un écarté : la suivante
 
 
-def test_a_place_belongs_to_whoever_took_it_first():
-    far = 1                                                        # (0, 40)
-    j = P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, None)
-    assert j != far                                                # prise par un autre : j'en prends une autre
-    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 60, 150.0)) == far    # prise avant : à moi
-    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 150.0)) != far   # même fenêtre : au plus proche
-    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 105, 50.0)) == far
-    assert P.choose(0, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) == far    # égalité : plus petit numéro
-    assert P.choose(2, (20.0, 40.0), S, {1: (far, 100, 90.0)}, (far, 100, 90.0)) != far
+def test_the_whole_line_shifts_by_one_for_a_newcomer():
+    """F01 graine 2 du 24/12 : la seule place libre est au fond de la ligne. Le nouveau attendait 360 pas derrière les garés."""
+    line = np.array([(0.0, 40.0 * k) for k in range(5)])            # libre : 0 ; entrée : 4
+    parked = {o: (line[o], o, True) for o in (1, 2, 3, 4)}
+    got = P.assign(line, {**parked, 9: ((0.0, 195.0), None, True)})
+    assert got == {1: 0, 2: 1, 3: 2, 4: 3, 9: 4}
+    after = {o: (line[j], j, True) for o, j in got.items()}
+    assert P.assign(line, after) == got                             # rangés : plus personne ne bouge
 
 
-def test_i_keep_my_place_while_it_is_mine_unless_a_free_one_is_much_closer():
-    assert P.choose(0, (500.0, 500.0), S, {}, (4, 10, 600.0)) == 4
-    assert P.choose(0, (60.0, 40.0), S, {}, (5, 10, 60.0)) == 5     # (40, 40) plus proche de 20 px seulement : je garde
-    assert P.choose(0, (-60.0, 0.0), S, {}, (5, 10, 60.0)) == 0     # poussé loin : la plus proche libre
+def test_a_far_drone_moves_nobody():
+    line = np.array([(0.0, 40.0 * k) for k in range(5)])
+    parked = {o: (line[o], o, True) for o in (1, 2, 3, 4)}
+    got = P.assign(line, {**parked, 9: ((0.0, 700.0), None, False)})
+    assert got == {1: 1, 2: 2, 3: 3, 4: 4, 9: 0}
 
 
-def test_no_double_booking_after_a_few_rounds():
-    pos = {0: np.array((70.0, 0.0)), 1: np.array((70.0, 80.0)), 2: np.array((90.0, 40.0)), 3: np.array((80.0, 50.0))}
-    claims = {}
-    for t in range(4):                                             # quelques tours d'annonces (même pas : conflit)
-        new = {}
-        for me, p in pos.items():
-            others = {o: c for o, c in claims.items() if o != me}
-            cur = claims.get(me)
-            j = P.choose(me, p, S, others, cur)
-            new[me] = cur if cur is not None and cur[0] == j else (j, t, float(np.linalg.norm(S[j] - p)))
-        claims = new
-    assert len({c[0] for c in claims.values()}) == len(pos)
+def test_two_arriving_drones_never_cross():
+    """F01 graine 5 du 24/12 : deux drones pas encore garés visaient chacun la place derrière l'autre, 415 pas face à face."""
+    got = P.assign(S, {0: ((45.0, 5.0), 5, True), 1: ((45.0, 75.0), 3, True)})
+    assert got == {0: 3, 1: 5}
 
 
-def test_full_parking_gives_none():
-    claims = {o: (o - 1, 0, 0.0) for o in range(1, len(S) + 1)}
-    assert P.choose(0, (100.0, 0.0), S, claims, None) is None
+def test_a_pushed_parked_drone_keeps_its_place():
+    pushed = {o: (S[o] + (0.0, 21.0), o, True) for o in range(5)}
+    assert P.assign(S, pushed) == {o: o for o in range(5)}
+
+
+def test_same_answer_whatever_the_order_and_no_double_booking():
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        d = {o: (rng.uniform(-60, 140, 2), int(rng.integers(6)) if rng.random() < 0.6 else None, bool(rng.random() < 0.7))
+             for o in range(5)}
+        a = P.assign(S, d)
+        assert a == P.assign(S, dict(reversed(list(d.items())))) and len(set(a.values())) == 5
+        again = P.assign(S, {o: (v[0], a[o], v[2]) for o, v in d.items()})
+        assert again == a                                          # places adoptées : le calcul redonne les mêmes
+
+
+def test_a_newcomer_stopped_at_the_entrance_has_arrived():
+    """F01 graine 5 : arrêté à l'entrée, sa place à 180 px au fond, il doit compter comme arrivé (sinon rien ne se décale)."""
+    line = np.array([(0.0, 40.0 * k) for k in range(5)])
+    straight = [(0.0, y) for y in range(200, -1, -5)]
+    assert P.route_to_zone((0.0, 200.0), straight, line) == 0.0
+    assert P.route_to_zone((0.0, 200.0), None, line) == 0.0
+    # derrière un mur, à 50 px à vol d'oiseau : la route fait le tour
+    around = [(50.0, y) for y in range(0, 401, 10)] + [(x, 400.0) for x in range(40, -1, -10)] + [(0.0, y) for y in range(390, -1, -10)]
+    assert P.route_to_zone((50.0, 0.0), around, line) > P.NEAR_R
+
+
+def test_more_drones_than_places():
+    got = P.assign(S, {o: ((100.0, 10.0 * o), None, True) for o in range(8)})
+    assert len(got) == len(S) == len(set(got.values()))
 
 
 def test_magnet_pulls_to_the_place_and_pushes_close_drones():
@@ -54,21 +73,6 @@ def test_magnet_pulls_to_the_place_and_pushes_close_drones():
     v2 = P.magnet((0.0, 0.0), (30.0, 0.0), [(5.0, 20.0)])
     assert v2[1] < 0                                               # repoussé loin du voisin
     assert np.linalg.norm(P.magnet((0.0, 0.0), (300.0, 0.0), [(1.0, 0.0)])) <= P.V_MAX + 1e-9
-
-
-def test_parked_drone_on_the_way_swaps_with_the_arriving_one():
-    # je suis garé en (40, 80) (place 5) ; il arrive de (90, 80) et vise (0, 80) (place 2), derrière moi
-    sw = P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (90.0, 80.0)})
-    assert sw == (2, 300, 89.0)                                   # je prends sa place avec sa clé, un poil devant
-    mine = (2, 300, 90.0)                                         # chez lui : sa place est prise, il prend la mienne
-    assert P.choose(1, (90.0, 80.0), S, {0: sw}, mine) == 5
-
-
-def test_no_swap_when_my_place_is_not_on_his_way_or_he_is_far_or_parked():
-    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (-60.0, 80.0)}) is None   # il arrive par le fond
-    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (300.0, 80.0)}) is None   # loin
-    assert P.swap((40.0, 80.0), 5, S, {1: (2, 300, 90.0)}, {1: (5.0, 80.0)}) is None     # déjà garé
-    assert P.swap((40.0, 0.0), 3, S, {1: (2, 300, 90.0)}, {1: (90.0, 80.0)}) is None     # pas une voisine
 
 
 def test_a_parked_drone_is_not_a_queue_head():
@@ -80,9 +84,9 @@ def test_a_parked_drone_is_not_a_queue_head():
     from swarm_rescue.solutions.agent_slam.body import Body
 
     spot = np.array((100.0, 0.0))
-    heard = {1: (50, spot, 0, 0.0, np.array((104.0, 3.0))),          # à sa place
-             2: (50, spot, 0, 0.0, np.array((10.0, 0.0))),           # encore en route
-             3: (0, spot, 0, 0.0, np.array((100.0, 0.0)))}           # annonce périmée
+    heard = {1: (50, spot, np.array((104.0, 3.0)), True),          # à sa place
+             2: (50, spot, np.array((10.0, 0.0)), True),           # encore en route
+             3: (0, spot, np.array((100.0, 0.0)), True)}           # annonce périmée
     parked = Body._parked_others(SimpleNamespace(me=0, _spot_heard=heard), 55)
     assert len(parked) == 1 and np.allclose(parked[0], (104.0, 3.0))
     nav = SimpleNamespace(parked=parked)

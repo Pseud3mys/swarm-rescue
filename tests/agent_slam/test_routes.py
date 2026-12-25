@@ -121,7 +121,7 @@ def _body_at(me, spots, positions, parked_spot_of):
     b.kind, b.parked = "home", True
     b._yield = b._yield_back = None
     b._park_told = {}
-    b._in_return, b._spot_heard, b._spot_pub, b._spot_t0 = True, {}, None, (0, 0.0)
+    b._in_return, b._spot_heard, b._spot_pub, b._arrived = True, {}, None, True
     b._park_spot = np.array(parked_spot_of, float)
     b._park_out, b._spot_nudge, b.events = 0, {}, []
     b.budget, b._last_spot = SimpleNamespace(remaining_steps=lambda t: float("inf")), None

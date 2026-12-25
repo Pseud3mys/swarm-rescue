@@ -40,6 +40,9 @@ All notable changes to this project will be documented in this file.
   aucune limite de temps réel. `SLAM_WALLTIME=0` coupe le temps réel même pour `MyDroneEval`.
 
 ### Changed
+- `agent_slam`, parking (2026-12-25) : une seule affectation commune des places (`parking.assign`, distances au carré) à la
+  place de « la libre la plus proche » et de l'échange à deux. Quand un drone arrive, la ligne des garés se décale d'une
+  place en même temps. `docs/parking.md`.
 - `agent_slam` : plus de restes de faux mur autour des blessés dans la carte (`map_events._hide_crumbs`) : petits groupes
   noirs isolés effacés jusqu'à 24 px, vrais murs gardés, et la place d'un blessé pris reste propre (`World.taken_places`).
 - `agent_slam` : blessés suivis d'après le sémantique seul (`tracks.py`, `wfusion.py`, `body.py`) : points lidar à moins
