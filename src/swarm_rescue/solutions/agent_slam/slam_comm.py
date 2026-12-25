@@ -401,9 +401,9 @@ class SlamComm:
         L = self._remote_L(r)
         wall = np.argwhere(L[b[0]:b[1], b[2]:b[3]] > p.lo_occ) + np.array((b[0], b[2]))
         lv = self._get_field(s) if s.finished else s.field.levels
-        # connu, élargi : un mur n'y fait qu'une case, et derrière lui c'est l'inconnu ; un pixel d'écart et il sortirait
+        # connu, élargi d'une case : un mur n'en fait qu'une, et un pixel d'écart l'en sortirait
         known = (np.abs(s.grid.L) > 0.5).astype(np.uint8)
-        near = cv2.dilate(known, np.ones((7, 7), np.uint8)) > 0
+        near = near_known(s.grid)
         known = cv2.dilate(known, np.ones((3, 3), np.uint8)) > 0
         cells = np.argwhere(known)
         if len(wall) < p.xd_min_pts or lv is None or not len(cells):
@@ -492,6 +492,11 @@ class SlamComm:
         L = np.zeros((b[1], b[3]), np.float32)             # sous-carte jusqu'à sa boîte (le reste n'est pas lu)
         L[b[0]:, b[2]:] = self._remote_crop(r)
         return L
+
+
+def near_known(g) -> np.ndarray:
+    """Cases connues de la grille g, élargies de 3 : un mur n'y fait qu'une case, et derrière lui c'est l'inconnu."""
+    return cv2.dilate((np.abs(g.L) > 0.5).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
 
 
 def _apply(T, pts):

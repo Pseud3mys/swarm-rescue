@@ -34,7 +34,7 @@ from .schema import Pose
 from .submap import SubmapSet
 from .tracks import Tracker
 from .map_events import MapEvents
-from .slam_comm import SlamComm, _decode_crop
+from .slam_comm import SlamComm, near_known, _decode_crop
 
 _DILATE_NEW = np.ones((5, 5), np.uint8)     # ±6 px : filtre le bruit de bordure sur les nouvelles cases connues
 _DILATE_SHIFT = np.ones((7, 7), np.uint8)   # ±9 px : tolère le décalage GPS entre drones pour les flips mur<->libre
@@ -284,6 +284,12 @@ class Slam(MapEvents, SlamComm):
             self.stats["fail"] += 1
             return False
         z, R, score = res
+        # le long d'un couloir, rien ne fixe la position : sans cette part, le recalage se croit précis dans l'axe,
+        # retient le filtre contre l'odomètre, et le GPS ne rattrape l'écart que lentement par le graphe
+        c, s = math.cos(z[2]), math.sin(z[2])
+        q = np.stack((z[0] + c * pts[:, 0] - s * pts[:, 1], z[1] + s * pts[:, 0] + c * pts[:, 1]), 1)
+        R = R.copy()
+        R[:2, :2] += self._slide_cov(levels[1][..., 0], near_known(ref.grid), ref.grid.origin, q, p.sm_slide_win)
         if not p.use_graph:
             # étape 1 : le repère de la sous-carte a l'erreur de pose de sa création
             R = R + np.diag((ref.sig[0] ** 2, ref.sig[0] ** 2, ref.sig[1] ** 2))

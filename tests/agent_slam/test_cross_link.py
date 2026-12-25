@@ -107,3 +107,20 @@ def test_odometer_length_unbiased():
         ekf.predict((4.0, rng.normal(0.0, p.odom_sigma_alpha), 0.0), False, False, (4.0 * (1 - p.drag) / p.accel_per_cmd, 0.0))
         ekf.x[2] = 0.0
     assert abs(ekf.x[0] / 16000.0 - 1.0) < 0.004
+
+
+def test_own_matching_does_not_hold_back_in_corridor():
+    """Dans un couloir, le recalage du scan ne ramène pas en arrière un drone que l'odomètre a vu avancer ; en travers,
+    il le recale toujours."""
+    for walls, garde in ((COULOIR, True), (PIECE, False)):
+        s = _slam(walls)
+        s.submaps.all[1:] = []
+        e = s.ekf
+        e.update_gps(np.zeros(2), 0.0)
+        e.x[:3] = (12.0, 6.0, 0.0)
+        e.P[:2, :2] = 9.0 * np.eye(2)
+        r = _scan(0.0, 0.0, walls)
+        pts = np.stack((r * np.cos(ANGLES), r * np.sin(ANGLES)), 1)[(r < 290) & (r > 20)][::2]
+        assert s._frontend(pts, False)
+        assert e.x[1] < 4.0
+        assert (e.x[0] > 10.0) == garde

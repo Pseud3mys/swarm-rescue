@@ -141,6 +141,7 @@ class Params:
     xd_min_pts: int = 40               # murs comparables au moins
     xd_min_score: float = 0.5
     xd_win: tuple = (15.0, 45.0)       # px : fenêtre de recherche, entre ces bornes selon la dérive possible
+    # _slide_cov : sert aussi au recalage du scan sur ma propre sous-carte (slam.py)
     xd_slide_k: float = 25.0           # netteté : poids exp(-k x perte de score) d'un décalage possible
     xd_slide_unknown: float = 0.3      # poids d'un mur qui tombe dans mon inconnu (il ne dément qu'à moitié)
     pos_var_gps: float = 16.0          # px² : variance de ma position avec GPS
@@ -159,6 +160,7 @@ class Params:
     sm_prior_xy: float = 2.0           # px : poids de la pose prévue dans le recalage (écart-type)
     sm_prior_th: float = math.radians(3.0)
     sm_floor_xy: float = 3.0           # px : plancher de l'écart-type renvoyé (haut : corrections progressives)
+    sm_slide_win: float = 24.0         # px : décalages essayés pour savoir ce que les murs fixent (_slide_cov)
     sm_floor_th: float = math.radians(1.0)
     sm_n_eff: float = 20.0             # points indépendants équivalents (impacts voisins corrélés)
     sm_skip_period: int = 2            # recalage tous les N pas quand le suivi est sûr (à chaque pas en portant,

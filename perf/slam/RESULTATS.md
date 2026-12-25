@@ -626,3 +626,9 @@ rejouée hors ligne avec leur radio, trajectoires enregistrées. Erreur de pose 
   l'incertitude annoncée. Aucune règle propre aux couloirs.
 - **Coût hors ligne** : 0,3 à 0,5 ms par pas et par drone en moyenne, pointe de 30 à 40 ms au pas d'un recalage (4 rejeux à la fois).
 - **Limite** : sur une grande zone sans GPS ni radio, personne n'a de carte sûre à offrir et le gain est faible.
+
+**Le même défaut avec GPS** (F01 graine 3, porteur lent dans le couloir du haut). Le recalage du scan sur ma propre sous-carte
+se croyait précis dans l'axe du couloir : il retenait le filtre local, qui comptait 64 px quand le drone en faisait 142. Le GPS
+n'entre pas dans ce filtre, seulement dans le graphe, où le lien entre deux nœuds (10 pas) est donné à 0,5 px + 1 % : il
+rattrape donc lentement. Avec `_slide_cov` dans ce recalage aussi, rejeu de ce porteur, pas 1500 à 3200, deux tirages : 95e
+centile 27 -> 12 px, maximum 33 -> 16 px. Sur F03 et F02 hors ligne, rien ne change (11 et 12 px sans GPS).
