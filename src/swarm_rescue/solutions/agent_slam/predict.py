@@ -55,6 +55,8 @@ class PoseEKF:
                       "rot_drift": 0}
         self._rot_ign = 0.0             # rotation mesurée par l'odomètre mais ignorée par le filtre (cumul amorti)
         self._rot_follow = 0            # pas restants à suivre l'odomètre seul après une rotation subie
+        # le bruit d'angle de l'odomètre raccourcit le déplacement moyen de exp(-sigma²/2), soit 1 % : corrigé ici
+        self._odom_scale = math.exp(self.p.odom_sigma_alpha ** 2 / 2)
 
     # ------------------------------------------------------------------ initialisation
     def _maybe_init(self, gps, compass) -> None:
@@ -124,11 +126,11 @@ class PoseEKF:
             x[BT] *= p.compass_phi
         self.P = F @ self.P @ F.T + Q
         if odom_ok:
-            self._update_odom(float(odom[0]), float(odom[1]), dth)
+            self._update_odom(self._odom_scale * float(odom[0]), float(odom[1]), dth)
         vm = None
         if odom_ok:
             phi = th_old + float(odom[1])
-            vm = float(odom[0]) * np.array((math.cos(phi), math.sin(phi)))
+            vm = self._odom_scale * float(odom[0]) * np.array((math.cos(phi), math.sin(phi)))
         self._predict_velocity(a, vm)
 
     def _rot_increment(self, odom, odom_ok: bool, last_rot: float, carrying: bool, contact: bool) -> tuple:

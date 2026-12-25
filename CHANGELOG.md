@@ -8,6 +8,9 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
+- `agent_slam` : sans GPS, un drone recale sa pose sur la carte d'un drone mieux placé (`slam_comm.cross_link`, `Params.xd_on`,
+  actif). L'incertitude du lien se mesure en essayant les décalages voisins : elle est large dans une direction que les murs ne
+  fixent pas. `perf/slam/RESULTATS.md`.
 - `agent_slam` : côté du blessé porté (`carry_side.py`, `SLAM_CARRY_SIDE` : `auto` par défaut, `devant`, `derriere`) ;
   en `auto`, saisie du côté qui évite de tourner, puis bascule en marche (remorque -> poussée) avant le centre. Saisie
   nez face au blessé, sur un bord plat (relèvement lu aux rayons sémantiques, `SLAM_GRASP_ALIGN`).
@@ -26,6 +29,8 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam`, localisation (2026-12-25) : les fermetures de boucle étaient toutes refusées (plancher de 3 px compris dans
+  l'incertitude, comparé à un seuil de 3 px), et l'odomètre mesurait 1 % trop court (bruit d'angle de 8°).
 - `agent_slam`, zones mortelles (2026-12-25) : un drone sans radio ne pose plus de rouge, et ce qu'il a vu sans radio ne
   compte pas quand la radio revient. Un vivant arrêté dans un bouchon passait pour mort (F01 graine 2). Avec radio, rien
   ne change.

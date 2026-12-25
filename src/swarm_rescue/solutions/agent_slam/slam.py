@@ -114,8 +114,9 @@ class Slam(MapEvents, SlamComm):
         self.xreg: dict = {}
         self._xq: list = []
         self._xc = None                     # centre (mon global) de la dernière sous-carte essayée
-        self._links: list = []              # 4d : (index du facteur, clé de la sous-carte reçue, z, mon nœud)
-        self._xd_done: dict = {}            # ma sous-carte -> clés reçues déjà essayées sur elle
+        self.pos_var = p.pos_var_gps        # px² : variance estimée de ma position (monte avec le chemin sans GPS)
+        self._links: list = []              # cross_link : (index du facteur, clé de la sous-carte reçue, z, mon nœud)
+        self._xd_done: dict = {}            # ma sous-carte -> {clé reçue : pas du dernier essai, ou None si liée}
         self._xoff: dict = {}               # origine -> (sids recalées, décalages (x, y, cap)) ; refait à la demande
         self._pub: dict = {}                # sid -> correction C publiée
         self._pub_ver: dict = {}            # sid -> version de grille publiée (("fin",) : finie, publiée ou écartée)
@@ -222,6 +223,12 @@ class Slam(MapEvents, SlamComm):
             g = compose(self.T_gl, loc)
         else:
             g = loc
+        if f.gps is not None:
+            self.pos_var = p.pos_var_gps
+        elif self.traj:
+            self.pos_var += p.pos_var_dist * math.hypot(g[0] - self.traj[-1][1], g[1] - self.traj[-1][2])
+        if new_submap:
+            self.submaps.all[-1].pos_var = self.pos_var
         self.traj.append((f.t, *g))
         if f.lidar is not None and self._last_ins is not None and self._last_ins[0] == f.t:
             if p.global_insert:
@@ -356,7 +363,8 @@ class Slam(MapEvents, SlamComm):
         z, R, score = res
         if score < p.loop_min_score:
             return False
-        if math.sqrt(max(np.linalg.eigvalsh(R[:2, :2]))) > p.loop_max_sig:
+        # sans le plancher de R (sm_floor_xy) : à 3 px comme le seuil, il ferait refuser toutes les boucles
+        if max(np.linalg.eigvalsh(R[:2, :2])) - p.sm_floor_xy ** 2 > p.loop_max_sig ** 2:
             self.stats["loop_amb"] += 1
             return False
         rel = relative(La, z)

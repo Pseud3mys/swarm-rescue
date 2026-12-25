@@ -1,9 +1,10 @@
-"""Com de l'étage carte côté SLAM (mixin de Slam, slam.py ; README § 10, étapes 4c et 4d) : sous-cartes publiées et
-reçues, décalage par drone (recalage croisé), autres drones dans le graphe."""
+"""Com de l'étage carte côté SLAM (mixin de Slam, slam.py ; README § 10) : sous-cartes publiées et reçues, décalage par
+drone (recalage croisé, coupé), pose corrigée sur la carte des autres sans GPS (cross_link)."""
 from __future__ import annotations
 
 import math
 
+import cv2
 import numpy as np
 
 from .gridmap import _used_box
@@ -63,7 +64,8 @@ class SlamComm:
             box, q, scale = lc
             C = self._correction(s)
             cov = s.grid.cov_crop()                          # (cbox 6 px, uint8 read-only) ou None
-            data = (tuple(float(v) for v in s.grid.origin), box, q, tuple(float(v) for v in C), t, cov, float(scale))
+            data = (tuple(float(v) for v in s.grid.origin), box, q, tuple(float(v) for v in C), t, cov, float(scale),
+                    float(getattr(s, "pos_var", math.inf)))
             nbytes = int(q.nbytes) + (int(cov[1].nbytes) + 16 if cov is not None else 0) + 40
             out.append(("carte", ("sub", s.id), data, nbytes))
             self._pub[s.id] = C
@@ -94,12 +96,13 @@ class SlamComm:
             scale = float(rest[1]) if len(rest) >= 2 else (self.p.comm_q if isinstance(z, (bytes, bytearray)) else 0.1)
             if isinstance(cov, (bytes, bytearray)):              # ancien format : octets seuls, boîte = box // 2
                 cov = ((box[0] // 2, (box[1] + 1) // 2, box[2] // 2, (box[3] + 1) // 2), cov)
+            pos_var = float(rest[2]) if len(rest) >= 3 else math.inf
             r = self.remote.get(k)
             C_t = tc
             if r is not None and r.get("C_t", -1) > tc:         # correction reçue plus récente que cette sous-carte
                 C, C_t = r["C"], r["C_t"]
             self.remote[k] = dict(origin=np.array(origin), box=tuple(box), q=z, scale=scale, C=np.asarray(C, float),
-                                  C_t=C_t, scan_t=tc, cov_q=cov)
+                                  C_t=C_t, scan_t=tc, cov_q=cov, pos_var=pos_var)
             self._remote_dirty.add(k)
             x = self.xreg.get(k)
             if self.p.xreg_per_step and (x is None or not x["ok"]) and k not in self._xq:
@@ -271,7 +274,7 @@ class SlamComm:
                 return True
         return False
 
-    def _xreg_one(self, k, r, only=None):
+    def _xreg_one(self, k, r):
         p = self.p
         self._xc = None
         L = self._remote_L(r)
@@ -284,7 +287,7 @@ class SlamComm:
         c = self._xc = _apply(G0, pts.mean(0, keepdims=True))[0]
         sub = pts[:: max(1, len(pts) // 60)]
         best = None
-        for s in ([only] if only is not None else self.submaps.all):   # la mienne qui recouvre le plus de ses murs
+        for s in self.submaps.all:   # la mienne qui recouvre le plus de ses murs
             if getattr(s, "node", None) is None or s.n_scans < 3:
                 continue
             Cm = self._correction(s)
@@ -323,50 +326,136 @@ class SlamComm:
             self.stats["xw_ambigu"] = self.stats.get("xw_ambigu", 0) + 1; return None
         return s.id, z, score, T
 
-    # ------------------------------------------------------------------ autres drones dans le graphe (étape 4d)
+    # ------------------------------------------------------------------ recalage sur les autres drones, sans GPS
     def cross_link(self, t: int) -> bool:
-        """Au plus un recalage tous les `xd_period` pas : une sous-carte reçue, proche de ma sous-carte de référence
-        (récente, son nœud est dans la fenêtre du graphe), recalée sur elle. Le lien donne où devrait être mon nœud
-        d'ancrage d'après l'autre drone (son graphe, ancré à son GPS) : facteur de position absolue dans mon graphe.
-        Mon graphe moyenne ainsi mon biais GPS avec le sien (README § 10.3)."""
+        """Sans GPS : recale la sous-carte d'un drone mieux placé que moi sur ma sous-carte de référence, au plus une
+        tous les `xd_period` pas. Le lien donne où devrait être mon nœud d'ancrage d'après lui : facteur de position
+        absolue dans mon graphe, qui corrige ma pose à la prochaine optimisation."""
         p = self.p
-        if not p.use_graph or t - getattr(self, "_xd_t", -10 ** 9) < p.xd_period or not self.remote:
+        if not (p.xd_on and p.use_graph and self.remote) or self.pos_var <= 1.25 * p.pos_var_gps or \
+                t - getattr(self, "_xd_t", -10 ** 9) < p.xd_period:
             return False
         s = self.submaps.reference()
-        if s is None or getattr(s, "node", None) is None:
+        if s is None or getattr(s, "node", None) is None or s.n_scans < 5:
             return False
         self._xd_t = t
-        done = self._xd_done.setdefault(s.id, set())
-        if len({k[0] for k in done}) >= p.xd_max_links:
+        done = self._xd_done.setdefault(s.id, {})
+        if sum(v is None for v in done.values()) >= p.xd_max_links:
             return False
+        k = self._link_candidate(s, done, t)
+        if k is None:
+            return False
+        done[k] = t
+        self.stats["xd_try"] = self.stats.get("xd_try", 0) + 1
+        r = self.remote[k]
+        win = min(max(2.5 * math.sqrt(self.pos_var + r["pos_var"]), p.xd_win[0]), p.xd_win[1])
+        res = self._register_remote(r, s, win)
+        if res is None:
+            return False
+        z, R, m = res
+        a = self.graph.nodes[s.node]
+        tgt = self._link_target(k, z, s.node)
+        if math.hypot(tgt[0] - a.x[0], tgt[1] - a.x[1]) > win + 5.0:
+            return False
+        # R vaut au centre m des murs comparés (repère de ma sous-carte) : ramené à mon nœud, dans le repère global
+        rot = tgt[2] - a.local[2]
+        c, sn = math.cos(rot), math.sin(rot)
+        J = np.eye(3)
+        J[:2, :2] = ((c, -sn), (sn, c))
+        lx, ly = a.local[0] - m[0], a.local[1] - m[1]
+        J[:2, 2] = J[:2, :2] @ (-ly, lx)
+        sth = math.radians(1.0 + 0.15 * max(math.sqrt(r["pos_var"]) - math.sqrt(p.pos_var_gps), 0.0))
+        C = J @ R @ J.T + np.diag((r["pos_var"], r["pos_var"], sth ** 2))
+        info = np.linalg.inv(C)
+        self.graph.priors.append([s.node, tgt, info])
+        self._links.append((len(self.graph.priors) - 1, k, z, s.node))
+        done[k] = None
+        self.pos_var = 1.0 / (1.0 / self.pos_var + 0.5 * float(info[0, 0] + info[1, 1]))
+        self.stats["xd_ok"] = self.stats.get("xd_ok", 0) + 1
+        return True
+
+    def _link_candidate(self, s, done, t):
+        """Clé de la sous-carte reçue à recaler sur s : proche, et d'un drone nettement mieux placé que moi."""
+        p = self.p
         a = compose(self._correction(s), s.anchor)
-        best, bd = None, p.xd_radius ** 2
-        for k, r in self.remote.items():                     # la plus proche, d'un drone pas encore lié ici
-            if r["q"] is None or r["C"] is None or k in done or any(d[0] == k[0] for d in done):
+        best, bs = None, math.inf
+        for k, r in self.remote.items():
+            if r["q"] is None or r["C"] is None or r["pos_var"] > p.xd_better * self.pos_var:
+                continue
+            if k in done and (done[k] is None or t - done[k] < p.xd_retry):
                 continue
             b = r["box"]
             c = _apply(r["C"], (r["origin"] + 0.5 * p.res * np.array((b[0] + b[1], b[2] + b[3])))[None])[0]
-            d = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2
-            if d < bd:
-                best, bd = k, d
-        if best is None:
-            return False
-        done.add(best)
-        self.stats["xd_try"] = self.stats.get("xd_try", 0) + 1
-        res = self._xreg_one(best, self.remote[best], only=s)
-        if res is None:
-            return False
-        z = res[1]
-        tgt = self._link_target(best, z, s.node)
-        X = self.graph.nodes[s.node].x
-        if math.hypot(tgt[0] - X[0], tgt[1] - X[1]) > p.xd_gate:   # trop loin de ma pose : faux recalage
-            self.stats["xd_gate"] = self.stats.get("xd_gate", 0) + 1
-            return False
-        info = np.diag((1 / p.xd_sig_xy ** 2, 1 / p.xd_sig_xy ** 2, 1 / math.radians(p.xd_sig_deg) ** 2))
-        self.graph.priors.append([s.node, tgt, info])
-        self._links.append((len(self.graph.priors) - 1, best, z, s.node))
-        self.stats["xd_ok"] = self.stats.get("xd_ok", 0) + 1
-        return True
+            d = math.hypot(c[0] - a[0], c[1] - a[1])
+            score = d / 50.0 + 0.5 * math.sqrt(r["pos_var"])
+            if d < p.xd_radius and score < bs:
+                best, bs = k, score
+        return best
+
+    def _register_remote(self, r, s, win):
+        """Murs de la sous-carte reçue r recalés sur ma sous-carte s -> (z, R, m) ou None. z : son repère local -> le
+        mien ; m : centre des murs comparés dans mon repère local ; R : covariance de z prise en ce point (prise à
+        l'origine de son repère, une petite erreur de cap y deviendrait une grande erreur de position)."""
+        p = self.p
+        b = r["box"]
+        L = self._remote_L(r)
+        wall = np.argwhere(L[b[0]:b[1], b[2]:b[3]] > p.lo_occ) + np.array((b[0], b[2]))
+        lv = self._get_field(s) if s.finished else s.field.levels
+        # connu, élargi : un mur n'y fait qu'une case, et derrière lui c'est l'inconnu ; un pixel d'écart et il sortirait
+        known = (np.abs(s.grid.L) > 0.5).astype(np.uint8)
+        near = cv2.dilate(known, np.ones((7, 7), np.uint8)) > 0
+        known = cv2.dilate(known, np.ones((3, 3), np.uint8)) > 0
+        cells = np.argwhere(known)
+        if len(wall) < p.xd_min_pts or lv is None or not len(cells):
+            return None
+        pts = r["origin"] + (wall + 0.5) * p.res
+        T = compose(inverse(self._correction(s)), r["C"])
+        q = _apply(T, pts)
+        lo, hi = (s.grid.origin + c * p.res for c in (cells.min(0), cells.max(0) + 1))
+        use = pts[((q > lo - win) & (q < hi + win)).all(1)]  # murs qui peuvent tomber sur ma sous-carte
+        for w, th in ((win, math.radians(6.0)), (9.0, math.radians(2.0))):   # puis seulement ceux qui y tombent
+            if len(use) < p.xd_min_pts:
+                return None
+            if len(use) > p.xreg_max_pts:
+                use = use[np.linspace(0, len(use) - 1, p.xreg_max_pts).astype(int)]
+            c = np.array((*use.mean(0), 0.0))
+            res = search(lv, s.grid.origin, p.res, use - c[:2], compose(T, c), p, win_xy=w, win_th=th)
+            if res is None:
+                return None
+            zc, R, score = res
+            T = compose(zc, -c)
+            use = pts[_on(s.grid, _apply(T, pts), known)]
+        if score < p.xd_min_score or len(use) < p.xd_min_pts:
+            return None
+        q = _apply(T, pts)
+        q = q[_on(s.grid, q, near)]
+        if len(q) > p.xreg_max_pts:
+            q = q[np.linspace(0, len(q) - 1, p.xreg_max_pts).astype(int)]
+        R = R.copy()
+        R[:2, :2] += self._slide_cov(lv[1][..., 0], near, s.grid.origin, q, win)
+        return T, R, zc[:2]
+
+    def _slide_cov(self, M, known, origin, q, win) -> np.ndarray:
+        """Covariance (2, 2) des décalages qui collent presque aussi bien que la solution, quel que soit l'endroit :
+        étroite quand les murs fixent la position, large dans la direction qu'ils ne fixent pas (l'axe d'un couloir,
+        par exemple). La courbure du recalage (R) ne suffit pas : elle ne voit que le voisinage de la solution, et les
+        bords irréguliers des murs la font croire précise."""
+        p = self.p
+        n = int(win // (2 * p.res))
+        o = 2 * np.arange(-n, n + 1)
+        u = np.floor((q - origin) / p.res).astype(int)
+        I = u[:, 0] + o[:, None]
+        Jv = u[:, 1] + o[:, None]
+        inside = ((I >= 0) & (I < M.shape[0]))[:, None] & ((Jv >= 0) & (Jv < M.shape[1]))[None]
+        I, Jv = np.clip(I, 0, M.shape[0] - 1)[:, None], np.clip(Jv, 0, M.shape[1] - 1)[None]
+        K = known[I, Jv] & inside
+        nk = K.sum(-1)
+        S = (M[I, Jv] * K).sum(-1) / np.maximum(nk + p.xd_slide_unknown * (len(q) - nk), 1.0)
+        w = np.exp(p.xd_slide_k * np.minimum(S - S[n, n], 0.0))
+        w /= w.sum()
+        d = o * float(p.res)
+        xy = float(d @ w @ d)
+        return np.array(((float((w.sum(1) * d * d).sum()), xy), (xy, float((w.sum(0) * d * d).sum()))))
 
     def _link_target(self, k, z, a):
         """Pose globale de mon nœud a d'après l'autre drone : C_r ∘ z⁻¹ ∘ local_a (C_r : sa correction actuelle)."""

@@ -330,6 +330,7 @@ class Body:
                                  (c * b.vx - sn * b.vy, sn * b.vx + c * b.vy),
                                  carrying=b.carrying, gps_ok=b.gps)
         net.dispatch()                                     # données reçues -> modules abonnés (_wire_net)
+        self.slam.cross_link(t)                            # sans GPS : ma pose recalée sur la carte d'un autre
         homes = self.world.homes()                         # places de départ de tous (« home », partagé)
         for o, p in homes.items():
             if o != self.me:
