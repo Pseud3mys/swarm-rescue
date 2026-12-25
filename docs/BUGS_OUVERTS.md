@@ -34,6 +34,11 @@
   `zcell`. M02 (414 × 254) dépasse le lobe : un collègue arrêté dans une partie jamais parcourue reprend la branche
   `NOCOM_PRUD` de `_discs`. À faire : un test avec la zone à moitié en cellules, puis chercher le cas dans une boîte
   noire M02 avant de changer le lobe.
+- **Porteur coincé contre un mur au bord d'une zone sans GPS (2026-12-25, ouvert)** : F03 graine 7, vers (540, -310), avec
+  et sans la PR 18. Position estimée fausse d'environ 25 px, et pas de décoincement car un autre drone est à moins de
+  `UNSTICK_FREE`. Détail : `docs/eval_main_2026-12-25/RAPPORT.md`.
+- **Faux rouge sans radio (2026-12-25, ouvert)** : un vivant immobile `NOCOM_CONFIRM` = 120 pas en vue d'un autre passe en
+  rouge et ce rouge ne tombe pas. 8 cas en 24 parties F, tous sur F01. Compte : `perf/eval_main/faux_rouges.py`.
 - **Fiche par drone, orange partagé et expirant (2026-12-24, pas encore mesuré en partie)** : `fleet.py` déduit des faits
   datés si un drone est vivant, soupçonné ou mort ; l'épave porte son numéro (`Wreck.who`) et le rouge tombe s'il reparle.
   Une épave sans numéro (coupure non entendue, ou deux muets possibles) reste rouge jusqu'au bout. L'orange expire après
