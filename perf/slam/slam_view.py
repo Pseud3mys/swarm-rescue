@@ -23,7 +23,7 @@ import numpy as np
 from swarm_rescue.solutions.debug_view import SwarmDebugView, _Panel
 from swarm_rescue.solutions.swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
 
-# état du cerveau (brain.state, sinon body.kind) -> (lettre, couleur, libellé)
+# état du cerveau (brain.state, sinon body.kind ; « aide » : pair.helping) -> (lettre, couleur, libellé)
 ROLE = {
     "depart": ("0", (0, 170, 170), "départ : attend son tour, s'écarte des autres"),
     "explore": ("E", (30, 100, 235), "explore une frontière"),
@@ -31,6 +31,7 @@ ROLE = {
     "wounded": ("B", (225, 30, 30), "va chercher un blessé"),
     "rescue": ("P", (245, 140, 0), "porte au centre"),
     "pose": ("D", (200, 120, 40), "pose un blessé (signe)"),
+    "aide": ("A", (90, 190, 0), "aide un porteur (dès qu'il est choisi, puis pousse avec lui)"),
     "temoin": ("T", (200, 0, 160), "témoin d'une zone mortelle"),
     "idle": ("I", (160, 160, 160), "idle : reste sur place, sans mission"),
 }
@@ -161,6 +162,8 @@ class SlamDebugView(SwarmDebugView):
     @staticmethod
     def _state(d) -> str:
         b = d._brain
+        if b.pair is not None and b.pair.helping is not None:      # aide d'un porteur (pair.py) : le cerveau dit encore
+            return "aide"                                          # « idle » ou « home », même quand elle tient le blessé
         if b.hand.state in ("tenu", "porte", "depose", "pose"):    # blessé en main : la mission du corps (porte / pose)
             return b.kind
         return getattr(b.brain, "state", None) or b.kind
@@ -459,6 +462,8 @@ class SlamDebugView(SwarmDebugView):
         known = float(np.mean(np.abs(G.L) > 0.5))
         e = float(np.linalg.norm(b.nav.pos - d.true_position())) if not d.removed else float("nan")
         name = "MORT" if (d.removed or d.is_dead) else self._state(d)
+        if name == "aide":
+            name = f"aide D{b.pair.helping} {b.pair.state}"
         hand = b.hand.state if b.hand.state not in ("idle", "libre", "fini", None) else ""
         nb = len(b.net.heard)
         ms = d.ms[-1] if getattr(d, "ms", None) else 0.0

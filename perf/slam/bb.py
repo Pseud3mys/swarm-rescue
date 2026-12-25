@@ -308,7 +308,8 @@ def cmd_fantomes(a):
 
 
 COLORS = {"explore": (200, 120, 0), "wounded": (0, 160, 0), "home": (120, 80, 200), "idle": (160, 160, 160),
-          "temoin": (0, 0, 220), "rescue": (180, 0, 180), "pose": (40, 120, 200), "depart": (170, 170, 0)}
+          "temoin": (0, 0, 220), "rescue": (180, 0, 180), "pose": (40, 120, 200), "depart": (170, 170, 0),
+          "aide": (0, 190, 90)}        # BVR ; aide d'un porteur (pair.py) : même vert que slam_view.ROLE
 
 
 def cmd_video(a):
@@ -334,8 +335,13 @@ def cmd_video(a):
     out = a.out or path_of(a.partie).replace(".bb.jsonl", "_bb.mp4")
     vw, recent, zd, zr, hp_prev = None, collections.deque(maxlen=12), {}, {}, {}
     hit_flash = {}
+    helping = {}                                           # aide -> porteur aidé, d'après les événements de pair.py
     for s in steps:
         for me, src, e in events([s]):
+            if src == "ev" and e[1] == "aide":
+                helping[me] = e[2]
+            elif src == "ev" and e[1] == "fin aide":
+                helping.pop(me, None)
             recent.append(f"{e[0]} D{me} {'z ' if src == 'zl' else ''}{e[1]} {e[2] if len(e) > 2 else ''}"[:70])
         alive_ids = set()
         for i, x, y, _, dead, hp, _, *__ in s["dr"]:
@@ -371,7 +377,8 @@ def cmd_video(a):
                 cv2.drawMarker(img, p, (90, 90, 90), cv2.MARKER_TILTED_CROSS, 14, 2)
                 continue
             r = s["ag"].get(i, {})
-            col = COLORS.get(r.get("k"), (60, 60, 60))
+            kind = "aide" if i in helping else r.get("k", "")
+            col = COLORS.get(kind, (60, 60, 60))
             if r.get("g"):
                 g = px(*r["g"])
                 cv2.line(img, p, g, col, 1, cv2.LINE_AA)
@@ -381,9 +388,11 @@ def cmd_video(a):
             if hit_flash.get(i, -1) >= s["t"]:
                 cv2.circle(img, p, 16, (0, 0, 255), 2)
             cv2.circle(img, p, 9, col, 2)
+            if i in helping:                               # double anneau : son vert est proche de celui de « wounded »
+                cv2.circle(img, p, 14, col, 2)
             if c:
                 cv2.circle(img, p, 4, (0, 200, 255), -1)
-            lab = f"{i} {r.get('k', '')[:3]} {r.get('h', '')[:4]} {r.get('b', '')[:6]}"
+            lab = f"{i} {f'aide {helping[i]}' if i in helping else kind[:3]} {r.get('h', '')[:4]} {r.get('b', '')[:6]}"
             cv2.putText(img, asc(lab), (p[0] + 11, p[1] - 9), FONT, 0.4, col, 1, cv2.LINE_AA)
         pan = np.full((H, 460, 3), 255, np.uint8)
         cv2.putText(pan, f"t={s['t']}  morts {sum(d[4] for d in s['dr'])}  wo {len(s['wo'])}", (8, 24), FONT, 0.6, (0, 0, 200), 2)
