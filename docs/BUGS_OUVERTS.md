@@ -43,6 +43,11 @@
   parties enregistrées : 18 rouges posés sans radio, tous sur des vivants ; 119 rouges sur des morts, tous posés avec radio.
   Reste : un observateur AVEC radio qui voit un vivant arrêté 120 pas dans la zone sans radio (rare : 3 cas dans ces parties,
   aucun avec le main du 25/12). Compte : `perf/eval_main/faux_rouges.py`.
+- **Deux porteurs tiennent le même blessé et tirent en sens contraire (2026-12-25, ouvert)** : F01 graine 2, D5 et D7, sans
+  radio, dès le pas 244, avec des buts différents ((17, 149) et (-73, 113)). Avec l'ancien code des rouges, ils y restent
+  jusqu'à la fin (82,18, 13/14 sauvés, aucun mort) ; avec le nouveau, D5 s'use contre l'autre et meurt au pas 2140, puis D7
+  repart (81,68, 13/14, un mort). Le blocage commence avant le premier rouge : il n'en vient pas. Parties :
+  `/mnt/project-files/faux_rouges_2026-12-25/`.
 - **Fiche par drone, orange partagé et expirant (2026-12-24, pas encore mesuré en partie)** : `fleet.py` déduit des faits
   datés si un drone est vivant, soupçonné ou mort ; l'épave porte son numéro (`Wreck.who`) et le rouge tombe s'il reparle.
   Une épave sans numéro (coupure non entendue, ou deux muets possibles) reste rouge jusqu'au bout. L'orange expire après
