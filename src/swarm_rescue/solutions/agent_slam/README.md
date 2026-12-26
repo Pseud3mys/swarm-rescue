@@ -453,17 +453,16 @@ livre qu'après ce retrait, et ouvre la pince si elle n'entend plus le porteur o
 
 Déclencheur, arrêt et choix de l'aide (25/12). Analyse de F03 : quand un drone était entre l'aide choisie et le porteur, 0
 aide sur 9 avait accroché en 150 pas, contre 18 sur 42 sinon ; et un porteur contre un mur ne se décoinçait jamais tant
-que son aide restait à côté. Quatre règles, sans cas particulier de carte :
-  - **l'aide est pour la fin de partie** (Alexandre, 26/12). Elle demande qu'il n'y ait plus de travail pour personne :
-    aucune offre d'exploration ou de blessé ne vit à l'enchère (`AuctionBase.work_left`). Être sans tâche ne suffit pas : c'est
-    souvent avoir perdu ses enchères pour l'instant. Une aide en route s'arrête si du travail réapparaît. Un
-    drone qui explore hors de portée n'empêche pas d'aider ; si l'aide apprend qu'il reste une tâche pour elle, elle quitte le
-    porteur, même accrochée (`task_for_me`), sauf juste avant le relais. Jamais d'aide en zone sans communication ;
-  - **la mission d'aide est remise en jeu jusqu'à l'accroche** (demande d'Alexandre). Tous les drones au repos s'offrent
-    avec leur coût en pas (`Pair._cost` : chemin jusqu'à l'arrière du blessé, plus `ON_WAY` par drone sur ce chemin, plus
-    `AHEAD` devant la chaîne), et le porteur garde le moins cher. Un drone au repos qui arrive entre l'aide et le porteur
-    prend donc la mission. Une aide qui n'arriverait pas avant le relais ne s'offre pas, ou s'arrête. Remplace la file
-    `_queued` ;
+que son aide restait à côté. Règles, sans cas particulier de carte :
+  - **aider est une mission de l'enchère**, comme explorer ou prendre un blessé (Alexandre, 26/12) : tâche "a", clé = numéro du
+    porteur (`brains/auction.py`, `Pair.tasks`). L'offre est un coût de chemin (`Pair._cost` : jusqu'à l'arrière du blessé, plus
+    `ON_WAY` par drone dessus, plus `AHEAD` devant la chaîne) et le porteur garde la plus basse tant que personne n'a accroché. Un
+    drone au repos qui arrive entre l'aide et le porteur prend donc la mission ;
+  - **elle vient après toutes les autres**, et une nouvelle aide ne part que si, à sa connaissance, personne n'explore ni ne va
+    prendre un blessé (`work_left`). Un drone hors de portée radio qui explore encore ne l'empêche pas ;
+  - **le cerveau continue de choisir pendant l'aide, même accrochée** : pour une tâche de coût inférieur à `HELP_LEAVE` (800 px),
+    deux décisions de suite, l'aide ouvre et part ; le porteur tient et continue. Pas juste avant le relais. Jamais d'aide en
+    zone sans communication ;
   - le **progrès** du porteur est la route restante qui raccourcit (`Hand._progress`), plus sa position. Bloqué `STALL_T`
     pas, il renvoie son aide et n'en reprend pas avant d'avoir avancé (`Pair._alone`) ; il se décoince ensuite même avec
     un drone tout près (`UNSTICK_JAM`) ;

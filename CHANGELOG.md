@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
+  choix à part entre porteur et drones libres. Une aide, même accrochée, quitte le porteur pour une mission assez proche
+  (`HELP_LEAVE`).
 - `agent_slam`, aide au porteur (2026-12-26) : personne n'aide tant qu'un drone explore ou va prendre un blessé
   (`AuctionBase.work_left`). Avant, un drone qui avait seulement perdu ses enchères partait aider (131 aides sur 155).
 - `agent_slam` (2026-12-26) : la force entre deux drones compte la distance de freinage (`forces.stop_dist`) : bien moins
