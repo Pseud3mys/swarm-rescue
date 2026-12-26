@@ -44,6 +44,8 @@ All notable changes to this project will be documented in this file.
   un mobile garde sa priorité. Revue : `docs/FUSION_BLESSES.md`. Tests : `tests/agent_slam/test_wfusion.py`.
 
 ### Fixed
+- `agent_slam` (2026-12-26) : plusieurs drones autour de la place d'un blessé déjà pris (zone sans radio, M02) n'en concluaient
+  jamais qu'elle est vide. La place sous un drone ou à côté d'un autre est maintenant jugée (`wfusion.sem_sees_empty`, `docs/FUSION_BLESSES.md`).
 - `agent_slam`, localisation (2026-12-25) : les fermetures de boucle étaient toutes refusées (plancher de 3 px compris dans
   l'incertitude, comparé à un seuil de 3 px), et l'odomètre mesurait 1 % trop court (bruit d'angle de 8°).
 - `agent_slam`, localisation (2026-12-25) : même avec GPS, un porteur se trompait de 40 px dans l'axe d'un long couloir (F01 graine 3).

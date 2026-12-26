@@ -120,7 +120,7 @@ def test_le_lidar_seul_ne_confirme_pas():
 
 def test_absence_au_semantique_contre_un_mur():
     """Place collée à un mur : le lidar s'arrête au mur, le sémantique ne rend rien -> vide. Un blessé vu là : non.
-    Un obstacle devant, un drone dessus, trop loin : on ne sait pas."""
+    Un obstacle devant, trop loin : on ne sait pas."""
     angles = np.linspace(-math.pi, math.pi, 181)
     r0 = np.full(181, 105.0)                             # mur 5 px derrière le centre supposé
     target, no = np.array((100.0, 0.0)), np.zeros((0, 4))
@@ -129,7 +129,6 @@ def test_absence_au_semantique_contre_un_mur():
     assert see(r0, no) is True
     assert see(r0, _sem(88.0, 0.0)) is False
     assert see(np.full(181, 60.0), no) is None
-    assert see(r0, np.array([[DRONE, 90.0, 0.0, 0.0]])) is None
     assert see(np.full(181, 1e4), no, np.array((160.0, 0.0))) is None
     assert see(r0, None) is None
 
@@ -145,7 +144,64 @@ def _ghost_body(tracks, lidar, sem):
     b.nav, b.world = NS(pose=NS(theta=0.0)), World(0)
     b.blacklist, b.events, b._empty = [], [], []
     b.hand = NS(forget=lambda gone: None)
-    return b, lambda t: NS(t=t, lidar=lidar, sem=sem, angles=np.linspace(-math.pi, math.pi, 181))
+    return b, lambda t: NS(t=t, lidar=lidar, sem=sem, carrying=False, angles=np.linspace(-math.pi, math.pi, 181))
+
+
+def _scene(discs):
+    """Ce que voit un drone placé à l'origine : discs [(type, x, y, rayon)] -> (lidar, lignes du sémantique). Le premier
+    corps touché arrête le rayon, comme dans le simulateur."""
+    def cast(a):
+        best = (np.inf, 0)
+        for kind, x, y, r in discs:
+            along, off = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
+            if along > 0 and abs(off) < r:
+                best = min(best, (along - math.sqrt(r * r - off * off), kind))
+        return best
+    sem = [(k, d, a, 0.0) for a in wf.SEM_ANGLES for d, k in [cast(a)] if k]
+    return np.array([cast(a)[0] for a in np.linspace(-math.pi, math.pi, 181)]), np.array(sem).reshape(-1, 4)
+
+
+R_DRONE = 14.0
+
+
+def _see(discs, p, **k):
+    r, sem = _scene(discs)
+    return wf.sem_sees_empty(0.0, 0.0, 0.0, r, np.linspace(-math.pi, math.pi, 181), sem, np.array(p, float), **k)
+
+
+def test_sur_la_place_ou_avec_un_voisin_elle_est_jugee():
+    """Fantôme de M02 : moi sur la place, ou un autre drone à côté d'elle, elle est jugée. En portant, tout près, c'est
+    peut-être ma charge : non. Un blessé au contact est vu."""
+    assert _see([], (0.0, 0.0)) is True
+    assert _see([(DRONE, 30.0, 0.0, R_DRONE), (DRONE, -30.0, 5.0, R_DRONE)], (4.0, 3.0)) is True
+    assert _see([(DRONE, 60.0, 30.0, R_DRONE)], (60.0, 0.0)) is True
+    assert _see([], (20.0, 0.0), carrying=True) is None
+    assert _see([(WOUNDED, 27.0, 0.0, 12.0)], (15.0, 0.0)) is False
+
+
+def test_blesse_cache_derriere_un_drone_jamais_vide():
+    """Un drone au contact d'un vrai blessé (24 px entre les centres) me le cache : on ne sait pas, même avec 10 px
+    d'erreur sur la place dans chaque direction (F02 graine 1 : 9 px)."""
+    for d in range(60, 126, 5):
+        for ex in (-10.0, 0.0, 10.0):
+            for ey in (-10.0, 0.0, 10.0):
+                v = _see([(DRONE, d - 24.0, 0.0, R_DRONE), (WOUNDED, float(d), 0.0, 12.0)], (d + ex, ey))
+                assert v is not True, (d, ex, ey)
+
+
+def test_plusieurs_drones_autour_d_une_place_vide_le_fantome_tombe():
+    """M02 : cinq drones serrés à la place d'un blessé déjà pris, hors radio. Celui du dessus conclut ; dès qu'il est
+    parti, chacun des quatre autres conclut aussi, malgré ses voisins."""
+    place = np.array((200.0, 100.0))
+    drones = [place + d for d in ((2.0, -3.0), (34.0, 0.0), (0.0, 36.0), (-35.0, 4.0), (3.0, -38.0))]
+    for i, me in enumerate(drones):
+        lidar, sem = _scene([(DRONE, *(p - me), R_DRONE) for j, p in enumerate(drones) if j and j != i])
+        b, frame = _ghost_body([], lidar, sem)
+        b.world.wounded_rx[(9, 0)] = (0, *place, FIXED, None)
+        b.world._wver += 1
+        for t in range(1, 20):
+            b._ghosts(frame(t), me)
+        assert b.world.wounded([], 20) == [] and len(b.world._pub_a) == 1, i
 
 
 def test_piste_fantome_contre_un_mur_effacee_et_annoncee():
