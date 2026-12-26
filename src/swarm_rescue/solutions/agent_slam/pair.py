@@ -211,6 +211,7 @@ class Pair:
         self.partner = None             # porteur : l'aide choisie
         self.helping = None             # aide : le porteur aidé
         self.state = None               # aide : approche, glisse, tient, detache
+        self.touch = None               # aide qui ferme la pince : blessé visé (dernier frein, base.guard)
         self.crumbs: list = []
         self.ccrumbs: list = []         # aide : trace du porteur
         self._t_slide = 0
@@ -548,6 +549,7 @@ class Pair:
     def help_step(self, f):
         """-> (avant, latéral, rotation, pince) ; None : je ne suis plus aide (la main et le cerveau reprennent)."""
         b, nav, t = self.body, self.body.nav, f.t
+        self.touch = None
         pose = nav.pose
         H, th = nav.pos, pose.theta
         vel = np.array((pose.vx, pose.vy))
@@ -751,6 +753,8 @@ class Pair:
             Q = W + ax * (CONTACT + 14.0)
             v_des = vw + (Q - H) * 0.15
         grasp = int(float(np.linalg.norm(dW)) < 45.0 and ok)
+        if grasp:
+            self.touch = W
         if t - self._t_slide > SLIDE_MAX:
             self.state = "approche"
         self._say(t, 1)

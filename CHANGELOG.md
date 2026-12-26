@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, aide au porteur (2026-12-26) : le dernier frein laisse l'aide toucher le blessé qu'elle est en train de prendre
+  (`Pair.touch`). Il l'arrêtait à 36-39 px, la pince ne se fermait presque plus.
 - `agent_slam` (2026-12-26) : un seul dernier frein pour toutes les commandes (`guard.py`, README § 9.1), à la vraie forme du
   drone et avec son vrai mouvement : tourner avec un blessé tenu pousse le drone de côté, ce que l'évitement ignorait. Il ne
   freine plus devant une porte ou un bout de mur que la marche laisse de côté. Les murs sont jugés sur 5 scans lidar moyennés, et la
