@@ -533,6 +533,13 @@ l'arrêt complet doit rester rare.
   L'écart est toujours de côté, jamais le long de la route : gardé après le tournant d'un bout de mur, il croyait le drone déjà
   de l'autre côté et le tenait contre le mur (F01 graine 7, entrée du couloir du haut). Le drone se situe
   sur la route avec sa vraie position (`DriveIn.real`) et suit la voie, pas le raccord que le calcul refait vers elle (`pilots.lane`).
+- **Freiner et compter les coins devant un mur** (26/12) : comme entre drones, l'écart jugé est celui qui restera après le
+  freinage (12 px au plus : au-delà, c'est un virage déjà prévu par le pilote). Le corps est un carré : un coin tourné vers
+  le mur dépasse (`forces.body_reach`, 16,4 px au lieu de 14) et y pousse plus fort, sans le faire sentir de plus loin.
+- **Pas de demi-tour sur place** (`pilots.turn_err`) : un drone seul pousse et voit autant dans tous les sens. Sans blessé à
+  prendre ou à porter (`Navigator.nose`), le côté le plus proche de la route mène : il tourne d'au plus 45° et reste droit
+  dans un couloir étroit. Avant, son nez suivait sa marche, et une route qui s'inversait le faisait tourner de 180° dans les
+  39 px du couloir du haut de F01. Les trois ensemble : 12 points de vie perdus sur 8 parties de F01, au lieu de 21.
 - **Aide d'un porteur** (`nav.mate`) : seule exception, elle vient au contact du blessé, donc ne repousse pas le porteur.
 - **Repos** : un garé n'a pas de route, tout contact le déplace ; sa place le rappelle (`parking.magnet`).
 

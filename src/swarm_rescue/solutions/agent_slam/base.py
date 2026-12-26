@@ -18,7 +18,7 @@ from .config import ACC, ACC_CARRY, CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
 from .carry_side import route_dir
 from .control import SAFE, drive
-from .pilots import PILOTS, DriveIn, lane, push_default, secure_default
+from .pilots import PILOTS, DriveIn, face_motion, lane, push_default, secure_default
 from . import forces
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
@@ -180,11 +180,12 @@ class Navigator:
         if self.controller == "pilotes" and self.pilot_rot is not None:
             return self.pilot_rot
         pose = self.pose
-        vx, vy = pose.vx, pose.vy                                # Pose : vitesse en repère monde (Slam.step)
-        if math.hypot(vx, vy) < 1.5:
-            return 0.0
-        err = (math.atan2(vy, vx) - pose.theta + math.pi) % (2 * math.pi) - math.pi
-        return float(np.clip(1.5 * err, -0.6, 0.6)) if abs(err) > 0.1 else 0.0
+        return face_motion((pose.vx, pose.vy), pose.theta, self.nose)     # Pose : vitesse en repère monde (Slam.step)
+
+    @property
+    def nose(self) -> bool:
+        """Mon nez doit mener : je vais prendre un blessé (la pince est devant), ou j'en porte un."""
+        return self.kind == "blesse" or self.load is not None
 
     def command(self, f: Frame, want=None, ignore=None):
         """-> (avant, latéral), chacun dans [-1, 1] quel que soit le contrôleur (le simulateur refuse au-delà ; le passage
@@ -274,7 +275,7 @@ class Navigator:
                     angles=f.angles, ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
-                    carry=self.carry_side, flip=self.carry_flip, pair=self.pair and f.carrying)
+                    carry=self.carry_side, nose=self.nose, flip=self.carry_flip, pair=self.pair and f.carrying)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
         who, on_body, body_vel = None, None, None
@@ -349,7 +350,8 @@ class Navigator:
             if kind == "repos" and self.path is None and path is not None:
                 kind = "retour"                                  # sans but, mais il sort d'une zone interdite : il avance
             k = forces.drive(kind)
-        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way, ACC_CARRY if f.carrying else ACC)
+        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way, ACC_CARRY if f.carrying else ACC,
+                                       pose.theta)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
         return v, who if self.held else None, on_body, body_vel, shift
