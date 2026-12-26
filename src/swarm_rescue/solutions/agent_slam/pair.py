@@ -58,9 +58,8 @@ JOIN = 100                # pas : entre l'arrivée derrière le blessé et l'acc
 V_SOLO, V_PAIR = 2.7, 3.6 # px/pas : porteur seul, à deux (42 parties du 26/12, au même endroit de la carte)
 RISK = 17.0               # pas : ce que coûte une aide en PV (0,47 PV par blessé aidé, 1 PV = 36 pas ; 32 parties du 26/12)
 LAST_T = 150.0            # pas : écart d'arrivée en deçà duquel on ne sait pas qui sera le dernier (100 à 200 : pareil)
-FOLDED = (15.0, 12.0)     # px porteur -> centre du blessé, ANNONCÉS (4 px de moins que le vrai) : en deçà, pas d'accroche ;
-                          # en deçà, accrochée, elle lâche. À 20, 58 % des blessés dépliés étaient refusés ; à 15, 14 %, et
-                          # 2 % des repliés passent (4 parties du 26/12, 1033 pas d'attente)
+FOLDED = (15.0, 12.0)     # px porteur -> centre du blessé (11 replié, 27 déplié) : en deçà, pas d'accroche (chaîne sous
+                          # TENSE[0], l'aide n'y pousse pas) ; en deçà, accrochée, elle lâche
 HANDOFF = 110.0           # px de route restante : le porteur (devant) lâche, l'aide finit
 WAIT = 70.0               # px : point d'attente derrière le blessé, sur le chemin qu'il a fait
 CONTACT = 27.0            # px : aide -> centre du blessé, accrochée

@@ -403,7 +403,7 @@ class Hand(WallDrop):
             if self._ray is not None and f.t - self._ray[0] <= 2:      # la mesure qui a fermé la pince : la piste traîne au
                 a = self._ray[1]                                       # contact (0,8 rad d'erreur, F03 graine 2 : le blessé
             self.off = float(np.clip(_wrap(a - self.nav.pose.theta), -0.8, 0.8))   # arrivait de travers contre le centre)
-            self.nav.load = Load(float(np.linalg.norm(d)), self.off, self.nav.pose.theta)
+            self.nav.load = Load(self.off, self.nav.pose.theta)
         at = self._pre_take if self._pre_take is not None else self.load()
         self._pre_take = None
         self._drop_fails = 0
