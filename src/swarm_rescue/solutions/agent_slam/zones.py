@@ -26,7 +26,7 @@ Avec une radio (crochets à remplir par la couche com, inactifs sinon) :
   - heard(origine, t, pos, vel) : voisin entendu (balise) ;
   - missing(t) -> origines muettes : une épave possible qu'un drone muet a pu atteindre devient CONFIRMÉE ;
   - news(o) : pas de la dernière nouvelle relayée ; alive(x, y, r, depuis, r_sans_gps) : drone annoncé là ;
-  - remote : World (gates(kind), suspects_rx, oranges_rx, wrecks(), deaths(), empties(), drones, me).
+  - remote : World (gates(kind), suspects_rx, oranges_rx, wrecks(), wreck_discs(), deaths(), empties(), drones, me).
 
 Fiche de chaque drone (vivant / soupçonné / mort, fleet.py) : `Zones.fleet`. Une épave confirmée porte le numéro du mort si
 une seule coupure l'explique ; s'il reparle, le rouge tombe, chez moi et chez les autres. Les oranges des épaves vues sont
@@ -61,6 +61,10 @@ vivants et pouvait bloquer des drones). Restent les zones apprises avant la coup
 inconnue, vue seulement sans radio, n'est pas évitée. À revoir selon la réponse des organisateurs (une zone mortelle peut-elle toucher une zone sans radio ? docs/BUGS_OUVERTS.md).
 
 Zone confirmée : disque interdit (route) ; provisoire : interdit aussi tant qu'il dure (prudence).
+Taille du disque d'une épave : KILL_R si une coupure entendue dit où il est mort (la capsule va de là à l'épave), sinon
+BLIND_R, dans tout ce que la goutte (diffuse.py) atteint sans passer par un mur ni par où un vivant est passé. Avant (G01
+graine 2, 2026-12-26) : mort sans témoin, épave à 109 px du bord, disque de 90 px : deux drones de plus sont morts au bord.
+Le bord de la zone interdite arrête aussi le drone que d'autres poussent, comme un mur (base.Navigator._guard_zone).
 
     z = Zones(semantic) ; z.step(t, pos, comm_ok, gps_ok, drone_tracks, carrying) ; z.discs -> [(x, y, r, confirmé)]
 """
@@ -77,6 +81,8 @@ from .fleet import Fleet
 from .semantic_comm import ZCELL
 
 KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
+BLIND_R = 135.0         # px : disque d'une épave que personne n'a entendue mourir. Le bord de la zone passe là où il est mort,
+                        # mais on ne voit que là où il s'est arrêté : il glisse de 134 px au plus (151 parties enregistrées)
 AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier point
 # --- épaves
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
@@ -164,12 +170,17 @@ class Wreck:
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
     inside: bool = False                # dans la NoComZone connue (régime lent, pas d'orange)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
+    blind: bool = False                 # aucune coupure entendue ne dit où il est mort : disque BLIND_R
     slow: bool = False                  # aucun muet n'a été annoncé près de là : rouge au seuil lent
     proof: Optional[tuple] = None       # (origine, x, y) : assez vue immobile dans la bulle de ce muet ; vaut encore
                                         # hors de vue, le temps que son silence atteigne MUTE_OWN
     who: Optional[int] = None           # numéro du mort, si une seule coupure entendue l'explique (fleet.py)
     t_dead: int = -1                    # pas de cette coupure : s'il reparle après, l'épave n'est pas la sienne
     seen: deque = field(default_factory=lambda: deque(maxlen=2 * DRIFT_N))   # dernières positions vues (x, y)
+
+    @property
+    def radius(self) -> float:
+        return BLIND_R if self.blind else KILL_R
 
     def restart(self, pos, t, had_comm, comm) -> None:
         """L'arrêt recommence ici : le drone a bougé, a donné signe de vie, ou est resté trop longtemps hors de vue."""
@@ -487,6 +498,11 @@ class Zones:
         """Radio active et assez fraîche après une sortie de zone sans radio pour que world.drones soit à jour."""
         return self._comm and (t - self._comm_up_t >= COMM_GRACE)
 
+    def _cut_known(self, xy) -> bool:
+        """Un autre a confirmé cette même épave en sachant où le drone est mort."""
+        return self.remote is not None and any(r <= KILL_R and math.hypot(x - xy[0], y - xy[1]) < MATCH_R
+                                               for x, y, r in self.remote.wreck_discs())
+
     def _mute_explained(self, o, d) -> bool:
         """Le muet o est entré dans la NoComZone connue (sa dernière position relayée, ou sa lancée)."""
         xy = (d[1], d[2])
@@ -590,6 +606,7 @@ class Zones:
                 who = self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first)
                 reach = bool(who)
                 w.alert = bool(inb) or reach
+                w.blind = not inb and not self._cut_known(w.pos)
                 last = self.remote.drones if self.remote is not None else {}
                 w.slow = not any(o not in last or math.hypot(last[o][1] - w.pos[0], last[o][2] - w.pos[1]) < SLIDE
                                  for o in who)
@@ -630,9 +647,9 @@ class Zones:
         self.wrecks = keep
 
     def confirmed_facts(self) -> list:
-        """Ce que je publie comme épaves confirmées : (x, y, numéro du mort ou None, pas de sa coupure), pour chaque
-        épave et les disques de sa capsule de glissade."""
-        return [(float(p[0]), float(p[1]), w.who, w.t_dead) for w in self.wrecks if w.confirmed
+        """Ce que je publie comme épaves confirmées : (x, y, numéro du mort ou None, pas de sa coupure, rayon), pour
+        chaque épave et les disques de sa capsule de glissade."""
+        return [(float(p[0]), float(p[1]), w.who, w.t_dead, w.radius) for w in self.wrecks if w.confirmed
                 for p in [w.pos] + (self._capsule(w.cut, w.pos) if w.cut is not None else [])]
 
     def confirmed_points(self) -> list:
@@ -648,15 +665,15 @@ class Zones:
                      or (seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)))
 
     def oranges(self) -> list:
-        """Mes oranges d'épaves vues, partagés (World) : [(x, y, pas où je l'ai vue arrêtée)]. Les soupçons ont leur
-        propre canal."""
-        return [(float(w.pos[0]), float(w.pos[1]), int(w.t_first)) for w in self.wrecks if self._is_orange(w)]
+        """Mes oranges d'épaves vues, partagés (World) : [(x, y, pas où je l'ai vue arrêtée, rayon)]. Les soupçons
+        ont leur propre canal."""
+        return [(float(w.pos[0]), float(w.pos[1]), int(w.t_first), w.radius) for w in self.wrecks if self._is_orange(w)]
 
     def _heard_oranges(self, t) -> list:
         """Oranges d'épaves vues par les autres, non levés : même règle que les miens."""
         if self.remote is None:
             return []
-        return [(x, y, t0) for lst in self.remote.oranges_rx.values() for x, y, t0 in lst
+        return [(x, y, t0, r) for lst in self.remote.oranges_rx.values() for x, y, t0, r in lst
                 if not (self.nocom.contains((x, y), strict=True) or (self._comm and self.alive_at((x, y), t))
                         or (t - t0 > ORANGE_T and self.seen_empty((x, y), t0)))]
 
@@ -833,7 +850,7 @@ class Zones:
         d = []
         for w in self.wrecks:
             if w.confirmed:
-                d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
+                d.append((float(w.pos[0]), float(w.pos[1]), w.radius, True))
                 if w.cut is not None:
                     d += [(float(c[0]), float(c[1]), KILL_R, True) for c in self._capsule(w.cut, w.pos)]
                 continue
@@ -842,7 +859,7 @@ class Zones:
             seen = w.t_last - w.t_first
             if ((comm_fresh and w.had_comm and w.alert and seen >= PRUD_MIN and w.obs >= PRUD_MIN)
                     or (self._comm and seen >= NOCOM_PRUD and w.obs >= NOCOM_OBS_PRUD)):   # sans radio : jamais
-                d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, False))
+                d.append((float(w.pos[0]), float(w.pos[1]), w.radius, False))
         d += [(*s.ahead(), KILL_R, False) for s in self.live_suspects.values()]
-        d += [(x, y, KILL_R, False) for x, y, _ in self._heard_oranges(t)]
+        d += [(x, y, r, False) for x, y, _, r in self._heard_oranges(t)]
         self.discs = d

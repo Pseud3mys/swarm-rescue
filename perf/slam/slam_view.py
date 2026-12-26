@@ -400,8 +400,8 @@ class SlamDebugView(SwarmDebugView):
             sus.update(z.suspects)
             for x_, y_, r_, conf in z.discs:
                 (kills if conf else maybe)[(round(x_ / 20), round(y_ / 20))] = (x_, y_, r_)
-            for x_, y_ in b.world.wrecks():
-                kills[(round(x_ / 20), round(y_ / 20))] = (x_, y_, 90.0)
+            for x_, y_, r_ in b.world.wreck_discs():
+                kills[(round(x_ / 20), round(y_ / 20))] = (x_, y_, r_)
             if b.rescue is not None:
                 rescue = b.rescue
         big.routes.setData(rx, ry)

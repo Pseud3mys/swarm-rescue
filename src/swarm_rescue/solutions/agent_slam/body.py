@@ -40,7 +40,7 @@ from .world import R_EMPTY_FAR, R_EMPTY_SITE, R_TAKEN_SEEN, STALE, World, box_of
 from . import diffuse
 from . import parking as pk
 from . import wfusion as wf
-from .zones import KILL_R, NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
+from .zones import NOCOM_BACK, NOCOM_DEPTH, NOCOM_LAT, Zones
 
 SEM_EVERY = 40
 FAIL_BAN = 300          # pas : un blessé dont la saisie a échoué est mis de côté autant
@@ -507,7 +507,7 @@ class Body:
             self.sem.update(G.L, G.origin, f.t, self.slam.take_dirty(who="sem"))
             self.sem_ms.append(1e3 * (time.perf_counter() - t0))
         discs = ([(x, y, r) for x, y, r, _ in z.discs]                         # confirmées, prudence et soupçons
-                 + [(x, y, KILL_R) for x, y in self.world.wrecks()])
+                 + self.world.wreck_discs())
         if diffuse.enabled():                         # zones diffusées (goutte d'eau, murs, passages sûrs) : diffuse.py
             pl = self.nav.planner
             if self.zfield is None:

@@ -19,9 +19,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("depose",)           octets (drop_zone.DropZone.pack)               ma zone de dépose ouverte : cases d'où mon
                                                                        sémantique a touché le centre ; tous les PUB_EVERY
                                                                        pas si elle a grandi
-  ("epave", (x, y), n)  (pas de la coupure, x, y, numéro du mort)      épave confirmée (zones.py), une fois par mort ;
-                                                                       numéro None : inconnu
-  ("oranges",)          [(x, y, pas)]                                  mes épaves possibles (orange), remplacées à chaque
+  ("epave", (x, y), n)  (pas de la coupure, x, y, numéro du mort, r)   épave confirmée (zones.py), une fois par mort ;
+                                                                       numéro None : inconnu ; r : rayon de son disque
+  ("oranges",)          [(x, y, pas, r)]                               mes épaves possibles (orange), remplacées à chaque
                                                                        changement
   ("vide", x, y)        (x, y)                                         place orange vue vide au pas Item.t
   ("porte", kind, x, y) (x, y, ux, uy)                                 passage sans radio / sans GPS (zones.gates), une fois
@@ -135,8 +135,8 @@ class World:
         self.rescue_rx: dict = {}       # origine -> (x, y)
         self.drop = DropZone()          # zone de dépose ouverte : la mienne et les reçues
         self.centre_rx: dict = {}       # origine -> (x0, y0, x1, y1) : boîte du centre de secours vue par lui
-        self.wrecks_rx: dict = {}       # (origine, clé) -> (pas de la coupure, x, y, numéro du mort ou None)
-        self.oranges_rx: dict = {}      # origine -> [(x, y, pas)] : épaves possibles vues par les autres
+        self.wrecks_rx: dict = {}       # (origine, clé) -> (pas de la coupure, x, y, numéro du mort ou None, rayon)
+        self.oranges_rx: dict = {}      # origine -> [(x, y, pas, rayon)] : épaves possibles vues par les autres
         self.empties_rx: dict = {}      # (origine, clé) -> (pas, x, y) : places orange vues vides par les autres
         self._pub_w: dict = {}          # id -> (pas vu publié, x, y, cat, tag)
         self.absents: dict = {}         # (gx, gy) -> {(origine, dur): (pas, x, y, r, kind)} : Absent (miens + reçus)
@@ -212,10 +212,10 @@ class World:
         elif k == "depose":
             self.drop.receive(it.origin, it.data, move)
         elif k == "epave":
-            t, x, y, who = it.data
-            self.wrecks_rx[(it.origin, *it.key[1:])] = (t, *move(x, y), who)
+            t, x, y, who, r = it.data
+            self.wrecks_rx[(it.origin, *it.key[1:])] = (t, *move(x, y), who, float(r))
         elif k == "oranges":
-            self.oranges_rx[it.origin] = [(*move(x, y), int(t)) for x, y, t in it.data]
+            self.oranges_rx[it.origin] = [(*move(x, y), int(t), float(r)) for x, y, t, r in it.data]
         elif k == "vide":
             self.empties_rx[(it.origin, *it.key[1:])] = (int(it.t), *move(*it.data))
         elif k == "porte":
@@ -361,10 +361,10 @@ class World:
             out.append(("etat", ("depose",), drop))
         for w in wrecks:
             key = (int(round(w[0] / 20)), int(round(w[1] / 20)))
-            who, t_dead = (w[2], w[3]) if len(w) > 2 else (None, -1)
+            who, t_dead, r = w[2:5]
             if (key, who, t_dead) not in self._pub_wrecks:
                 self._pub_wrecks.add((key, who, t_dead))
-                out.append(("etat", ("epave", key, who), (int(t_dead), float(w[0]), float(w[1]), who)))
+                out.append(("etat", ("epave", key, who), (int(t_dead), float(w[0]), float(w[1]), who, float(r))))
         if zones is not None:
             out += self._zones_out(zones)
         if self.home is not None and self._pub_home is None:
@@ -497,12 +497,16 @@ class World:
 
     def wrecks(self) -> list:
         """Épaves confirmées par les autres, sauf celles dont le « mort » a reparlé depuis sa coupure."""
-        return [(x, y) for t, x, y, who in self.wrecks_rx.values()
+        return [(x, y) for x, y, _ in self.wreck_discs()]
+
+    def wreck_discs(self) -> list:
+        """[(x, y, rayon)] : les disques interdits de ces épaves."""
+        return [(x, y, r) for t, x, y, who, r in self.wrecks_rx.values()
                 if who is None or who not in self.drones or self.drones[who][0] <= t]
 
     def deaths(self) -> list:
         """[(pas de la coupure, numéro)] des morts identifiés par les autres."""
-        return [(t, who) for t, _, _, who in self.wrecks_rx.values() if who is not None]
+        return [(t, who) for t, _, _, who, _ in self.wrecks_rx.values() if who is not None]
 
     def empties(self) -> list:
         """[(pas, x, y)] : places orange vues vides par les autres."""
