@@ -173,16 +173,16 @@ class ZoneField:
                 groups.append([p[None, :], u])
         return [(P, u / max(float(np.hypot(*u)), 1e-6)) for P, u in groups]
 
-    def _ray(self, p, v, walls) -> float:
-        """Distance de p au premier mur dans le sens v (au plus GATE_HALF) ; au départ dans un mur : 0."""
+    def _rays(self, Q, V, walls) -> np.ndarray:
+        """Pour chaque point de Q (N x 2) : distance au premier mur dans le sens V (N x 2), par demi-cases, au plus
+        GATE_HALF ; au départ dans un mur : 0."""
         W, H = self.shape
-        a = 0.0
-        while a < GATE_HALF:
-            i, j = self.cell(p[0] + (a + CELL / 2) * v[0], p[1] + (a + CELL / 2) * v[1])
-            if not (0 <= i < W and 0 <= j < H) or walls[i, j]:
-                break
-            a += CELL / 2
-        return a
+        a = np.arange(0.0, GATE_HALF, CELL / 2)
+        i = ((Q[:, :1] + (a + CELL / 2) * V[:, :1] - self.origin[0]) // CELL).astype(int)
+        j = ((Q[:, 1:] + (a + CELL / 2) * V[:, 1:] - self.origin[1]) // CELL).astype(int)
+        out = (i < 0) | (i >= W) | (j < 0) | (j >= H)
+        stop = out | walls[np.where(out, 0, i), np.where(out, 0, j)]
+        return np.where(stop.any(1), a[stop.argmax(1)], len(a) * (CELL / 2))
 
     def gate_cut(self, P, u, walls):
         """Ligne la plus COURTE d'un mur à l'autre qui passe à moins de GATE_THR de chaque point de P (seuil absolu),
@@ -196,23 +196,20 @@ class ZoneField:
                 n = float(np.hypot(*d))
                 if n > 4.0:
                     cands.append(d / n)
-        best, bs = None, 1e18
         shifts = np.arange(-GATE_THR, GATE_THR + 1e-6, GATE_SHIFT)
-        for d in cands:
-            nrm = np.array((-d[1], d[0]))
-            off = (P - c) @ nrm                           # écart de chaque point à la droite par le centre
-            for sh in shifts:                             # droite décalée de sh : encore à moins du seuil de chaque point
-                if float(np.abs(off - sh).max()) > GATE_THR:
-                    continue
-                q = c + sh * nrm
-                a, b = self._ray(q, d, walls), self._ray(q, -d, walls)
-                L = a + b
-                if L < 2 * CELL:
-                    continue
-                score = L * (1.0 + GATE_PERP * abs(float(d @ u))) + 0.5 * abs(sh)
-                if score < bs:
-                    best, bs = (q - b * d, q + a * d), score
-        return best
+        D = np.array(cands)
+        nrm = np.stack((-D[:, 1], D[:, 0]), 1)
+        off = (P - c) @ nrm.T                             # écart de chaque point à chaque droite par le centre
+        # droites décalées de shifts : gardées si encore à moins du seuil de chaque point
+        k, m = np.nonzero(np.abs(off[:, :, None] - shifts).max(0) <= GATE_THR)
+        if not len(k):
+            return None
+        q, d = c + shifts[m, None] * nrm[k], D[k]
+        a, b = self._rays(q, d, walls), self._rays(q, -d, walls)
+        L = a + b
+        score = np.where(L < 2 * CELL, np.inf, L * (1.0 + GATE_PERP * np.abs(d @ u)) + 0.5 * np.abs(shifts[m]))
+        n = int(score.argmin())                           # à égalité : la première, dans l'ordre des candidats
+        return None if not np.isfinite(score[n]) else (q[n] - b[n] * d[n], q[n] + a[n] * d[n])
 
     def _gate_lines(self, gates, walls) -> np.ndarray:
         """Ligne de chaque ouverture (gate_cut), 8-connexe : la diffusion 4 voisins ne la passe pas."""
@@ -231,13 +228,17 @@ class ZoneField:
     def inside_ok(self, pt) -> bool:
         """pt est du bon côté (intérieur, de SEED_MARGIN px au moins) de chaque ligne d'entrée voisine (à moins de
         2 x SEED_MARGIN + 30 px de son segment) : un départ de diffusion ne doit jamais tomber derrière la ligne."""
-        pt = np.asarray(pt, float)
+        return bool(self._inside_all(np.asarray(pt, float)[None, :2])[0])
+
+    def _inside_all(self, P) -> np.ndarray:
+        """inside_ok de chaque point de P (N x 2)."""
+        ok = np.ones(len(P), bool)
         for a, b, c, u in self._lines:
             ab = b - a
-            t = float(np.clip((pt - a) @ ab / max(float(ab @ ab), 1e-9), 0.0, 1.0))
-            if float(np.hypot(*(pt - (a + t * ab)))) < 2 * SEED_MARGIN + 30.0 and float((pt - c) @ u) < SEED_MARGIN:
-                return False
-        return True
+            t = np.clip(((P[:, 0] - a[0]) * ab[0] + (P[:, 1] - a[1]) * ab[1]) / max(float(ab @ ab), 1e-9), 0.0, 1.0)
+            near = np.hypot(P[:, 0] - (a[0] + t * ab[0]), P[:, 1] - (a[1] + t * ab[1])) < 2 * SEED_MARGIN + 30.0
+            ok &= ~(near & ((P[:, 0] - c[0]) * u[0] + (P[:, 1] - c[1]) * u[1] < SEED_MARGIN))
+        return ok
 
     def _nocom(self, zcells, gates, walls, cov_cls, lobe) -> np.ndarray:
         out = np.zeros(self.shape, bool)
@@ -248,11 +249,11 @@ class ZoneField:
         # départs : UN pixel par cellule vécue (son centre), jamais la cellule entière (24 px : elle chevauche une ligne
         # et tout ce qui dépasse partait de l'autre côté) ; centre derrière une ligne d'entrée voisine : écarté
         seed = np.zeros(self.shape, bool)
-        for gx, gy in zcells:
-            ctr = ((gx + 0.5) * ZCELL, (gy + 0.5) * ZCELL)
-            i, j = self.cell(*ctr)
-            if 0 <= i < W and 0 <= j < H and self.inside_ok(ctr):
-                seed[i, j] = True
+        if zcells:
+            ctr = (np.array(list(zcells), float) + 0.5) * ZCELL
+            ij = ((ctr - self.origin[:2]) // CELL).astype(int)
+            ok = (ij[:, 0] >= 0) & (ij[:, 0] < W) & (ij[:, 1] >= 0) & (ij[:, 1] < H) & self._inside_all(ctr)
+            seed[ij[ok, 0], ij[ok, 1]] = True
         radio_ok = self._body(cov_cls, NOCOM_SAFE_ERODE) & ~cv2.dilate(seed.view(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
         block = walls | radio_ok | lines
         if seed.any():
