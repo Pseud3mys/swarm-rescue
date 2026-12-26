@@ -75,6 +75,7 @@ Statut : **à jour** (à tenir), **daté** (vrai à sa date, pas tenu), **archiv
 | `docs/BUGS_OUVERTS.md` | bugs ouverts, chantiers | **à tenir** |
 | `docs/FUSION_BLESSES.md` | fusion des blessés v2 (par défaut depuis le 18/12) | **à jour** |
 | `docs/arrivee_base.md` | départ de la dépose au centre, angle du blessé tenu | à jour |
+| `docs/preference_direction.md` | préférence de direction par drone en exploration : essayée, sans effet mesuré, retirée le 26/12 | archive (en pause) |
 | `docs/routes_base.md`, `docs/parking.md`, `docs/fin_de_partie.md` | routes annoncées, parking « aimants », retour de fin de partie | à jour |
 | `docs/carte_agent/` | graphe de l'agent généré (sous-systèmes, 664 fonctions) ; se refait par `sh docs/carte_agent/outil/generer.sh` | à tenir à la main (`outil/desc.py`) |
 | `docs/eval_main_2026-12-20/`, `docs/eval_main_2026-12-24/`, `docs/recap_2026-12-20/` | évaluations de `main` (rapports, parties, vidéos), récapitulatif de la session du 20/12 | datés (par série) |

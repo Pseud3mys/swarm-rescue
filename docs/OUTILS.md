@@ -10,7 +10,7 @@ ne servent qu'à l'agent `swarm` et aux modèles. Les outils du graphe de code (
 | Je veux... | Agent `agent_slam` (nouveau) | Agent `swarm` (ancien essaim) |
 |---|---|---|
 | **jouer une partie, score officiel** | `python perf/slam/swarm_bench.py --map MapMedium02 --n 0 --steps 0 --brain enchere` | `python perf/record_debug.py --map MapMedium02 --seed 7 --steps 0 --idle 200 --no-video` |
-| **jouer beaucoup de parties vite, comparer des réglages** | `python perf/slam/serie_rapide.py --graines 1-12 --var SLAM_TASTE=0,0.2` ([`BANC_RAPIDE.md`](BANC_RAPIDE.md)) ; une seule partie : `swarm_bench.py --rapide` | - |
+| **jouer beaucoup de parties vite, comparer des réglages** | `python perf/slam/serie_rapide.py --graines 1-12 --var SLAM_FORCES=1,0` ([`BANC_RAPIDE.md`](BANC_RAPIDE.md)) ; une seule partie : `swarm_bench.py --rapide` | - |
 | **la vidéo de debug** (écran de l'agent : carte de chaque drone, routes, blessés suivis, zones ; aide d'un porteur en vert clair, lettre A) | `--debug-video nom.mp4` (`slam_view.py`) ; se remplit pendant la partie et se lit en route | par défaut `record_debug.py` (`debug_view.py`, un `.avi` par partie) |
 | **la boîte noire** (état interne de chaque drone à chaque pas) | écrite à chaque partie (`--bb nom`, `--bb non` pour l'éteindre) : `NOM.bb.jsonl` | `--bb` (`bb_*.npz` ; `--bb-maps-all` pour la carte de chaque drone) |
 | **relire une partie** sans la rejouer | `python perf/slam/bb.py resume|journal|morts|fantomes|video PARTIE` | `perf/replay_bb.py bb_*.npz --map <Carte>` (vidéo), `perf/map_lag.py`, `perf/explo_fin.py` |

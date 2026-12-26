@@ -1,6 +1,6 @@
 """Série de parties rapides (swarm_bench.py --rapide), plusieurs graines et plusieurs réglages, puis tableau comparé.
 
-    python perf/slam/serie_rapide.py --map MapFinal_2025_26_01 --graines 1-12 --var SLAM_TASTE=0,0.2,0.5 --jobs 4
+    python perf/slam/serie_rapide.py --map MapFinal_2025_26_01 --graines 1-12 --var SLAM_FORCES=1,0 --jobs 4
     python perf/slam/serie_rapide.py --lire debug_export/slam/serie       # tableau seul, sans rien jouer
 
 La première valeur de --var est la référence : chaque autre lui est comparée graine par graine (écart moyen et erreur type ;
