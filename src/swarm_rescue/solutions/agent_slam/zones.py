@@ -2,7 +2,7 @@
 
 Unifié selon docs/AUDIT_UNIFICATION_AGENT_SLAM.md, § 5 (étape 5, branchée sur le canal `zcell` de l'étape 4 et sur
 la couche `COV_BODY` de l'étape 3). Trois structures séparées :
-  - `NoComModel` : où est la zone sans radio connue. Remplace `near_gate` / `near_entry` : lobe derrière chaque
+  - `NoComModel` : où est la zone sans radio connue. Lobe derrière chaque
     passage connu (le mien ou reçu) + cellules de 24 px où un drone (moi ou un autre : canal « zcell » de la
     sémantique) a été sans radio. `contains(xy, marge)`, `heading_into(xy, u)` (point ou sa lancée sur 75 px),
     `known_entry(xy, u)` (décide le rebond `nocom_bounce`) ;
@@ -412,10 +412,6 @@ class Zones:
         return self._beacon_near(x, y, s.t) or self._relayed_near(x, y, s.t)
 
     # ------------------------------------------------------------------ NoComZone (compatibilité)
-    def near_gate(self, xy) -> bool:
-        """Dans ou à l'entrée d'une zone sans radio connue (NoComModel.contains)."""
-        return self.nocom.contains(xy)
-
     def known(self, kind) -> list:
         """Mes passages + ceux reçus, fusionnés (même règle que _cross : < MERGE px et même sens)."""
         out = list(self.gates[kind])

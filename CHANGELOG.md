@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
   drone et avec son vrai mouvement : tourner avec un blessé tenu pousse le drone de côté, ce que l'évitement ignorait. Il ne
   freine plus devant une porte ou un bout de mur que la marche laisse de côté. Les murs sont jugés sur 5 scans lidar moyennés, et la
   pointe d'un coin n'est plus aplatie. Remplace `motion.safety` dans la conduite. 6 parties : 0 PV perdu.
+- `agent_slam`, aide au porteur (2026-12-26) : une aide part si le temps qu'elle fait gagner sur la fin de la partie vaut plus que
+  les PV risqués (`Pair.worth`). Ce calcul remplace « personne n'explore plus » (`work_left`) et la route minimale (`MIN_LEFT`).
+- `agent_slam`, aide au porteur (2026-12-26) : l'aide n'accroche plus un blessé replié contre le porteur (`Pair.folded`). La chaîne
+  y était trop courte : les deux drones se touchaient.
 - `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
   calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
@@ -42,6 +46,8 @@ All notable changes to this project will be documented in this file.
   touché est sur le drone même si la carte dit « mur » (`tracks.ON_IT`) : l'épave est souvent gravée avant d'être reconnue.
 
 ### Removed
+- `agent_slam` (2026-12-26) : six fonctions que rien n'appelait : `pair.off_route`, `PoseEKF.update_landmark`,
+  `PoseEKF.update_heading`, `Zones.near_gate`, `Net._held`, `Grid.to_cell_f`.
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 

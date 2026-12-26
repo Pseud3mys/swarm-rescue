@@ -458,8 +458,16 @@ que son aide restait à côté. Règles, sans cas particulier de carte :
     porteur (`brains/auction.py`, `Pair.tasks`). L'offre est un coût de chemin (`Pair._cost` : jusqu'à l'arrière du blessé, plus
     `ON_WAY` par drone dessus, plus `AHEAD` devant la chaîne) et le porteur garde la plus basse tant que personne n'a accroché. Un
     drone au repos qui arrive entre l'aide et le porteur prend donc la mission ;
-  - **elle vient après toutes les autres**, et une nouvelle aide ne part que si, à sa connaissance, personne n'explore ni ne va
-    prendre un blessé (`work_left`). Un drone hors de portée radio qui explore encore ne l'empêche pas ;
+  - **elle vient après toutes les autres**, et une nouvelle aide part si elle vaut le coup (`Pair.worth`, 26/12) : chance que
+    ce porteur finisse la partie x pas gagnés à deux - pas que coûtent les PV risqués (`RISK`). Seul le dernier blessé compte
+    pour la vitesse. La chance compare l'arrivée du porteur à celle des autres porteurs et des tâches annoncées à l'enchère
+    (`arrivals` : un blessé à prendre compte 1, une zone en exploration `FIND_P`), à `LAST_T` pas près. Deux porteurs presque
+    ex aequo se la partagent, donc les deux peuvent être aidés. Plus de « personne n'explore », ni de route minimale. Un
+    porteur hors radio compte par sa dernière annonce. Partie, l'aide ne refait pas ce calcul ;
+  - **pas d'accroche sur un blessé replié** (`Pair.folded`, 26/12) : la liaison est un point fixe du blessé, qui garde son
+    orientation. Pris d'un côté puis tiré de l'autre, son centre est à 11 px du porteur au lieu de 27, et la chaîne fait 38 px
+    au lieu de 54 : les deux drones se touchent (F02 g2 : 6 PV) et vont à 2,0 à 2,4 px/pas, moins vite qu'un porteur seul.
+    L'aide attend derrière que la route remette le blessé à la traîne ; replié en cours de route, elle lâche ;
   - **le cerveau continue de choisir pendant l'aide, même accrochée** : pour une tâche de coût inférieur à `HELP_LEAVE` (800 px),
     deux décisions de suite, l'aide ouvre et part ; le porteur tient et continue. Pas juste avant le relais. Jamais d'aide en
     zone sans communication ;

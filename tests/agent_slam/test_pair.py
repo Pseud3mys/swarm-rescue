@@ -9,7 +9,7 @@ import pytest
 from swarm_rescue.solutions.agent_slam.brains.auction import HELP
 from swarm_rescue.solutions.agent_slam.brains.enchere import HELP_LEAVE, EnchereBrain
 from swarm_rescue.solutions.agent_slam.missions import IDLE
-from swarm_rescue.solutions.agent_slam.pair import (AHEAD, FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
+from swarm_rescue.solutions.agent_slam.pair import (AHEAD, FRESH, HANDOFF, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
                                                     STALL_T, V_HELP, Pair)
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
@@ -100,7 +100,7 @@ class _Duo:
         return int(self.C.holds) + int(self.H.holds and self.H.pair.helping is None)
 
 
-@pytest.mark.parametrize("left", [MIN_LEFT + 50.0, MIN_LEFT - 50.0, HANDOFF + 90.0, HANDOFF + 20.0, HANDOFF - 20.0])
+@pytest.mark.parametrize("left", [350.0, 250.0, HANDOFF + 90.0, HANDOFF + 20.0, HANDOFF - 20.0])
 @pytest.mark.parametrize("partner", [HELPER, None])
 def test_one_owner_whenever_the_helper_grasps(left, partner):
     """M02 g11 (24/12) : l'aide accroche juste après que le porteur l'a jugée « trop tard ». Il doit la reconnaître,
@@ -247,7 +247,7 @@ def _choosing(x=150.0, partner=None, tasks=()):
     d.pair._direct = lambda o, t, pos: True
     d.pair.carriers[CARRIER]["partner"] = partner
     b = d.body
-    b.pair, b.blacklist, b.goal = d.pair, [], None
+    b.pair, b.blacklist, b.goal, b.rescue, b.home = d.pair, [], None, np.array((-800.0, 0.0)), None
     b.world = SimpleNamespace(own_closed=lambda: [])
     b.go_idle = b.go_home = lambda: True
     b.request_replan_at = lambda t: None
@@ -305,12 +305,74 @@ def test_no_offer_to_a_carrier_whose_helper_has_grasped():
     assert _kinds(d) == [None]
 
 
-def test_nobody_starts_to_help_while_there_is_work():
-    """Quelqu'un explore encore, ou j'ai une tâche, même loin."""
+def _starts(left=800.0, second=None, bid=None, n=1):
+    """L'aide part-elle ? `left` : route du porteur ; `second` : celle d'un autre ; `bid` : (sorte, x, coût) de `n` drones."""
     d = _choosing(partner=HELPER)
-    _bid(d, 95, 4, 10.0, kind="f", key=(3, 3))
+    d.pair.carriers[CARRIER]["left"] = left
+    if second is not None:
+        d.pair.carriers[8] = dict(d.pair.carriers[CARRIER], pos=np.array((5000.0, 0.0)), left=second, partner=None)
+    for o in range(20, 20 + n) if bid is not None else ():
+        d.body.brain.bids[o] = (100, bid[0], (3, 3), bid[1], 0.0, bid[2])
     _decide(d, 100)
-    assert _kinds(d) == [None] and d.pair.helping is None
+    return d.pair.helping == CARRIER
+
+
+def test_i_help_when_it_brings_the_end_of_the_game_closer():
+    """Le centre est en x = -800. Seul le dernier blessé compte : l'aide vaut le temps gagné x la chance qu'il soit le
+    dernier, moins les PV risqués."""
+    assert _starts() and not _starts(left=450.0)                              # trop près : rien à gagner
+    assert _starts(1000.0, second=950.0) and _starts(1000.0, second=1050.0)   # presque ex aequo : les deux valent une aide
+    assert not _starts(800.0, second=2500.0)                                  # un autre finira bien après lui
+    assert _starts(1500.0, bid=("f", -700.0, 50.0))                           # exploration près du centre
+    assert not _starts(800.0, bid=("w", 1500.0, 500.0))                       # un blessé à prendre loin
+    assert _starts(bid=("f", 1500.0, 1000.0))                                 # un seul explore loin : il ne trouvera sans doute rien
+    assert not _starts(bid=("f", 1500.0, 1000.0), n=4)                        # quatre explorent loin
+
+
+def test_starting_to_help_ends_the_route_to_a_lost_task():
+    """F02 g3 (26/12) : enchère perdue en route, l'aide partait encore en mission « explorer », et s'arrêtait au même pas,
+    223 fois de suite."""
+    d = _choosing(partner=HELPER)
+    d.body.kind = "explore"
+    d.body.go_idle = lambda: setattr(d.body, "kind", IDLE)
+    _decide(d, 100)
+    assert d.pair.helping == CARRIER and d.body.kind == IDLE
+
+
+def test_among_two_carriers_i_help_the_one_who_will_finish():
+    d = _choosing(partner=HELPER)
+    d.pair.carriers[8] = dict(d.pair.carriers[CARRIER], left=1600.0)
+    d.pair.carriers[CARRIER]["left"] = 1100.0
+    d.pair.carriers[8]["t"] = 100
+    _decide(d, 100)
+    assert d.pair.helping == 8
+
+
+def _slides(gap, holds=False):
+    """Aide au contact derrière la chaîne, blessé à `gap` px du porteur : (pince fermée ?, état) après 5 pas."""
+    d = _helper(gap + 27.0)
+    d.body.nav.pose = SimpleNamespace(theta=np.pi, vx=0.0, vy=0.0)
+    P, d.holds = d.pair, holds
+    P.start(100, CARRIER)
+    P.state = "tient" if holds else "glisse"
+    P._t_slide = 100
+    for t in range(100, 105):
+        P.carriers[CARRIER].update(t=t, w=np.array((gap, 0.0)))
+        out = P.help_step(d.frame(t))
+        if P.state == "detache":
+            break
+    return bool(out[3]), P.state
+
+
+def test_no_grasp_when_the_wounded_is_folded_against_the_carrier():
+    """F02 g2 (26/12) : pris d'un côté puis tiré de l'autre, le blessé est à 11 px du porteur au lieu de 27 ; la chaîne
+    fait 38 px au lieu de 54 et les deux drones se touchent coin contre coin (6 PV)."""
+    assert _slides(27.0)[0] and not _slides(12.0)[0]
+    assert _slides(27.0, holds=True) == (True, "tient")
+    assert _slides(12.0, holds=True) == (False, "detache")                   # replié en tournant : elle lâche
+
+
+def test_my_own_task_comes_before_helping():
     d = _choosing(partner=HELPER, tasks=[("f", 5000.0)])
     _decide(d, 100)
     assert _kinds(d) == ["f"] and d.pair.helping is None
@@ -320,7 +382,7 @@ def test_helping_is_not_work_for_the_others():
     """Une offre d'aide ne retient ni les autres aides, ni la fin de l'essaim."""
     d = _choosing()
     _bid(d, 100, 4, 10.0)
-    assert not d.body.brain.work_left(d.body, 100) and not d.body.brain.active_bids(d.body, 100)
+    assert not d.body.brain.active_bids(d.body, 100) and d.body.brain.arrivals(d.body, 100) == []
 
 
 @pytest.mark.parametrize("state, held", [("approche", False), ("tient", True)])

@@ -33,7 +33,7 @@ import numpy as np
 from ..frontiers import piece_key
 from ..missions import IDLE, RETURN
 from .auction import HELP, AuctionBase
-from .common import StartSpread
+from .common import DETOUR, V_CARRY, V_FREE, StartSpread
 
 NEAR = 50.0             # px : deux frontières annoncées à moins de ça = la même
 WNEAR = 45.0            # px : deux blessés à moins de ça = le même
@@ -51,6 +51,7 @@ HOLD = 100.0            # coût : rabais de la tâche que je tiens
 HELP_LEASE = 25         # pas : une offre d'aide non renouvelée (radio perdue) libère le porteur
 HELP_LEAVE = 800.0      # coût (px) : une aide quitte son porteur pour une tâche moins chère que ça (un peu de coût : pas
                         # pour un reste à l'autre bout de la carte)
+FIND_P = 0.3            # une zone en exploration donne un blessé à ramener avec cette chance (0,15 à 0,6 : même résultat)
 SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (elle recule devant moi dans un couloir)
 W_PRIO = 900.0          # coût (px) : un blessé proche passe avant l'explo, sans arracher un explorateur à 1300 px
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
@@ -118,9 +119,22 @@ class EnchereBrain(AuctionBase):
             return self.is_same_task(task, self.task)
         return task[1] == self.task[1] or float(np.hypot(*(task[2] - self.task[2]))) < SAME_R
 
-    def rank(self, task, score, held) -> float:
-        """Aider vient après toute autre tâche ; déjà en train d'aider : HELP_LEAVE."""
-        return score if task[0] != HELP else HELP_LEAVE if held else 1e9 + score
+    def rank(self, task, score, held, extra=None) -> float:
+        """Aider vient après toute autre tâche, le porteur où ça vaut le plus d'abord ; déjà en train d'aider : HELP_LEAVE."""
+        return score if task[0] != HELP else HELP_LEAVE if held else 1e9 - extra
+
+    def arrivals(self, body, t) -> list:
+        home = body.rescue if body.rescue is not None else body.home
+        if home is None:
+            return []
+        out = []
+        for o, b in self.bids.items():
+            if b[1] not in ("w", "f") or not self.bid_live(body, o, b, t):
+                continue
+            go = max(0.0, b[5] + (W_PRIO if b[1] == "w" else 0.0))       # l'offre est un coût de route, au bonus près
+            back = DETOUR * math.hypot(b[3] - float(home[0]), b[4] - float(home[1]))
+            out.append((o, go / V_FREE + back / V_CARRY - (t - b[0]), 1.0 if b[1] == "w" else FIND_P))
+        return out
 
     def _close(self, body, t, pt) -> None:
         """Frontière atteinte et restée frontière : fermée, chez moi et chez tous (world.add_closed)."""
@@ -207,6 +221,8 @@ class EnchereBrain(AuctionBase):
                 self.task, self._pend, self._lost = best[0], None, 0
                 self._bid_help(body, t, (best[0], best[1] - self.HOLD, best[2]))   # le rabais dès le départ, pas à la
                 self.state = "aide"                                                # décision suivante : un autre passait devant
+                if body.kind not in (IDLE, RETURN):          # ma route vers une tâche perdue : finie, sinon elle passerait
+                    body.go_idle()                           # avant l'aide, relancée et quittée à chaque pas (F02 g3)
                 P.start(t, best[0][1])
                 return False
             self.task, self._pend = None, None               # je m'offre ; en attendant, repos comme sans tâche

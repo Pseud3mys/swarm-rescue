@@ -18,8 +18,11 @@ Règles (choix d'Alexandre, 19/12) :
     même blessé : M02 g11 24/12, bloqués du pas 1343 à la fin) ;
   - pas de « trop tard » : l'aide peut accrocher jusqu'à HANDOFF (Alexandre, 24/12 : elle va plus vite que le porteur),
     et celle qui tient est l'aide du porteur, choisie ou pas ;
-  - l'aide est pour la FIN (Alexandre, 26/12) : une nouvelle aide seulement si, à ma connaissance, personne n'explore ni ne
-    va prendre un blessé (`AuctionBase.work_left`). Avant : 131 aides sur 155 parties pendant l'exploration ;
+  - une nouvelle aide part si elle VAUT plus que les PV qu'elle risque (`worth`, Alexandre, 26/12) : chance que ce porteur
+    finisse la partie (seul le dernier blessé compte pour la vitesse) x pas gagnés à deux - RISK. Pas d'autre condition :
+    ceux qui explorent ou vont chercher un blessé loin font baisser la chance, deux porteurs ex aequo la partagent ;
+  - pas d'accroche quand le blessé est REPLIÉ contre le porteur (`folded`) : la chaîne ferait 38 px au lieu de 54, les
+    deux drones se touchent et vont moins vite qu'un seul ;
   - tant que personne n'a accroché, la mission est REMISE EN JEU (Alexandre, 25/12) : l'offre est mon coût (`_cost` :
     chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus) et le porteur garde la plus basse. Un drone au repos
     entre l'aide et le porteur est plus près : la mission devient la sienne. Pas d'offre si j'arriverais après le relais ;
@@ -51,7 +54,11 @@ TTL = 4                   # pas : durée de vie d'une annonce (relais inutiles)
 FRESH = 3                 # pas : annonce encore valable
 PICK_KEEP = 12            # pas : l'aide choisie reste choisie tant qu'elle a parlé depuis moins que ça ; et l'aide qui
                           # tient sans que le porteur la reconnaisse attend autant avant d'ouvrir
-MIN_LEFT = 300.0          # px de route restante au porteur : en deçà, pas de nouvelle aide
+JOIN = 100                # pas : entre l'arrivée derrière le blessé et l'accroche (glisser, aligner)
+V_SOLO, V_PAIR = 2.7, 3.6 # px/pas : porteur seul, à deux (42 parties du 26/12, au même endroit de la carte)
+RISK = 17.0               # pas : ce que coûte une aide en PV (0,47 PV par blessé aidé, 1 PV = 36 pas ; 32 parties du 26/12)
+LAST_T = 150.0            # pas : écart d'arrivée en deçà duquel on ne sait pas qui sera le dernier (100 à 200 : pareil)
+FOLDED = (20.0, 15.0)     # px porteur -> centre du blessé : en deçà, pas d'accroche ; en deçà, accrochée, elle lâche
 HANDOFF = 110.0           # px de route restante : le porteur (devant) lâche, l'aide finit
 WAIT = 70.0               # px : point d'attente derrière le blessé, sur le chemin qu'il a fait
 CONTACT = 27.0            # px : aide -> centre du blessé, accrochée
@@ -183,24 +190,6 @@ def _free(pl, q, need) -> bool:
     return bool(pl.known[c[0], c[1]]) and float(pl.clear[c[0], c[1]]) >= need
 
 
-def off_route(path, H, clear=50.0):
-    """Vitesse pour s'écarter de la route si on est à moins de `clear` px d'elle ; None sinon."""
-    if path is None or len(path) < 2:
-        return None
-    P = np.asarray(path, float)
-    d = np.linalg.norm(P - np.asarray(H, float), axis=1)
-    i = int(np.argmin(d))
-    if d[i] >= clear:
-        return None
-    away = np.asarray(H, float) - P[i]
-    n = float(np.linalg.norm(away))
-    if n < 1e-6:
-        t = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
-        away = np.array((-t[1], t[0]))
-        n = float(np.linalg.norm(away)) + 1e-9
-    return away / n * 3.0
-
-
 def to_body(u, theta):
     c, s = math.cos(theta), math.sin(theta)
     return c * u[0] + s * u[1], -s * u[0] + c * u[1]
@@ -279,7 +268,7 @@ class Pair:
             self.partner = None
         alone = self._alone(t, h, left)
         held_by = [o for o, v in offers.items() if int(v[2]) == 2 and t - int(v[0]) <= FRESH and not alone]
-        if not held_by and bids and left > MIN_LEFT and f.comm_ok and not alone:     # pas accrochée : la moins chère (celle
+        if not held_by and bids and left > HANDOFF and f.comm_ok and not alone:     # pas accrochée : la moins chère (celle
             o = min(bids, key=lambda o: (bids[o], o))                                # qui est en route a le rabais HOLD)
             if o != self.partner:
                 self.partner = o
@@ -346,9 +335,30 @@ class Pair:
         return (bc is not None and t - bc.t <= FRESH and c is not None and t - c["t"] <= FRESH
                 and float(np.linalg.norm(c["pos"] - pos)) < RADIO)
 
-    def tasks(self, t) -> list:
-        """[(porteur, place du blessé, coût en px)] : ceux que je peux aider, pour l'enchère du cerveau (tâche "a"). En
-        train d'aider : le mien seulement. Le porteur garde l'offre la plus basse, tant que personne n'a accroché."""
+    @staticmethod
+    def folded(c, limit) -> bool:
+        """Le blessé est replié contre le porteur (annonce `c`). La liaison est fixe sur le blessé, qui garde son
+        orientation : pris d'un côté puis tiré de l'autre, son centre passe entre la liaison et le porteur."""
+        return float(np.linalg.norm(c["w"] - c["pos"])) < limit
+
+    def worth(self, t, o, cost, others=()) -> float:
+        """Pas gagnés sur la fin de la partie en aidant `o` (j'y suis dans `cost` pas), moins les PV risqués (RISK).
+        `others` : [(drone, pas d'ici l'arrivée, probabilité)] des blessés pas encore pris (AuctionBase.arrivals)."""
+        def eta(c):
+            return c["left"] / V_SOLO - (t - c["t"])
+        mine, p = eta(self.carriers[o]), 1.0
+        rivals = [(eta(c), 1.0) for q, c in self.carriers.items() if q != o]       # hors radio : sa dernière annonce
+        rivals += [(e, pr) for q, e, pr in others if q not in self.carriers]
+        for e, pr in rivals:
+            if e > 0.0:
+                p *= 1.0 - pr / (1.0 + math.exp(min((mine - e) / LAST_T, 50.0)))
+        both = max(0.0, self.carriers[o]["left"] - HANDOFF - (cost + JOIN) * V_SOLO)     # px faits à deux
+        return p * both * (1.0 / V_SOLO - 1.0 / V_PAIR) - RISK
+
+    def tasks(self, t, others=()) -> list:
+        """[(porteur, place du blessé, coût en px, ce que ça vaut en pas)] : ceux qui valent une aide, pour l'enchère du
+        cerveau (tâche "a"). En train d'aider : le mien seulement, sans refaire le calcul (sinon une estimation qui bouge
+        la ferait hésiter). Le porteur garde l'offre la plus basse, tant que personne n'a accroché."""
         b, pos = self.body, self.body.nav.pos
         if self.helping is not None:
             c = self.carriers.get(self.helping)
@@ -358,12 +368,12 @@ class Pair:
             cost = self._cost(t, pos, self.helping)             # le même calcul que pour s'offrir : sinon mon offre tombait en
             if cost is None and (self.attached or near < REACH_AT or c["left"] < HANDOFF):   # partant, et le porteur
                 cost = near / V_HELP                            # hésitait entre deux aides (M02 g1)
-            return [] if cost is None else [(self.helping, c["w"], cost * V_HELP)]
+            return [] if cost is None else [(self.helping, c["w"], cost * V_HELP, 0.0)]
         if b.hand.state not in ("idle", "fini", "echec"):
             return []
         out = []
         for o, c in self.carriers.items():
-            if (not self._direct(o, t, pos) or c["left"] < MIN_LEFT
+            if (not self._direct(o, t, pos)
                     or float(np.linalg.norm(c["pos"] - pos)) > RADIO_OFFER):
                 continue
             if c["partner"] == NOBODY or any(v[1] == o and int(v[2]) == 2 and t - int(v[0]) <= PICK_KEEP
@@ -371,9 +381,10 @@ class Pair:
                 continue                                        # il n'en veut pas, ou une autre a accroché
             cost = self._cost(t, pos, o)
             w = c["w"]                                          # l'aide finit au centre, comme un portage : même durée
-            if cost is not None and (b.budget is None or b.budget.fits_time(
+            worth = -1.0 if cost is None else self.worth(t, o, cost, others)
+            if worth > 0.0 and (b.budget is None or b.budget.fits_time(
                     b, t, pos, w, float(np.linalg.norm(w - pos)), carry=True)):
-                out.append((o, w, cost * V_HELP))
+                out.append((o, w, cost * V_HELP, worth))
         return out
 
     def named(self, t, o) -> bool:
@@ -580,7 +591,7 @@ class Pair:
             q = W - behind(self.crumbs, W, back, 30.0)          # la sienne), sinon la route au porteur
             if float(np.linalg.norm(q)) > 10.0:
                 rd = q / float(np.linalg.norm(q))
-        straight = (turn_ahead(path, C, OK_LEN) < TURN_OK
+        straight = (not self.folded(c, FOLDED[0]) and turn_ahead(path, C, OK_LEN) < TURN_OK
                     and abs(float(dC @ rd)) / (float(np.linalg.norm(dC)) + 1e-9) > math.cos(0.35))
         ahead_chain = (not held and float((H - C) @ m) > -20.0           # devant le porteur, et sur sa route (elle
                        and (path is None or len(path) < 2                # passera par moi) ; à côté d'une route qui
@@ -647,7 +658,8 @@ class Pair:
             if curve:
                 bend = _wrap(math.atan2(g[1], g[0]) - (th + self.h_off))
             fold = FOLD_CURVE if curve else FOLD
-            if (abs(bend) > fold or dist < FOLD_D - (6.0 if curve else 0.0)) and c["left"] > HANDOFF + 60.0:
+            if ((abs(bend) > fold or dist < FOLD_D - (6.0 if curve else 0.0) or self.folded(c, FOLDED[1]))
+                    and c["left"] > HANDOFF + 60.0):
                 self._fold_n += 1
             else:
                 self._fold_n = 0
@@ -732,7 +744,7 @@ class Pair:
             self._rel_sem, self._rel_sem_t = rel, t
         err = abs(rel)
         off_axis = abs(float((H - W) @ np.array((-ax[1], ax[0]))))
-        ok = err < GRASP_ALIGN and off_axis < AXIS_TOL
+        ok = err < GRASP_ALIGN and off_axis < AXIS_TOL and not self.folded(c, FOLDED[0])
         if ok:
             v_des = vw + e / (n + 1e-9) * min(SLIDE + 0.08 * n, 3.0)
         else:                                                # pas aligné : se placer dans l'axe à distance, sans toucher

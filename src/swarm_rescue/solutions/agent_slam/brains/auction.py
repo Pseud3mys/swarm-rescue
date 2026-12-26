@@ -40,7 +40,6 @@ class AuctionBase(BrainBase):
     REFRESH = 10            # pas entre deux annonces identiques
     LOCK = -1e9             # offre « je le prends » : bat toute offre
     LOCK_T = 300            # pas : durée d'une offre « je le prends » sans autre nouvelle de son auteur
-    WORK_GAP = 20           # pas : une tâche vient d'être rendue, la suivante n'est peut-être pas encore annoncée (2 REFRESH)
 
     def __init__(self):
         self.state = "idle"             # ce que fait le cerveau (vue, débogage)
@@ -51,7 +50,6 @@ class AuctionBase(BrainBase):
         self._pubd = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
         self._last_active = 0
-        self._work_t = -10 ** 9         # dernière offre reçue pour une vraie tâche (pas) : work_left
 
     # ------------------------------------------------------------------ à fournir par le cerveau
     def generate_tasks(self, body, t) -> list:
@@ -95,7 +93,6 @@ class AuctionBase(BrainBase):
             x, y = body.slam.to_mine(it.origin, (x, y))
             if kind != HELP:                                 # la clé d'une aide est le numéro du porteur
                 key = self.rekey_remote(body, kind, (x, y))
-                self._work_t = max(self._work_t, it.t)
         self.bids[it.origin] = (it.t, kind, key, x, y, score)
         mine = self._pend[0] if self._pend is not None else self.task
         if mine is None or kind is None:
@@ -169,13 +166,13 @@ class AuctionBase(BrainBase):
             held = self.is_held(task)
             if held:
                 score -= self.HOLD
-            r = self.rank(task, score, held)
+            r = self.rank(task, score, held, extra)
             if best is None or r < br:
                 if not self.beaten(body, t, task, score):
                     best, br = (task, score, extra), r
         return best
 
-    def rank(self, task, score, held) -> float:
+    def rank(self, task, score, held, extra=None) -> float:
         """Ordre de mes tâches entre elles (l'offre, elle, départage les drones sur une même tâche)."""
         return score
 
@@ -187,12 +184,6 @@ class AuctionBase(BrainBase):
         """Une offre d'un autre compte encore (la même règle que `beaten`) : l'essaim travaille encore. Aider un porteur
         n'en est pas une : c'est finir ce qui est déjà en main."""
         return any(b[1] != HELP and self.bid_live(body, o, b, t) for o, b in self.bids.items())
-
-    def work_left(self, body, t) -> bool:
-        """Il reste à explorer ou un blessé à prendre : moi ou un autre a une tâche, ou vient d'en rendre une. Un drone
-        sans tâche n'est pas la même chose : il a seulement perdu ses enchères pour l'instant."""
-        return ((self.task is not None and self.task[0] != HELP) or self._pend is not None or self.active_bids(body, t)
-                or t - self._work_t < self.WORK_GAP)
 
     def commit(self, body, t, best) -> bool:
         """Annonce ma meilleure tâche ; une nouvelle n'est suivie qu'après ACT_WAIT pas sans être battue.
@@ -227,9 +218,15 @@ class AuctionBase(BrainBase):
             self.release(body, t)
 
     def help_tasks(self, body, t) -> list:
-        """Tâches d'aide. Une nouvelle seulement s'il n'y a plus rien à explorer ni à prendre pour personne (Alexandre,
-        26/12) ; accrochée : la mienne, que personne ne peut me prendre."""
+        """Tâches d'aide, extra = ce qu'elle vaut (pas gagnés sur la fin de la partie moins PV risqués, Pair.worth) : une
+        nouvelle seulement si ça vaut le coup ; accrochée : la mienne, que personne ne peut me prendre."""
         P = getattr(body, "pair", None)
-        if P is None or (not P.attached and self.work_left(body, t)):
+        if P is None:
             return []
-        return [((HELP, o, w), self.LOCK if P.attached else cost, None) for o, w, cost in P.tasks(t)]
+        return [((HELP, o, w), self.LOCK if P.attached else cost, worth)
+                for o, w, cost, worth in P.tasks(t, self.arrivals(body, t))]
+
+    def arrivals(self, body, t) -> list:
+        """[(drone, pas d'ici l'arrivée au centre, probabilité)] des blessés que les autres vont chercher ou trouveront
+        peut-être, d'après leurs offres (pair.py : qui finira la partie ?). À fournir par le cerveau."""
+        return []
