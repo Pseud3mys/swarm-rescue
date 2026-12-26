@@ -20,6 +20,10 @@ La surface du centre est gravée comme un mur sur la carte, parfois sur trois ca
 (`_hits_wall`), ni pour cette bande, ni pour juger si une place voit la face (`_sees`). Sans ça, aucune place devant le centre
 ne le voyait, et un porteur visait une place derrière, à l'autre bout de la carte (F02 graine 1).
 
+Un vrai mur collé au centre (à une case, F01) se confond alors avec cette surface. La distance ne les sépare pas, le lidar si :
+il n'a jamais vu la face à travers le mur. Chaque point de surface garde donc la somme des directions d'où il a été vu
+(`Slam.rescue_seen`), et une place, ou le départ de la dépose, ne compte que de ce côté (`_seen_side`).
+
 Reste possible : un autre drone, entre le porteur et le centre, le décale pendant la poussée. C'est du trafic, pas le départ
 de la dépose.
 

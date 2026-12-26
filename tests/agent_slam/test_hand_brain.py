@@ -184,7 +184,7 @@ def test_grasped_brain_can_choose_relay_drop():
 
 def _hand(pos=(0.0, 0.0), tracks=(), pts=()):
     tracker = SimpleNamespace(tracks=list(tracks), on_wounded=None, carried_now=[])
-    slam = SimpleNamespace(tracker=tracker, rescue_pts=set(pts), _is_wall=lambda P: np.zeros(len(P), bool))
+    slam = SimpleNamespace(tracker=tracker, rescue_pts=set(pts), rescue_seen={}, _is_wall=lambda P: np.zeros(len(P), bool))
     nav = SimpleNamespace(pos=np.asarray(pos, float), pose=SimpleNamespace(theta=0.0), slam=slam, load=None,
                           replans=[])
     nav.request_replan = lambda t, delay=0: nav.replans.append(t)

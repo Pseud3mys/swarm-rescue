@@ -1068,7 +1068,7 @@ class Hand(WallDrop):
             X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]),
                             max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
             C = pl.center(X, Y)
-            near = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R)
+            near = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R) & self._seen_side(C, q)
             ok = near & (pl.clear[X, Y] >= BODY + 2.0)
             if not ok.any():
                 ok = near
@@ -1112,7 +1112,7 @@ class Hand(WallDrop):
         s = np.arange(0.0, L - 5.0, 3.0)
         w = np.linspace(-BODY, BODY, 7)
         Q = (np.asarray(a, float)[:2] + s[:, None, None] * u + w[None, :, None] * n).reshape(-1, 2)
-        return not self._hits_wall(Q)
+        return bool(self._seen_side(np.asarray(a, float), q)) and not self._hits_wall(Q)
 
     def _sees(self, a, q) -> bool:
         """Aucun mur de la carte entre a et q (q sur la surface du centre, qui ne compte pas : on s'arrête 5 px avant)."""
@@ -1122,10 +1122,16 @@ class Hand(WallDrop):
             return True
         return not self._hits_wall(a + np.arange(0.0, L - 5.0, 3.0)[:, None] * d / L)
 
+    def _seen_side(self, A, q):
+        """Les points A (..., 2) sont-ils du côté d'où le lidar a vu le point de surface `q` ? Un vrai mur collé au centre (à
+        une case, F01) se confond avec sa surface sur la carte, mais le lidar n'a jamais vu cette face à travers lui."""
+        v = self.nav.slam.rescue_seen.get((float(q[0]), float(q[1])))
+        return np.ones(A.shape[:-1], bool) if v is None else (A - q[:2]) @ np.asarray(v) > 0.0
+
     def _hits_wall(self, Q) -> bool:
         """Un des points Q (n, 2) est-il sur un mur de la carte ? La surface du centre est gravée comme un mur, parfois sur
         plusieurs cases d'épaisseur (vue de loin, position qui bouge) : à moins de 1,5 case d'un de ses points, ce n'en est
-        pas un. Sinon aucune place devant le centre ne le voyait, et la place choisie était derrière (F02 graine 1)."""
+        pas un (un vrai mur si près : _seen_side). Sinon aucune place devant le centre ne le voyait, et la place choisie était derrière (F02 graine 1)."""
         pl = self.nav.planner
         c = np.floor((Q - pl.origin) / CELL).astype(int)
         ok = np.all((c >= 0) & (c < np.array(pl._mocc.shape)), axis=1)
