@@ -104,6 +104,17 @@ def test_narrow_passages_stay_open():
     assert V[:, 0].min() > 7.5 and gap > 2.0
 
 
+@pytest.mark.parametrize("v, carry", [(1.7, -0.4), (4.5, None)])
+def test_the_tip_of_a_wall_is_not_hit_when_the_way_grazes_it(v, carry):
+    """F01 pas 655 : la marche frôle un bout de mur, et la poussée continue vers lui. Frôler n'est pas passer à côté."""
+    tip = [((0, 0), (0, -160)), ((0, 0), (5, 0)), ((5, 0), (5, -160))]
+    for k, deg in enumerate((-115, -130, -145, -160)):
+        d = np.array((math.cos(math.radians(deg)), math.sin(math.radians(deg))))
+        for off in (0, 12):
+            p = np.array((2.5, 0.0)) - 45 * d + off * np.array((-d[1], d[0]))
+            assert _drive(tip, p, d * v, math.radians(deg) + 0.4, (*d, 0.3), carry=carry, seed=2, n=30)[2] > 0.0
+
+
 def test_the_tip_of_a_wall_is_measured_to_a_pixel():
     """F02 pas 3513, M02 pas 912 : au bruit d'un seul scan, le coin d'un mur est vu 2 px trop loin une fois sur trois."""
     tip = [((-21, 3), (-300, 3)), ((-21, 3), (-21, 20)), ((-21, 20), (-300, 20))]

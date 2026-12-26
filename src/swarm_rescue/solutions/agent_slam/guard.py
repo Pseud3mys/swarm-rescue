@@ -8,7 +8,7 @@ approche. Il juge la vraie forme du drone (BODY, un carré aux coins coupés, to
 
 Chaque mur droit et chaque impact lidar proche est un contact possible : le point de mon corps le plus près, l'écart, et la
 vitesse à laquelle il se fermera au pas suivant, une fonction affine de la commande. Elle ne doit pas dépasser ce que je peux
-encore freiner. Un solide que ma marche laisse de côté ne limite que mon écart vers lui. Loin de tout, ou en longeant un mur,
+encore freiner. Un solide que ma marche laisse nettement de côté ne limite que mon écart vers lui. Loin de tout, ou en longeant un mur,
 aucune limite n'est atteinte et la commande ne change pas. Coincé entre deux solides, les limites sont incompatibles : l'écart
 manquant est partagé entre elles.
 
@@ -203,14 +203,16 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
         side = BODY @ along
         for S in _pieces(raw[on], n, dist):
             options, t = [limits(BODY, np.broadcast_to(n, BODY.shape), dist - BODY @ n)], S @ along
-            if t[0] > side.max() or t[-1] < side.min():    # pas en face de moi : je passe peut-être à côté de son bout
+            if t[0] > side.min() or t[-1] < side.max():    # pas en face de tout mon corps : j'ai peut-être son bout à côté
                 q, m, gap = contacts(S)
                 i = int(gap.argmin())
                 options.append(limits(q[i:i + 1], m[i:i + 1], gap[i:i + 1]))
                 if speed > SLOW:
                     m = np.array((-ahead[1], ahead[0])) / speed
                     m = m if float(m @ S[i]) > 0.0 else -m
-                    options.append(limits(BODY, np.broadcast_to(m, BODY.shape), float((S @ m).min()) - BODY @ m))
+                    gap = float((S @ m).min()) - BODY @ m
+                    if gap.min() > GAP:
+                        options.append(limits(BODY, np.broadcast_to(m, BODY.shape), gap))
             rows.append(least(options))
     at = np.flatnonzero(loose)
     if len(at):
@@ -223,12 +225,13 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
             return limits(q, n, gap, np.where(vo > 0.0, vo, 0.5 * vo), keep)
 
         A, b = point(*contacts(P))
-        rel = ahead - v                                    # il passera à côté de moi : seul mon écart de côté compte
-        m = np.stack((-rel[:, 1], rel[:, 0]), 1) / np.maximum(np.hypot(rel[:, 0], rel[:, 1]), 1e-6)[:, None]
+        rel = ahead - v                                    # il passera à côté de moi, sans me frôler : seul mon écart de
+        m = np.stack((-rel[:, 1], rel[:, 0]), 1) / np.maximum(np.hypot(rel[:, 0], rel[:, 1]), 1e-6)[:, None]      # côté compte
         m = np.where(((m * P).sum(1) > 0.0)[:, None], m, -m)
         q = BODY[(m @ BODY.T).argmax(1)]
-        A2, b2 = point(q, m, ((P - q) * m).sum(1))
-        pick = (np.hypot(rel[:, 0], rel[:, 1]) > SLOW) & (A2 @ want - b2 < A @ want - b)
+        gap = ((P - q) * m).sum(1)
+        A2, b2 = point(q, m, gap)
+        pick = (np.hypot(rel[:, 0], rel[:, 1]) > SLOW) & (gap > keep) & (A2 @ want - b2 < A @ want - b)
         rows.append((np.where(pick[:, None], A2, A), np.where(pick, b2, b)))
     A, b = np.vstack([a for a, _ in rows]), np.concatenate([h for _, h in rows])
     rot = (min(want[2], 0.0), max(want[2], 0.0))
