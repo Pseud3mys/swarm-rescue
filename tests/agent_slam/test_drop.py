@@ -19,7 +19,7 @@ def _hand(walls, pos=(0.0, 0.0), stand=(60.0, 0.0)):
         mocc |= (X >= x0) & (X <= x1) & (Y >= y0) & (Y <= y1)
     pts = {(80.0, float(y)) for y in range(-30, 31, 6)}
     h.nav = SimpleNamespace(pos=np.array(pos), planner=SimpleNamespace(_mocc=mocc, origin=origin),
-                            slam=SimpleNamespace(rescue_pts=pts))
+                            slam=SimpleNamespace(rescue_pts=pts, rescue_seen={p: (-1.0, 0.0) for p in pts}))
     h.stand = None if stand is None else np.array(stand)
     return h
 
@@ -48,3 +48,44 @@ def test_drop_starts_at_the_chosen_place_even_if_narrow():
 def test_drop_starts_without_a_known_place():
     """Aucune place de dépose connue : rien à atteindre, la dépose ne doit pas attendre un passage pour toujours."""
     assert _hand([(35.0, 8.0, 45.0, 60.0)], stand=None)._drop_open(FACE)
+
+
+def _choose(h, cost):
+    """_drop_point sur la carte de `h` ; cost(places) : coût de route d'un tableau de places."""
+    pl = h.nav.planner
+    pl.occ, pl.clear = pl._mocc, np.where(pl._mocc, 0.0, 100.0)
+    pl.cell = lambda p: tuple(np.floor((np.asarray(p, float) - pl.origin) / CELL).astype(int))
+    pl.center = lambda X, Y: pl.origin + (np.stack((X, Y), axis=-1) + 0.5) * CELL
+    pl._costs = lambda X, Y: cost(pl.center(X, Y))
+    h.nav.slam.tracker = SimpleNamespace(tracks=[])
+    h.rescue, h._t, h._bad_drops, h._neigh = np.array((95.0, 0.0)), 0, [], {}
+    return h._drop_point()
+
+
+def test_a_thick_centre_surface_does_not_hide_the_places_in_front_of_it():
+    """Face du centre gravée sur trois cases, ses points au fond (F02 graine 1) : la place reste devant, pas derrière."""
+    h = _hand([(72.0, -150.0, 90.0, 150.0)])                # la face et les murs qui la prolongent, sur trois cases
+    x = h.nav.planner.origin[0] + (np.arange(h.nav.planner._mocc.shape[0]) + 0.5) * CELL
+    h.nav.planner._mocc[x > 90.0] = False                   # l'intérieur du centre : libre sur la carte
+    h.nav.slam.rescue_pts = {(x_, float(y)) for x_ in (81.0, 87.0) for y in range(-30, 31, 6)}
+    h.nav.slam.rescue_seen = {p: (-1.0, 0.0) for p in h.nav.slam.rescue_pts}
+    cost = lambda C: np.where(C[..., 0] < 84.0, 80.0, 1600.0) + np.linalg.norm(C, axis=-1) / 10.0
+    q, c = _choose(h, cost)
+    assert c is not None and c[0] < 72.0
+
+
+def test_a_real_wall_in_front_of_the_centre_still_hides_it():
+    h = _hand([(50.0, -60.0, 56.0, 60.0)])
+    assert not h._sees(np.array((30.0, 0.0)), np.array(FACE))
+    assert h._sees(np.array((65.0, 0.0)), np.array(FACE))
+
+
+def test_a_wall_against_the_centre_is_not_its_surface():
+    """Mur à une case du centre (F01) : le coin a été vu d'au-dessus, jamais à travers le mur. Ni place ni départ de l'autre côté."""
+    h = _hand([(74.0, -60.0, 79.0, 24.0)], pos=(45.0, 0.0), stand=(80.0, 75.0))
+    corner = np.array((80.0, 30.0))
+    h.nav.slam.rescue_pts = {tuple(corner)}
+    h.nav.slam.rescue_seen = {tuple(corner): (0.5, 3.0)}
+    assert not h._drop_open(corner)
+    _, place = _choose(h, lambda C: np.linalg.norm(C - h.nav.pos, axis=-1))
+    assert place is not None and place[1] > 30.0

@@ -137,6 +137,7 @@ class Slam(MapEvents, SlamComm):
         self._age = self._crossed = self._reported = None
         self.openings: list = []
         self.wall_seen = None               # pas où chaque case a été vue comme impact du lidar (map_events)
+        self.rescue_seen: dict = {}        # point de rescue_pts → somme des directions (point vers drone) d'où il a été vu
         self.rescue_pts: set = set()        # surface du centre de secours vue au lidar (monde, arrondie à 6 px)            # (pas, milieu monde, longueur px)
 
     # ------------------------------------------------------------------ un pas
@@ -179,8 +180,12 @@ class Slam(MapEvents, SlamComm):
             resc = mask_rescue(f.lidar, f.angles, f.sem)        # centre de secours : gravé comme un mur (comme l'agent
             if resc.any():                                      # swarm : fermé, aucune frontière dedans) ; ses points
                 a_ = f.angles[resc] + g0[2]                     # vus : rescue_pts
-                q = g0[:2] + np.asarray(f.lidar)[resc, None] * np.stack((np.cos(a_), np.sin(a_)), 1)
-                self.rescue_pts.update(map(tuple, (np.round(q / 6.0) * 6.0).tolist()))
+                u = np.stack((np.cos(a_), np.sin(a_)), 1)
+                q = g0[:2] + np.asarray(f.lidar)[resc, None] * u
+                for pt, (ux, uy) in zip(map(tuple, (np.round(q / 6.0) * 6.0).tolist()), u.tolist()):
+                    self.rescue_pts.add(pt)
+                    vx, vy = self.rescue_seen.get(pt, (0.0, 0.0))
+                    self.rescue_seen[pt] = (vx - ux, vy - uy)
         pts = scan_points(f.lidar, f.angles, hide, p) if f.lidar is not None else None
         self._pts = pts
         tl = self._lap("prévision", tl)
