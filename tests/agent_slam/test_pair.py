@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from swarm_rescue.solutions.agent_slam.brains.common import BrainBase
 from swarm_rescue.solutions.agent_slam.missions import IDLE
 from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, REACH_N,
                                                     STALL_FREE, STALL_T, V_HELP, Pair)
@@ -37,7 +38,7 @@ class _Drone:
         nav = SimpleNamespace(pos=np.array((x, 0.0)), path=None, load=None, pair=False,
                               pose=SimpleNamespace(theta=np.pi, vx=0.0, vy=0.0), request_replan=lambda t: None)
         self.body = SimpleNamespace(
-            me=me, kind=IDLE, nav=nav, hand=_Hand(), events=[],
+            me=me, kind=IDLE, nav=nav, hand=_Hand(), events=[], brain=BrainBase(),
             net=SimpleNamespace(publish=lambda st, key, data, t=None, ttl=None: self.sent.append((key, data))),
             slam=SimpleNamespace(to_mine=lambda o, p: np.array(p, float), tracker=SimpleNamespace(carried_now=[])))
         self.pair = Pair(self.body)
@@ -238,6 +239,17 @@ def test_an_idle_drone_offers_even_if_another_is_chosen_but_not_once_it_has_gras
         d.pair.offers[7] = (100, CARRIER, 1, 90.0, code)
         d.pair.offer(d.frame(100))
         assert len(d.sent) == n and d.pair.helping is None
+
+
+def test_nobody_helps_while_there_is_work_left():
+    """Au repos mais quelqu'un explore encore : pas d'aide ; et une aide en route s'arrête si du travail réapparaît."""
+    d = _helper(220.0)
+    assert d.pair.eligible(d.frame(100))
+    d.body.brain.work_left = lambda body, t: True
+    assert not d.pair.eligible(d.frame(100))
+    d.pair.helping, d.pair.state = CARRIER, "approche"
+    assert d.pair.help_step(d.frame(100)) is None
+    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "reste du travail")
 
 
 def test_a_helper_in_front_needs_room_to_let_the_chain_pass():

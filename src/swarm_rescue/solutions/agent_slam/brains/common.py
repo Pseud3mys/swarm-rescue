@@ -143,6 +143,9 @@ class BrainBase:
     def on_item(self, body, it) -> None:              # donnée radio du canal du cerveau
         pass
 
+    def work_left(self, body, t) -> bool:             # il reste à explorer ou un blessé à prendre, pour quelqu'un
+        return False
+
     def suspend(self, body, t, reason) -> None:
         """Une sécurité de bas niveau prend le drone (témoin d'une zone mortelle) : ma tâche est rendue aux autres."""
 

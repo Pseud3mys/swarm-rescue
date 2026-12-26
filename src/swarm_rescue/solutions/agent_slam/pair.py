@@ -16,6 +16,9 @@ Règles (choix d'Alexandre, 19/12) :
     même blessé : M02 g11 24/12, bloqués du pas 1343 à la fin) ;
   - pas de « trop tard » : l'aide peut accrocher jusqu'à HANDOFF (Alexandre, 24/12 : elle va plus vite que le porteur),
     et celle qui tient est l'aide du porteur, choisie ou pas ;
+  - l'aide est pour la FIN (Alexandre, 26/12) : tant que quelqu'un explore ou va prendre un blessé (une offre vit à
+    l'enchère, `brain.work_left`), personne n'aide. Avant, un drone qui avait seulement perdu ses enchères partait aider, et
+    une aide en route ne décidait plus rien (32 parties : 131 aides sur 155 parties pendant l'exploration) ;
   - tant que personne n'a accroché, la mission d'aide est REMISE EN JEU (Alexandre, 25/12) : tous les drones au repos
     s'offrent avec leur coût (`_cost`, en pas : chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus), et le
     porteur garde le moins cher. Un drone au repos entre l'aide et le porteur est plus près : la mission devient la
@@ -337,9 +340,10 @@ class Pair:
 
     # ------------------------------------------------------------------ aide : offre
     def eligible(self, f) -> bool:
+        """Au repos, et plus rien à explorer ni à prendre pour personne : l'aide sert à finir les derniers portages."""
         b = self.body
         return (b.kind in (IDLE, RETURN) and not f.carrying and b.hand.state in ("idle", "fini", "echec")
-                and f.comm_ok and b.nav.pose is not None and bool(self.carriers))
+                and f.comm_ok and b.nav.pose is not None and bool(self.carriers) and not b.brain.work_left(b, f.t))
 
     def _direct(self, origin, t, pos) -> bool:
         bc = self.body.net.beacons.get(origin)
@@ -521,6 +525,9 @@ class Pair:
         held = bool(f.carrying)
         if b.kind not in (IDLE, RETURN) and not held:          # le cerveau m'a donné une vraie tâche : elle passe avant
             self.stop_helping(t, "tâche")
+            return None
+        if not held and b.brain.work_left(b, t):               # du travail est réapparu : la règle du choix, relue en route
+            self.stop_helping(t, "reste du travail")
             return None
         c = self.carriers.get(self.helping)
         if c is None:                                          # annonce retirée : le porteur ne le tient plus
