@@ -367,9 +367,9 @@ def _slides(gap, holds=False):
 def test_no_grasp_when_the_wounded_is_folded_against_the_carrier():
     """F02 g2 (26/12) : pris d'un côté puis tiré de l'autre, le blessé est à 11 px du porteur au lieu de 27 ; la chaîne
     fait 38 px au lieu de 54 et les deux drones se touchent coin contre coin (6 PV)."""
-    assert _slides(27.0)[0] and not _slides(12.0)[0]
+    assert _slides(27.0)[0] and not _slides(11.0)[0]
     assert _slides(27.0, holds=True) == (True, "tient")
-    assert _slides(12.0, holds=True) == (False, "detache")                   # replié en tournant : elle lâche
+    assert _slides(11.0, holds=True) == (False, "detache")                   # replié en tournant : elle lâche
 
 
 def test_my_own_task_comes_before_helping():

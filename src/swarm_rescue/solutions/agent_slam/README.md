@@ -467,7 +467,9 @@ que son aide restait à côté. Règles, sans cas particulier de carte :
   - **pas d'accroche sur un blessé replié** (`Pair.folded`, 26/12) : la liaison est un point fixe du blessé, qui garde son
     orientation. Pris d'un côté puis tiré de l'autre, son centre est à 11 px du porteur au lieu de 27, et la chaîne fait 38 px
     au lieu de 54 : les deux drones se touchent (F02 g2 : 6 PV) et vont à 2,0 à 2,4 px/pas, moins vite qu'un porteur seul.
-    L'aide attend derrière que la route remette le blessé à la traîne ; replié en cours de route, elle lâche ;
+    L'aide attend derrière que la route remette le blessé à la traîne ; replié en cours de route, elle lâche . La
+    distance annoncée est 4 px trop courte : le seuil d'accroche est à 15 px annoncés (à 20, l'aide suivait des centaines de
+    pas un blessé bien placé), et 12 pour lâcher ;
   - **le cerveau continue de choisir pendant l'aide, même accrochée** : pour une tâche de coût inférieur à `HELP_LEAVE` (800 px),
     deux décisions de suite, l'aide ouvre et part ; le porteur tient et continue. Pas juste avant le relais. Jamais d'aide en
     zone sans communication ;
