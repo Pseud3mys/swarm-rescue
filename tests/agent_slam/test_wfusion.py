@@ -164,37 +164,38 @@ def _scene(discs):
 R_DRONE = 14.0
 
 
-def test_un_drone_sur_la_place_la_prouve_vide():
-    """Fantôme de M02 : moi ou un autre posé sur la place, elle est vide. En portant, tout près, c'est peut-être ma charge."""
-    angles = np.linspace(-math.pi, math.pi, 181)
-    def see(discs, p, **k):
-        r, sem = _scene(discs)
-        return wf.sem_sees_empty(0.0, 0.0, 0.0, r, angles, sem, np.array(p, float), **k)
-    assert see([(DRONE, 60.0, 0.0, R_DRONE)], (60.0, 0.0)) is True
-    assert see([], (0.0, 0.0)) is True
-    assert see([(DRONE, 30.0, 0.0, R_DRONE), (DRONE, -30.0, 5.0, R_DRONE)], (4.0, 3.0)) is True
-    assert see([], (20.0, 0.0), carrying=True) is None
-    assert see([(WOUNDED, 27.0, 0.0, 12.0)], (15.0, 0.0)) is False
+def _see(discs, p, **k):
+    r, sem = _scene(discs)
+    return wf.sem_sees_empty(0.0, 0.0, 0.0, r, np.linspace(-math.pi, math.pi, 181), sem, np.array(p, float), **k)
+
+
+def test_sur_la_place_ou_avec_un_voisin_elle_est_jugee():
+    """Fantôme de M02 : moi sur la place, ou un autre drone à côté d'elle, elle est jugée. En portant, tout près, c'est
+    peut-être ma charge : non. Un blessé au contact est vu."""
+    assert _see([], (0.0, 0.0)) is True
+    assert _see([(DRONE, 30.0, 0.0, R_DRONE), (DRONE, -30.0, 5.0, R_DRONE)], (4.0, 3.0)) is True
+    assert _see([(DRONE, 60.0, 30.0, R_DRONE)], (60.0, 0.0)) is True
+    assert _see([], (20.0, 0.0), carrying=True) is None
+    assert _see([(WOUNDED, 27.0, 0.0, 12.0)], (15.0, 0.0)) is False
 
 
 def test_blesse_cache_derriere_un_drone_jamais_vide():
-    """Un drone au contact d'un vrai blessé le cache : on ne sait pas, même avec 10 px d'erreur sur la place."""
-    angles = np.linspace(-math.pi, math.pi, 181)
-    for d in range(65, 126, 5):
-        r, sem = _scene([(DRONE, d - 26.0, 0.0, R_DRONE), (WOUNDED, float(d), 0.0, 12.0)])
+    """Un drone au contact d'un vrai blessé (24 px entre les centres) me le cache : on ne sait pas, même avec 10 px
+    d'erreur sur la place dans chaque direction (F02 graine 1 : 9 px)."""
+    for d in range(60, 126, 5):
         for ex in (-10.0, 0.0, 10.0):
             for ey in (-10.0, 0.0, 10.0):
-                v = wf.sem_sees_empty(0.0, 0.0, 0.0, r, angles, sem, np.array((d + ex, ey)))
+                v = _see([(DRONE, d - 24.0, 0.0, R_DRONE), (WOUNDED, float(d), 0.0, 12.0)], (d + ex, ey))
                 assert v is not True, (d, ex, ey)
 
 
 def test_plusieurs_drones_autour_d_une_place_vide_le_fantome_tombe():
-    """M02 : quatre drones autour de la place d'un blessé déjà pris, un cinquième dessus, chacun hors radio. Tous
-    concluent, celui du milieu compris."""
+    """M02 : cinq drones serrés à la place d'un blessé déjà pris, hors radio. Celui du dessus conclut ; dès qu'il est
+    parti, chacun des quatre autres conclut aussi, malgré ses voisins."""
     place = np.array((200.0, 100.0))
     drones = [place + d for d in ((2.0, -3.0), (34.0, 0.0), (0.0, 36.0), (-35.0, 4.0), (3.0, -38.0))]
     for i, me in enumerate(drones):
-        lidar, sem = _scene([(DRONE, *(p - me), R_DRONE) for j, p in enumerate(drones) if j != i])
+        lidar, sem = _scene([(DRONE, *(p - me), R_DRONE) for j, p in enumerate(drones) if j and j != i])
         b, frame = _ghost_body([], lidar, sem)
         b.world.wounded_rx[(9, 0)] = (0, *place, FIXED, None)
         b.world._wver += 1

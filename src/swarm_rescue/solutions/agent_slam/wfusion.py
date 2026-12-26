@@ -37,8 +37,6 @@ import math
 
 import numpy as np
 
-from .config import DRONE_R
-
 WOUNDED_R = 12.0
 # ---- mesure
 # bord touché par un rayon sémantique -> centre : r·π/4 en moyenne sur la position du rayon dans le disque (9,4 px
@@ -77,8 +75,6 @@ GHOST_R = 130.0             # px : au-delà, un blessé peut passer entre deux r
 GHOST_LOAD_D = 25.0         # px : en portant, plus près c'est peut-être ma charge, que mes capteurs ne voient pas
 GHOST_RAY = 7.0             # px : un rayon sémantique qui passe à moins de ça du centre touche le blessé (rayon 12)
 GHOST_FRONT = 2.0           # px : bruit du lidar sur la face
-GHOST_DRONE_R = 10.0        # px : le centre d'un drone vu à moins de ça de la place : il est dessus (au contact d'un vrai
-                            #      blessé, son centre est à 24 px au moins)
 GHOST_LIDAR_DA = 0.03       # rad : rayons lidar voisins d'un rayon sémantique (écart lidar 2°)
 GHOST_SEEN_R = 30.0         # px : un blessé vu à moins de ça de la place : elle n'est pas vide
 SEM_ANGLES = np.linspace(-math.pi, math.pi, 35)     # rayons du sémantique (simulateur : 35 sur 360°)
@@ -201,9 +197,10 @@ def sem_sees_empty(px0, py0, th0, r0, a_abs, sem, target, max_range=GHOST_R, car
     """Le sémantique voit-il la place `target` sans blessé ? True : un de ses rayons la traverse, rien devant (le lidar
     va jusqu'à la face qu'aurait le blessé), et aucun blessé n'y est rendu. False : un blessé y est vu.
     None : on ne sait pas (trop loin, cachée, aucun rayon dessus, à portée de ma pince pendant que je porte).
-    Un drone sur la place, moi ou un autre, la prouve vide : deux corps ne se superposent pas. (Avant le 26/12 il
-    voulait dire « on ne sait pas » : à plusieurs autour d'une place vide, personne ne concluait, M02.) Un drone à
-    côté ne change rien : s'il cache la place, il arrête le lidar trop tôt.
+    Moi dessus, elle est vide : deux corps ne se superposent pas, et un blessé au contact est vu. Un autre drone à côté
+    ne change rien : s'il cache la place, il arrête le lidar trop tôt. (Avant le 26/12, les deux cas voulaient dire « on
+    ne sait pas » : à plusieurs autour d'une place vide, personne ne concluait, M02.) Un autre drone qui semble dessus
+    ne prouve rien : avec 9 px d'erreur de pose, c'est aussi celui qui saisit le blessé et me le cache (F02).
     Marche aussi contre un mur, où « le lidar voit du vide derrière » n'arrive jamais (fantômes de F01 et F03).
     r0 : portées lidar (inf -> grand), a_abs : leurs angles absolus ; sem : lignes (type, distance, angle, porté)."""
     if sem is None:
@@ -212,16 +209,10 @@ def sem_sees_empty(px0, py0, th0, r0, a_abs, sem, target, max_range=GHOST_R, car
     d = math.hypot(dx, dy)
     if d > max_range or (carrying and d < GHOST_LOAD_D):
         return None
-    on_it = False
     for row in sem:
-        c, s = math.cos(th0 + row[2]), math.sin(th0 + row[2])
-        if row[0] == 1 and math.hypot(float(row[1]) * c - dx, float(row[1]) * s - dy) < GHOST_SEEN_R:
+        if row[0] == 1 and math.hypot(float(row[1]) * math.cos(th0 + row[2]) - dx,
+                                      float(row[1]) * math.sin(th0 + row[2]) - dy) < GHOST_SEEN_R:
             return False
-        if row[0] == 3:                                    # drone : son centre, pas le bord touché
-            k = float(row[1]) + DRONE_R * math.pi / 4.0
-            on_it |= math.hypot(k * c - dx, k * s - dy) < GHOST_DRONE_R
-    if on_it:
-        return True
     two_pi = 2.0 * math.pi
     da = (SEM_ANGLES + th0 - math.atan2(dy, dx) + math.pi) % two_pi - math.pi
     for i in np.flatnonzero((np.abs(np.sin(da)) * d < GHOST_RAY) & (np.abs(da) < 1.0)):
