@@ -95,6 +95,13 @@ class Navigator:
     def due(self, t) -> bool:
         return self.path is None or t - self._last_plan >= PLAN_PERIOD
 
+    def period_over(self, t) -> bool:
+        """Dernier calcul de route vieux de PLAN_PERIOD (due, sans l'urgence d'une route absente)."""
+        return t - self._last_plan >= PLAN_PERIOD
+
+    def planned(self, t) -> bool:
+        return self._last_plan == t
+
     def request_replan(self, t, delay: int = 0) -> None:
         """Route (et décision du cerveau) refaites dans `delay` pas ; 0 : au prochain appel de due()."""
         self._last_plan = min(self._last_plan, t - PLAN_PERIOD + delay) if delay else -10 ** 9

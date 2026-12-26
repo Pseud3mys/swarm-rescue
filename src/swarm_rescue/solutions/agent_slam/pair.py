@@ -8,7 +8,9 @@ Règles (choix d'Alexandre, 19/12) :
     pas de bascule vers devant ; s'il porte déjà devant, il retourne le blessé derrière dès que la place le permet) ;
   - l'aide préférée est celle déjà DERRIÈRE le porteur (la file des drones qui rentrent) ; une aide devant s'écarte de
     la route, laisse passer la chaîne et revient par derrière ;
-  - mission de basse priorité : seulement un drone IDLE ou RETURN, main libre, radio directe avec le porteur
+  - aider est une MISSION DE L'ENCHÈRE comme explorer ou prendre un blessé (tâche "a", brains/auction.py ; Alexandre,
+    26/12) : ce fichier dit quels porteurs je peux aider et à quel coût (`tasks`), le cerveau choisit, et continue de
+    choisir pendant que j'aide, même accrochée (HELP_LEAVE : un peu de coût pour quitter). Radio directe avec le porteur
     (balise entendue, < RADIO px), jamais en zone sans radio ; elle s'arrête si la radio tombe ;
   - un seul propriétaire du blessé, le PORTEUR, jusqu'à ce qu'il annonce ne plus le tenir (clé retirée, None). Lui seul
     décide du relais, et ne lâche que si une aide vient de dire « je tiens ». L'aide qui tient ne livre qu'après cette
@@ -16,22 +18,18 @@ Règles (choix d'Alexandre, 19/12) :
     même blessé : M02 g11 24/12, bloqués du pas 1343 à la fin) ;
   - pas de « trop tard » : l'aide peut accrocher jusqu'à HANDOFF (Alexandre, 24/12 : elle va plus vite que le porteur),
     et celle qui tient est l'aide du porteur, choisie ou pas ;
-  - l'aide est pour la FIN (Alexandre, 26/12) : tant que quelqu'un explore ou va prendre un blessé (une offre vit à
-    l'enchère, `brain.work_left`), personne n'aide. Avant, un drone qui avait seulement perdu ses enchères partait aider, et
-    une aide en route ne décidait plus rien (32 parties : 131 aides sur 155 parties pendant l'exploration). Un drone
-    qui explore hors de portée radio n'empêche pas d'aider ; si l'aide apprend qu'il reste une tâche POUR ELLE, elle
-    quitte le porteur, même accrochée (`brain.task_for_me`). Jamais d'aide sans radio (zone sans communication) ;
-  - tant que personne n'a accroché, la mission d'aide est REMISE EN JEU (Alexandre, 25/12) : tous les drones au repos
-    s'offrent avec leur coût (`_cost`, en pas : chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus), et le
-    porteur garde le moins cher. Un drone au repos entre l'aide et le porteur est plus près : la mission devient la
-    sienne. Une aide qui n'arriverait pas avant le relais ne s'offre pas, et s'arrête : même coût, même limite ;
+  - l'aide est pour la FIN (Alexandre, 26/12) : une nouvelle aide seulement si, à ma connaissance, personne n'explore ni ne
+    va prendre un blessé (`AuctionBase.work_left`). Avant : 131 aides sur 155 parties pendant l'exploration ;
+  - tant que personne n'a accroché, la mission est REMISE EN JEU (Alexandre, 25/12) : l'offre est mon coût (`_cost` :
+    chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus) et le porteur garde la plus basse. Un drone au repos
+    entre l'aide et le porteur est plus près : la mission devient la sienne. Pas d'offre si j'arriverais après le relais ;
   - le porteur qui n'avance plus (Hand.stall, STALL_T pas) renvoie son aide et n'en reprend pas avant d'avoir avancé :
     la chaîne le retenait contre un mur (F03 g7) et son aide, toujours là, empêchait tout décoincement ;
   - virages : l'aide reste accrochée et suit la trace du porteur (Alexandre, 20/12).
 
 Radio (flux « etat », relayé mais de courte durée de vie) :
   - porteur, clé ("binome",) : (t, x, y, vx, vy, wx, wy, reste, cx, cy, aide choisie, route courte) ; repère du porteur ;
-  - aide,    clé ("aide",)   : (t, porteur, derrière 0/1, eta, état) ; état 0 approche, 1 glisse, 2 tient, 3 détachée.
+  - aide,    clé ("aide",)   : (t, porteur, état) ; état 0 approche, 1 glisse, 2 tient, 3 détachée.
 """
 from __future__ import annotations
 
@@ -51,7 +49,6 @@ from .tracks import DRONE
 RADIO = 250.0             # px : balise du porteur entendue directement et plus près que ça
 TTL = 4                   # pas : durée de vie d'une annonce (relais inutiles)
 FRESH = 3                 # pas : annonce encore valable
-OFFER_EVERY = 4
 PICK_KEEP = 12            # pas : l'aide choisie reste choisie tant qu'elle a parlé depuis moins que ça ; et l'aide qui
                           # tient sans que le porteur la reconnaisse attend autant avant d'ouvrir
 MIN_LEFT = 300.0          # px de route restante au porteur : en deçà, pas de nouvelle aide
@@ -92,7 +89,6 @@ V_CARRY = 2.5             # px/pas : porteur (médiane mesurée 2,3 en 3 parties
 ON_WAY = 150.0            # pas : ce que coûte un drone sur mon chemin (F03 25/12 : quelqu'un entre les deux, 0 accrochée sur
                           # 9 en 150 pas, contre 18 sur 42) ...
 AHEAD = 60.0              # ... et devoir laisser passer la chaîne quand je suis devant
-SWITCH = 15.0             # pas : une autre aide prend la mission si elle coûte moins que ça de moins
 NOBODY = -1               # « aide choisie » de l'annonce : le porteur n'en veut pas (il n'avance pas)
 STALL_T = 100             # pas sans progrès du porteur (handling.Hand.stall) : il renvoie son aide ...
 STALL_FREE = 60.0         # ... jusqu'à avoir gagné ça de route (px) ...
@@ -100,10 +96,6 @@ STALL_KEEP = 300          # ... ou ce temps (pas)
 REACH_W = 26.0            # px : un drone à moins de ça de mon chemin est dessus (deux demi-drones) ...
 REACH_C = 38.0            # ... le porteur : ça (son blessé tourne avec lui) ...
 REACH_END = 15.0          # ... sauf aux deux bouts (px de chemin) : celui qui est à côté de moi n'est pas devant moi
-REACH_EVERY = 5           # pas entre deux examens
-REACH_N = 25              # pas de suite sans pouvoir arriver à temps : fin de l'aide
-WORK_EVERY = 10           # pas entre deux questions « ai-je une mission normale ? » (comme une décision du cerveau) ...
-WORK_N = 2                # ... et réponses de suite avant de quitter le porteur
 SAME_D = 40.0             # px : un drone vu et un drone entendu à moins de ça : le même (poses sans GPS, 16 px d'écart)
 REACH_AT = 60.0           # px : plus près que ça du blessé, j'y suis : le chemin n'est plus jugé
 ASIDE_CLEAR = 48.0        # px : aide devant la chaîne, sa place d'attente au moins à ça de la route ...
@@ -226,7 +218,7 @@ class Pair:
     def __init__(self, body):
         self.body = body
         self.carriers: dict = {}        # porteur -> (t, pos, vel, W, reste, cible, aide choisie, route) dans MON repère
-        self.offers: dict = {}          # aide -> (t, porteur, derrière, coût, état)
+        self.offers: dict = {}          # aide -> (t, porteur, état)
         self.partner = None             # porteur : l'aide choisie
         self.helping = None             # aide : le porteur aidé
         self.state = None               # aide : approche, glisse, tient, detache
@@ -236,15 +228,11 @@ class Pair:
         self._w_last = None
         self.h_off = 0.0                # aide : angle de prise (blessé / nez) figé à la saisie
         self._rel_sem, self._rel_sem_t = None, -10 ** 9   # aide : dernier relèvement du blessé vu aux rayons
-        self._offer_t = -10 ** 9
         self.log: list = []             # (pas, événement) : mesure
         self.n_join = 0
         self.n_fold = 0
         self._aside, self._aside_t = None, -10 ** 9
         self._goal, self._goal_t = np.zeros(2), -1
-        self._work_n = 0                # aide : réponses de suite où j'ai une mission normale
-        self._shut_n = 0                # aide : pas de suite où je n'arriverais pas à temps
-        self._my_cost = 0.0             # aide : mon coût (pas), redit au porteur à chaque annonce
         self._stalled = None            # porteur : (route restante, pas) du dernier blocage, tant que je refuse les aides
         self._fold_n = 0
         self.t_join = None
@@ -257,6 +245,9 @@ class Pair:
             self.carriers.pop(it.origin, None)
             return
         t, x, y, vx, vy, wx, wy, left, cx, cy, partner, pts = it.data
+        old = self.carriers.get(it.origin)
+        if partner == self.body.me and self.helping is None and (old is None or old["partner"] != partner):
+            self.body.request_replan()                         # il me choisit : le cerveau décide à ce pas
         to = self.body.slam.to_mine
         self.carriers[it.origin] = dict(
             t=int(t), pos=to(it.origin, (x, y)), vel=np.array((vx, vy)), w=to(it.origin, (wx, wy)), left=float(left),
@@ -282,14 +273,15 @@ class Pair:
             return
         left = h._route_left()[0] if nav.path is not None else 1e9
         offers = {o: v for o, v in self.offers.items() if t - int(v[0]) <= PICK_KEEP and v[1] == b.me}
-        if self.partner is not None and self.partner not in offers:
+        bids = b.brain.help_bids(b, t)                         # mission « m'aider » : les offres à l'enchère
+        if self.partner is not None and self.partner not in offers and self.partner not in bids:
             self.log.append((t, f"aide {self.partner} perdue"))
             self.partner = None
         alone = self._alone(t, h, left)
-        held_by = [o for o, v in offers.items() if int(v[4]) == 2 and t - int(v[0]) <= FRESH and not alone]
-        if not held_by and offers and left > MIN_LEFT and f.comm_ok and not alone:   # pas accrochée : remise en jeu
-            o = min(offers, key=lambda o: offers[o][3])
-            if self.partner is None or offers[o][3] < offers[self.partner][3] - SWITCH:
+        held_by = [o for o, v in offers.items() if int(v[2]) == 2 and t - int(v[0]) <= FRESH and not alone]
+        if not held_by and bids and left > MIN_LEFT and f.comm_ok and not alone:     # pas accrochée : la moins chère (celle
+            o = min(bids, key=lambda o: (bids[o], o))                                # qui est en route a le rabais HOLD)
+            if o != self.partner:
                 self.partner = o
                 self.log.append((t, f"aide {o} choisie"))
         if held_by and self.partner not in held_by:            # elle tient : c'est mon aide, choisie ou pas
@@ -344,11 +336,9 @@ class Pair:
         self.body.nav.pair = False
 
     # ------------------------------------------------------------------ aide : offre
-    def eligible(self, f) -> bool:
-        """Au repos, et plus rien à explorer ni à prendre pour personne : l'aide sert à finir les derniers portages."""
-        b = self.body
-        return (b.kind in (IDLE, RETURN) and not f.carrying and b.hand.state in ("idle", "fini", "echec")
-                and f.comm_ok and b.nav.pose is not None and bool(self.carriers) and not b.brain.work_left(b, f.t))
+    @property
+    def attached(self) -> bool:
+        return self.helping is not None and self.state in ("tient", "detache")
 
     def _direct(self, origin, t, pos) -> bool:
         bc = self.body.net.beacons.get(origin)
@@ -356,38 +346,50 @@ class Pair:
         return (bc is not None and t - bc.t <= FRESH and c is not None and t - c["t"] <= FRESH
                 and float(np.linalg.norm(c["pos"] - pos)) < RADIO)
 
-    def offer(self, f) -> None:
-        """Drone au repos : une offre, avec mon coût, au porteur que j'atteins le plus vite. Aussi à un porteur qui a déjà
-        choisi une aide, tant qu'elle n'a pas accroché : il garde la meilleure."""
-        b, t, pos = self.body, f.t, self.body.nav.pos
-        if t - self._offer_t < OFFER_EVERY:
-            return
-        best = None
+    def tasks(self, t) -> list:
+        """[(porteur, place du blessé, coût en px)] : ceux que je peux aider, pour l'enchère du cerveau (tâche "a"). En
+        train d'aider : le mien seulement. Le porteur garde l'offre la plus basse, tant que personne n'a accroché."""
+        b, pos = self.body, self.body.nav.pos
+        if self.helping is not None:
+            c = self.carriers.get(self.helping)
+            if c is None:
+                return []
+            near = float(np.linalg.norm(c["w"] - pos))
+            cost = near / V_HELP if self.attached or near < REACH_AT or c["left"] < HANDOFF else self._cost(t, pos, self.helping)
+            return [] if cost is None else [(self.helping, c["w"], cost * V_HELP)]
+        if b.hand.state not in ("idle", "fini", "echec"):
+            return []
+        out = []
         for o, c in self.carriers.items():
             if (not self._direct(o, t, pos) or c["left"] < MIN_LEFT
                     or float(np.linalg.norm(c["pos"] - pos)) > RADIO_OFFER):
                 continue
-            if c["partner"] == NOBODY or any(v[1] == o and int(v[4]) == 2 and t - int(v[0]) <= PICK_KEEP
+            if c["partner"] == NOBODY or any(v[1] == o and int(v[2]) == 2 and t - int(v[0]) <= PICK_KEEP
                                              for v in self.offers.values()):
                 continue                                        # il n'en veut pas, ou une autre a accroché
             cost = self._cost(t, pos, o)
-            if cost is not None and (best is None or cost < best[1]):
-                best = (o, cost)
-        if best is None:
-            return
-        at = self.carriers[best[0]]["w"]                        # l'aide finit au centre, comme un portage : même durée
-        if b.budget is not None and not b.budget.fits_time(b, t, pos, at, float(np.linalg.norm(at - pos)), carry=True):
-            return
-        self._offer_t = t
-        b.net.publish("etat", ("aide",), (t, best[0], 1, float(best[1]), 0), t=t, ttl=TTL)
-        c = self.carriers[best[0]]
-        if c["partner"] == b.me:                              # choisie : on y va
-            self.helping, self.state = best[0], "approche"
-            self._my_cost = float(best[1])
-            self.crumbs, self._w_last, self.ccrumbs = [], None, []
-            self._shut_n = 0
-            self.log.append((t, f"aide le porteur {best[0]}"))
-            b.events.append((t, "aide", int(best[0])))
+            w = c["w"]                                          # l'aide finit au centre, comme un portage : même durée
+            if cost is not None and (b.budget is None or b.budget.fits_time(
+                    b, t, pos, w, float(np.linalg.norm(w - pos)), carry=True)):
+                out.append((o, w, cost * V_HELP))
+        return out
+
+    def named(self, t, o) -> bool:
+        """Le porteur `o` m'a choisie."""
+        c = self.carriers.get(o)
+        return c is not None and t - c["t"] <= FRESH and c["partner"] == self.body.me
+
+    def start(self, t, o) -> None:
+        self.helping, self.state = o, "approche"
+        self.crumbs, self._w_last, self.ccrumbs = [], None, []
+        self.log.append((t, f"aide le porteur {o}"))
+        self.body.events.append((t, "aide", int(o)))
+
+    def may_leave(self, f) -> bool:
+        """À une décision du cerveau près : pas accrochée juste avant le relais (le porteur va lâcher)."""
+        c = self.carriers.get(self.helping)
+        return (self.body.nav.period_over(f.t)
+                and not (f.carrying and c is not None and c["left"] < HANDOFF + 60.0))
 
     # ------------------------------------------------------------------ aide : conduite
     def _others(self, t, C, carrier) -> list:
@@ -504,16 +506,25 @@ class Pair:
         w = (WALL_R - r[k]) / WALL_R
         return -WALL_K * np.array((float((w * np.cos(a[k])).sum()), float((w * np.sin(a[k])).sum()))) / max(1, int(k.sum())) * 3.0
 
+    def _road(self, P, t) -> None:
+        """Route vers P, refaite à chaque période (le cerveau vient peut-être de la calculer ce pas) ou si P a bougé."""
+        nav = self.body.nav
+        if nav.due(t) or nav.planned(t) or self._goal_t < 0 or float(np.linalg.norm(P - self._goal)) > 40.0:
+            if not nav.planned(t):
+                nav.replan(t, False)
+            nav.set_goal(P, 40.0)
+            self._goal, self._goal_t = P.copy(), t
+
     def _say(self, t, code) -> None:
-        self.body.net.publish("etat", ("aide",), (t, self.helping, 1, self._my_cost, code), t=t, ttl=TTL)
+        self.body.net.publish("etat", ("aide",), (t, self.helping, code), t=t, ttl=TTL)
 
     def stop_helping(self, t, why) -> None:
         self.log.append((t, f"fin d'aide ({why})"))
         self.body.events.append((t, "fin aide", why))
         self.body.net.publish("etat", ("aide",), None, t=t, ttl=TTL)
         self.helping, self.state = None, None
-        self._shut_n = self._work_n = 0
         self._ignored_n = 0
+        self.body.brain.end_help(self.body, t)
         self.body.nav.request_replan(t)
 
     def _quit(self, t, why, held):
@@ -531,33 +542,16 @@ class Pair:
         if b.kind not in (IDLE, RETURN) and not held:          # le cerveau m'a donné une vraie tâche : elle passe avant
             self.stop_helping(t, "tâche")
             return None
-        if not held and b.brain.work_left(b, t):               # du travail est réapparu : la règle du choix, relue en route
-            self.stop_helping(t, "reste du travail")
-            return None
         c = self.carriers.get(self.helping)
         if c is None:                                          # annonce retirée : le porteur ne le tient plus
             self.stop_helping(t, "relais à la fin" if held else "porteur a fini")
             return None                                        # en main : il est à moi, la main reprend (livrer)
         if not f.comm_ok or t - c["t"] > (FRESH if held else LOST):
             return self._quit(t, "radio", held)
-        if t % WORK_EVERY == 0 and c["left"] > HANDOFF + 60.0:  # contact retrouvé, zone pas finie : une mission normale pour
-            self._work_n = self._work_n + 1 if b.brain.task_for_me(b, t) else 0   # moi passe avant, même accrochée (le
-            if self._work_n >= WORK_N:                          # porteur tient et continue seul) ; pas juste avant le relais
-                return self._quit(t, "mission normale", held)
         named = c["partner"] == b.me
         self._ignored_n = self._ignored_n + 1 if held and not named else 0
         if self._ignored_n > PICK_KEEP or (not held and not named and c["partner"] is not None):
             return self._quit(t, "pas choisie", held)
-        if not held and float(np.linalg.norm(c["w"] - H)) > REACH_AT and c["left"] > HANDOFF:
-            if t % REACH_EVERY == 0:                            # la règle du choix, relue en route
-                cost = self._cost(t, H, self.helping)
-                self._shut_n = self._shut_n + REACH_EVERY if cost is None else 0
-                self._my_cost = float(cost) if cost is not None else self._my_cost + ON_WAY
-            if self._shut_n >= REACH_N:
-                self.stop_helping(t, "pas à temps")
-                return None
-        else:
-            self._shut_n, self._my_cost = 0, float(np.linalg.norm(c["w"] - H)) / V_HELP
         W = c["w"]
         seen = [np.asarray(q, float) for q in b.slam.tracker.carried_now]   # le blessé vu porté (mon repère) : plus
         if seen:                                                            # juste que l'estimation du porteur
@@ -601,10 +595,7 @@ class Pair:
             # porteur qui pousse encore (il va basculer), moi pas sur sa route : je le suis à distance sur sa trace,
             # sans attendre sur place (F02 g3 20/12 : l'aide attendait, le porteur s'éloignait, radio perdue)
             P = behind(self.ccrumbs, C, -m, FOLLOW_D)
-            if nav.due(t) or self._goal_t < 0 or float(np.linalg.norm(P - self._goal)) > 40.0:
-                nav.replan(t, False)
-                nav.set_goal(P, 40.0)
-                self._goal, self._goal_t = P.copy(), t
+            self._road(P, t)
             fwd, lat = nav.command(f)
             return fwd, lat, nav.rotation(), 0
         if self.state == "detache" and not held and straight:
@@ -704,10 +695,7 @@ class Pair:
             P = behind(self.crumbs, W, back, WAIT if self.state == "approche" else WAIT + 20.0)
             e = P - H
             if float(np.linalg.norm(e)) > FAR or not self._sight(H, P):   # loin ou derrière un mur : par la route
-                if nav.due(t) or self._goal_t < 0 or float(np.linalg.norm(P - self._goal)) > 40.0:
-                    nav.replan(t, False)                             # (tout droit, l'aide restait coincée contre
-                    nav.set_goal(P, 40.0)                            # les murs et perdait le porteur : F02 g7,
-                    self._goal, self._goal_t = P.copy(), t           # 7 aides sur 8 finies « radio »)
+                self._road(P, t)                                     # (tout droit : coincée contre les murs, F02 g7)
                 self._say(t, 0 if self.state == "approche" else 3)
                 fwd, lat = nav.command(f)
                 return fwd, lat, nav.rotation(), 0

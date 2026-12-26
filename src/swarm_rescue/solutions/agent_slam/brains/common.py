@@ -143,11 +143,11 @@ class BrainBase:
     def on_item(self, body, it) -> None:              # donnée radio du canal du cerveau
         pass
 
-    def work_left(self, body, t) -> bool:             # il reste à explorer ou un blessé à prendre, pour quelqu'un
-        return False
+    def help_bids(self, body, t) -> dict:             # porteur : {drone: offre} pour la mission « m'aider » (pair.py)
+        return {}
 
-    def task_for_me(self, body, t) -> bool:           # la même question, pour moi : ai-je une tâche à prendre ?
-        return False
+    def end_help(self, body, t) -> None:              # ma mission d'aide est finie (pair.py)
+        pass
 
     def suspend(self, body, t, reason) -> None:
         """Une sécurité de bas niveau prend le drone (témoin d'une zone mortelle) : ma tâche est rendue aux autres."""

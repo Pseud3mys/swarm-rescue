@@ -3,7 +3,7 @@
 
 Ce cerveau fournit seulement ses tâches et ses offres :
   - tâche = un morceau de frontière ("f", identifiant stable : sa case de PIECE px sur la grille, Frontier.key) ou un
-    blessé ("w", sa position ; le même à moins de WNEAR) ;
+    blessé ("w", sa position ; le même à moins de WNEAR), ou un porteur à aider ("a", son numéro ; pair.py) ;
   - offre = mon VRAI coût (route recalculée à chaque décision, pas extrapolé) : trajet − valeur de l'inconnu derrière ;
     un blessé passe avant toute frontière (W_PRIO) ;
   - frontières fermées : partagées à part (world.py, (« closed », gx, gy)), rouvertes par une ouverture plus récente
@@ -24,7 +24,7 @@ import numpy as np
 
 from ..frontiers import piece_key
 from ..missions import IDLE, RETURN
-from .auction import AuctionBase
+from .auction import HELP, AuctionBase
 from .common import StartSpread
 
 NEAR = 50.0             # px : deux frontières annoncées à moins de ça = la même
@@ -40,6 +40,9 @@ TAKE_R = 150.0          # px de route : en deçà, et rien entre lui et moi (mur
 LEASE = 60              # pas : une offre de frontière non renouvelée vaut ça (republiée tous les ~5-10 pas)
 WLEASE = 250            # pas : une offre de blessé vaut plus longtemps (drone en route hors de portée radio)
 HOLD = 100.0            # coût : rabais de la tâche que je tiens
+HELP_LEASE = 25         # pas : une offre d'aide non renouvelée (radio perdue) libère le porteur
+HELP_LEAVE = 800.0      # coût (px) : une aide quitte son porteur pour une tâche moins chère que ça (un peu de coût : pas
+                        # pour un reste à l'autre bout de la carte)
 SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (elle recule devant moi dans un couloir)
 W_PRIO = 900.0          # coût (px) : un blessé proche passe avant l'explo, sans arracher un explorateur à 1300 px
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
@@ -72,6 +75,8 @@ class EnchereBrain(AuctionBase):
 
     def lease_for(self, kind, score) -> int:
         """Durée de vie d'une offre (pas) : « je le prends » LOCK_T, blessé WLEASE, frontière ou rien LEASE."""
+        if kind == HELP:
+            return HELP_LEASE
         if kind is not None and score <= LOCK / 2:
             return LOCK_T
         return WLEASE if kind == "w" else LEASE
@@ -79,15 +84,21 @@ class EnchereBrain(AuctionBase):
     def is_same_task(self, a, b) -> bool:
         if a[0] != b[0]:
             return False
+        if a[0] == HELP:
+            return a[1] == b[1]
         d = float(np.hypot(*(np.asarray(a[2]) - np.asarray(b[2]))))
         return d < WNEAR if a[0] == "w" else (a[1] == b[1] or d < NEAR)
 
     def is_held(self, task) -> bool:
         if self.task is None or task[0] != self.task[0]:
             return False
-        if task[0] == "w":
+        if task[0] != "f":
             return self.is_same_task(task, self.task)
         return task[1] == self.task[1] or float(np.hypot(*(task[2] - self.task[2]))) < SAME_R
+
+    def rank(self, task, score, held) -> float:
+        """Aider vient après toute autre tâche ; déjà en train d'aider : HELP_LEAVE."""
+        return score if task[0] != HELP else HELP_LEAVE if held else 1e9 + score
 
     def _close(self, body, t, pt) -> None:
         """Frontière atteinte et restée frontière : fermée, chez moi et chez tous (world.add_closed)."""
@@ -108,8 +119,8 @@ class EnchereBrain(AuctionBase):
         return W_PRIO
 
     def generate_tasks(self, body, t) -> list:
-        """[(tâche, offre, extra)] : blessés libres / perdus, puis morceaux de frontière ouverts."""
-        out = []
+        """[(tâche, offre, extra)] : porteurs à aider, blessés libres / perdus, puis morceaux de frontière ouverts."""
+        out = self.help_tasks(body, t)
         pos = body.nav.pos
         for w in body.world.wounded(body.slam.tracker.tracks, t):     # au sol (Present non annulés), relais compris
             if body.banned(w.pos, t):
@@ -142,7 +153,9 @@ class EnchereBrain(AuctionBase):
         if not f.carrying and self.start(body, t, pos):
             self.state = "depart"
             return False
-        if f.carrying:
+        P = getattr(body, "pair", None)
+        helping = P is not None and P.helping is not None    # aide, accrochée ou pas : mes autres tâches comptent encore
+        if f.carrying and not helping:
             return False
         self._late = self.budget is not None and self.budget.must_go_home(body, t)
         at_exp = (body.kind == "explore" and body.goal is not None and (
@@ -161,8 +174,21 @@ class EnchereBrain(AuctionBase):
         else:
             self._at_goal = None
         best = self.auction(body, t)
-        if best is None:
-            self.offer_nothing(body, t)
+        if helping:
+            self._helping(body, t, P, best)
+            return False
+        if best is not None and best[0][0] == HELP:
+            if P.named(t, best[0][1]):                       # le porteur m'a choisie : c'est ma tâche
+                self.task, self._pend, self._lost = best[0], None, 0
+                self._bid_help(body, t, best)
+                self.state = "aide"
+                P.start(t, best[0][1])
+                return False
+            self.task, self._pend = None, None               # je m'offre ; en attendant, repos comme sans tâche
+            self._bid_help(body, t, best)
+        if best is None or best[0][0] == HELP:
+            if best is None:
+                self.offer_nothing(body, t)
             if self.active_bids(body, t):
                 self._last_active = t
             self._lost += 1
@@ -180,6 +206,21 @@ class EnchereBrain(AuctionBase):
             return False
         task, _, w = best
         return self.execute_task(body, t, task, w)
+
+    def _bid_help(self, body, t, best) -> None:
+        self._my_score = best[1]
+        self._publish(body, t, best[0], best[1])
+
+    def _helping(self, body, t, P, best) -> None:
+        """J'aide un porteur : je continue tant que c'est ma meilleure tâche ; LOST_N décisions de suite du contraire
+        (mieux à faire, une autre mieux placée, plus le temps) et je le quitte."""
+        if best is not None and best[0][0] == HELP and best[0][1] == P.helping:
+            self.task, self._lost = best[0], 0
+            self._bid_help(body, t, best)
+            return
+        self._lost += 1
+        if self._lost >= LOST_N:
+            P.stop_helping(t, "perdue" if best is None or best[0][0] == HELP else "autre mission")
 
     def _return(self, body) -> None:
         """Mission RETURN (rentrer et se garer) ; sans zone de retour connue : IDLE."""

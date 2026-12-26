@@ -396,8 +396,11 @@ class Body:
         h = self.hand
         P = self.pair
         if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
-            if P.helping is None and not f.carrying and h.state not in BUSY and P.eligible(f):
-                P.offer(f)
+            if P.helping is not None and P.may_leave(f):   # aide : le cerveau continue de choisir, comme pour les autres
+                self.nav.replan(f.t, False)
+                self.brain.decide(self, f, pos)
+                if P.helping is None and f.carrying:       # il a mieux à faire : j'ouvre, le porteur tient et continue
+                    return 0.0, 0.0, 0.0, 0
             if P.helping is not None:
                 out = P.help_step(f)
                 if out is not None and out != "normal":
