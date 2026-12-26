@@ -79,3 +79,11 @@ def test_nocom_lobe_not_clamped_by_single_bounce_cell():
     assert zf.in_nocom((340, 250))                   # 160 px derrière l'entrée : bien dans la NoComZone
     assert not zf.in_nocom((150, 250))               # côté radio : hors NoComZone
 
+
+def test_the_red_disc_reaches_the_edge_of_the_zone_but_not_behind_a_wall():
+    """G01 graine 2 : l'épave a glissé à 109 px du bord où le drone est mort ; un disque de 90 px laissait ce bord libre."""
+    from swarm_rescue.solutions.agent_slam.zones import RED_R
+    zf, walls, cov = _field()
+    walls[_c(300):_c(306), :] = True
+    zf.update(0, [(250.0, 240.0, RED_R)], walls, cov)
+    assert zf.in_kill((250, 240 - 109)) and not zf.in_kill((318, 240))
