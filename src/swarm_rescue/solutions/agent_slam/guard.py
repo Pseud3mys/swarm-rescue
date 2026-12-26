@@ -9,8 +9,8 @@ approche. Il juge la vraie forme du drone (BODY, un carré aux coins coupés, to
 Chaque mur droit et chaque impact lidar proche est un contact possible : le point de mon corps le plus près, l'écart, et la
 vitesse à laquelle il se fermera au pas suivant, une fonction affine de la commande. Elle ne doit pas dépasser ce que je peux
 encore freiner. Un solide que ma marche laisse nettement de côté ne limite que mon écart vers lui. Loin de tout, ou en longeant un mur,
-aucune limite n'est atteinte et la commande ne change pas. Coincé entre deux solides, les limites sont incompatibles : l'écart
-manquant est partagé entre elles.
+aucune limite n'est atteinte et la commande ne change pas. Coincé entre deux murs, les limites sont incompatibles : l'écart
+manquant est partagé entre elles. Entre un mur et un drone qui arrive, le mur l'emporte (FIRM) : je ne recule pas dedans.
 
 Le centre de secours et les blessés au sol ne comptent pas : les toucher ne coûte rien. Un blessé porté non plus, mais son
 porteur est juste derrière : il est approché jusqu'au contact, pas plus (SOFT).
@@ -43,6 +43,7 @@ SOFT = 0.5                 # px : idem avec un blessé porté
 BRAKE = 0.6                # part de ma poussée comptée pour freiner
 BACK = 0.25                # trop près : part de l'écart manquant reprise à chaque pas
 HARD = 1000.0              # poids d'une limite dépassée, contre 1 pour un écart à la commande demandée
+FIRM = 4.0                 # limite d'un mur face à celle d'un drone : le drone freine et s'écarte aussi, le mur jamais
 FACE_REACH = 95.0          # px : murs droits cherchés jusque-là
 SLOW = 0.5                 # px/pas : en deçà, ma marche n'a pas de sens net
 PAST = 4                   # scans d'avant gardés
@@ -213,7 +214,8 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
                     gap = float((S @ m).min()) - BODY @ m
                     if gap.min() > GAP:
                         options.append(limits(BODY, np.broadcast_to(m, BODY.shape), gap))
-            rows.append(least(options))
+            a, h = least(options)
+            rows.append((FIRM * a, FIRM * h))
     at = np.flatnonzero(loose)
     if len(at):
         P = r[at, None] * U[at]
@@ -232,7 +234,8 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
         gap = ((P - q) * m).sum(1)
         A2, b2 = point(q, m, gap)
         pick = (np.hypot(rel[:, 0], rel[:, 1]) > SLOW) & (gap > keep) & (A2 @ want - b2 < A @ want - b)
-        rows.append((np.where(pick[:, None], A2, A), np.where(pick, b2, b)))
+        firm = np.where(body[at] | soft[at], 1.0, FIRM)
+        rows.append((firm[:, None] * np.where(pick[:, None], A2, A), firm * np.where(pick, b2, b)))
     A, b = np.vstack([a for a, _ in rows]), np.concatenate([h for _, h in rows])
     rot = (min(want[2], 0.0), max(want[2], 0.0))
     x = _solve(A, b, np.array((x0[0], x0[1], want[2])), rot, False)

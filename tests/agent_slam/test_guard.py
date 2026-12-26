@@ -155,6 +155,31 @@ def test_a_drone_is_kept_at_a_distance_and_a_carried_wounded_only_not_pushed():
     assert G.guard((1.0, 0.0, 0.0), (0.0, 0.0), r, A, free=on)[0] == 1.0                  # un blessé au sol
 
 
+@pytest.mark.parametrize("carry", [None, 0.0])
+def test_a_drone_that_comes_does_not_push_me_into_a_wall(carry):
+    """F03 pas 2083 et 2139 : un drone arrive de l'autre côté ; reculer devant lui menait dans le mur."""
+    for seed in range(4):
+        rng, scans = np.random.default_rng(seed), G.Scans()
+        p, v, w, th, y = np.array((0.0, -18.0)), np.zeros(2), 0.0, 0.0, -70.0      # y : bord du drone, qui vient à 3 px/pas
+        gap = 1e9
+        for t in range(25):
+            vy = 3.0 if p[1] - 13.0 - y > 4.0 else 0.0
+            y += vy
+            R = np.array(((math.cos(th), math.sin(th)), (-math.sin(th), math.cos(th))))
+            other = _rays([((-12, y), (12, y))], p, th, rng)
+            walls = _rays(WALL, p, th, rng)
+            body = other < walls
+            r = scans.step(t, np.minimum(other, walls), A, ~body, R @ v, w)
+            u = G.guard((0.0, 0.0, 0.0), R @ v, r, A, body=body, body_vel=np.tile(R @ np.array((0.0, vy)), (len(A), 1)),
+                        w=w, carry=carry)
+            c0, M = G.motion_model(R @ v, w, carry)
+            x = c0 + M @ u
+            v, w = R.T @ x[:2], x[2]
+            p, th = p + v, th + w
+            gap = min(gap, _gap(WALL, p, th))
+        assert gap > 0.5
+
+
 def test_a_drone_moving_away_can_be_followed():
     r, on = _on(18.0)
     v = np.zeros((181, 2))
