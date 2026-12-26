@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
+  toujours arrêté aux murs et là où un vivant est passé. À 90 px, une bande restait libre au bord de la zone (G01).
 - `agent_slam` (2026-12-26) : la force des murs vus compte la distance de freinage et les coins du drone
   (`forces.wall_push`, `forces.body_reach`), et un drone seul ne fait plus de demi-tour sur lui-même quand sa route
   s'inverse (`pilots.turn_err`). Moins de chocs contre les murs.

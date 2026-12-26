@@ -22,6 +22,7 @@ from collections import Counter
 import numpy as np
 
 from swarm_rescue.solutions.debug_view import SwarmDebugView, _Panel
+from swarm_rescue.solutions.agent_slam.zones import RED_R
 from swarm_rescue.solutions.swarm.gridmap import FREE_THR, OCC_THR, VIEW_CLIP
 
 # état du cerveau (brain.state, sinon body.kind ; « aide » : pair.helping) -> (lettre, couleur, libellé)
@@ -401,7 +402,7 @@ class SlamDebugView(SwarmDebugView):
             for x_, y_, r_, conf in z.discs:
                 (kills if conf else maybe)[(round(x_ / 20), round(y_ / 20))] = (x_, y_, r_)
             for x_, y_ in b.world.wrecks():
-                kills[(round(x_ / 20), round(y_ / 20))] = (x_, y_, 90.0)
+                kills[(round(x_ / 20), round(y_ / 20))] = (x_, y_, RED_R)
             if b.rescue is not None:
                 rescue = b.rescue
         big.routes.setData(rx, ry)

@@ -395,7 +395,7 @@ def cmd_video(a):
         for x, y, rr, c in {tuple(v) for d in zd.values() for v in d}:
             cv2.circle(img, px(x, y), int(rr), (0, 0, 230) if c else (0, 150, 255), 1)
         for x, y in {tuple(v) for d in zr.values() for v in d}:
-            cv2.circle(img, px(x, y), 90, (0, 0, 230), 2)
+            cv2.circle(img, px(x, y), 110, (0, 0, 230), 2)       # zones.RED_R
         for x, y, gr in s["wo"]:
             cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
         for i, x, y, th, dead, hp, c, *_ in s["dr"]:

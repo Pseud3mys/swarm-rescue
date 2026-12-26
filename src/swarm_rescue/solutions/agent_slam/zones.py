@@ -76,7 +76,9 @@ import numpy as np
 from .fleet import Fleet
 from .semantic_comm import ZCELL
 
-KILL_R = 90.0           # px : disque autour d'une épave / devant un soupçon (swarm : 75 ; un peu plus large)
+KILL_R = 90.0           # px : disque orange, autour d'une épave possible / devant un soupçon (swarm : 75 ; un peu plus large)
+RED_R = 110.0           # px : disque rouge, autour d'une épave confirmée et de sa capsule. 90 px laissaient une bande libre au
+                        # bord de la zone : l'épave glisse jusqu'à 134 px (G01 graine 2, 2026-12-26 : deux morts de plus)
 AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier point
 # --- épaves
 MATCH_R = 30.0          # px : une piste de drone à moins de ça d'une épave possible est la même
@@ -732,9 +734,9 @@ class Zones:
         """Disques de la coupure à l'épave : le bord du premier passe au point de coupure, un tous les 30 px."""
         p, u = np.array(s[:2], float), np.array(s[2:4], float)
         L = float((np.asarray(w) - p) @ u)
-        if L <= KILL_R - 10.0:
+        if L <= RED_R - 10.0:
             return []
-        xs = list(np.arange(KILL_R, max(L - 15.0, KILL_R + 1.0), 30.0))
+        xs = list(np.arange(RED_R, max(L - 15.0, RED_R + 1.0), 30.0))
         return [p + a * u for a in xs]
 
     def _watch(self, t, pos, carrying: bool = False) -> None:
@@ -833,9 +835,9 @@ class Zones:
         d = []
         for w in self.wrecks:
             if w.confirmed:
-                d.append((float(w.pos[0]), float(w.pos[1]), KILL_R, True))
+                d.append((float(w.pos[0]), float(w.pos[1]), RED_R, True))
                 if w.cut is not None:
-                    d += [(float(c[0]), float(c[1]), KILL_R, True) for c in self._capsule(w.cut, w.pos)]
+                    d += [(float(c[0]), float(c[1]), RED_R, True) for c in self._capsule(w.cut, w.pos)]
                 continue
             if w.inside:
                 continue
