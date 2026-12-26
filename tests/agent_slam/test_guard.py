@@ -206,6 +206,24 @@ def test_a_drone_moving_away_can_be_followed():
     assert slow < -0.5 and G.guard((1.0, 0.0, 0.0), (4.0, 0.0), r, A, body=on, body_vel=v)[0] > 0.3
 
 
+def test_a_carrier_that_follows_a_drone_keeps_room_to_stop():
+    """M02 pas 1207 : le drone suivi s'arrête contre un mur, le porteur qui freine trois fois moins bien lui rentrait dedans."""
+    for seed in range(4):
+        rng, scans, x, v, front, vo = np.random.default_rng(seed), G.Scans(), 0.0, np.array((2.4, 0.0)), 24.0, 2.6
+        w = 0.0
+        for t in range(40):
+            vo = max(vo - 0.56, 0.0) if t > 8 else vo
+            front += vo
+            r = _rays([((front, -12), (front, 12))], np.array((x, 0.0)), 0.0, rng)
+            body = r < 200.0
+            u = G.guard((1.0, 0.0, 0.0), v, scans.step(t, r, A, ~body, v, w), A, body=body,
+                        body_vel=np.tile((vo, 0.0), (len(A), 1)), carry=0.0)
+            c0, M = G.motion_model(v, 0.0, 0.0)
+            v = np.array((float((c0 + M @ u)[0]), 0.0))
+            x += v[0]
+            assert front - x - 13.0 > 0.0
+
+
 def test_the_body_is_the_one_of_the_simulator():
     from swarm_rescue.solutions.agent_slam.drone import SlamDrone
     shape = SlamDrone().base._pm_shapes[0]

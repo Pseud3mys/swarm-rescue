@@ -515,6 +515,8 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
   18 px) ;
 - coincé entre deux murs, l'écart manquant est partagé entre eux ; entre un mur et un drone qui arrive, **le mur l'emporte**
   (`FIRM`) : le drone freine et s'écarte aussi, le mur jamais (F03 graine 1 : 2 PV perdus en reculant dans un mur) ;
+- derrière un drone qui s'éloigne, le frein compte la distance d'arrêt des deux : un porteur freine trois fois moins bien que le
+  drone à vide qu'il suit (M02 graine 3 : il lui rentrait dedans quand l'autre s'arrêtait contre un mur) ;
 - un mur vu est une **droite** (`motion.wall_faces`, commun au frein et aux forces), pas une suite de rayons : un rayon se
   trompe de 2,5 px, la droite de moins de 1. Les scans des 5 derniers pas sont moyennés (`guard.Scans`), ramenés à la place du
   drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois. Ces impacts

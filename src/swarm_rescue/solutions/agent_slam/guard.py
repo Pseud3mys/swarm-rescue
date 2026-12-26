@@ -185,11 +185,14 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
     want = _unit(x0)
 
     def limits(q, n, gap, vo=0.0, keep=GAP):
-        """Lignes A x <= b : la vitesse de fermeture de chaque contact reste celle que je peux encore freiner."""
+        """Lignes A x <= b : la vitesse de fermeture de chaque contact reste celle que je peux encore freiner. vo : vitesse du
+        solide selon n. Il s'éloigne : je peux le suivre, mais il peut s'arrêter, et un porteur freine trois fois moins bien
+        que lui ; je compte sa distance d'arrêt et la mienne. Il vient : à chacun la moitié."""
         J = np.column_stack((n, q[:, 0] * n[:, 1] - q[:, 1] * n[:, 0]))      # fermeture = J @ (vx, vy, rotation)
-        room, brake = gap - keep, BRAKE * np.hypot(*(n @ M[:2, :2]).T)
+        away = np.maximum(vo, 0.0)
+        room, brake = gap - keep + away * (1.0 + away / (2.0 * BRAKE * ACC)), BRAKE * np.hypot(*(n @ M[:2, :2]).T)
         most = np.where(room > 0.0, np.sqrt(brake * brake + 2.0 * brake * np.maximum(room, 0.0)) - brake, BACK * room)
-        return J @ M, most + vo - J @ c
+        return J @ M, most + 0.5 * np.minimum(vo, 0.0) - J @ c
 
     def least(options):
         """La moins gênante des séparations possibles : une seule suffit pour ne pas se toucher."""
@@ -224,9 +227,8 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
         keep = np.where(soft[at], SOFT, GAP)
         v = np.zeros((len(at), 2)) if body_vel is None else np.asarray(body_vel, float)[at] * body[at, None]
 
-        def point(q, n, gap):                              # il s'éloigne : je peux le suivre ; il vient : à chacun la moitié
-            vo = (v * n).sum(1)
-            return limits(q, n, gap, np.where(vo > 0.0, vo, 0.5 * vo), keep)
+        def point(q, n, gap):
+            return limits(q, n, gap, (v * n).sum(1), keep)
 
         A, b = point(*contacts(P))
         rel = ahead - v                                    # il passera à côté de moi, sans me frôler : seul mon écart de
