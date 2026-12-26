@@ -43,6 +43,8 @@ SOFT = 0.5                 # px : idem avec un blessé porté
 BRAKE = 0.6                # part de ma poussée comptée pour freiner
 BACK = 0.25                # trop près : part de l'écart manquant reprise à chaque pas
 HARD = 1000.0              # poids d'une limite dépassée, contre 1 pour un écart à la commande demandée
+BAND = 2.5                 # px : un impact débruité plus loin d'une droite n'en fait pas partie (coin, bout de mur)
+ROUGH = 1.5                # px : écart type autour d'une vraie droite ; au-delà elle est à cheval sur les deux faces d'un coin
 FIRM = 4.0                 # limite d'un mur face à celle d'un drone : le drone freine et s'écarte aussi, le mur jamais
 FACE_REACH = 95.0          # px : murs droits cherchés jusque-là
 SLOW = 0.5                 # px/pas : en deçà, ma marche n'a pas de sens net
@@ -198,7 +200,7 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
     raw = r[wall, None] * U[wall]
     loose = use.copy()
     speed = math.hypot(ahead[0], ahead[1])
-    for n, dist, on in wall_faces(raw, FACE_REACH):        # un mur droit : le longer ne freine pas, avancer vers lui, si
+    for n, dist, on in wall_faces(raw, FACE_REACH, band=BAND, rough=ROUGH):        # un mur droit : le longer ne freine pas, avancer vers lui, si
         loose[wall[on]] = False
         along = np.array((-n[1], n[0]))
         side = BODY @ along

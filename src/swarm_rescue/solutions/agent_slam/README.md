@@ -517,7 +517,9 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
   (`FIRM`) : le drone freine et s'écarte aussi, le mur jamais (F03 graine 1 : 2 PV perdus en reculant dans un mur) ;
 - un mur vu est une **droite** (`motion.wall_faces`, commun au frein et aux forces), pas une suite de rayons : un rayon se
   trompe de 2,5 px, la droite de moins de 1. Les scans des 5 derniers pas sont moyennés (`guard.Scans`), ramenés à la place du
-  drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois ;
+  drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois. Ces impacts
+  débruités doivent être vraiment sur la droite (`BAND`, `ROUGH`), sinon elle est à cheval sur les deux faces d'un coin et la
+  pointe est vue 3 à 4 px trop loin (F01 et F02, 3 PV perdus). Rejoués avec 324 poussées : 52 chocs avant, 4 après ;
 - la commande n'est bornée qu'après ce frein : la poussée qu'un mur refuse sert à avancer ;
 - le centre de secours et les blessés au sol n'y comptent pas (les toucher ne coûte rien, la route les contourne) ; un blessé porté
   est approché jusqu'au contact, pas plus : son porteur est juste derrière ;

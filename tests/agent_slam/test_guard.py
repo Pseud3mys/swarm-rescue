@@ -29,10 +29,19 @@ def _gap(walls, p, th):
     return min(float(G.contacts((np.array(a) + k * np.subtract(b, a) - p) @ R.T)[2].min()) for a, b in walls)
 
 
+def _warm(walls, p, v, th, rng):
+    """Scans des pas d'avant (t < 0), comme en partie : le frein ne juge pas sur un seul scan."""
+    scans, R = G.Scans(), np.array(((math.cos(th), math.sin(th)), (-math.sin(th), math.cos(th))))
+    for t in range(-G.PAST, 0):
+        scans.step(t, _rays(walls, p + t * v, th, rng), A, np.ones(len(A), bool), R @ v, 0.0)
+    return scans
+
+
 def _drive(walls, p, v, th, cmd, carry=None, n=60, seed=0):
     """cmd : poussée (monde) et rotation demandées à chaque pas. -> (positions, vitesses, écart le plus petit)."""
     rng, p, v, w, P, V, gap = np.random.default_rng(seed), np.array(p, float), np.array(v, float), 0.0, [], [], 1e9
-    scans, wall = G.Scans(), np.ones(len(A), bool)
+    wall = np.ones(len(A), bool)
+    scans = _warm(walls, p, v, th, rng)
     for t in range(n):
         c, s = math.cos(th), math.sin(th)
         R = np.array(((c, s), (-s, c)))
@@ -90,7 +99,8 @@ def test_following_a_wall_costs_nothing():
 
 
 def test_the_push_a_wall_refuses_goes_to_the_way_forward():
-    r = _rays(WALL, np.array((0.0, -16.0)), 0.0, np.random.default_rng(0))
+    rng, p, v = np.random.default_rng(0), np.array((0.0, -16.0)), np.array((3.0, 0.0))
+    r = _warm(WALL, p, v, 0.0, rng).step(0, _rays(WALL, p, 0.0, rng), A, np.ones(len(A), bool), v, 0.0)
     u = G.guard((0.9, 4.0, 0.0), (3.0, 0.0), r, A)
     assert u[0] > 0.8 and u[1] < 0.6
 
@@ -113,6 +123,14 @@ def test_the_tip_of_a_wall_is_not_hit_when_the_way_grazes_it(v, carry):
         for off in (0, 12):
             p = np.array((2.5, 0.0)) - 45 * d + off * np.array((-d[1], d[0]))
             assert _drive(tip, p, d * v, math.radians(deg) + 0.4, (*d, 0.3), carry=carry, seed=2, n=30)[2] > 0.0
+
+
+def test_the_corner_of_a_wall_is_not_flattened_by_a_line_across_its_two_faces():
+    """F02 pas 924 : une seule droite ajustée sur les deux faces mettait la pointe 3 à 4 px trop loin."""
+    corner, d = [((0, 0), (-160, 0)), ((0, 0), (0, -160))], np.array((0.53, -0.848))
+    for seed in range(4):
+        p = 11.3 * np.array((0.848, 0.53)) - 30.0 * d
+        assert _drive(corner, p, 1.6 * d, math.radians(69), (*d, 0.0), carry=-0.4, seed=seed, n=28)[2] > 0.5
 
 
 def test_the_tip_of_a_wall_is_measured_to_a_pixel():
