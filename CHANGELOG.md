@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : la force entre deux drones compte la distance de freinage (`forces.stop_dist`) : bien moins
+  de petits chocs en convoi.
 - `agent_slam` (2026-12-26) : les murs vus sont des droites (`motion.wall_faces`), pour la sécurité et pour les forces, et la
   commande est bornée après le filtre de sécurité. Un drone seul roule à pleine vitesse en couloir, et le couloir de 45 px de F01
   ne mange plus la poussée d'un porteur. Remplace `_along_walls` et la mémoire de 5 pas des murs.

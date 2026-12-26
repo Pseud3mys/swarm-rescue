@@ -84,6 +84,17 @@ def test_behind_a_slower_drone_i_do_not_push():
     assert v[0] < 2.5
 
 
+def test_the_one_behind_brakes_in_time():
+    """M02 : en convoi, celui de devant s'arrête ; celui de derrière freinait à l'écart seul, trop tard, et le touchait."""
+    P, V = np.array((-90.0, 0.0)), np.array((4.0, 0.0))
+    for _ in range(60):
+        v, _, _ = F.glide(4.0 * E, V, 1.0, _disks(P, 1, False), [[_disks((0, 0), 1, False), np.zeros(2)]], _walls(56.0, P))
+        dv = v - V
+        V = V + dv * min(1.0, 0.55 / max(float(np.linalg.norm(dv)), 1e-9))
+        P = P + V
+        assert float(np.linalg.norm(P)) > 2 * DRONE_R
+
+
 def test_parked_neighbours_do_not_move_and_a_passer_pushes_a_parked_drone():
     me = _disks((0, 0), 1, False)
     v, _, _ = F.glide(np.zeros(2), np.zeros(2), F.drive("repos"), me, [[[(np.array((40.0, 0.0)), DRONE_R)], np.zeros(2)]])
