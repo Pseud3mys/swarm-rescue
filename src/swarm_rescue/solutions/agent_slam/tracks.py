@@ -63,6 +63,8 @@ DRONES_V2 = os.environ.get("SLAM_DRONES", "2") == "2"
 DRONE_R = 10.0          # px : rayon d'un drone (simulateur : drone_abstract, radius=10)
 SEM_STEP = 2.0 * math.pi / 35.0     # rad : écart entre deux rayons sémantiques
 HIT_R = 20.0            # px : un impact lidar va au point touché (rayon sémantique) le plus proche, à moins de ça
+ON_IT = 12.0            # px : un impact plus près du point touché est sur le drone, même si la carte dit « mur » (elle a
+                        # souvent gravé l'épave de loin, avant de la reconnaître) ; plus loin, un vrai mur voisin compte
 SAME_HIT = 2.0 * DRONE_R + 3.0      # px : deux rayons voisins dont les points touchés sont plus proches : même drone
 OBJ_MAX = 2.0 * DRONE_R + 8.0       # px : points touchés d'un groupe plus étalés que ça : deux drones, coupés
 DRONE_ACC = 0.5         # px/pas² : écart-type de l'accélération d'un drone (vérité M02 : médiane 0,32, p90 0,61)
@@ -101,7 +103,8 @@ def drone_objects(px0, py0, th0, rays, r0, hit, Px, Py, angles, wall) -> list:
        le même drone ; un groupe qui s'étale sur plus d'OBJ_MAX est coupé au plus grand écart (drones proches, tas
        d'épaves). Banc hors ligne : découper les corps dans le lidar (sauts de portée, largeur en angle) coupait trop de
        drones seuls en deux sur les parties réelles (M02, MapKill04) ; les rayons sémantiques font mieux.
-    2. Impacts lidar hors murs connus : chacun va au point touché (rayon sémantique) le plus proche, à moins de HIT_R ;
+    2. Impacts lidar : chacun va au point touché (rayon sémantique) le plus proche, à moins de HIT_R ; ceux que la carte
+       dit « mur » sont écartés, sauf à moins d'ON_IT de ce point ;
        face d'un groupe : ses impacts, à FRONT du plus proche (fenêtre en angle, ou 16 / 20 px : pareil au banc).
     3. Centre : wf.center_from_face (rayon DRONE_R) ; sans impact lidar : wf.center_from_edge sur le rayon médian.
     Limite connue : deux drones COLLÉS (moins de ~5 px entre eux) à la même distance peuvent faire une seule détection."""
@@ -147,6 +150,7 @@ def drone_objects(px0, py0, th0, rays, r0, hit, Px, Py, angles, wall) -> list:
         cand, best = cand[keep], best[keep]
         if len(cand):
             wl = np.asarray(wall(np.column_stack((Px[cand], Py[cand]))), bool)
+            wl &= dh[keep].min(axis=1) >= ON_IT
             owner[cand[~wl]] = best[~wl]
     out = []
     for g in parts:
@@ -187,6 +191,7 @@ class Track:
         self.hist: list = []            # fusion v2 : [(pas, x, y, σ)] mesures de la fenêtre wf.HIST_T
         self.Pk = None                  # drones v2 : covariance 4x4 de (x, y, vx, vy) ; l'état est (pos, vel)
         self.z = None                   # drones v2 : dernière mesure brute (centre de la face)
+        self.gain = None                # drones v2 : gain 4x2 de la mesure de ce pas (Tracker.recale)
 
     def near(self, z) -> float:
         """Distance de z à la piste perdue : sa dernière position, ou sa trajectoire pour un mobile."""
@@ -276,12 +281,13 @@ class Track:
 
     def _measure_drone(self, z, t, R) -> None:
         """Drones v2 : Kalman à vitesse constante (accélération blanche DRONE_ACC). L'état est (pos, vel) lui-même :
-        une écriture directe de pos / vel ailleurs reste valable. Fixe : vitesse nulle, position seule."""
+        une écriture directe de pos / vel ailleurs reste valable. Même modèle pour un drone fixe (cat)."""
         z = np.asarray(z, float)
         if self.lost or self.Pk is None or t - self.t > DRONE_COAST_RESET:
             self.pos, self.vel = z.copy(), np.zeros(2)
             self.Pk = np.diag((R[0, 0], R[1, 1], 4.0, 4.0))
             self.lost = False
+            self.gain = np.eye(4, 2)
         else:
             dt = float(max(t - self.t, 1))
             F = np.eye(4)
@@ -300,6 +306,7 @@ class Track:
             K = P[:, :2] @ np.linalg.inv(S)
             x = x + K @ (z - x[:2])
             P = P - K @ P[:2, :]
+            self.gain = K
             self.pos, self.vel, self.Pk = x[:2].copy(), x[2:].copy(), 0.5 * (P + P.T)
         self.z = z
         self.t, self.empty = t, 0
@@ -391,6 +398,20 @@ class Tracker:
         q.id, self._next_id = self._next_id, self._next_id + 1
         self.tracks.append(q)
         return q
+
+    def recale(self, t, g0, g1) -> None:
+        """Drones v2 : le suivi passe avant le recalage du pas (il dit quoi masquer), donc avec la pose PRÉVUE g0, dont le
+        cap tremble (1,3° à l'odométrie : 3 px à 130 px, corrélé d'un pas à l'autre). Une fois la pose recalée g1
+        connue, la mesure z devient z' = g1 o g0^-1 (z) et le Kalman, linéaire, se corrige du gain x (z' - z)."""
+        d = float(g1[2]) - float(g0[2])
+        c, s = math.cos(d), math.sin(d)
+        for q in self.tracks:
+            if q.kind != DRONE or q.t != t or q.gain is None or q.lost:
+                continue
+            dx, dy = float(q.z[0]) - float(g0[0]), float(q.z[1]) - float(g0[1])
+            z = np.array((float(g1[0]) + c * dx - s * dy, float(g1[1]) + s * dx + c * dy))
+            x = q.gain @ (z - q.z)
+            q.pos, q.vel, q.z, q.gain = q.pos + x[:2], q.vel + x[2:], z, None
 
     def wounded(self, t):
         return [k for k in self.tracks if k.kind == WOUNDED and not k.lost]
@@ -499,6 +520,7 @@ class Tracker:
                 q = self._new(DRONE, z, t)
                 q.Pk = np.diag((R[0, 0], R[1, 1], 4.0, 4.0))
                 q.z = np.asarray(z, float).copy()
+                q.gain = np.eye(4, 2)
                 q.t_sem = t
                 used.add(len(self.tracks) - 1)
 

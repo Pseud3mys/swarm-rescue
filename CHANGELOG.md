@@ -29,6 +29,11 @@ All notable changes to this project will be documented in this file.
   poussée au repos), la répulsion de `parking.magnet` et le glissement de `motion.safety`. Un réglage : `SLAM_FORCES`.
 - `agent_slam` (2026-12-26) : la dépose au centre commence quand une bande de la largeur d'un drone est libre de murs jusqu'à la
   face ; l'angle du blessé tenu vient des rayons qui ont fermé la pince. `docs/arrivee_base.md`.
+- `agent_slam`, zones mortelles (2026-12-26) : hors zone sans radio connue, une épave regardée passe au rouge en 40 pas
+  (`KILL_CONFIRM`) même si son mort n'a pas été entendu près de là. Il fallait 120 pas.
+- `agent_slam`, suivi des drones (2026-12-26) : une épave ne saute plus de 10 à 20 px. Les pistes sont corrigées après le
+  recalage du pas (`Tracker.recale`) : elles étaient placées avec le cap prévu, qui tremble. Et un impact tout près du point
+  touché est sur le drone même si la carte dit « mur » (`tracks.ON_IT`) : l'épave est souvent gravée avant d'être reconnue.
 
 ### Removed
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
