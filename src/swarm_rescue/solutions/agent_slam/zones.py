@@ -77,7 +77,7 @@ from .fleet import Fleet
 from .semantic_comm import ZCELL
 
 KILL_R = 90.0           # px : disque orange, autour d'une épave possible / devant un soupçon (swarm : 75 ; un peu plus large)
-RED_R = 120.0           # px : disque rouge, autour d'une épave confirmée et de sa capsule. 90 px laissaient une bande libre au
+RED_R = 110.0           # px : disque rouge, autour d'une épave confirmée et de sa capsule. 90 px laissaient une bande libre au
                         # bord de la zone : l'épave glisse jusqu'à 134 px (G01 graine 2, 2026-12-26 : deux morts de plus)
 AHEAD = 50.0            # px : soupçon, centre du disque devant son dernier point
 # --- épaves

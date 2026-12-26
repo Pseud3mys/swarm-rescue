@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
-- `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 120 px (`zones.RED_R`),
+- `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
   toujours arrêté aux murs et là où un vivant est passé. À 90 px, une bande restait libre au bord de la zone (G01).
 - `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
   choix à part entre porteur et drones libres. Une aide, même accrochée, quitte le porteur pour une mission assez proche
