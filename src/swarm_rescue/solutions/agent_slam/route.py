@@ -587,28 +587,6 @@ class RoutePlanner:
         k = EXIT_WIN * B
         return bool(self._zone[max(ix - k, 0):ix + k + 1, max(iy - k, 0):iy + k + 1].any())
 
-    def zone_rays(self, p, V, reach: float):
-        """Distance (px) de p au bord de la zone interdite dans chaque direction V (unités, (n, 2)) ; inf au-delà de
-        `reach`. None : aucune zone à portée, ou p est dedans (il doit pouvoir en sortir)."""
-        ix, iy = self.cell(p)
-        k = int(reach / CELL) + 1
-        if not self._zone[max(ix - k, 0):ix + k + 1, max(iy - k, 0):iy + k + 1].any():
-            return None
-        s = np.arange(0.0, reach, CELL / 2)
-        c = np.floor((np.asarray(p, float) + s[:, None, None] * V - self.origin) / CELL).astype(int)
-        c = np.clip(c, 0, np.array(self._zone.shape) - 1)
-        hit = self._zone[c[..., 0], c[..., 1]]
-        return None if hit[0].any() else np.where(hit.any(0), s[np.argmax(hit, 0)], np.inf)
-
-    def crosses_zone(self, path, reach: float) -> bool:
-        """Les `reach` premiers px de `path` passent dans une zone interdite : c'est une route de sortie."""
-        path = np.asarray(path, float)
-        s = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))))
-        q = np.arange(0.0, min(float(s[-1]), reach) + 1e-6, CELL / 2)
-        c = np.floor((np.stack((np.interp(q, s, path[:, 0]), np.interp(q, s, path[:, 1])), 1) - self.origin) / CELL)
-        c = np.clip(c.astype(int), 0, np.array(self._zone.shape) - 1)
-        return bool(self._zone[c[:, 0], c[:, 1]].any())
-
     def blocked(self, path, pos) -> bool:
         """La suite de `path` (après sa projection de `pos`) passe par un mur ou une zone interdite."""
         path = np.asarray(path, float)

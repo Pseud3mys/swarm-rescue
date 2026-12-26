@@ -250,37 +250,3 @@ def test_a_few_cells_just_seen_are_no_longer_unknown_for_the_route():
             P.plan(start, True)
         assert P.known[150, 150] != top
         assert (P._mode[1]["cost"][k].max() > 60.0) == top
-
-
-# ---------------------------------------------------------------------------- bord d'une zone : un mur pour la sécurité
-def _pushed(guard, start=(300.0, 250.0), steps=60):
-    """Un drone poussé à fond vers une zone interdite (y < 200), sans mur en vue. -> sa plus petite ordonnée."""
-    from swarm_rescue.solutions.agent_slam.config import ACC, DRAG
-    from swarm_rescue.solutions.agent_slam.pilots import secure_default
-    nav = SimpleNamespace(planner=planner(corridor(), [(6, 894, 6, 200)]))
-    nav.planner.plan(np.array(start), False)
-    pos, vel, low = np.array(start), np.array((0.0, -4.0)), 1e9
-    angles = np.linspace(-np.pi, np.pi, 181)
-    f = SimpleNamespace(lidar=np.full(181, 300.0), angles=angles)
-    for _ in range(steps):
-        nav.pos = pos
-        lidar = Navigator._guard_zone(nav, f, SimpleNamespace(theta=0.0), None, None, None)[0] if guard else f.lidar
-        u = secure_default(np.array((0.0, -1.0)), vel, 0.0, lidar, angles, None, False)
-        vel = DRAG * vel + ACC * u
-        pos = pos + vel
-        low = min(low, pos[1])
-    return low
-
-
-def test_a_push_never_takes_a_drone_into_a_forbidden_zone():
-    assert _pushed(False) < 200.0
-    assert _pushed(True) > 200.0 + DRONE_R
-
-
-def test_the_edge_of_a_zone_does_not_hold_a_drone_that_is_inside_it():
-    P = planner(corridor(), [(6, 894, 6, 200)])
-    V = np.array(((0.0, -1.0), (0.0, 1.0)))
-    d = P.zone_rays((300.0, 230.0), V, 100.0)
-    assert 28.0 <= d[0] <= 36.0 and np.isinf(d[1])
-    assert P.zone_rays((300.0, 100.0), V, 100.0) is None and P.zone_rays((300.0, 330.0), V, 100.0) is None
-    assert P.crosses_zone([(300.0, 230.0), (300.0, 150.0)], 60.0) and not P.crosses_zone([(300.0, 230.0), (500.0, 230.0)], 60.0)

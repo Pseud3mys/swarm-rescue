@@ -147,7 +147,7 @@ class BlackBox:
                 row["wg"] = [[_r(g.pos[0]), _r(g.pos[1]), str(g.state), int(g.t), _r(list(getattr(g, "sources", ()))), str(g.cat)]
                              for g in b.world.wounded(b.slam.tracker.tracks)]
                 row["zd"] = _r(z.discs)
-                row["zr"] = _r(b.world.wreck_discs())                   # épaves confirmées reçues des autres
+                row["zr"] = _r(b.world.wrecks())                   # épaves confirmées reçues des autres
             ag[me] = row
         wo = [[_r(w.true_position()[0]), _r(w.true_position()[1]), bool(w.grasped_by)]
               for w in m._wounded_persons if not getattr(w, "removed", False)]   # sauvés : retirés
@@ -394,8 +394,8 @@ def cmd_video(a):
         img = bg0.copy()
         for x, y, rr, c in {tuple(v) for d in zd.values() for v in d}:
             cv2.circle(img, px(x, y), int(rr), (0, 0, 230) if c else (0, 150, 255), 1)
-        for x, y, *rr in {tuple(v) for d in zr.values() for v in d}:      # avant le 2026-12-26 : sans rayon (90 px)
-            cv2.circle(img, px(x, y), int(rr[0]) if rr else 90, (0, 0, 230), 2)
+        for x, y in {tuple(v) for d in zr.values() for v in d}:
+            cv2.circle(img, px(x, y), 90, (0, 0, 230), 2)
         for x, y, gr in s["wo"]:
             cv2.circle(img, px(x, y), 6, (0, 200, 255) if gr else (0, 140, 0), -1)
         for i, x, y, th, dead, hp, c, *_ in s["dr"]:

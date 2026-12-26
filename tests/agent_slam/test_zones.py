@@ -53,9 +53,6 @@ class FakeWorld:
         return list(self.gates_rx) if kind == "radio" else []
 
     def wrecks(self):
-        return [w[:2] for w in self.wrecks_rx]
-
-    def wreck_discs(self):
         return list(self.wrecks_rx)
 
     def deaths(self):
@@ -617,7 +614,7 @@ def test_a_seen_wreck_is_shared_as_orange_and_lifted_by_a_shared_empty_place():
     a, wa = _alone()
     for t in range(200, 210):
         a.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
-    assert a.oranges() == [(0.0, 0.0, 200, Z.BLIND_R)]
+    assert a.oranges() == [(0.0, 0.0, 200)]
     b, wb = Zones(FakeSem()), FakeWorld(me=9)
     wire(b, wb)
     wb.oranges_rx[0] = a.oranges()
@@ -726,26 +723,3 @@ def test_a_moving_neighbour_does_not_explain_a_still_body():
         z.step(t, (-120.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
         red = red or any(w.confirmed for w in z.wrecks)
     assert red
-
-
-def test_a_wreck_nobody_heard_die_forbids_as_far_as_it_can_have_slid():
-    """G01 graine 2 (2026-12-26) : épave à 109 px du bord où il est mort ; deux drones sont morts à ce bord ensuite."""
-    from swarm_rescue.solutions.agent_slam.world import World
-    z, w = _alone()
-    for t in range(200, 210):
-        z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
-    assert [d[2] for d in orange(z)] == [Z.BLIND_R]
-    z.wrecks[0].confirmed = True
-    z._discs(210)
-    assert [d[2:] for d in z.discs] == [(Z.BLIND_R, True)]
-    me, other = World(0), World(2)
-    for _, k, d in me.comm_out(210, (0.0, 0.0), "idle", False, [], None, z.confirmed_facts(), None):
-        other.comm_in(SimpleNamespace(origin=0, key=k, data=d, t=210))
-    assert other.wreck_discs() == [(0.0, 0.0, Z.BLIND_R)] and other.wrecks() == [(0.0, 0.0)]
-
-
-def test_a_wreck_whose_cut_was_heard_keeps_the_small_disc():
-    z, w = Zones(FakeSem()), FakeWorld()
-    wire(z, w)
-    _cut(z, w, 60, seen=lambda t: (0.0, -80.0) if t >= 12 else None)
-    assert z.wrecks[0].confirmed and {d[2] for d in z.discs} == {Z.KILL_R}

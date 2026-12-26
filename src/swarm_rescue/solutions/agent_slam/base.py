@@ -34,7 +34,6 @@ MODES = {
 }
 
 
-ZONE_REACH = 150.0       # px : bord d'une zone interdite regardé jusque-là, comme les murs (motion.safety)
 BEND_END = 60.0          # px du but : plus d'écart de route
 MATE_R = 75.0            # px : l'aide choisie est le drone le plus proche de mon blessé, à moins de ça (attente à 70 px)
 
@@ -285,8 +284,8 @@ class Navigator:
                 self.bend = forces.bend(self.bend, shift, way)
             rule = "F" if self.held else ""
         u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
-        lidar, soft, on_body = self._guard_zone(f, pose, path, self.slam.tracker.on_wounded, on_body)
-        u = secure_default(u0, vel, pose.theta, lidar, f.angles, ignore, f.carrying, soft, on_body, body_vel)
+        u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded,
+                           on_body, body_vel)
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
         # après les forces, commande avant / après le filtre de sécurité, règle (F : un drone me retient), drone le plus proche
         self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), min(float(np.linalg.norm(u0)), 1.0),
@@ -300,22 +299,6 @@ class Navigator:
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
         return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()
-
-    def _guard_zone(self, f, pose, path, soft, on_body):
-        """Le bord d'une zone interdite est un mur pour le filtre de sécurité : quoi qu'on me pousse (forces), et si vite
-        que j'arrive, je n'y entre pas. -> (lidar, soft, on_body) avec les rayons arrêtés à ce bord. Rien si je suis déjà
-        dans la zone, ou si ma route la traverse pour en sortir (planner.exit_path)."""
-        if f.lidar is None:
-            return f.lidar, soft, on_body
-        a = f.angles + pose.theta
-        d = self.planner.zone_rays(self.pos, np.stack((np.cos(a), np.sin(a)), 1), ZONE_REACH)
-        if d is None or (self.planner.in_zone and path is not None and len(path) > 1
-                         and self.planner.crosses_zone(path, ZONE_REACH)):
-            return f.lidar, soft, on_body
-        r = np.asarray(f.lidar, float)
-        cut = ~(r <= d) & np.isfinite(d)                         # NaN compris : rien vu, mais la zone est là
-        return (np.where(cut, d, r), None if soft is None else soft & ~cut,
-                None if on_body is None else on_body & ~cut)
 
     def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None, way=None):
         """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone) ; way : son sens. Forces des
