@@ -48,8 +48,8 @@ LEASE = 60              # pas : une offre de frontière non renouvelée vaut ça
 WLEASE = 250            # pas : une offre de blessé vaut plus longtemps (drone en route hors de portée radio)
 HOLD = 100.0            # coût : rabais de la tâche que je tiens
 HELP_LEASE = 25         # pas : une offre d'aide non renouvelée (radio perdue) libère le porteur
-HELP_LEAVE = 800.0      # coût (px) : une aide quitte son porteur pour une tâche moins chère que ça (un peu de coût : pas
-                        # pour un reste à l'autre bout de la carte)
+HELP_LEAVE = 400.0      # coût (px) : une aide quitte son porteur pour une tâche moins chère que ça : frontière à moins de
+                        # ~400 px de route, blessé à moins de ~1300 (W_PRIO). Choix d'Alexandre (800 : trop), pas mesuré
 SAME_R = 120.0          # px : ma frontière tenue, retrouvée à moins de ça (elle recule devant moi dans un couloir)
 W_PRIO = 900.0          # coût (px) : un blessé proche passe avant l'explo, sans arracher un explorateur à 1300 px
 ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller

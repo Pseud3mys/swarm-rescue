@@ -460,7 +460,8 @@ que son aide restait à côté. Règles, sans cas particulier de carte :
     drone au repos qui arrive entre l'aide et le porteur prend donc la mission ;
   - **elle vient après toutes les autres**, et une nouvelle aide ne part que si, à sa connaissance, personne n'explore ni ne va
     prendre un blessé (`work_left`). Un drone hors de portée radio qui explore encore ne l'empêche pas ;
-  - **le cerveau continue de choisir pendant l'aide, même accrochée** : pour une tâche de coût inférieur à `HELP_LEAVE` (800 px),
+  - **le cerveau continue de choisir pendant l'aide, même accrochée** : pour une tâche de coût inférieur à `HELP_LEAVE` (400 px
+    de route pour une frontière ; un blessé garde sa priorité `W_PRIO`, donc ~1300 px),
     deux décisions de suite, l'aide ouvre et part ; le porteur tient et continue. Pas juste avant le relais. Jamais d'aide en
     zone sans communication ;
   - le **progrès** du porteur est la route restante qui raccourcit (`Hand._progress`), plus sa position. Bloqué `STALL_T`
