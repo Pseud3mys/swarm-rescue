@@ -287,6 +287,17 @@ def test_starting_to_help_only_changes_my_offer_by_the_rebate():
     assert d.pair.tasks(100)[0][2] == pytest.approx(before) and before > AHEAD
 
 
+def test_the_rebate_is_announced_as_soon_as_i_start():
+    """G01 g1, F02 g1 (26/12) : l'aide partait avec son offre sans rabais ; un drone un peu plus proche passait devant,
+    puis elle repassait devant à sa décision suivante, tous les 9 pas."""
+    def said(partner):
+        d = _choosing(partner=partner)
+        _decide(d, 100)
+        return [v[4] for k, v in d.sent if k == EnchereBrain.KEY][-1]
+    offer, started = said(7), said(HELPER)
+    assert started == pytest.approx(offer - EnchereBrain.HOLD)
+
+
 def test_no_offer_to_a_carrier_whose_helper_has_grasped():
     d = _choosing(partner=7)
     d.pair.offers[7] = (100, CARRIER, 2)
