@@ -70,6 +70,17 @@ def motion_model(vel, w=0.0, carry=None):
     return c, M
 
 
+def stop_push(carry=None):
+    """Ma poussée utile pour freiner pendant plusieurs pas (2, 2). Un porteur qui pousse de côté se met à tourner, et cette
+    rotation lui en reprend un tiers."""
+    if carry is None:
+        return ACC * np.eye(2)
+    e = np.array((math.cos(carry), math.sin(carry)))
+    r = np.array((e[1], -e[0]))
+    side = CARRY_SIDE[1] + CARRY_SIDE[3] * CARRY_TURN[1] / (1.0 - CARRY_TURN[0])
+    return CARRY_AXIS[1] * np.outer(e, e) + side * np.outer(r, r)
+
+
 def contacts(P):
     """Pour chaque point P (n, 2) du repère du drone : (point de mon corps le plus proche, normale vers P, écart ;
     négatif : P est dans mon corps)."""
@@ -182,6 +193,7 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
     soft = np.zeros(len(r), bool) if soft is None else soft
     U = np.stack((np.cos(angles), np.sin(angles)), 1)
     c, M = motion_model(vel, w, carry)
+    stop = stop_push(carry)
     want = _unit(x0)
 
     def limits(q, n, gap, vo=0.0, keep=GAP):
@@ -190,7 +202,7 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
         que lui ; je compte sa distance d'arrêt et la mienne. Il vient : à chacun la moitié."""
         J = np.column_stack((n, q[:, 0] * n[:, 1] - q[:, 1] * n[:, 0]))      # fermeture = J @ (vx, vy, rotation)
         away = np.maximum(vo, 0.0)
-        room, brake = gap - keep + away * (1.0 + away / (2.0 * BRAKE * ACC)), BRAKE * np.hypot(*(n @ M[:2, :2]).T)
+        room, brake = gap - keep + away * (1.0 + away / (2.0 * BRAKE * ACC)), BRAKE * np.hypot(*(n @ stop).T)
         most = np.where(room > 0.0, np.sqrt(brake * brake + 2.0 * brake * np.maximum(room, 0.0)) - brake, BACK * room)
         return J @ M, most + 0.5 * np.minimum(vo, 0.0) - J @ c
 

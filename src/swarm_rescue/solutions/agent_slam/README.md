@@ -510,6 +510,8 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
 - il juge le **vrai mouvement** (`guard.motion_model`). Tourner fait avancer un coin. Et **avec un blessé tenu, tourner pousse le
   drone de côté**, presque autant que sa poussée latérale : il pivote autour de la prise. C'était la cause de la plupart des
   chocs lents des porteurs contre un mur après la PR 46 (F01, F02, G01 : le porteur tournait à 3 à 6 px d'un mur) ;
+- il compte le **vrai freinage** (`guard.stop_push`) : un porteur qui pousse de côté se met à tourner, et cette rotation lui reprend
+  un tiers de sa poussée. Compté trop fort, il touchait le bout de mur près du centre en déposant (F01) ;
 - **il ne freine pas pour rien** : un solide que la marche laisse de côté ne limite que l'écart vers lui (longer un mur, passer une
   porte ou un bout de mur). Une porte de 40 px se passe en 26 pas au lieu de 41 avec l'ancien filtre (`motion.safety`, un rond de
   18 px) ;
@@ -521,7 +523,7 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
   trompe de 2,5 px, la droite de moins de 1. Les scans des 5 derniers pas sont moyennés (`guard.Scans`), ramenés à la place du
   drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois. Ces impacts
   débruités doivent être vraiment sur la droite (`BAND`, `ROUGH`), sinon elle est à cheval sur les deux faces d'un coin et la
-  pointe est vue 3 à 4 px trop loin (F01 et F02, 3 PV perdus). Rejoués avec 324 poussées : 52 chocs avant, 4 après ;
+  pointe est vue 3 à 4 px trop loin (F01 et F02, 3 PV perdus). Rejoués avec 324 poussées : 52 chocs avant, 4 après, 0 avec le vrai freinage ;
 - la commande n'est bornée qu'après ce frein : la poussée qu'un mur refuse sert à avancer ;
 - le centre de secours et les blessés au sol n'y comptent pas (les toucher ne coûte rien, la route les contourne) ; un blessé porté
   est approché jusqu'au contact, pas plus : son porteur est juste derrière ;

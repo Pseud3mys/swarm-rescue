@@ -148,6 +148,16 @@ def test_the_tip_of_a_wall_is_measured_to_a_pixel():
     assert -2.0 < np.mean(err) < 0.3 and np.std(err) < 1.0          # plutôt trop près que trop loin
 
 
+def test_a_carrier_counts_the_braking_it_really_has():
+    """Freiner de côté fait tourner le porteur, ce qui lui reprend un tiers de sa poussée (F01, dépose près du centre)."""
+    c, v, w = 0.0, np.zeros(2), 0.0
+    for _ in range(40):                                      # poussée tenue vers la droite, vitesse remise à zéro
+        c0, M = G.motion_model((0.0, 0.0), w, c)
+        x = c0 + M @ np.array((0.0, -1.0, 0.0))
+        w = x[2]
+    assert abs(-x[1] - G.stop_push(c)[1, 1]) < 0.01 and G.stop_push(c)[1, 1] < 0.7 * M[1, 1]
+
+
 def test_nothing_near_leaves_the_command_alone():
     for r in (None, np.full(181, 300.0), np.full(181, np.nan)):
         assert np.allclose(G.guard((0.3, -0.4, 0.5), (8.0, 0.0), r, A), (0.3, -0.4, 0.5))
