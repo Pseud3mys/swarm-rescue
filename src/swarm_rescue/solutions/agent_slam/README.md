@@ -524,6 +524,8 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
   drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois. Ces impacts
   débruités doivent être vraiment sur la droite (`BAND`, `ROUGH`), sinon elle est à cheval sur les deux faces d'un coin et la
   pointe est vue 3 à 4 px trop loin (F01 et F02, 3 PV perdus). Rejoués avec 324 poussées : 52 chocs avant, 4 après, 0 avec le vrai freinage ;
+- contre un bout de mur, la droite de ce mur ne compte que si elle me sépare vraiment de lui (`SURE`) ; tous mes coins sont
+  surveillés, car tourner en amène un autre ;
 - la commande n'est bornée qu'après ce frein : la poussée qu'un mur refuse sert à avancer ;
 - le centre de secours et les blessés au sol n'y comptent pas (les toucher ne coûte rien, la route les contourne) ; un blessé porté
   est approché jusqu'au contact, pas plus : son porteur est juste derrière ;

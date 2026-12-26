@@ -49,6 +49,7 @@ FIRM = 4.0                 # limite d'un mur face à celle d'un drone : le drone
 FACE_REACH = 95.0          # px : murs droits cherchés jusque-là
 SLOW = 0.5                 # px/pas : en deçà, ma marche n'a pas de sens net
 PAST = 4                   # scans d'avant gardés
+SURE = 1.0                 # px : écart mesuré qui n'est pas du bruit
 SAME = 8.0                 # px : deux rayons sur la même surface
 HOLE = 26.0                # px : trou d'un mur droit plus étroit que mon corps
 
@@ -151,27 +152,33 @@ def _unit(x):
         np.array((x[0], x[1], min(max(x[2], -1.0), 1.0)))
 
 
+_DISC = np.array([(math.cos(a), math.sin(a), 0.0) for a in np.linspace(0.0, 2.0 * math.pi, 32, endpoint=False)])
+
+
 def _solve(A, b, x0, rot, bounded):
     """Commande la plus proche de x0 avec A x <= b ; limites incompatibles : dépassements au carré les plus petits.
-    rot : bornes de la rotation ; bounded : poussée dans le disque unité (une limite comme les autres)."""
+    rot : bornes de la rotation ; bounded : poussée dans le disque unité (32 côtés, des limites comme les autres).
+    Coût convexe, quadratique par morceaux : Newton, et le meilleur point exact le long de chaque direction."""
+    A = np.vstack((A, (0.0, 0.0, FIRM), (0.0, 0.0, -FIRM), _DISC if bounded else np.zeros((0, 3))))
+    b = np.concatenate((b, (FIRM * rot[1], -FIRM * rot[0]), np.ones(len(_DISC) if bounded else 0)))
     x = x0.copy()
-    for k in range(12):
-        G, h = A, b
-        if bounded:
-            m = max(math.hypot(x[0], x[1]), 1e-9)
-            G, h = np.vstack((A, (x[0] / m, x[1] / m, 0.0))), np.append(b, 1.0)
-        on = G @ x > h + 1e-6
-        if not on.any():
+    for _ in range(30):
+        e = A @ x - b
+        on = e > 0.0
+        grad = x - x0 + HARD * A[on].T @ e[on]
+        if float(np.abs(grad).max()) < 1e-3:
             break
-        V = G[on]
-        H, y = np.eye(3) + HARD * V.T @ V, x0 + HARD * V.T @ h[on]
-        z = np.linalg.solve(H, y)
-        if not rot[0] <= z[2] <= rot[1]:
-            z[2] = min(max(z[2], rot[0]), rot[1])
-            z[:2] = np.linalg.solve(H[:2, :2], y[:2] - H[:2, 2] * z[2])
-        if float(np.abs(z - x).max()) < 1e-4:
-            break
-        x = 0.5 * (x + z) if k > 6 else z                   # deux jeux de limites en alternance : entre les deux
+        d = -np.linalg.solve(np.eye(3) + HARD * A[on].T @ A[on], grad)
+        s, lo, hi = A @ d, 0.0, 1.0
+
+        def slope(t):
+            return float(d @ (x + t * d - x0) + HARD * (np.maximum(e + t * s, 0.0) @ s))
+        if slope(1.0) > 0.0:                                # d'autres limites sont franchies avant le bout
+            for _ in range(16):
+                t = 0.5 * (lo + hi)
+                lo, hi = (t, hi) if slope(t) < 0.0 else (lo, t)
+        x = x + (hi if hi == 1.0 else 0.5 * (lo + hi)) * d
+    x[2] = min(max(x[2], rot[0]), rot[1])
     return x
 
 
@@ -230,6 +237,8 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
                     m = m if float(m @ S[i]) > 0.0 else -m
                     if float((S @ m).min()) - float((BODY @ m).max()) > GAP:
                         near.append(m)
+                if float((dist - BODY @ n).min()) < SURE:   # je déborde déjà sur le côté de ce mur : seul son bout me sépare de lui
+                    options = []
                 options += [limits(BODY, np.broadcast_to(m, BODY.shape), float((S @ m).min()) - BODY @ m) for m in near]
             a, h = least(options)
             rows.append((FIRM * a, FIRM * h))

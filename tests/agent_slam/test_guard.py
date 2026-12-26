@@ -164,6 +164,22 @@ def test_a_carrier_counts_the_braking_it_really_has():
     assert abs(-x[1] - G.stop_push(c)[1, 1]) < 0.01 and G.stop_push(c)[1, 1] < 0.7 * M[1, 1]
 
 
+def test_the_command_found_is_really_the_best_one():
+    """F01 pas 753 : le calcul s'arrêtait loin du but dans un cas serré sur dix, et laissait tourner contre un mur."""
+    rng = np.random.default_rng(1)
+    for _ in range(60):
+        n = rng.uniform(-1, 1, (12, 3))
+        b, x0 = rng.uniform(-0.6, 1.0, 12), rng.uniform(-3, 3, 3)
+        rot = (min(x0[2], 0.0), max(x0[2], 0.0))
+
+        def cost(x):
+            return float((x - x0) @ (x - x0)) + G.HARD * float((np.maximum(n @ x - b, 0.0) ** 2).sum())
+        x = G._solve(n, b, x0, rot, False)
+        near = x + rng.normal(0.0, 1.0, (300, 3)) * rng.choice((0.003, 0.03, 0.3), (300, 1))
+        near[:, 2] = np.clip(near[:, 2], *rot)
+        assert cost(x) <= 1.02 * min(cost(y) for y in near) + 0.02
+
+
 def test_nothing_near_leaves_the_command_alone():
     for r in (None, np.full(181, 300.0), np.full(181, np.nan)):
         assert np.allclose(G.guard((0.3, -0.4, 0.5), (8.0, 0.0), r, A), (0.3, -0.4, 0.5))
