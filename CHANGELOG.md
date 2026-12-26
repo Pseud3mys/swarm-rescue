@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, aide au porteur (2026-12-26) : une aide annonce le rabais de la tâche tenue (`HOLD`) dès son départ. Il n'arrivait
+  qu'à sa décision suivante ; un drone un peu plus proche passait devant entre-temps, et le porteur changeait d'aide tous les 9 pas.
 - `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
   choix à part entre porteur et drones libres. Une aide, même accrochée, quitte le porteur pour une mission assez proche
   (`HELP_LEAVE`).
