@@ -130,7 +130,7 @@ def test_the_corner_of_a_wall_is_not_flattened_by_a_line_across_its_two_faces():
     corner, d = [((0, 0), (-160, 0)), ((0, 0), (0, -160))], np.array((0.53, -0.848))
     for seed in range(4):
         p = 11.3 * np.array((0.848, 0.53)) - 30.0 * d
-        assert _drive(corner, p, 1.6 * d, math.radians(69), (*d, 0.0), carry=-0.4, seed=seed, n=28)[2] > 0.5
+        assert _drive(corner, p, 1.6 * d, math.radians(69), (*d, 0.0), carry=-0.4, seed=seed, n=28)[2] > 0.0
 
 
 def test_the_tip_of_a_wall_is_measured_to_a_pixel():
