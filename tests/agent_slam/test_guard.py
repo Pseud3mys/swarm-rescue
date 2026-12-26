@@ -1,10 +1,15 @@
 """Dernier frein (agent_slam/guard.py) : vraie forme du drone, rotation et portage compris."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from swarm_rescue.solutions.agent_slam import guard as G
+from swarm_rescue.solutions.agent_slam.base import Navigator
+from swarm_rescue.solutions.agent_slam.schema import Pose
+from swarm_rescue.solutions.agent_slam.slam import Frame
+from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 A = np.linspace(-math.pi, math.pi, 181)
 
@@ -263,3 +268,42 @@ def test_the_body_is_the_one_of_the_simulator():
     a = np.linspace(-math.pi, math.pi, 73)
     N = np.stack((np.cos(a), np.sin(a)))
     assert np.abs((S @ N).max(0) - (G.BODY @ N).max(0)).max() < 0.7
+
+
+def _grab(taking, seed, apart=27.0, n=60, solid=True):
+    """L'aide arrive derrière un blessé porté qui avance à 2,4 px/pas ; son porteur est à `apart` px devant lui.
+    solid=False : blessé ni solide ni vu au lidar, pour voir si le frein protège son porteur, tout près derrière.
+    -> (distance la plus courte au blessé, écart le plus petit au porteur)."""
+    rng, nav, x, v = np.random.default_rng(seed), Navigator((800, 600), controller="pilotes"), -60.0, 2.4
+    best, room = 1e9, 1e9
+    for t in range(n):
+        W, C = np.array((2.4 * t, 0.0)), np.array((2.4 * t + apart, 0.0))
+        r = np.full(len(A), 300.0)
+        for q, rq in ((C, 13.0), (W, 12.0))[:2 if solid else 1]:   # le capteur voit les deux disques
+            d = q[0] - x
+            b2 = rq ** 2 - (d * np.sin(A)) ** 2
+            on = (b2 > 0.0) & (np.cos(A) > 0.0)
+            r[on] = np.minimum(r[on], d * np.cos(A[on]) - np.sqrt(b2[on]))
+        r = r + rng.normal(0.0, 2.5, len(A))
+        nav.pose, nav.pos = Pose(x, 0.0, 0.0, v, 0.0), np.array((x, 0.0))
+        nav.slam.tracker.carried_now = [W + rng.normal(0.0, 1.5, 2)]
+        seen = SimpleNamespace(kind=DRONE, lost=False, t=t, vel=np.array((2.4, 0.0)), at=lambda t, c=C: c)
+        nav.slam.tracker.tracks = [seen]
+        f = Frame(t=t, odom=np.zeros(3), gps=None, compass=None, lidar=r, angles=A, sem=None, carrying=False,
+                  last_cmd=(0.0, 0.0, 0.0))
+        want = (2.4 + 1.5 - 0.95 * v) / 0.56                     # comme Pair.help_step : 1,5 px/pas plus vite que lui
+        v = 0.95 * v + 0.56 * nav.guard(f, want, 0.0, 0.0, W if taking else None)[0]
+        x += v
+        d = 2.4 * (t + 1) - x
+        if solid and d < 25.0:                                             # contact : il me porte
+            x, v = 2.4 * (t + 1) - 25.0, min(v, 2.4)
+        best, room = min(best, d), min(room, 2.4 * (t + 1) + apart - x - 26.0)
+    return best, room
+
+
+def test_a_helper_touches_the_wounded_it_is_taking_but_not_its_carrier():
+    """F02 graine 2 : l'aide restait à 36-39 px du blessé porté, la pince ne se fermait jamais."""
+    assert min(_grab(False, s)[0] for s in range(4)) > 27.0
+    for s in range(4):
+        assert _grab(True, s)[0] < 26.0
+        assert _grab(True, s, solid=False)[1] > 0.0              # le porteur, lui, compte toujours

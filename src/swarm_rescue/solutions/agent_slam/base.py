@@ -198,8 +198,10 @@ class Navigator:
         fwd, lat = self._command(f, want, ignore)
         return float(fwd), float(lat)
 
-    def guard(self, f: Frame, fwd, lat, rot):
-        """Dernier frein (guard.py), sur la commande finale du pas, d'où qu'elle vienne. -> (avant, latéral, rotation)"""
+    def guard(self, f: Frame, fwd, lat, rot, taking=None):
+        """Dernier frein (guard.py), sur la commande finale du pas, d'où qu'elle vienne. -> (avant, latéral, rotation)
+        taking : blessé porté que je suis en train de prendre. La pince demande le contact : il ne freine pas, son
+        porteur si."""
         t0 = time.perf_counter()
         r = body = body_vel = free = soft = None
         c, s = math.cos(self.pose.theta), math.sin(self.pose.theta)
@@ -207,7 +209,7 @@ class Navigator:
         vel = R @ np.array((self.pose.vx, self.pose.vy))
         w = 0.0 if f.odom is None or not np.isfinite(f.odom[2]) else float(f.odom[2])
         if f.lidar is not None:
-            _, P, hit, body, body_vel = self._scan(f)
+            others, P, hit, body, body_vel = self._scan(f)
             def on(points):
                 m = np.zeros(len(hit), bool)
                 for q in points:
@@ -217,6 +219,12 @@ class Navigator:
             soft = on(tr.carried_now)                            # blessé porté : son porteur est juste derrière
             free = mask_rescue(f.lidar, f.angles, f.sem)         # le centre et un blessé au sol : les toucher ne coûte rien,
             free |= on(q.pos for q in tr.seen(f.t) if q.kind == WOUNDED) & ~soft     # et la route les contourne déjà
+            if taking is not None:
+                edge = np.hypot(P[:, 0] - taking[0], P[:, 1] - taking[1]) - WOUNDED_R
+                mine = hit & (edge < 10.0)
+                for (disk, *_), _ in others:                     # un rayon est au corps dont il est le plus près
+                    mine &= edge < np.hypot(P[:, 0] - disk[0][0], P[:, 1] - disk[0][1]) - DRONE_R
+                free |= mine
             body_vel = body_vel @ R.T
             r = self.scans.step(f.t, f.lidar, f.angles, ~(body | soft | free), vel, w)
         u = guard.guard((fwd, lat, rot), vel, r, f.angles, free, soft, body, body_vel, w, self.load_off if f.carrying else None)

@@ -536,7 +536,8 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
   surveillés, car tourner en amène un autre ;
 - la commande n'est bornée qu'après ce frein : la poussée qu'un mur refuse sert à avancer ;
 - le centre de secours et les blessés au sol n'y comptent pas (les toucher ne coûte rien, la route les contourne) ; un blessé porté
-  est approché jusqu'au contact, pas plus : son porteur est juste derrière ;
+  est approché jusqu'au contact, pas plus : son porteur est juste derrière. L'aide qui ferme la pince (`Pair.touch`) peut toucher
+  le blessé qu'elle prend, pas son porteur : freinée, elle restait à 36-39 px de lui et n'accrochait plus ;
 - glisser le long d'un mur ou d'un drone est l'affaire des forces (9.2). Tests : `tests/agent_slam/test_guard.py`.
 
 Aucun point de vie perdu sur les boucles d'essai des trois finales. (Écrit le 10/12 : les drones entre eux sont traités depuis, voir 9.2.)

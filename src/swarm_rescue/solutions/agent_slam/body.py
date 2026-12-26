@@ -390,7 +390,8 @@ class Body:
             return 0.0, 0.0, 0.0, 0
         fwd, lat, rot, grasp = self._decide(f, pose)
         if not (f.carrying and self.pair is not None and self.pair.helping is not None):
-            fwd, lat, rot = self.nav.guard(f, fwd, lat, rot)
+            taking = self.pair.touch if grasp and self.pair is not None and self.pair.helping is not None else None
+            fwd, lat, rot = self.nav.guard(f, fwd, lat, rot, taking)
         return fwd, lat, rot, grasp
 
     def _decide(self, f: Frame, pose):
