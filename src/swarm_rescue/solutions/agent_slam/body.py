@@ -107,6 +107,7 @@ class Body:
         self._frame = None            # ce que je reçois à ce pas (_see_free)
         self.net = Net(me)                                   # com de bas niveau (net.py)
         self.world = World(me)                               # mémoire partagée (world.py)
+        self.hand.zone = self.world.drop                     # où l'on peut déposer (drop_zone.py)
         self.world.on_absent = self._on_absent               # Absent (miens + reçus) : mes pistes, ma cible
         self.zones.missing = self.world.mute                 # drones sans nouvelle : épave possible confirmée
         self.zones.news = lambda o: self.world.drones.get(o, (-1,))[0]   # dernière nouvelle relayée d'un drone
@@ -243,7 +244,7 @@ class Body:
         net, w = self.net, self.world
         net.subscribe(("sub",), self.slam.comm_in, priority=0)
         net.subscribe(("pose",), self.slam.comm_in, priority=0)
-        for k in ("drone", "w_pres", "w_abs", "secours", "centre", "epave", "porte", "soupcons", "oranges", "vide", "home",
+        for k in ("drone", "w_pres", "w_abs", "secours", "centre", "depose", "epave", "porte", "soupcons", "oranges", "vide", "home",
                   "closed", "opening"):
             net.subscribe((k,), lambda it: w.comm_in(it, self.slam), priority=1)
         ready = lambda: self.sem.origin is not None
@@ -528,6 +529,7 @@ class Body:
             q = np.mean(pts, 0)
             self.rescue = q if self.rescue is None else 0.9 * self.rescue + 0.1 * q
             self.centre_box = box_of(pts, self.centre_box)
+            self.world.drop.see(pos, pose.theta, f.sem)
 
     # ------------------------------------------------------------------ outils pour le cerveau
     def _stuck(self, t, pos) -> None:

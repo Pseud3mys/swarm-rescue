@@ -3,8 +3,15 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from swarm_rescue.solutions.agent_slam.drop_zone import DropZone
 from swarm_rescue.solutions.agent_slam.handling import DROP_AT, Hand
 from swarm_rescue.solutions.agent_slam.route import CELL
+
+
+def _look(zone, eyes, hits):
+    """Chaque œil touche au sémantique tous les points `hits` de la surface du centre."""
+    for e in eyes:
+        zone.see(e, 0.0, [(2.0, np.hypot(x - e[0], y - e[1]), np.arctan2(y - e[1], x - e[0]), 0.0) for x, y in hits])
 
 
 def _hand(walls, pos=(0.0, 0.0), stand=(60.0, 0.0)):
@@ -19,7 +26,9 @@ def _hand(walls, pos=(0.0, 0.0), stand=(60.0, 0.0)):
         mocc |= (X >= x0) & (X <= x1) & (Y >= y0) & (Y <= y1)
     pts = {(80.0, float(y)) for y in range(-30, 31, 6)}
     h.nav = SimpleNamespace(pos=np.array(pos), planner=SimpleNamespace(_mocc=mocc, origin=origin),
-                            slam=SimpleNamespace(rescue_pts=pts, rescue_seen={p: (-1.0, 0.0) for p in pts}))
+                            slam=SimpleNamespace(rescue_pts=pts))
+    h.zone = DropZone()
+    _look(h.zone, [(x, y) for x in (-40.0, 20.0) for y in range(-60, 61, 5)], pts)   # le centre vu d'en face
     h.stand = None if stand is None else np.array(stand)
     return h
 
@@ -68,24 +77,44 @@ def test_a_thick_centre_surface_does_not_hide_the_places_in_front_of_it():
     x = h.nav.planner.origin[0] + (np.arange(h.nav.planner._mocc.shape[0]) + 0.5) * CELL
     h.nav.planner._mocc[x > 90.0] = False                   # l'intérieur du centre : libre sur la carte
     h.nav.slam.rescue_pts = {(x_, float(y)) for x_ in (81.0, 87.0) for y in range(-30, 31, 6)}
-    h.nav.slam.rescue_seen = {p: (-1.0, 0.0) for p in h.nav.slam.rescue_pts}
     cost = lambda C: np.where(C[..., 0] < 84.0, 80.0, 1600.0) + np.linalg.norm(C, axis=-1) / 10.0
     q, c = _choose(h, cost)
     assert c is not None and c[0] < 72.0
 
 
-def test_a_real_wall_in_front_of_the_centre_still_hides_it():
-    h = _hand([(50.0, -60.0, 56.0, 60.0)])
-    assert not h._sees(np.array((30.0, 0.0)), np.array(FACE))
-    assert h._sees(np.array((65.0, 0.0)), np.array(FACE))
+def test_a_wall_against_the_centre_needs_no_place_behind_it():
+    """Mur à une case du centre (F01) : le centre n'a été touché que par en haut, à droite du mur. Ni place ni départ de l'autre
+    côté, même si la place y est bien moins chère."""
+    h = _hand([(74.0, -60.0, 79.0, 24.0)], pos=(45.0, 0.0), stand=(90.0, 75.0))
+    h.zone = DropZone()
+    top = [(float(x), 30.0) for x in range(80, 111, 3)]
+    h.nav.slam.rescue_pts = set(top)
+    _look(h.zone, [(float(x), 120.0) for x in range(60, 131, 5)], top)
+    assert not h._drop_open(np.array(top[0]))
+    q, place = _choose(h, lambda C: np.linalg.norm(C - h.nav.pos, axis=-1))
+    assert place is not None and place[1] > 30.0 and abs(q[1] - 30.0) < 1.0
 
 
-def test_a_wall_against_the_centre_is_not_its_surface():
-    """Mur à une case du centre (F01) : le coin a été vu d'au-dessus, jamais à travers le mur. Ni place ni départ de l'autre côté."""
-    h = _hand([(74.0, -60.0, 79.0, 24.0)], pos=(45.0, 0.0), stand=(80.0, 75.0))
-    corner = np.array((80.0, 30.0))
-    h.nav.slam.rescue_pts = {tuple(corner)}
-    h.nav.slam.rescue_seen = {tuple(corner): (0.5, 3.0)}
-    assert not h._drop_open(corner)
-    _, place = _choose(h, lambda C: np.linalg.norm(C - h.nav.pos, axis=-1))
-    assert place is not None and place[1] > 30.0
+def test_a_wall_end_the_lidar_took_for_the_centre_still_blocks_the_drop():
+    """Coin de mur près du centre, étiqueté centre au lidar mais jamais touché au sémantique (MapDepose01 graine 1) : il compte."""
+    h = _hand([(35.0, 8.0, 45.0, 60.0)], stand=(75.0, 0.0))
+    h.nav.slam.rescue_pts |= {(float(x), float(y)) for x in range(35, 46, 5) for y in range(8, 61, 6)}
+    assert not h._drop_open(FACE)
+
+
+def test_no_place_without_a_ray_on_the_centre():
+    h = _hand([])
+    h.zone = DropZone()
+    assert _choose(h, lambda C: np.linalg.norm(C, axis=-1))[1] is None
+
+
+def test_the_open_zone_is_shared():
+    """Un drone qui n'a jamais vu le centre pose là où un autre l'a touché, dans son propre repère."""
+    a, b = DropZone(), DropZone()
+    _look(a, [(0.0, 0.0)], [(80.0, 0.0)])
+    data = a.pack(100)
+    assert isinstance(data, bytes) and a.pack(200) is None          # rien de neuf : rien à publier
+    b.receive(1, data, lambda x, y: (x + 12.0, y))
+    assert not a.open_at((52.0, 60.0)) and a.open_at((52.0, 0.0)) and b.open_at((64.0, 0.0))
+    _, hits, _ = b.places()
+    assert np.allclose(hits, (92.0, 0.0))

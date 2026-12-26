@@ -41,6 +41,7 @@ import numpy as np
 from . import carry_side
 from .config import CARRY_SIDE, FLIP_AT, FLIP_RELAX
 from .handling_wall import WallDrop
+from .drop_zone import DropZone
 from .motion import BODY
 from .pilots import Load
 from .route import CELL
@@ -201,6 +202,7 @@ class Hand(WallDrop):
         self.events: list = []          # (sorte, donnée) de ce pas, rendus par step()
         self._back_u = None             # direction du recul (« recul »)
         self.rescue = None              # centre de secours vu (Body.rescue), donné à chaque step
+        self.zone = DropZone()          # cases d'où l'on peut déposer (Body : World.drop, partagée entre drones)
         self._neigh: dict = {}          # balises des voisins (zones.neigh) : places de dépose déjà prises
         # surveillance de l'approche
         self._cut = 0                   # pas de suite où la voie vers mon blessé est fermée
@@ -1023,17 +1025,12 @@ class Hand(WallDrop):
 
     def _drop_point(self):
         """Où rendre un blessé : (point de face, place d'arrivée) dynamique.
-        Parmi les points de la surface du centre vus au lidar (Slam.rescue_pts), choisit la place libre la moins chère
-        d'où l'on voit la face sans mur entre, en pénalisant les places où un autre drone est déjà plus près que moi
-        (capteurs locaux + balises radio) : plusieurs porteurs se répartissent le long du centre au lieu de faire la queue."""
+        Les places sont les cases d'où un rayon sémantique, le mien ou celui d'un autre drone, a touché le centre
+        (drop_zone.py) : la face visée est le point touché depuis cette case, rien ne les sépare. La moins chère, en
+        pénalisant celles où un autre drone est déjà plus près que moi (capteurs locaux + balises radio) : plusieurs
+        porteurs se répartissent le long du centre au lieu de faire la queue."""
         rescue = self.rescue
-        pts = self.nav.slam.rescue_pts
-        if not pts:
-            return rescue.copy(), None
-        P = np.asarray(list(pts), float)
-        P = P[np.linalg.norm(P - rescue, axis=1) < DROP_NEAR]
-        if len(P) == 0:
-            return rescue.copy(), None
+        C, Q, wide = self.zone.places()
         pl = self.nav.planner
         me = self.nav.pos
         t_now = self._t
@@ -1056,41 +1053,28 @@ class Hand(WallDrop):
                     and not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
                 crowd.append(p)
         crowd_arr = np.asarray(crowd, float) if crowd else None
-        best = None
-        k = int(STAND_R / CELL) + 1
-        buckets = {}
-        for pt in P:                                      # déduplique par case 24 px SANS décaler le vrai point lidar
-            bk = (int(round(pt[0] / 24.0)), int(round(pt[1] / 24.0)))
-            if bk not in buckets:
-                buckets[bk] = pt
-        for q in buckets.values():
-            ix, iy = pl.cell(q)
-            X, Y = np.mgrid[max(ix - k, 0):min(ix + k + 1, pl.occ.shape[0]),
-                            max(iy - k, 0):min(iy + k + 1, pl.occ.shape[1])]
-            C = pl.center(X, Y)
-            near = ~pl.occ[X, Y] & (np.linalg.norm(C - q, axis=-1) < STAND_R) & self._seen_side(C, q)
-            ok = near & (pl.clear[X, Y] >= BODY + 2.0)
-            if not ok.any():
-                ok = near
-                if not ok.any():
-                    continue
-            X, Y, C = X[ok], Y[ok], C[ok]
-            D = pl._costs(X, Y)
-            if crowd_arr is not None:
-                d_me = np.linalg.norm(C - me, axis=1)
-                d_cr = np.linalg.norm(C[:, None, :] - crowd_arr[None, :, :], axis=2)
-                busy = ((d_cr < 55.0) & (d_cr < d_me[:, None] - 5.0)).sum(axis=1)
-                D = D + busy * 35.0               # +210 px en cases 6 px par drone déjà plus près de cette place
-            for j in np.argsort(D)[:12]:
-                if not np.isfinite(D[j]) or (best is not None and D[j] >= best[0]):
-                    break
-                if bad and any(math.hypot(C[j][0] - b[0], C[j][1] - b[1]) < 45.0
-                               or math.hypot(q[0] - b[0], q[1] - b[1]) < 30.0 for b in bad):
-                    continue
-                if self._sees(C[j], q):
-                    best = (float(D[j]), q, C[j])
-                    break
-        return (rescue.copy(), None) if best is None else (best[1], best[2])
+        X, Y = np.floor((C - pl.origin) / CELL).astype(int).T
+        ok = (X >= 0) & (Y >= 0) & (X < pl.occ.shape[0]) & (Y < pl.occ.shape[1])
+        ok &= np.linalg.norm(Q - rescue, axis=1) < DROP_NEAR
+        C, Q, X, Y, wide = C[ok], Q[ok], X[ok], Y[ok], wide[ok]
+        ok = ~pl.occ[X, Y]
+        for b in bad:
+            ok &= (np.linalg.norm(C - b, axis=1) >= 45.0) & (np.linalg.norm(Q - b, axis=1) >= 30.0)
+        face = np.round(Q / 24.0).astype(int)              # une place étroite seulement si sa face n'en a pas de large
+        wide = wide & ok & (pl.clear[X, Y] >= BODY + 2.0)
+        faces = set(map(tuple, face[wide].tolist()))
+        ok = wide | ok & np.array([tuple(v) not in faces for v in face.tolist()], bool)
+        C, Q, X, Y = C[ok], Q[ok], X[ok], Y[ok]
+        if not len(C):
+            return rescue.copy(), None
+        D = np.asarray(pl._costs(X, Y), float)
+        if crowd_arr is not None:
+            d_me = np.linalg.norm(C - me, axis=1)
+            d_cr = np.linalg.norm(C[:, None, :] - crowd_arr[None, :, :], axis=2)
+            busy = ((d_cr < 55.0) & (d_cr < d_me[:, None] - 5.0)).sum(axis=1)
+            D = D + busy * 35.0                   # +210 px en cases 6 px par drone déjà plus près de cette place
+        j = int(np.argmin(D))
+        return (Q[j], C[j]) if np.isfinite(D[j]) else (rescue.copy(), None)
 
     def _drop_open(self, tgt) -> bool:
         """La dépose (tout droit vers le centre, hors de la route) peut commencer : le blessé et moi passons d'ici à la
@@ -1102,46 +1086,28 @@ class Hand(WallDrop):
         return self._swath_free(self.nav.pos, np.asarray(tgt, float))
 
     def _swath_free(self, a, q) -> bool:
-        """Bande de la largeur d'un drone (plus large qu'un blessé) de `a` à la face `q` : aucun mur de la carte."""
+        """Bande de la largeur d'un drone (plus large qu'un blessé) de `a` à la face `q` : aucun mur de la carte. La surface
+        du centre, gravée comme un mur, ne compte pas ; un vrai mur collé à elle se confond avec, d'où la fin du trajet
+        dans la zone de dépose ouverte."""
+        pl = self.nav.planner
         d = np.asarray(q, float)[:2] - np.asarray(a, float)[:2]
         L = float(np.linalg.norm(d))
         if L < BODY:
             return True
         u = d / L
+        if not self.zone.open_at(q[:2] - min(L, STAND_R / 2) * u):
+            return False
         n = np.array((-u[1], u[0]))
         s = np.arange(0.0, L - 5.0, 3.0)
         w = np.linspace(-BODY, BODY, 7)
         Q = (np.asarray(a, float)[:2] + s[:, None, None] * u + w[None, :, None] * n).reshape(-1, 2)
-        return bool(self._seen_side(np.asarray(a, float), q)) and not self._hits_wall(Q)
-
-    def _sees(self, a, q) -> bool:
-        """Aucun mur de la carte entre a et q (q sur la surface du centre, qui ne compte pas : on s'arrête 5 px avant)."""
-        d = q - a
-        L = float(np.linalg.norm(d))
-        if L < 10.0:
-            return True
-        return not self._hits_wall(a + np.arange(0.0, L - 5.0, 3.0)[:, None] * d / L)
-
-    def _seen_side(self, A, q):
-        """Les points A (..., 2) sont-ils du côté d'où le lidar a vu le point de surface `q` ? Un vrai mur collé au centre (à
-        une case, F01) se confond avec sa surface sur la carte, mais le lidar n'a jamais vu cette face à travers lui."""
-        v = self.nav.slam.rescue_seen.get((float(q[0]), float(q[1])))
-        return np.ones(A.shape[:-1], bool) if v is None else (A - q[:2]) @ np.asarray(v) > 0.0
-
-    def _hits_wall(self, Q) -> bool:
-        """Un des points Q (n, 2) est-il sur un mur de la carte ? La surface du centre est gravée comme un mur, parfois sur
-        plusieurs cases d'épaisseur (vue de loin, position qui bouge) : à moins de 1,5 case d'un de ses points, ce n'en est
-        pas un (un vrai mur si près : _seen_side). Sinon aucune place devant le centre ne le voyait, et la place choisie était derrière (F02 graine 1)."""
-        pl = self.nav.planner
         c = np.floor((Q - pl.origin) / CELL).astype(int)
         ok = np.all((c >= 0) & (c < np.array(pl._mocc.shape)), axis=1)
         hit = Q[ok][pl._mocc[c[ok, 0], c[ok, 1]]]
         if not len(hit):
-            return False
-        P = np.asarray(list(self.nav.slam.rescue_pts), float)
-        if not len(P):
             return True
-        return bool((np.linalg.norm(hit[:, None] - P[None, :, :2], axis=2).min(axis=1) >= 1.5 * CELL).any())
+        P = self.zone.places()[1]                          # la surface touchée au sémantique, pas les points du lidar autour
+        return bool((np.linalg.norm(hit[:, None] - P[None], axis=2).min(axis=1) < 1.5 * CELL).all())
 
     def _rescue_ahead(self, f, tgt) -> bool:
         """Le centre de secours vu (sémantique, qui ne traverse pas les murs) dans la direction de la cible, à peu près à
