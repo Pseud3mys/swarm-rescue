@@ -9,6 +9,7 @@ Tous les --every pas, une ligne :
     (cases mur à plus de 6 px d'un vrai mur), médiane et pire ;
   - radio : données par paquet (moyenne, max), données reçues ; calcul : ms/pas par drone (agent, dont radio).
 Fin : sauvés, vie perdue, morts.
+--rapide : même partie sans affichage ni rendu, environ deux fois plus vite (rapide.py, docs/BANC_RAPIDE.md).
 """
 from __future__ import annotations
 
@@ -41,7 +42,10 @@ def main():
     ap.add_argument("--dv-every", type=int, default=2, help="une image de debug tous les N pas")
     ap.add_argument("--bb", default="", help="boîte noire (perf/slam/bb.py), écrite à chaque partie : nom (défaut : "
                     "celui de la vidéo de debug, sinon CARTE_graineN) ; « non » : pas de boîte noire")
+    ap.add_argument("--rapide", action="store_true", help="sans affichage ni rendu (rapide.py, docs/BANC_RAPIDE.md)")
     a = ap.parse_args()
+    if a.rapide and sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):   # avant tout import d'arcade
+        os.environ["ARCADE_HEADLESS"] = "True"
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
@@ -216,8 +220,12 @@ def main():
             upd0(drones)
             dv.step(R["t"], list(the_map.drones))
         em.update_drones = upd
-    gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
-                filename_video_capture=out(a.video))
+    if a.rapide:
+        from rapide import Boucle
+        gui = Boucle(the_map, the_map._max_timestep_limit)
+    else:
+        gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
+                    filename_video_capture=out(a.video))
     R["gui"] = gui
     the_map.explored_map.reset()
     hp0 = sum(d.drone_health for d in the_map.drones)

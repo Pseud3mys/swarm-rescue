@@ -248,18 +248,25 @@ class RegionShare:
                 r = d["rg"]
                 items.append(dict(key=d["key"], me=False, kind=r["kind"], area=r["area"], center=r["center"],
                                   width=r["width"], open=r["open"], known=r["known"], tags=r["tags"], pts=d["pts"],
-                                  nbs=d["nbs"]))
+                                  nbs=d["nbs"], src=d))
         for it in items:
-            it["cells"] = self._cells(it["pts"])
-            it["grown"] = self._grown(it["cells"])
+            src = it.get("src")                          # région reçue : elle ne change pas, ses cases sont gardées
+            if src is None or "cells" not in src:
+                it["cells"] = self._cells(it["pts"])
+                it["grown"] = self._grown(it["cells"])
+                if src is not None:
+                    src["cells"], src["grown"] = it["cells"], it["grown"]
+            else:
+                it["cells"], it["grown"] = src["cells"], src["grown"]
         n = len(items)
         pairs = []
+        C = np.array([it["center"] for it in items], float).reshape(-1, 2)
+        own = np.array([it["key"][0] for it in items])
         for i in range(n):
             a = items[i]
-            for j in range(i + 1, n):
+            near = (own[i + 1:] != own[i]) & (np.hypot(C[i + 1:, 0] - C[i, 0], C[i + 1:, 1] - C[i, 1]) <= NEAR)
+            for j in (i + 1 + np.nonzero(near)[0]).tolist():
                 b = items[j]
-                if a["key"][0] == b["key"][0] or float(np.hypot(*(a["center"] - b["center"]))) > NEAR:
-                    continue
                 if not a["cells"] or not b["cells"]:
                     continue
                 sa = len(a["cells"] & b["grown"]) / len(a["cells"])

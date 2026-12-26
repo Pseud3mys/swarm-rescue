@@ -51,6 +51,7 @@ boîtes noires, vidéos, script qui la rejoue) : [`agent_essaim/README.md`](agen
 | ce qui reste à faire sur `agent_slam` | [`BUGS_OUVERTS.md`](BUGS_OUVERTS.md) (comportement), [`AUDIT_UNIFICATION_AGENT_SLAM.md`](AUDIT_UNIFICATION_AGENT_SLAM.md) § 11 (plan d'unification, terminé) |
 | régler `agent_slam` (variables `SLAM_*`) | [`REGLAGES_SLAM.md`](REGLAGES_SLAM.md) |
 | lancer une partie, voir la vidéo de debug, lire la boîte noire, trouver le script utile | [`OUTILS.md`](OUTILS.md) |
+| comparer des réglages sur beaucoup de graines, sans affichage | [`BANC_RAPIDE.md`](BANC_RAPIDE.md) |
 | voir le code d'`agent_slam` en graphe (une fonction = un nœud, quatre flux) | [`carte_agent/LISEZMOI.md`](carte_agent/LISEZMOI.md) (`graphe_agent.html` à ouvrir dans un navigateur) |
 | la fin de partie (retour à temps, limite de pas et temps réel), le parking | [`fin_de_partie.md`](fin_de_partie.md), [`parking.md`](parking.md) |
 | comprendre l'ancien agent `swarm` | `solutions/swarm/README.md` (architecture), `MECANISMES.md` (règles à la main), `ZONES.md`, [`OPTIONS.md`](OPTIONS.md) |

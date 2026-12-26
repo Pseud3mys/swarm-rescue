@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
+  calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
   toujours arrêté aux murs et là où un vivant est passé. À 90 px, une bande restait libre au bord de la zone (G01).
 - `agent_slam` (2026-12-26) : la force des murs vus compte la distance de freinage et les coins du drone
@@ -40,6 +42,8 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
+- Banc rapide (`perf/slam/swarm_bench.py --rapide`, `perf/slam/rapide.py`, `serie_rapide.py`, `docs/BANC_RAPIDE.md`) : une partie
+  sans affichage ni rendu, avec le vrai agent et la vraie physique, et des séries de graines et de réglages comparées.
 - `agent_slam` : goût de direction (`brains/enchere.py`, `SLAM_TASTE`) : en zone sans radio, chaque drone préfère un peu les frontières d'un côté,
   fixé par son identifiant (angle d'or), pour que des drones sans radio ne refassent pas le même tour. Une frontière de son
   côté compte jusqu'à 20 % plus proche, 100 px au plus.
