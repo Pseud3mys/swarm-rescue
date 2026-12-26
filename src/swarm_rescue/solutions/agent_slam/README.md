@@ -514,7 +514,9 @@ glissent les unes sur les autres, poussées par une force sur leur chemin » ; l
 l'arrêt complet doit rester rare.
 
 - **Contact** : tout ce qui est solide repousse, d'autant plus fort que l'écart est petit. Un porteur est deux disques, son
-  corps et le blessé. La force est la même des deux côtés.
+  corps et le blessé. La force est la même des deux côtés. L'écart jugé est celui qui restera après le freinage
+  (`forces.stop_dist`, d'après la vitesse de rapprochement) : à l'écart seul, la force venait trop tard, et deux drones d'un
+  convoi se touchaient encore à 2 ou 3 px/pas quand le premier ralentissait (M02, 27 points de vie perdus en 8 parties).
 - **Priorité** : chacun divise la force reçue par celle avec laquelle il tient sa route (`forces.DRIVE`) : repos 0,5 ;
   explorateur et retour 1 ; vers un blessé 1,5 ; porteur 3, un peu plus près du but ; portage à deux 4. L'écart se
   resserre jusqu'à ce que le plus faible recule. Personne n'a besoin de savoir qui est l'autre : ni radio, ni numéro.
