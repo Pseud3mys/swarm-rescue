@@ -58,3 +58,11 @@ rayons du scan, blessé comme drone. Avant, une position supposée le faisait au
 perçait de vrais murs et réveillait des drones rentrés vers de fausses frontières. À la dernière place vue d'un corps
 immobile, à celle d'un blessé annoncé par un autre ou déjà pris (`World.taken_places`), seuls les petits groupes isolés
 sont effacés.
+
+## 26 décembre 2026 : un drone sur la place la prouve vide
+M02 graine 1 : un blessé pris en zone sans radio, les autres ne l'apprennent pas et vont à sa place. `sem_sees_empty` ne
+jugeait ni une place à moins de 25 px de soi, ni une place avec un autre drone à moins de 30 px. Avec toujours un drone
+dessus, personne ne concluait : quatre drones y tournaient plus de 1 000 pas.
+Maintenant un drone sur la place (moi, ou un autre dont le centre est vu à moins de `GHOST_DRONE_R`) la prouve vide, car
+deux corps ne se superposent pas ; un drone à côté ne change rien. Un blessé vu à moins de 30 px l'emporte toujours. En
+portant, une place à moins de `GHOST_LOAD_D` n'est pas jugée : ma charge est invisible à mes capteurs.

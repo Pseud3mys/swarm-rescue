@@ -200,7 +200,7 @@ class Body:
             if self.banned(w.pos, t):
                 continue
             n = next((c[1] for c in self._empty if np.linalg.norm(c[0] - w.pos) < 30.0), 0)
-            v = wf.sem_sees_empty(px, py, th, r, a, f.sem, w.pos)
+            v = wf.sem_sees_empty(px, py, th, r, a, f.sem, w.pos, carrying=f.carrying)
             if v is False:
                 continue
             fixed = w.cat == FIXED
