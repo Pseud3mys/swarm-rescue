@@ -1102,9 +1102,7 @@ class Hand(WallDrop):
         return self._swath_free(self.nav.pos, np.asarray(tgt, float))
 
     def _swath_free(self, a, q) -> bool:
-        """Bande de la largeur d'un drone (plus large qu'un blessé) de `a` à la face `q` : aucun mur de la carte. La
-        surface du centre, gravée comme mur, ne compte pas."""
-        pl = self.nav.planner
+        """Bande de la largeur d'un drone (plus large qu'un blessé) de `a` à la face `q` : aucun mur de la carte."""
         d = np.asarray(q, float)[:2] - np.asarray(a, float)[:2]
         L = float(np.linalg.norm(d))
         if L < BODY:
@@ -1114,29 +1112,30 @@ class Hand(WallDrop):
         s = np.arange(0.0, L - 5.0, 3.0)
         w = np.linspace(-BODY, BODY, 7)
         Q = (np.asarray(a, float)[:2] + s[:, None, None] * u + w[None, :, None] * n).reshape(-1, 2)
-        c = np.floor((Q - pl.origin) / CELL).astype(int)
-        ok = np.all((c >= 0) & (c < np.array(pl._mocc.shape)), axis=1)
-        hit = Q[ok][pl._mocc[c[ok, 0], c[ok, 1]]]
-        if not len(hit):
-            return True
-        P = np.asarray(list(self.nav.slam.rescue_pts), float)
-        if not len(P):
-            return False
-        return bool((np.linalg.norm(hit[:, None] - P[None, :, :2], axis=2).min(axis=1) < 1.5 * CELL).all())
+        return not self._hits_wall(Q)
 
     def _sees(self, a, q) -> bool:
-        """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête 5 px avant)."""
-        pl = self.nav.planner
+        """Aucun mur de la carte entre a et q (q sur la surface du centre, qui ne compte pas : on s'arrête 5 px avant)."""
         d = q - a
         L = float(np.linalg.norm(d))
         if L < 10.0:
             return True
-        u = d / L
-        for s_ in np.arange(0.0, max(L - 5.0, 0.0), 3.0):
-            ix, iy = pl.cell(a + u * s_)
-            if 0 <= ix < pl._mocc.shape[0] and 0 <= iy < pl._mocc.shape[1] and pl._mocc[ix, iy]:
-                return False
-        return True
+        return not self._hits_wall(a + np.arange(0.0, L - 5.0, 3.0)[:, None] * d / L)
+
+    def _hits_wall(self, Q) -> bool:
+        """Un des points Q (n, 2) est-il sur un mur de la carte ? La surface du centre est gravée comme un mur, parfois sur
+        plusieurs cases d'épaisseur (vue de loin, position qui bouge) : à moins de 1,5 case d'un de ses points, ce n'en est
+        pas un. Sinon aucune place devant le centre ne le voyait, et la place choisie était derrière (F02 graine 1)."""
+        pl = self.nav.planner
+        c = np.floor((Q - pl.origin) / CELL).astype(int)
+        ok = np.all((c >= 0) & (c < np.array(pl._mocc.shape)), axis=1)
+        hit = Q[ok][pl._mocc[c[ok, 0], c[ok, 1]]]
+        if not len(hit):
+            return False
+        P = np.asarray(list(self.nav.slam.rescue_pts), float)
+        if not len(P):
+            return True
+        return bool((np.linalg.norm(hit[:, None] - P[None, :, :2], axis=2).min(axis=1) >= 1.5 * CELL).any())
 
     def _rescue_ahead(self, f, tgt) -> bool:
         """Le centre de secours vu (sémantique, qui ne traverse pas les murs) dans la direction de la cible, à peu près à
