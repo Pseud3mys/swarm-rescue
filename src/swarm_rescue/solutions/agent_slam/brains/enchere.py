@@ -6,10 +6,11 @@ Ce cerveau fournit seulement ses tâches et ses offres :
     blessé ("w", sa position ; le même à moins de WNEAR), ou un porteur à aider ("a", son numéro ; pair.py) ;
   - offre = mon VRAI coût (route recalculée à chaque décision, pas extrapolé) : trajet − valeur de l'inconnu derrière ;
     un blessé passe avant toute frontière (W_PRIO) ;
-  - goût de direction (`taste`) : chaque drone préfère un peu les frontières d'un côté, fixé par son identifiant. Sans
-    radio, deux drones à la même entrée avec la même carte faisaient le même choix, donc le même tour. Une
-    frontière de mon côté compte jusqu'à TASTE (20 %) plus proche, à l'opposé autant plus loin, TASTE_MAX px au plus :
-    il départage des frontières de coût voisin, il n'en fait pas choisir une mauvaise ;
+  - goût de direction (`taste`), seulement quand je suis en zone sans radio : chaque drone préfère un peu les frontières
+    d'un côté, fixé par son identifiant. Sans radio, deux drones avec la même carte faisaient le même choix, donc le
+    même tour ; avec la radio, l'enchère les sépare déjà. Une frontière de mon côté compte jusqu'à TASTE (20 %) plus
+    proche, à l'opposé autant plus loin, TASTE_MAX px au plus : il départage des frontières de coût voisin, il n'en
+    fait pas choisir une mauvaise ;
   - frontières fermées : partagées à part (world.py, (« closed », gx, gy)), rouvertes par une ouverture plus récente
     (world.closed_points) ;
   - blessé en main : toujours livré au centre de secours (portage par défaut du socle) ; un cerveau plus fin pourra
@@ -60,7 +61,7 @@ POCKET_MAX = 180        # cases 6 px : petite poche fermée d'inconnu profond (c
 POCKET_DIST = 280.0     # px : poche proche de moi -> finie avant de repartir ailleurs
 POCKET_BONUS = 150.0    # px : bonus de coût pour ne pas laisser de petits bouts oubliés derrière soi
 TASTE = float(os.environ.get("SLAM_TASTE", "0.2"))   # goût de direction : part du trajet, au plus (0 : coupé)
-TASTE_MAX = 100.0       # px de coût : et jamais plus que ça
+TASTE_MAX = 500.0 * TASTE   # px de coût : et jamais plus que ça
 GOLDEN = math.pi * (3.0 - math.sqrt(5.0))   # rad : angle d'or, des directions bien réparties quel que soit le nombre
 
 
@@ -85,6 +86,7 @@ class EnchereBrain(AuctionBase):
         self.start = StartSpread()
         self.budget = None              # EndOfGameBudget (Body.budget), pris au premier decide
         self._late = False              # l'heure de rentrer (EndOfGameBudget.must_go_home)
+        self._no_radio = False          # ce pas, je suis en zone sans radio : le goût de direction joue
         self._lost = 0                  # décisions de suite sans tâche (enchère perdue)
         self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
@@ -161,7 +163,7 @@ class EnchereBrain(AuctionBase):
             bonus = min(VAL * fr.behind, VAL_MAX)
             if 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
                 bonus += POCKET_BONUS
-            if pos is not None:
+            if self._no_radio and pos is not None:
                 bonus += taste(body.me, pos, pt, fr.cost)
             out.append((("f", tuple(int(k) for k in fr.key), np.array(pt, float)), fr.cost - bonus, None))
         return out
@@ -170,6 +172,7 @@ class EnchereBrain(AuctionBase):
     def decide(self, body, f, pos) -> bool:
         t = f.t
         nav = body.nav
+        self._no_radio = not f.comm_ok
         self.budget = getattr(body, "budget", None)
         self.closed = body.world.own_closed()                # vue (débogage, vidéo) : mes fermées encore valables
         if not f.carrying and self.start(body, t, pos):
