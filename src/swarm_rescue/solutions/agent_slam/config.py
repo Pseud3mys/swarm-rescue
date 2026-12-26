@@ -66,9 +66,6 @@ class Params:
     # ================================================================== PRÉVISION (predict.py, repris de swarm/)
     gps_meas_sigma: float = 0.7
     compass_meas_sigma: float = math.radians(0.7)
-    gate_chi2: float = 11.0
-    landmark_sigma_r: float = 2.5
-    landmark_sigma_b: float = math.radians(1.5)
     accel_model_trust: float = 0.15
     rot_model_sigma: float = math.radians(0.12)
     rot_model_sigma_carry: float = math.radians(2.0)

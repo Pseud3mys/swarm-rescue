@@ -315,10 +315,6 @@ class Grid:
     def shape(self):
         return self._shape
 
-    def to_cell_f(self, xy) -> np.ndarray:
-        """Monde -> coordonnées de case continues (centre de la case (i, j) en (i + 0,5, j + 0,5))."""
-        return (np.asarray(xy, float) - self.origin) / self.res
-
     def cell_center(self, ix, iy) -> np.ndarray:
         return self.origin + (np.stack((ix, iy), -1) + 0.5) * self.res
 

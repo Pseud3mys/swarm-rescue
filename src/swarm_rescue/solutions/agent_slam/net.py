@@ -163,10 +163,6 @@ class Net:
             self._revs[it.stream][it.origin] = sorted(live)
             self._rk[it.stream][it.origin] = live
 
-    def _held(self, s: str, o: int) -> int:
-        revs = self._revs[s].get(o)
-        return max(revs[-1] if revs else 0, self.known[s].get(o, 0))
-
     def _after(self, s: str, o: int, base: int, t: int | None = None) -> list:
         """Mes données de l'origine o, révision > base, par révisions croissantes (périmées au pas t sautées)."""
         revs = self._revs[s].get(o)
