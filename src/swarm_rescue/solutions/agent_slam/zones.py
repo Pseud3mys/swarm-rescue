@@ -164,7 +164,6 @@ class Wreck:
     alert: bool = False                 # un soupçon ou un muet inexpliqué l'explique
     inside: bool = False                # dans la NoComZone connue (régime lent, pas d'orange)
     cut: Optional[tuple] = None         # coupure (x, y, ux, uy) qui l'a confirmée : capsule de glissade
-    slow: bool = False                  # aucun muet n'a été annoncé près de là : rouge au seuil lent
     proof: Optional[tuple] = None       # (origine, x, y) : assez vue immobile dans la bulle de ce muet ; vaut encore
                                         # hors de vue, le temps que son silence atteigne MUTE_OWN
     who: Optional[int] = None           # numéro du mort, si une seule coupure entendue l'explique (fleet.py)
@@ -532,8 +531,8 @@ class Zones:
         L'observation se cumule d'un passage à l'autre (premier/dernier pas + nombre de pas réellement observés).
         Confirmée en zone radio :
           - dans une bulle de soupçon : si CE drone suspect lui-même est muet (_mute_own ou dans missing) ;
-          - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place ; seuil lent si
-            aucun n'a été annoncé pour la dernière fois à moins de SLIDE de là.
+          - sans soupçon : seulement s'il reste un muet inexpliqué pouvant avoir atteint cette place, où qu'on l'ait
+            entendu la dernière fois : arrêté là, à portée de ma radio, sans émettre, il est mort.
         Dans la NoComZone connue, ou radio pas encore fraîche : rouge après NOCOM_CONFIRM / NOCOM_OBS_CONFIRM pas
         effectivement observés avec radio, sans orange avant. Sans radio, je ne confirme jamais rien."""
         comm_fresh = self._comm_fresh(t)
@@ -590,9 +589,6 @@ class Zones:
                 who = self._unexplained_mute(raw_mute, at=w.pos, t_seen=w.t_first)
                 reach = bool(who)
                 w.alert = bool(inb) or reach
-                last = self.remote.drones if self.remote is not None else {}
-                w.slow = not any(o not in last or math.hypot(last[o][1] - w.pos[0], last[o][2] - w.pos[1]) < SLIDE
-                                 for o in who)
                 if comm_fresh and not w.inside and t == w.t_last and seen >= SEEN_MIN and obs >= OBS_SEEN:
                     o = next((o for o, s in inb if o in self.suspects), None)
                     if o is not None:
@@ -612,12 +608,11 @@ class Zones:
                     ok = (self._comm and (t - w.t_last == 0) and seen >= NOCOM_CONFIRM
                           and w.obs_comm >= NOCOM_OBS_CONFIRM)
                 else:
-                    kill, need = (NOCOM_CONFIRM, NOCOM_OBS_CONFIRM) if w.slow else (KILL_CONFIRM, OBS_KILL)
                     ok = (
                         (w.proof is not None and self._mute_own(w.proof[0], t))
                         or ((t - w.t_last <= 3) and seen >= SEEN_MIN and obs >= OBS_SEEN
                          and any(self._mute_own(o, t) or o in mute_set for o, _ in inb))
-                        or ((t - w.t_last == 0) and reach and seen >= kill and obs >= need)
+                        or ((t - w.t_last == 0) and reach and seen >= KILL_CONFIRM and obs >= OBS_KILL)
                     )
                 if ok:
                     w.confirmed = True                 # il manque quelqu'un : épave confirmée
@@ -772,7 +767,7 @@ class Zones:
                 return
         if self._mute and self._comm_fresh(t):
             for w in self.wrecks:
-                if (not w.confirmed and w.t_last == t and w.had_comm and SEEN_MIN <= w.t_last - w.t_first < (NOCOM_CONFIRM if w.slow else KILL_CONFIRM)
+                if (not w.confirmed and w.t_last == t and w.had_comm and SEEN_MIN <= w.t_last - w.t_first < KILL_CONFIRM
                         and w.obs >= OBS_SEEN and not w.inside
                         and self._nearest(w.pos, t, pos, None)):
                     self.watch = dict(pt=pos.copy(), t0=t, w=w.pos.copy())

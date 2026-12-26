@@ -377,15 +377,15 @@ def test_an_isolated_drone_marks_a_silent_still_drone_orange_and_watches_it():
     assert z.watch is not None and not any(x.confirmed for x in z.wrecks)
 
 
-def test_radio_partition_confirms_only_after_the_slow_threshold():
-    """Isolé, aucun muet annoncé près de là : rouge à NOCOM_CONFIRM, pas à KILL_CONFIRM."""
+def test_isolated_drone_confirms_at_the_normal_threshold():
+    """Isolé, aucun muet annoncé près de là : arrêté à portée de ma radio sans émettre, il est mort (G01 graine 2)."""
     z, _ = _alone()
     red = None
     for t in range(200, 340):
         z.step(t, (150.0, 0.0), comm_ok=True, gps_ok=True, drone_tracks=[_v2(0.0, 0.0, t)])
         if red is None and any(x.confirmed for x in z.wrecks):
             red = t
-    assert red is not None and Z.NOCOM_CONFIRM <= red - 200 <= Z.WATCH_T
+    assert red is not None and Z.KILL_CONFIRM <= red - 200 <= Z.KILL_CONFIRM + 2
 
 
 def test_isolated_but_one_was_last_heard_here_confirms_at_the_normal_threshold():
