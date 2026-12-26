@@ -8,7 +8,8 @@ l'état d'un drone change :
     = état du cerveau) reliée à la vraie (trait rouge) ; corps réel ; liens radio tels que les drones les entendent
     (net.heard) ; blessés suivis (tous drones), vrais blessés (cercles noirs) ; centre de secours ; passages de la
     carte sémantique (carrés blancs, coupe en pointillés) ; zones : entrées sans radio / GPS (jaune), soupçons
-    (orange), zones mortelles (cercles rouges : confirmée, orange : possible) ;
+    (orange), zones mortelles (cercles rouges : confirmée, orange : possible) ; zone de dépose (turquoise : cases d'où
+    un rayon sémantique a touché le centre ; foncé : sa surface touchée) ;
   - un panneau par drone : SA carte (la sienne et les sous-cartes reçues), ses routes, son but, ses blessés.
 
 Utilisé par perf/slam/swarm_bench.py --debug-video. Vérité terrain pour l'affichage seulement.
@@ -41,6 +42,8 @@ W_FREE, W_MOBILE, W_HELD, W_POSED = (230, 30, 30), (230, 0, 230), (245, 140, 0),
 RESCUE = (40, 90, 230)
 KILL_FILL = (220, 0, 0, 110)          # zone mortelle diffusée (diffuse.py)
 NOCOM_FILL = (235, 190, 0, 80)        # zone sans radio diffusée
+DROP_FACE = (0, 130, 120)             # surface du centre touchée par un rayon sémantique (drop_zone.py)
+DROP_FILL = (0, 190, 170, 90)         # cases d'où elle l'a été : zone de dépose
 ZONE_RGB = {"KillZone": (150, 0, 0), "NoComZone": (0, 150, 220), "NoGpsZone": (110, 110, 110)}
 
 
@@ -101,6 +104,8 @@ class SlamDebugView(SwarmDebugView):
                  "cercle rouge : zone mortelle (orange : possible) ; "
                  "<span style='background:rgb(240,150,150)'>&nbsp;zone mortelle diffusée&nbsp;</span> "
                  "<span style='background:rgb(245,225,140)'>&nbsp;zone sans radio diffusée&nbsp;</span> ; "
+                 "<span style='background:rgb(150,225,215)'>&nbsp;zone de dépose&nbsp;</span> "
+                 f"{dot(DROP_FACE, '&#9632;')} centre touché par le sémantique ; "
                  f"vraies zones en pointillés : {dot(ZONE_RGB['KillZone'], '&#9633;')} mortelle, "
                  f"{dot(ZONE_RGB['NoComZone'], '&#9633;')} sans radio, {dot(ZONE_RGB['NoGpsZone'], '&#9633;')} sans GPS")
         return f"{roles}<br>{drone} &nbsp;|&nbsp; {hurt}<br>{carte}"
@@ -145,6 +150,10 @@ class SlamDebugView(SwarmDebugView):
             pnl.zimg.setRect(zrect)
             pnl.zimg.setZValue(4)
             pnl.plot.addItem(pnl.zimg)
+            pnl.dimg = pg.ImageItem(np.zeros((W6, H6, 4), np.uint8), axisOrder="col-major")   # zone de dépose
+            pnl.dimg.setRect(zrect)
+            pnl.dimg.setZValue(5)
+            pnl.plot.addItem(pnl.dimg)
         # vraies zones (vérité terrain, affichage seulement) : rectangles pointillés
         self._big.truez = []
         for kind, (l, b, r, t) in self._true_zones():
@@ -202,6 +211,23 @@ class SlamDebugView(SwarmDebugView):
             c = (nav.path, pts)
             self._coarse[me] = c
         return nav.path, c[1]
+
+    @staticmethod
+    def _draw_drop(panel, drones) -> None:
+        """Zone de dépose ouverte (World.drop) telle que ces drones la connaissent : les cases d'où le centre a été touché au
+        sémantique, et sa surface touchée, en foncé."""
+        img = getattr(panel, "dimg", None)
+        if img is None or not drones:
+            return
+        pl = drones[0]._brain.nav.planner
+        rgba = np.zeros(img.image.shape, np.uint8)
+        got = [d._brain.world.drop.places()[:2] for d in drones]
+        for k, col in ((0, DROP_FILL), (1, (*DROP_FACE, 255))):          # les places, puis la surface par-dessus
+            for g in got:
+                c = np.floor((g[k] - pl.origin) / 6.0).astype(int)
+                c = c[np.all((c >= 0) & (c < rgba.shape[:2]), axis=1)]
+                rgba[c[:, 0], c[:, 1]] = col
+        img.setImage(rgba, autoLevels=False)
 
     @staticmethod
     def _xy(pts):
@@ -335,6 +361,7 @@ class SlamDebugView(SwarmDebugView):
             if truth is not None and truth.shape == best.shape:
                 rgba[truth & ~(best > lo_occ)] = (235, 120, 120, 110)
             big.kill_img.setImage(rgba, autoLevels=False)
+        self._draw_drop(big, live)
         by_id = {d._brain.me: d for d in live}
         rx, ry, cx, cy, est, pens, err, tgts, tracks, links = [], [], [], [], [], [], [], [], [], []
         gates, sus, kills, maybe = set(), {}, {}, {}
@@ -452,6 +479,7 @@ class SlamDebugView(SwarmDebugView):
             return
         G = self._map(d, t)
         panel.img.setImage(_index(G.L, b.p.lo_occ), autoLevels=False)
+        self._draw_drop(panel, [d])
         panel.est.setData(pos=[b.nav.pos], pen=[self._pen(col)])
         panel.truth.setData(pos=[self._true_pose(d)[0]] if not (d.removed or d.is_dead) else [])
         fine, coarse = self._routes(d)

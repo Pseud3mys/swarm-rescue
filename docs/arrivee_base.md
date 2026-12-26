@@ -1,6 +1,7 @@
 # Arrivée à la base : départ de la dépose, angle du blessé tenu
 
-Code : `src/swarm_rescue/solutions/agent_slam/handling.py` (`_drop_open`, `_swath_free`, `_hits_wall`, `_grasp`, `_grasped`).
+Code : `src/swarm_rescue/solutions/agent_slam/handling.py` (`_drop_point`, `_drop_open`, `_swath_free`, `_grasp`, `_grasped`),
+`drop_zone.py`.
 Tests : `tests/agent_slam/test_drop.py`, `test_grasp_angle.py`.
 
 ## 1. La dépose commence quand le passage est libre
@@ -12,17 +13,26 @@ Il part maintenant si une bande de la largeur d'un drone, de lui à la face, ne 
 moins de `DROP_AT` = 20 px de la place de dépose. Sinon il continue sa route vers cette place. Sans place connue, il pose
 comme avant.
 
-Le choix de la place (`_drop_point`) n'est pas changé. Essayé puis retiré : préférer toujours une place d'où cette bande est
-libre. Une place à une très longue route passait devant une place proche mais étroite : un porteur arrivé près du centre est
-reparti faire le tour de la carte (F02 graine 1, test commun du 26/12).
+## 1 bis. On ne pose que là d'où le centre a vraiment été touché
 
-La surface du centre est gravée comme un mur sur la carte, parfois sur trois cases d'épaisseur. Elle ne compte pas comme un mur
-(`_hits_wall`), ni pour cette bande, ni pour juger si une place voit la face (`_sees`). Sans ça, aucune place devant le centre
-ne le voyait, et un porteur visait une place derrière, à l'autre bout de la carte (F02 graine 1).
+Un porteur visait parfois une place du mauvais côté d'un mur, et perdait 500 à 800 pas (F01, où deux murs longent le centre à une
+case). Trois choses s'ajoutaient :
 
-Un vrai mur collé au centre (à une case, F01) se confond alors avec cette surface. La distance ne les sépare pas, le lidar si :
-il n'a jamais vu la face à travers le mur. Chaque point de surface garde donc la somme des directions d'où il a été vu
-(`Slam.rescue_seen`), et une place, ou le départ de la dépose, ne compte que de ce côté (`_seen_side`).
+- les points de surface venaient du lidar, à 5,5° près autour d'un rayon sémantique : des bouts du mur voisin comptaient comme centre ;
+- la surface du centre est gravée comme un mur, parfois sur trois cases. Pour voir à travers elle (F02), on oubliait les murs à
+  moins de 9 px d'un de ses points, donc aussi le vrai mur collé ;
+- « le côté d'où on l'a vu » acceptait un demi-tour complet : un rayon rasant, passé entre le mur et le centre, ouvrait les deux côtés.
+
+La place ne se déduit plus de la carte. Le sémantique ne traverse pas les murs : un rayon qui touche le centre prouve que le
+passage est libre depuis les cases qu'il vient de traverser. Ces cases forment la zone de dépose ouverte (`drop_zone.py`).
+`_drop_point` y prend la moins chère, et vise le point touché depuis elle. Les cases du bord de la zone, souvent au ras d'un bout
+de mur, ne servent que si leur face n'en a pas d'autre. Le départ de la dépose (`_swath_free`) finit aussi dans la zone.
+
+Chaque drone partage la sienne (clé `depose`, `world.py`), tous les 20 pas si elle a grandi : un porteur qui n'a jamais vu le
+centre connaît les places. Sur la vidéo de debug : turquoise, avec la surface touchée en foncé.
+
+Une place à une très longue route ne doit pas passer devant une place proche mais étroite : essayé, un porteur arrivé près du
+centre est reparti faire le tour de la carte (F02 graine 1, 26/12). « Étroite » se juge donc face par face.
 
 Reste possible : un autre drone, entre le porteur et le centre, le décale pendant la poussée. C'est du trafic, pas le départ
 de la dépose.
