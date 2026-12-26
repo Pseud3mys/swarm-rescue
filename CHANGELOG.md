@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : un seul dernier frein pour toutes les commandes (`guard.py`, README § 9.1), à la vraie forme du
+  drone et avec son vrai mouvement : tourner avec un blessé tenu pousse le drone de côté, ce que l'évitement ignorait. Il ne
+  freine plus devant une porte ou un bout de mur que la marche laisse de côté. Les murs sont jugés sur 5 scans lidar moyennés, et la
+  pointe d'un coin n'est plus aplatie. Remplace `motion.safety` dans la conduite. 6 parties : 0 PV perdu.
 - `agent_slam`, aide au porteur (2026-12-26) : une aide part si le temps qu'elle fait gagner sur la fin de la partie vaut plus que
   les PV risqués (`Pair.worth`). Ce calcul remplace « personne n'explore plus » (`work_left`) et la route minimale (`MIN_LEFT`).
 - `agent_slam`, aide au porteur (2026-12-26) : l'aide n'accroche plus un blessé replié contre le porteur (`Pair.folded`). La chaîne

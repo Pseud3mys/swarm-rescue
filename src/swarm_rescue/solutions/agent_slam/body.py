@@ -383,10 +383,18 @@ class Body:
         return pk
 
     def act(self, f: Frame):
-        """-> (avant, latéral, rotation, pince). Appelle sense() si ce pas n'a pas encore été vu."""
+        """-> (avant, latéral, rotation, pince). Appelle sense() si ce pas n'a pas encore été vu. Tout ce qui commande le
+        drone passe par le même dernier frein (guard.py), sauf l'aide accrochée : elle pousse la chaîne (pair.py)."""
         pose = self.sense(f)
         if pose is None:
             return 0.0, 0.0, 0.0, 0
+        fwd, lat, rot, grasp = self._decide(f, pose)
+        if not (f.carrying and self.pair is not None and self.pair.helping is not None):
+            fwd, lat, rot = self.nav.guard(f, fwd, lat, rot)
+        return fwd, lat, rot, grasp
+
+    def _decide(self, f: Frame, pose):
+        """Commande voulue ce pas, avant le dernier frein."""
         pos = self.nav.pos
         self._see_rescue(f, pose, pos)
         self._watch_zones(f, pos)

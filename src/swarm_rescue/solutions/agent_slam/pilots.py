@@ -395,7 +395,7 @@ class Load:
 class Pilot:
     """Un pilote ne fait que le suivi de la ligne : want(s) -> (vitesse voulue au pas suivant, monde ; cap ou None).
     Tout le reste est le contrôleur par défaut, le même pour tous (base.Navigator._command_pilots) : forces
-    entre drones et murs (forces.py), poussée (push_default), sécurité (secure_default = motion.safety)."""
+    entre drones et murs (forces.py), poussée (push_default) ; dernier frein à la sortie de l'agent (guard.py)."""
     name = ""
     last_ms = (0.0, 0.0)      # (suivi, sécurité) du dernier pas
 
@@ -408,7 +408,7 @@ class Pilot:
     def push(self, v, s: DriveIn):                     # celle du défaut, la même pour tous (ne pas redéfinir)
         return push_default(v, s.vel, s.carrying)
 
-    def secure(self, u, s: DriveIn):                   # celui du défaut, le même pour tous (ne pas redéfinir)
+    def secure(self, u, s: DriveIn):                   # filtre des bancs d'un pilote seul (en partie : guard.py)
         return secure_default(u, s.vel, s.theta, s.lidar, s.angles, s.ignore, s.carrying, s.soft)
 
     def track(self, s: DriveIn):

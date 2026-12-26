@@ -199,8 +199,9 @@ def _corridor(width, carrying, n=140):
             r = np.where(s > 1e-3, (width / 2 - p[1]) / s, np.where(s < -1e-3, (-width / 2 - p[1]) / s, np.inf))
         r = np.minimum(r, 300.0) + rng.normal(0.0, 2.5, 181)
         nav.pose, nav.pos, nav.path = Pose(p[0], p[1], 0.0, v[0], v[1]), p.copy(), path
-        u = nav.command(Frame(t=t, odom=None, gps=None, compass=None, lidar=r, angles=ang, sem=None, carrying=carrying,
-                              last_cmd=(0.0, 0.0, 0.0)))
+        f = Frame(t=t, odom=None, gps=None, compass=None, lidar=r, angles=ang, sem=None, carrying=carrying,
+                  last_cmd=(0.0, 0.0, 0.0))
+        u = nav.guard(f, *nav.command(f), 0.0)[:2]
         v = 0.95 * v + (0.18 if carrying else 0.55) * np.array(u)
         p = p + v
         assert abs(p[1]) < width / 2 - DRONE_R + 1.0
@@ -271,7 +272,7 @@ def _enter(start, bias, bend, seed, n=150):
         r = np.minimum(_rays(p, walls, ang), 300.0) + rng.normal(0.0, 2.5, len(ang))
         nav.pose, nav.pos = Pose(q[0], q[1], 0.0, v[0], v[1]), q.copy()
         f = Frame(t=t, odom=None, gps=None, compass=None, lidar=r, angles=ang, sem=None, carrying=False, last_cmd=(0.0, 0.0, 0.0))
-        v = 0.95 * v + 0.55 * np.array(nav.command(f)[:2])
+        v = 0.95 * v + 0.55 * np.array(nav.guard(f, *nav.command(f), 0.0)[:2])
         p = p + v
         if p[0] > 100.0 and p[1] > 0.0:
             return t

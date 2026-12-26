@@ -1,7 +1,8 @@
 """Suivi de la route et filtre de sécurité. Version grossière (README § 7 à 9 : la cible).
 
 - follow : vitesse voulue le long de la route (freine avant les virages et l'arrivée).
-- safety : commande modifiée le moins possible pour pouvoir s'arrêter avant chaque impact lidar.
+- wall_faces : les murs vus comme des droites (forces.py, guard.py).
+- safety : ancien filtre de sécurité, un rond ; en partie, c'est guard.py (reste : bancs, approche de pair.py).
 """
 from __future__ import annotations
 
@@ -61,11 +62,12 @@ FACE_BAND = 6.0        # px : écart d'un impact à la droite de son mur (bruit 
 FACE_FOOT = 12.0       # px : le mur est vu à moins de ça du pied de la perpendiculaire (sinon c'est son bout que j'ai devant)
 
 
-def wall_faces(P, reach, most=4):
+def wall_faces(P, reach, most=4, band=FACE_BAND, rough=3.5):
     """Murs vus comme des droites. P : impacts (n, 2) autour de moi ; reach : jusqu'à quelle distance chercher un mur.
     -> [(normale vers le mur, distance, rayons de ce mur)]. Un rayon seul se trompe de 2,5 px,
     et le plus proche d'un mur est toujours le plus faux : la droite, elle, est juste à moins de 1 px. Les impacts
-    restants (bouts de mur, piliers, coins) sont à traiter un par un."""
+    restants (bouts de mur, piliers, coins) sont à traiter un par un. band, rough : écart à la droite et écart type admis ; plus
+    serrés pour des impacts débruités (guard.Scans)."""
     out = []
     r = np.hypot(P[:, 0], P[:, 1])
     left = r < reach
@@ -77,9 +79,9 @@ def wall_faces(P, reach, most=4):
         n = P[i] / max(float(r[i]), 1e-6)
         near = allp & (np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1]) < 25.0)
         on = near
-        for band in (None, 1.0, 1.0):                      # droite des voisins, puis de tout le mur
-            if band is not None:
-                on = allp & (np.abs(P @ n - dist) < FACE_BAND)
+        for whole in (False, True, True):                    # droite des voisins, puis de tout le mur
+            if whole:
+                on = allp & (np.abs(P @ n - dist) < band)
             if int(on.sum()) < 5:
                 break
             Q = P[on]
@@ -97,9 +99,9 @@ def wall_faces(P, reach, most=4):
         t = P[on] @ np.array((-n[1], n[0]))
         lo, hi = float(t.min()), float(t.max())
         rms = math.sqrt(float(np.mean((P[on] @ n - dist) ** 2)))
-        if hi - lo < 16.0 or rms > 3.5 or int((np.abs(t) < FACE_FOOT).sum()) < 3:
+        if hi - lo < 16.0 or rms > rough or int((np.abs(t) < FACE_FOOT).sum()) < 3:
             continue
-        on = allp & (np.abs(P @ n - dist) < FACE_BAND + 0.02 * r)
+        on = allp & (np.abs(P @ n - dist) < band + 0.02 * r)
         out.append((n, dist, on))
         allp &= ~on
         left &= ~on
