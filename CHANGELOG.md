@@ -38,6 +38,8 @@ All notable changes to this project will be documented in this file.
   touché est sur le drone même si la carte dit « mur » (`tracks.ON_IT`) : l'épave est souvent gravée avant d'être reconnue.
 
 ### Removed
+- `agent_slam` (2026-12-26) : six fonctions que rien n'appelait : `pair.off_route`, `PoseEKF.update_landmark`,
+  `PoseEKF.update_heading`, `Zones.near_gate`, `Net._held`, `Grid.to_cell_f`.
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 

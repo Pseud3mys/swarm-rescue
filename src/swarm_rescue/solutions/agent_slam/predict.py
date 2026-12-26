@@ -17,8 +17,7 @@ Modèle de mouvement (mesuré sur le vrai simulateur, MapIntermediate01, 1200 pa
   Sans GPS, c'est ce qui borne la dérive entre deux recalages.
 
 Mises à jour : update_gps / update_compass (seulement pour initialiser, ou sans graphe : use_graph = False),
-update_pose (recalage scan -> sous-carte, scanmatch.py, appelé par slam.py un pas sur deux). update_landmark et
-update_heading viennent de swarm et ne servent pas ici.
+update_pose (recalage scan -> sous-carte, scanmatch.py, appelé par slam.py un pas sur deux).
 """
 from __future__ import annotations
 
@@ -51,7 +50,7 @@ class PoseEKF:
         self._rejects = 0
         self.v = np.zeros(2)            # vitesse pour le contrôle (filtre séparé : modèle + odomètre), px/pas
         self.pv = 0.05
-        self.stats = {"gps": 0, "gps_rej": 0, "landmark": 0, "landmark_rej": 0, "odo_shock": 0, "rot_shock": 0,
+        self.stats = {"gps": 0, "gps_rej": 0, "odo_shock": 0, "rot_shock": 0,
                       "rot_drift": 0}
         self._rot_ign = 0.0             # rotation mesurée par l'odomètre mais ignorée par le filtre (cumul amorti)
         self._rot_follow = 0            # pas restants à suivre l'odomètre seul après une rotation subie
@@ -262,38 +261,6 @@ class PoseEKF:
         self._apply(y, H, R, Sinv)
         return True
 
-    def update_landmark(self, landmark, rng: float, bearing: float, sigma_l: float = 0.0,
-                        sigma_r: Optional[float] = None, sigma_b: Optional[float] = None,
-                        cov_l: Optional[np.ndarray] = None, gate: Optional[float] = None) -> bool:
-        """Mesure d'un point connu du monde `landmark` vu à distance `rng` et relèvement `bearing`
-        (dans le repère du drone). Incertitude de l'amer : `cov_l` (2x2, monde : estimation fusionnée de l'essaim),
-        sinon `sigma_l` (px, isotrope). Elle s'ajoute au bruit de mesure (propagée par le jacobien h / amer)."""
-        if not self.initialized:
-            return False
-        p = self.p
-        dx, dy = landmark[0] - self.x[PX], landmark[1] - self.x[PY]
-        rho = math.hypot(dx, dy)
-        if rho < 5.0:
-            return False
-        H = np.zeros((2, N))
-        H[0, PX], H[0, PY] = -dx / rho, -dy / rho
-        H[1, PX], H[1, PY], H[1, TH] = dy / rho ** 2, -dx / rho ** 2, -1.0
-        sr = (sigma_r if sigma_r is not None else p.landmark_sigma_r)
-        sb = (sigma_b if sigma_b is not None else p.landmark_sigma_b)
-        if cov_l is not None:
-            J = -H[:, [PX, PY]]                              # dh / d(amer) = - dh / d(position du drone)
-            R = np.diag([sr ** 2, sb ** 2]) + J @ np.asarray(cov_l, float) @ J.T
-        else:
-            R = np.diag([sr ** 2 + sigma_l ** 2, sb ** 2 + (sigma_l / rho) ** 2])
-        h = [rho, math.atan2(dy, dx) - self.x[TH]]
-        m2, y, S, Sinv = self._update([rng, bearing], h, H, R, angle_rows=(1,))
-        if m2 > (gate if gate is not None else p.gate_chi2):
-            self.stats["landmark_rej"] += 1
-            return False
-        self._apply(y, H, R, Sinv)
-        self.stats["landmark"] += 1
-        return True
-
     def update_pose(self, z, R) -> bool:
         """Mesure directe de (x, y, cap) avec covariance R (3x3) : recalage scan -> carte (scanmatch.py)."""
         if not self.initialized:
@@ -307,21 +274,6 @@ class PoseEKF:
             return False
         self._apply(y, H, R, Sinv)
         self.stats["scan"] = self.stats.get("scan", 0) + 1
-        return True
-
-    def update_heading(self, theta: float, var: float) -> bool:
-        """Mesure du cap seul (recalage sur la carte complète, cf. scanmatch.py)."""
-        if not self.initialized:
-            return False
-        H = np.zeros((1, N))
-        H[0, TH] = 1.0
-        R = np.array([[var]])
-        m2, y, S, Sinv = self._update([theta], [self.x[TH]], H, R, angle_rows=(0,))
-        if Sinv is None or m2 > 10.8:                     # chi2(1 ddl) 99,9 %
-            self.stats["head_rej"] = self.stats.get("head_rej", 0) + 1
-            return False
-        self._apply(y, H, R, Sinv)
-        self.stats["head"] = self.stats.get("head", 0) + 1
         return True
 
     # ------------------------------------------------------------------ sortie

@@ -183,24 +183,6 @@ def _free(pl, q, need) -> bool:
     return bool(pl.known[c[0], c[1]]) and float(pl.clear[c[0], c[1]]) >= need
 
 
-def off_route(path, H, clear=50.0):
-    """Vitesse pour s'écarter de la route si on est à moins de `clear` px d'elle ; None sinon."""
-    if path is None or len(path) < 2:
-        return None
-    P = np.asarray(path, float)
-    d = np.linalg.norm(P - np.asarray(H, float), axis=1)
-    i = int(np.argmin(d))
-    if d[i] >= clear:
-        return None
-    away = np.asarray(H, float) - P[i]
-    n = float(np.linalg.norm(away))
-    if n < 1e-6:
-        t = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]
-        away = np.array((-t[1], t[0]))
-        n = float(np.linalg.norm(away)) + 1e-9
-    return away / n * 3.0
-
-
 def to_body(u, theta):
     c, s = math.cos(theta), math.sin(theta)
     return c * u[0] + s * u[1], -s * u[0] + c * u[1]
