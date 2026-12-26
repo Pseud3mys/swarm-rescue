@@ -1,4 +1,4 @@
-"""Départ de la dépose (handling.Hand) : seulement si le blessé a un passage libre jusqu'à la face du centre."""
+"""Dépose (handling.Hand) : place et départ, avec un passage libre pour le blessé jusqu'à la face du centre."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -48,3 +48,34 @@ def test_drop_starts_at_the_chosen_place_even_if_narrow():
 def test_drop_starts_without_a_known_place():
     """Aucune place de dépose connue : rien à atteindre, la dépose ne doit pas attendre un passage pour toujours."""
     assert _hand([(35.0, 8.0, 45.0, 60.0)], stand=None)._drop_open(FACE)
+
+
+def _choose(h, start):
+    """_drop_point sur la carte de `h` : coût d'une place = distance à `start`."""
+    pl = h.nav.planner
+    pl.occ, pl.clear = pl._mocc, np.where(pl._mocc, 0.0, 100.0)
+    pl.cell = lambda p: tuple(np.floor((np.asarray(p, float) - pl.origin) / CELL).astype(int))
+    pl.center = lambda X, Y: pl.origin + (np.stack((X, Y), axis=-1) + 0.5) * CELL
+    pl._costs = lambda X, Y: np.linalg.norm(pl.center(X, Y) - np.asarray(start), axis=-1)
+    h.nav.slam.tracker = SimpleNamespace(tracks=[])
+    h.rescue, h._t, h._bad_drops, h._neigh = np.array((95.0, 0.0)), 0, [], {}
+    return h._drop_point()
+
+
+def test_drop_place_is_one_the_wounded_can_leave_for_the_centre():
+    """La place la moins chère voit la face au ras d'un bout de mur : une autre, d'où le blessé passe, est choisie."""
+    walls, start = [(55.0, -60.0, 62.0, -36.0)], (35.0, -45.0)
+    h = _hand(walls)
+    h._swath_free = lambda a, q: True                       # sans la règle : la moins chère
+    q, c = _choose(h, start)
+    assert not _hand(walls)._swath_free(c, q)
+    h = _hand(walls)
+    q, c = _choose(h, start)
+    assert h._swath_free(c, q)
+
+
+def test_narrow_drop_place_is_kept_when_there_is_no_other():
+    h = _hand([])
+    h._swath_free = lambda a, q: False
+    q, c = _choose(h, (35.0, 0.0))
+    assert c is not None and h._sees(c, q)

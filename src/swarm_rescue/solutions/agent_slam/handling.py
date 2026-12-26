@@ -1024,7 +1024,7 @@ class Hand(WallDrop):
     def _drop_point(self):
         """Où rendre un blessé : (point de face, place d'arrivée) dynamique.
         Parmi les points de la surface du centre vus au lidar (Slam.rescue_pts), choisit la place libre la moins chère
-        d'où l'on voit la face sans mur entre, en pénalisant les places où un autre drone est déjà plus près que moi
+        d'où le blessé passe jusqu'à la face (à défaut, d'où on la voit sans mur entre), en pénalisant les places où un autre drone est déjà plus près que moi
         (capteurs locaux + balises radio) : plusieurs porteurs se répartissent le long du centre au lieu de faire la queue."""
         rescue = self.rescue
         pts = self.nav.slam.rescue_pts
@@ -1056,7 +1056,7 @@ class Hand(WallDrop):
                     and not any(math.hypot(p[0] - c[0], p[1] - c[1]) < 25.0 for c in crowd):
                 crowd.append(p)
         crowd_arr = np.asarray(crowd, float) if crowd else None
-        best = None
+        best = thin = None                                # thin : la moins chère des places trop étroites pour le blessé
         k = int(STAND_R / CELL) + 1
         buckets = {}
         for pt in P:                                      # déduplique par case 24 px SANS décaler le vrai point lidar
@@ -1088,8 +1088,13 @@ class Hand(WallDrop):
                                or math.hypot(q[0] - b[0], q[1] - b[1]) < 30.0 for b in bad):
                     continue
                 if self._sees(C[j], q):
+                    if not self._swath_free(C[j], q):     # la face est vue, mais le blessé n'y passe pas
+                        if thin is None or D[j] < thin[0]:
+                            thin = (float(D[j]), q, C[j])
+                        continue
                     best = (float(D[j]), q, C[j])
                     break
+        best = thin if best is None else best             # trop étroite : seulement s'il n'y a rien d'autre
         return (rescue.copy(), None) if best is None else (best[1], best[2])
 
     def _drop_open(self, tgt) -> bool:
