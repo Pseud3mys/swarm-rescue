@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 - `agent_slam` (2026-12-25) : un seul système de forces entre drones et avec les murs vus (`forces.py`, README § 9.2). Chaque
   drone est une particule tirée par sa route ; la priorité est la force de route. Remplace `avoid.py` (file Q, glisser à droite,
   poussée au repos), la répulsion de `parking.magnet` et le glissement de `motion.safety`. Un réglage : `SLAM_FORCES`.
+- `agent_slam` (2026-12-26) : la dépose au centre commence quand une bande de la largeur d'un drone est libre de murs jusqu'à la
+  face ; l'angle du blessé tenu vient des rayons qui ont fermé la pince. `docs/arrivee_base.md`.
 
 ### Removed
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,

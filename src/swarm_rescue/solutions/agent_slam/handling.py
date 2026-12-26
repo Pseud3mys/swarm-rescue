@@ -119,6 +119,8 @@ CEDE_N = 25             # pas de recul après avoir ouvert
 
 CARRIED = ("tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart", "cede")   # états où le blessé est en main
 BUSY = ("approche", "saisie", "tenu", "porte", "depose", "recul", "pose", "aligne", "pousse", "ecart", "cede")
+DROP_AT = 20.0           # px : arrivé à la place de dépose (nav.set_goal y va à 15 px près) : on pose, même si la carte dit
+                         # le passage étroit
 ASIDE_N = 35            # pas : porteur qui a lâché pour son aide (binôme, pair.py) : il s'écarte de la route
 
 
@@ -189,6 +191,7 @@ class Hand(WallDrop):
                                         # +20 à 45 pas d'approche, rien de gagné au portage ; MapBlesse01 1942 -> 2119)
         self.toward = None              # où le blessé sera porté (choix du côté de saisie)
         self._side_u = None
+        self._ray = None                # (pas, relèvement dans le monde) du blessé, lu aux rayons pendant la saisie
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
         self.stand = None               # place d'arrivée d'une dépose (body._drop_point), None : la cible
         self._has_rescue = False        # True si target est bien le centre de secours (pas la maison)
@@ -394,7 +397,10 @@ class Hand(WallDrop):
         w = self._wounded_at(f.t)                          # où il est vraiment par rapport au cap (le sémantique
         if w is not None:                                  # ne le verra plus)
             d = w - self.nav.pos
-            self.off = float(np.clip(_wrap(math.atan2(d[1], d[0]) - self.nav.pose.theta), -0.8, 0.8))
+            a = math.atan2(d[1], d[0])
+            if self._ray is not None and f.t - self._ray[0] <= 2:      # la mesure qui a fermé la pince : la piste traîne au
+                a = self._ray[1]                                       # contact (0,8 rad d'erreur, F03 graine 2 : le blessé
+            self.off = float(np.clip(_wrap(a - self.nav.pose.theta), -0.8, 0.8))   # arrivait de travers contre le centre)
             self.nav.load = Load(float(np.linalg.norm(d)), self.off, self.nav.pose.theta)
         at = self._pre_take if self._pre_take is not None else self.load()
         self._pre_take = None
@@ -671,6 +677,7 @@ class Hand(WallDrop):
         if sb is not None:                                 # tout près : le relèvement vu ce pas, pas la piste
             rel = sb
             a = nav.pose.theta + rel
+            self._ray = (f.t, a)
             d = n * np.array((math.cos(a), math.sin(a)))
         err = abs(rel)
         aligned = err < GRASP_ALIGN
@@ -808,7 +815,7 @@ class Hand(WallDrop):
                 fwd, lat = nav.command(f, want=np.zeros(2))
                 return fwd, lat, 0.0, 1
         near = to_tgt < DELIVER_NEAR and (self.mode != "secours" or self.state == "depose"
-                                          or self._rescue_ahead(f, tgt))      # à vue : pas à travers un mur
+                                          or self._rescue_ahead(f, tgt) and self._drop_open(tgt))   # à vue, et le passage libre
         if self.mode == "pose" and to_tgt < 8.0:
             self._set("pose")
             return self._leave(f)
@@ -1084,6 +1091,38 @@ class Hand(WallDrop):
                     best = (float(D[j]), q, C[j])
                     break
         return (rescue.copy(), None) if best is None else (best[1], best[2])
+
+    def _drop_open(self, tgt) -> bool:
+        """La dépose (tout droit vers le centre, hors de la route) peut commencer : le blessé et moi passons d'ici à la
+        face sans toucher un mur, ou je suis arrivé à la place choisie. Sinon la route vers cette place continue : partir
+        dès 80 px faisait buter le blessé sur un bout de mur (MapDepose01 graine 1). Sans place connue, il n'y a pas de
+        route à finir : on pose."""
+        if self.stand is None or float(np.linalg.norm(self.nav.pos - self.stand)) < DROP_AT:
+            return True
+        return self._swath_free(self.nav.pos, np.asarray(tgt, float))
+
+    def _swath_free(self, a, q) -> bool:
+        """Bande de la largeur d'un drone (plus large qu'un blessé) de `a` à la face `q` : aucun mur de la carte. La
+        surface du centre, gravée comme mur, ne compte pas."""
+        pl = self.nav.planner
+        d = np.asarray(q, float)[:2] - np.asarray(a, float)[:2]
+        L = float(np.linalg.norm(d))
+        if L < BODY:
+            return True
+        u = d / L
+        n = np.array((-u[1], u[0]))
+        s = np.arange(0.0, L - 5.0, 3.0)
+        w = np.linspace(-BODY, BODY, 7)
+        Q = (np.asarray(a, float)[:2] + s[:, None, None] * u + w[None, :, None] * n).reshape(-1, 2)
+        c = np.floor((Q - pl.origin) / CELL).astype(int)
+        ok = np.all((c >= 0) & (c < np.array(pl._mocc.shape)), axis=1)
+        hit = Q[ok][pl._mocc[c[ok, 0], c[ok, 1]]]
+        if not len(hit):
+            return True
+        P = np.asarray(list(self.nav.slam.rescue_pts), float)
+        if not len(P):
+            return False
+        return bool((np.linalg.norm(hit[:, None] - P[None, :, :2], axis=2).min(axis=1) < 1.5 * CELL).all())
 
     def _sees(self, a, q) -> bool:
         """Aucun mur de la carte entre a et q (q sur la surface du centre, lui-même gravé comme mur : on s'arrête 5 px avant)."""
