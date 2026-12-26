@@ -48,6 +48,8 @@ All notable changes to this project will be documented in this file.
   touché est sur le drone même si la carte dit « mur » (`tracks.ON_IT`) : l'épave est souvent gravée avant d'être reconnue.
 
 ### Removed
+- `agent_slam` : préférence de direction en exploration sans radio (`SLAM_TASTE`), en pause : aucun effet mesuré à 20, 35 ou 50 %.
+  Ce qui a été essayé, et comment la remettre : `docs/preference_direction.md`.
 - `agent_slam` (2026-12-26) : six fonctions que rien n'appelait : `pair.off_route`, `PoseEKF.update_landmark`,
   `PoseEKF.update_heading`, `Zones.near_gate`, `Net._held`, `Grid.to_cell_f`.
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,
@@ -56,9 +58,6 @@ All notable changes to this project will be documented in this file.
 ### Added
 - Banc rapide (`perf/slam/swarm_bench.py --rapide`, `perf/slam/rapide.py`, `serie_rapide.py`, `docs/BANC_RAPIDE.md`) : une partie
   sans affichage ni rendu, avec le vrai agent et la vraie physique, et des séries de graines et de réglages comparées.
-- `agent_slam` : goût de direction (`brains/enchere.py`, `SLAM_TASTE`) : en zone sans radio, chaque drone préfère un peu les frontières d'un côté,
-  fixé par son identifiant (angle d'or), pour que des drones sans radio ne refassent pas le même tour. Une frontière de son
-  côté compte jusqu'à 20 % plus proche, 100 px au plus.
 - `agent_slam` : sans GPS, un drone recale sa pose sur la carte d'un drone mieux placé (`slam_comm.cross_link`, `Params.xd_on`,
   actif). L'incertitude du lien se mesure en essayant les décalages voisins : elle est large dans une direction que les murs ne
   fixent pas. `perf/slam/RESULTATS.md`.

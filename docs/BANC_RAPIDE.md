@@ -5,7 +5,7 @@ fois sur 4 cœurs).
 
 ```bash
 # des graines, des réglages, un tableau comparé graine par graine (la première valeur est la référence)
-python perf/slam/serie_rapide.py --map MapFinal_2025_26_01 --graines 1-12 --var SLAM_TASTE=0,0.2,0.5 --jobs 4
+python perf/slam/serie_rapide.py --map MapFinal_2025_26_01 --graines 1-12 --var SLAM_FORCES=1,0 --jobs 4
 # une seule partie : toutes les options de swarm_bench.py marchent
 python perf/slam/swarm_bench.py --rapide --map MapFinal_2025_26_03 --seed 1 --steps 0 --brain enchere \
     --zones NO_COM_ZONE NO_GPS_ZONE KILL_ZONE --bb f03_s1
@@ -31,7 +31,7 @@ divergent. Ce sont les moyennes sur plusieurs graines qui se comparent.
 
 ## Comparé aux vraies parties (F01, 3 zones, 2026-12-26)
 
-17 vraies parties et 11 rapides (goût de direction à 0, 20, 35 ou 50 % ; moyenne ± erreur type) :
+17 vraies parties et 11 rapides ([préférence de direction](preference_direction.md) à 0, 20, 35 ou 50 % ; moyenne ± erreur type) :
 
 | | vraies | rapides |
 |---|---|---|
