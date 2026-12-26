@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
   toujours arrêté aux murs et là où un vivant est passé. À 90 px, une bande restait libre au bord de la zone (G01).
+- `agent_slam` (2026-12-26) : la force des murs vus compte la distance de freinage et les coins du drone
+  (`forces.wall_push`, `forces.body_reach`), et un drone seul ne fait plus de demi-tour sur lui-même quand sa route
+  s'inverse (`pilots.turn_err`). Moins de chocs contre les murs.
+- `agent_slam`, aide au porteur (2026-12-26) : une aide annonce le rabais de la tâche tenue (`HOLD`) dès son départ. Il n'arrivait
+  qu'à sa décision suivante ; un drone un peu plus proche passait devant entre-temps, et le porteur changeait d'aide tous les 9 pas.
 - `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
   choix à part entre porteur et drones libres. Une aide, même accrochée, quitte le porteur pour une mission assez proche
   (`HELP_LEAVE`).
@@ -30,7 +35,7 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
-- `agent_slam` : goût de direction (`brains/enchere.py`, `SLAM_TASTE`) : chaque drone préfère un peu les frontières d'un côté,
+- `agent_slam` : goût de direction (`brains/enchere.py`, `SLAM_TASTE`) : en zone sans radio, chaque drone préfère un peu les frontières d'un côté,
   fixé par son identifiant (angle d'or), pour que des drones sans radio ne refassent pas le même tour. Une frontière de son
   côté compte jusqu'à 20 % plus proche, 100 px au plus.
 - `agent_slam` : sans GPS, un drone recale sa pose sur la carte d'un drone mieux placé (`slam_comm.cross_link`, `Params.xd_on`,

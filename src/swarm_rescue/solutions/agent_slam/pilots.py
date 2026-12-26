@@ -54,6 +54,7 @@ class DriveIn:
     load: object = None               # Load du blessé tenu (le plus juste) ; sinon lever et load_off
     t: int = 0
     carry: str = "devant"             # côté du blessé tenu (carry_side.py) : devant, derriere, bascule
+    nose: bool = True                 # False : n'importe lequel des quatre côtés peut mener (drone seul, sans blessé visé)
     flip: int = 0                     # bascule : sens de rotation du cap imposé (+1 / -1), 0 : le plus court
     pair: bool = False                # blessé porté à deux (binôme accroché) : profil ACC_PAIR / V_MAX_PAIR
 
@@ -63,11 +64,18 @@ def to_body(u, theta):
     return np.array((c * u[0] + s * u[1], -s * u[0] + c * u[1]))
 
 
-def face_motion(vel, theta) -> float:
+def turn_err(heading, theta, nose=True) -> float:
+    """Erreur de cap. Le drone pousse et voit autant dans tous les sens, et son corps est carré : sans blessé à viser
+    (nose faux), le côté le plus proche mène. Aucun demi-tour sur place, donc pas de coins qui balaient un couloir étroit."""
+    err = _wrap(heading - theta)
+    return err if nose else (err + 0.25 * math.pi) % (0.5 * math.pi) - 0.25 * math.pi
+
+
+def face_motion(vel, theta, nose=True) -> float:
     """Cap vers la marche (celui de base.Navigator.rotation)."""
     if math.hypot(vel[0], vel[1]) < 1.5:
         return 0.0
-    err = _wrap(math.atan2(vel[1], vel[0]) - theta)
+    err = turn_err(math.atan2(vel[1], vel[0]), theta, nose)
     return float(np.clip(1.5 * err, -0.6, 0.6)) if abs(err) > 0.1 else 0.0
 
 
@@ -479,12 +487,12 @@ class Rapide(Pilot):
         """Cap vers le point de la ligne LEAD pas devant (au moins LEAD_MIN px) : le drone tourne avant le virage,
         pas après comme en suivant sa vitesse. Rotation pleine (pas de zone morte) ; ne touche pas la poussée."""
         if speed < 1.0 and L.s[-1] - sp < 5.0:
-            return face_motion(s.vel, s.theta)
+            return face_motion(s.vel, s.theta, s.nose)
         q, _, _ = L.at(sp + max(self.LEAD_MIN, self.LEAD * speed))
         d = q - s.pos
         if float(np.hypot(d[0], d[1])) < 5.0:
-            return face_motion(s.vel, s.theta)
-        err = _wrap(math.atan2(d[1], d[0]) - s.theta)
+            return face_motion(s.vel, s.theta, s.nose)
+        err = turn_err(math.atan2(d[1], d[0]), s.theta, s.nose)
         return float(np.clip(self.K_ROT * err, -1.0, 1.0))
 
     def want(self, s):
@@ -492,7 +500,7 @@ class Rapide(Pilot):
         vmax = (V_MAX_CARRY if s.carrying else V_MAX) * self.VMAX
         if s.v_cap is not None:
             vmax = min(vmax, s.v_cap)
-        rot = face_motion(s.vel, s.theta)
+        rot = face_motion(s.vel, s.theta, s.nose)
         if s.want is not None or s.path is None:
             v_next = np.zeros(2) if s.want is None else np.asarray(s.want, float)
         else:

@@ -25,7 +25,7 @@ import math
 import numpy as np
 
 from .motion import wall_faces
-from .config import ACC, DRONE_R, WOUNDED_R
+from .config import ACC, DRONE_CORNER, DRONE_R, DRONE_SIDE, WOUNDED_R
 
 # Force avec laquelle chacun tient sa route (1 = un explorateur). Seul réglage de priorité.
 DRIVE = {"repos": 0.5, "explore": 1.0, "retour": 1.0, "blesse": 1.5, "porteur": 3.0, "binome": 4.0}
@@ -35,6 +35,7 @@ REACH = 16.0               # px entre deux corps : le contact commence
 REACH_REST = 11.0          # idem au repos ou vers ma place de parking : deux garés voisins, à 40 px, ne se poussent pas
 STOP_ACC = 2.0 * ACC       # px/pas² : deux drones qui se rapprochent freinent tous les deux
 STOP_MAX = 24.0            # px : distance de freinage comptée au plus (loin, c'est la rencontre prévue qui dévie)
+WALL_STOP = 12.0           # px : idem devant un mur (3,6 px/pas) ; plus vite, c'est un virage que le pilote a déjà prévu
 WALL_REACH = 10.0          # px entre un corps et un mur (centre à 24 px : une route normale ne sent rien)
 STIFF = 4.0                # force corps contre corps ; à mi-portée elle vaut 1 : un explorateur ne peut plus avancer
 BLUNT = 0.6                # contre un mur, part de ma route le long de lui en deçà de laquelle je bute de face
@@ -64,10 +65,20 @@ def contact(gap, reach):
     return STIFF * x * x
 
 
-def stop_dist(closing):
+def stop_dist(closing, acc=STOP_ACC, most=STOP_MAX):
     """Distance (px) que deux corps mangent encore pendant qu'ils freinent ; closing : vitesse de rapprochement. La force de
-    contact se juge sur l'écart qui restera, pas sur celui d'aujourd'hui : à l'écart seul, elle vient trop tard."""
-    return min(max(closing, 0.0) ** 2 / (2.0 * STOP_ACC), STOP_MAX)
+    contact se juge sur l'écart qui restera, pas sur celui d'aujourd'hui : à l'écart seul, elle vient trop tard. acc : le
+    freinage possible (contre un mur, le mien seulement) ; closing : un nombre ou un tableau."""
+    return np.minimum(np.maximum(closing, 0.0) ** 2 / (2.0 * acc), most)
+
+
+def body_reach(n, theta):
+    """Du centre du drone au bord de son corps dans le sens n (unité, monde), au moins DRONE_R : ses coins dépassent.
+    n : (2,) ou (k, 2) ; theta : son cap."""
+    n = np.asarray(n, float)
+    c, s = math.cos(theta), math.sin(theta)
+    x, y = c * n[..., 0] + s * n[..., 1], c * n[..., 1] - s * n[..., 0]
+    return np.clip(DRONE_SIDE * (np.abs(x) + np.abs(y)), DRONE_R, DRONE_CORNER)
 
 
 def _sum(F, N):
@@ -76,31 +87,39 @@ def _sum(F, N):
     return (F @ N) * (float(F.max()) / s) if s > 1e-9 else np.zeros(2)
 
 
-def wall_push(mine, walls):
+def wall_push(mine, walls, theta=None, vel=(0.0, 0.0), acc=ACC):
     """-> (force des murs vus sur mes disques, un mur est à côté). Chaque mur droit compte une fois, pour le disque le plus
-    proche de lui ; les autres impacts (bout de mur, pilier) un par un, en moyenne pondérée."""
+    proche de lui ; les autres impacts (bout de mur, pilier) un par un, en moyenne pondérée. theta : mon cap, pour compter
+    les coins de mon corps (None : un rond) : un coin tourné vers le mur ne le fait pas sentir de plus loin, mais plus fort.
+    vel, acc : ma vitesse et mon freinage, l'écart jugé est celui qui restera."""
+    vel = np.asarray(vel, float)
     me = np.asarray(mine[0][0], float)
     P = np.asarray(walls, float) - me
-    span = max(float(np.linalg.norm(np.asarray(c, float) - me)) + r for c, r in mine) + WALL_REACH + WALL_KEEP
+    span = max(float(np.linalg.norm(np.asarray(c, float) - me)) + r for c, r in mine) + WALL_REACH \
+        + max(WALL_KEEP, WALL_STOP)
     W, near, rest = np.zeros(2), False, np.ones(len(P), bool)
     for n, dist, on in wall_faces(P, span + 10.0):
-        t = np.array((-n[1], n[0]))
-        gaps = []
-        for c, r in mine:
+        t, stop = np.array((-n[1], n[0])), stop_dist(float(vel @ n), acc, WALL_STOP)
+        gaps, push = [], 0.0
+        for i, (c, r) in enumerate(mine):
             q = np.asarray(c, float) - me
             if int((np.abs(P[on] @ t - float(q @ t)) < r).sum()) >= 2:      # le mur est bien là, à côté de ce disque
+                b = float(body_reach(n, theta)) if i == 0 and theta is not None else r
                 gaps.append(dist - float(q @ n) - r)
+                push = max(push, float(contact(gaps[-1] + r - b - stop, WALL_REACH + r - b)))
         rest &= ~on
         if gaps:
             near = near or min(gaps) < WALL_REACH + WALL_KEEP
-            W = W - n * float(contact(min(gaps), WALL_REACH))
+            W = W - n * push
     F, N = [], []
-    for c, r in mine:
+    for i, (c, r) in enumerate(mine):
         d = np.asarray(c, float) - me - P[rest]
         dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
+        n = d / dist[:, None]
+        b = body_reach(n, theta) if i == 0 and theta is not None else r
         near = near or bool((dist - r < WALL_REACH + WALL_KEEP).any())
-        F.append(contact(dist - r, WALL_REACH))
-        N.append(d / dist[:, None])
+        F.append(contact(dist - b - stop_dist(-(n @ vel), acc, WALL_STOP), WALL_REACH + r - b))
+        N.append(n)
     F, N = np.concatenate(F), np.concatenate(N)
     s = float(F.sum())
     return (W + (F * F) @ N / s if s > 1e-9 else W), near
@@ -112,11 +131,11 @@ def _slide(n, u):
     return -right if float(right @ u) < -TURN else right
 
 
-def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC):
+def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC, theta=None):
     """want : vitesse voulue par ma route (0 : repos) ; vel : ma vitesse ; mine : [(centre, rayon)] mes disques, le
     drone d'abord ; others : [[(centre, rayon), ...], vitesse] par drone vu (son corps, puis le blessé qu'il porte) ;
     walls : impacts lidar (n, 2) sur des murs ; way : sens de la route (unité), sans la correction de position du pilote,
-    qui peut être fausse (None : le sens de want). -> (vitesse, part de ma marche que d'autres
+    qui peut être fausse (None : le sens de want) ; theta : mon cap (wall_push). -> (vitesse, part de ma marche que d'autres
     drones me prennent, écart que les murs vus imposent à ma route, None loin d'eux)."""
     want = np.asarray(want, float)
     vel = np.asarray(vel, float)
@@ -169,7 +188,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC):
                 side = -side
             turn = turn + side * (AHEAD * k / drive_me)
     if walls is not None and len(walls):                   # un mur ne cède pas : même effet pour tous
-        W, near = wall_push(mine, walls)
+        W, near = wall_push(mine, walls, theta, vel, acc)
         shift = np.zeros(2) if near else None
         f = float(np.linalg.norm(W))
         if f > 1e-6:

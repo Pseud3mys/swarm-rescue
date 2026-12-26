@@ -7,7 +7,7 @@ from swarm_rescue.solutions.agent_slam import forces as F
 from swarm_rescue.solutions.agent_slam.base import Navigator
 from swarm_rescue.solutions.agent_slam.config import CARRIER_LEVER, DRONE_R, WOUNDED_R
 from swarm_rescue.solutions.agent_slam.motion import safety, wall_faces
-from swarm_rescue.solutions.agent_slam.pilots import lane
+from swarm_rescue.solutions.agent_slam.pilots import face_motion, lane, turn_err
 from swarm_rescue.solutions.agent_slam.slam import Frame, Pose
 
 E = np.array((1.0, 0.0))
@@ -293,3 +293,34 @@ def test_a_drone_enters_a_narrow_corridor_round_the_end_of_a_wall():
             for bend in ((0, 0), (0, -20), (-20, -30)):
                 t = _enter(start, bias, bend, seed=1)
                 assert t is not None, (start, bias, bend)
+
+
+def _toward_wall(room, v, theta=0.0):
+    """Force d'un mur droit à `room` px devant moi, qui avance vers lui à `v` px/pas."""
+    y = np.linspace(-60.0, 60.0, 41)
+    W, _ = F.wall_push([(np.zeros(2), DRONE_R)], np.column_stack((np.full(len(y), room), y)), theta, (v, 0.0))
+    return -float(W[0])
+
+
+def test_i_brake_in_time_before_a_wall():
+    """F01, couloir de droite : à l'écart seul, la force du mur venait dans les derniers pas. Lancé vers le mur, je la
+    sens plus loin ; le long de lui, ou en m'en éloignant, rien ne change."""
+    assert _toward_wall(28.0, 0.0) == 0.0 and _toward_wall(28.0, -4.0) == 0.0
+    assert _toward_wall(28.0, 4.0) > 0.5
+    y = np.linspace(-60.0, 60.0, 41)
+    W, _ = F.wall_push([(np.zeros(2), DRONE_R)], np.column_stack((np.full(len(y), 28.0), y)), 0.0, (0.0, 8.0))
+    assert np.allclose(W, 0.0)
+
+
+def test_the_corners_of_my_body_count():
+    """De biais, mes coins dépassent : le même mur me repousse plus fort."""
+    assert F.body_reach(np.array((1.0, 0.0)), 0.0) == DRONE_R < 16.0 < F.body_reach(np.array((1.0, 0.0)), math.pi / 4)
+    assert _toward_wall(20.0, 0.0, math.pi / 4) > 1.4 * _toward_wall(20.0, 0.0, 0.0)
+
+
+def test_no_half_turn_without_a_wounded_to_take():
+    """Une route qui repart en arrière ne fait pas tourner un drone seul ; pour prendre un blessé, le nez mène."""
+    assert abs(face_motion((-3.0, 0.0), 0.0, nose=False)) < 1e-6
+    assert abs(face_motion((-3.0, 0.0), 0.0)) > 0.5
+    for a in np.linspace(-math.pi, math.pi, 50):
+        assert abs(turn_err(a, 0.3, nose=False)) <= math.pi / 4 + 1e-9

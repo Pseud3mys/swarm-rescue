@@ -20,6 +20,8 @@ V_MAX_PAIR = 5.5           # px/pas : vitesse limite à deux porteurs
 ROT_MAX = 0.176            # rad/pas pour une commande de rotation de 1
 # Géométrie (px)
 DRONE_R = 14.0             # corps du drone (12 px sur les côtés, 17 aux coins)
+DRONE_SIDE = 12.5          # demi-côté du corps, un carré aux coins coupés...
+DRONE_CORNER = 16.4        # ... et ce qu'il atteint aux coins (forme du simulateur)
 SAFE_R = DRONE_R + 4.0     # centre du drone -> impact lidar gardé libre (filtres de sécurité)
 WOUNDED_R = 12.0           # rayon d'un blessé (obstacle de route, pas dans la carte)
 CARRIER_LEVER = 26.0       # centre du drone -> centre du blessé tenu
