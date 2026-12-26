@@ -25,6 +25,9 @@ All notable changes to this project will be documented in this file.
   `nav.calm`), éteintes par défaut depuis le 2026-12-17. Restent : file Q, glisser à droite, poussée au repos.
 
 ### Added
+- `agent_slam` : goût de direction (`brains/enchere.py`, `SLAM_TASTE`) : chaque drone préfère un peu les frontières d'un côté,
+  fixé par son identifiant (angle d'or), pour que des drones sans radio ne refassent pas le même tour. Une frontière de son
+  côté compte jusqu'à 20 % plus proche, 100 px au plus.
 - `agent_slam` : sans GPS, un drone recale sa pose sur la carte d'un drone mieux placé (`slam_comm.cross_link`, `Params.xd_on`,
   actif). L'incertitude du lien se mesure en essayant les décalages voisins : elle est large dans une direction que les murs ne
   fixent pas. `perf/slam/RESULTATS.md`.

@@ -6,6 +6,10 @@ Ce cerveau fournit seulement ses tâches et ses offres :
     blessé ("w", sa position ; le même à moins de WNEAR) ;
   - offre = mon VRAI coût (route recalculée à chaque décision, pas extrapolé) : trajet − valeur de l'inconnu derrière ;
     un blessé passe avant toute frontière (W_PRIO) ;
+  - goût de direction (`taste`) : chaque drone préfère un peu les frontières d'un côté, fixé par son identifiant. Sans
+    radio, deux drones à la même entrée avec la même carte faisaient le même choix, donc le même tour. Une
+    frontière de mon côté compte jusqu'à TASTE (20 %) plus proche, à l'opposé autant plus loin, TASTE_MAX px au plus :
+    il départage des frontières de coût voisin, il n'en fait pas choisir une mauvaise ;
   - frontières fermées : partagées à part (world.py, (« closed », gx, gy)), rouvertes par une ouverture plus récente
     (world.closed_points) ;
   - blessé en main : toujours livré au centre de secours (portage par défaut du socle) ; un cerveau plus fin pourra
@@ -19,6 +23,9 @@ Sans tâche, un drone qui avançait ne s'arrête pas à la première enchère pe
 drone en RETURN ne repasse jamais en IDLE (seule sortie : une tâche).
 """
 from __future__ import annotations
+
+import math
+import os
 
 import numpy as np
 
@@ -49,6 +56,19 @@ LOCK_T = 300            # pas : durée d'une offre « je le prends » sans autre
 POCKET_MAX = 180        # cases 6 px : petite poche fermée d'inconnu profond (coin / alcôve)
 POCKET_DIST = 280.0     # px : poche proche de moi -> finie avant de repartir ailleurs
 POCKET_BONUS = 150.0    # px : bonus de coût pour ne pas laisser de petits bouts oubliés derrière soi
+TASTE = float(os.environ.get("SLAM_TASTE", "0.2"))   # goût de direction : part du trajet, au plus (0 : coupé)
+TASTE_MAX = 100.0       # px de coût : et jamais plus que ça
+GOLDEN = math.pi * (3.0 - math.sqrt(5.0))   # rad : angle d'or, des directions bien réparties quel que soit le nombre
+
+
+def taste(me, pos, pt, cost) -> float:
+    """Goût du drone `me` pour une frontière `pt`, à `cost` px de route de `pos` : px de coût retirés (< 0 : ajoutés)."""
+    dx, dy = float(pt[0]) - float(pos[0]), float(pt[1]) - float(pos[1])
+    d = math.hypot(dx, dy)
+    if d < 1.0:
+        return 0.0
+    a = GOLDEN * int(me)
+    return min(TASTE * cost, TASTE_MAX) * (dx * math.cos(a) + dy * math.sin(a)) / d
 
 
 class EnchereBrain(AuctionBase):
@@ -130,6 +150,8 @@ class EnchereBrain(AuctionBase):
             bonus = min(VAL * fr.behind, VAL_MAX)
             if 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
                 bonus += POCKET_BONUS
+            if pos is not None:
+                bonus += taste(body.me, pos, pt, fr.cost)
             out.append((("f", tuple(int(k) for k in fr.key), np.array(pt, float)), fr.cost - bonus, None))
         return out
 
