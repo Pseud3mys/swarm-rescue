@@ -95,6 +95,13 @@ def test_a_wall_against_the_centre_needs_no_place_behind_it():
     assert place is not None and place[1] > 30.0 and abs(q[1] - 30.0) < 1.0
 
 
+def test_a_wall_end_the_lidar_took_for_the_centre_still_blocks_the_drop():
+    """Coin de mur près du centre, étiqueté centre au lidar mais jamais touché au sémantique (MapDepose01 graine 1) : il compte."""
+    h = _hand([(35.0, 8.0, 45.0, 60.0)], stand=(75.0, 0.0))
+    h.nav.slam.rescue_pts |= {(float(x), float(y)) for x in range(35, 46, 5) for y in range(8, 61, 6)}
+    assert not h._drop_open(FACE)
+
+
 def test_no_place_without_a_ray_on_the_centre():
     h = _hand([])
     h.zone = DropZone()

@@ -1106,10 +1106,8 @@ class Hand(WallDrop):
         hit = Q[ok][pl._mocc[c[ok, 0], c[ok, 1]]]
         if not len(hit):
             return True
-        P = np.asarray(list(self.nav.slam.rescue_pts), float)
-        if not len(P):
-            return False
-        return bool((np.linalg.norm(hit[:, None] - P[None, :, :2], axis=2).min(axis=1) < 1.5 * CELL).all())
+        P = self.zone.places()[1]                          # la surface touchée au sémantique, pas les points du lidar autour
+        return bool((np.linalg.norm(hit[:, None] - P[None], axis=2).min(axis=1) < 1.5 * CELL).all())
 
     def _rescue_ahead(self, f, tgt) -> bool:
         """Le centre de secours vu (sémantique, qui ne traverse pas les murs) dans la direction de la cible, à peu près à
