@@ -4,8 +4,6 @@ Rien de l'agent n'est réécrit : ce sont les vrais SlamDrone, Body, cerveau, ma
   - `Boucle` remplace la fenêtre du simulateur (GuiSR) : mêmes phases, dans le même ordre, sans dessin ;
   - `Rayons` remplace le calcul des rayons du lidar et du sémantique (RayCompute) : au lieu de redessiner toute la carte
     à chaque pas, le décor est dessiné une fois et les corps qui bougent sont cherchés à part, avec leur vrai dessin.
-Une troisième, sur l'agent, qui se coupe (--sans-repos) : un drone garé, sans but, refait sa route et sa décision à la
-cadence normale (tous les 5 pas) et non à chaque pas. C'est ce qui coûte le plus cher par drone dans une partie.
 """
 from __future__ import annotations
 
@@ -142,36 +140,16 @@ class Rayons:
             d[i[ok]], uid[i[ok]] = t[ok], u
 
 
-def rest(drones) -> None:
-    """Drone garé sans but : route et décision tous les PLAN_PERIOD pas (Navigator.due les demande à chaque pas)."""
-    from swarm_rescue.solutions.agent_slam.missions import IDLE, RETURN
-
-    def patch(b):
-        nav, due = b.nav, b.nav.due
-        nav.due = lambda t: nav.period_over(t) if nav.goal is None and b.parked and b.kind in (IDLE, RETURN) else due(t)
-
-    for d in drones:
-        make = d._make_brain
-
-        def made(make=make):
-            b = make()
-            patch(b)
-            return b
-        d._make_brain = made
-
-
 class Boucle:
     """La boucle de GuiSR.on_update (gui_sr.py) sans fenêtre : messages, commandes, pas de simulation, sauvés."""
 
-    def __init__(self, the_map, limit, repos=True):
+    def __init__(self, the_map, limit):
         self.m, self.pg, self.drones, self.limit = the_map, the_map.playground, the_map.drones, limit
         self._rescued_number = self.rescued_number = 0
         self._full_rescue_timestep = 0
         self._terminate = False
         movers = [d.base for d in self.drones] + list(the_map._wounded_persons)
         self.pg._ray_compute = Rayons(self.pg, movers)
-        if repos:
-            rest(self.drones)
 
     def run(self) -> None:
         m, pg, drones = self.m, self.pg, self.drones

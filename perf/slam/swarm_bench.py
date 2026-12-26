@@ -43,8 +43,6 @@ def main():
     ap.add_argument("--bb", default="", help="boîte noire (perf/slam/bb.py), écrite à chaque partie : nom (défaut : "
                     "celui de la vidéo de debug, sinon CARTE_graineN) ; « non » : pas de boîte noire")
     ap.add_argument("--rapide", action="store_true", help="sans affichage ni rendu (rapide.py, docs/BANC_RAPIDE.md)")
-    ap.add_argument("--sans-repos", action="store_true", help="avec --rapide : les drones garés redécident à chaque pas, "
-                    "comme dans une vraie partie (plus lent)")
     a = ap.parse_args()
     if a.rapide and sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):   # avant tout import d'arcade
         os.environ["ARCADE_HEADLESS"] = "True"
@@ -224,7 +222,7 @@ def main():
         em.update_drones = upd
     if a.rapide:
         from rapide import Boucle
-        gui = Boucle(the_map, the_map._max_timestep_limit, repos=not a.sans_repos)
+        gui = Boucle(the_map, the_map._max_timestep_limit)
     else:
         gui = GuiSR(the_map=the_map, draw_interactive=False, headless=True,
                     filename_video_capture=out(a.video))
