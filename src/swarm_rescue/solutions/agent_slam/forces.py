@@ -16,7 +16,7 @@ Tout vient des capteurs de ce pas (lidar et pistes, dans mon repère) : une cart
 de radio, n'y changent rien. Le filtre `motion.safety` reste derrière, comme dernier frein.
 
     v, held, shift = glide(want, vel, drive, mine, others, walls, way)
-    ecart = bend(ecart, shift)                             # le pilote suit sa route écartée d'autant
+    ecart = bend(ecart, shift, way)                        # le pilote suit sa route écartée d'autant
 """
 from __future__ import annotations
 
@@ -191,11 +191,13 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC):
     return (v * (ref / n) if n > ref else v), min(lost, 1.0), shift
 
 
-def bend(b, shift):
+def bend(b, shift, way):
     """La route est un élastique que les murs vus écartent : écart (px, monde) à ajouter à ma route au pas suivant. Sans
-    lui, une route qui passe dans un mur (position fausse) me ramène contre lui dès que je m'en décolle."""
-    if shift is None:                                      # plus de mur à côté : l'écart s'oublie
-        return b * BEND_KEEP
-    b = b + shift * BEND_V
+    lui, une route qui passe dans un mur (position fausse) me ramène contre lui dès que je m'en décolle.
+    Un écart est de côté : le long de la route (`way`) il ne ferait que me croire plus loin ou plus près du but. Gardé
+    au tournant d'un bout de mur, il me croyait déjà de l'autre côté, me poussait dans le mur, et grandissait encore."""
+    b = b * BEND_KEEP if shift is None else b + shift * BEND_V      # plus de mur à côté : l'écart s'oublie
+    if way is not None:
+        b = b - float(b @ way) * way
     n = float(np.linalg.norm(b))
     return b * (BEND_MAX / n) if n > BEND_MAX else b

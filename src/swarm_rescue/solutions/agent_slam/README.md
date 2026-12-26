@@ -521,6 +521,9 @@ l'arrêt complet doit rester rare.
   largeur du drone (45 px, couloir du haut de F01), les deux murs s'annulent au milieu et la poussée va vers l'avant. La part de la route qui entre dans un
   mur suit le mur. De face (bout de mur), il glisse vers le côté dégagé. Ces murs écartent aussi la route elle-même, comme un élastique
   (`forces.bend`, 40 px au plus, vite oublié) : sans cela, une route fausse le ramenait contre le mur à chaque pas.
+  L'écart est toujours de côté, jamais le long de la route : gardé après le tournant d'un bout de mur, il croyait le drone déjà
+  de l'autre côté et le tenait contre le mur (F01 graine 7, entrée du couloir du haut). Le drone se situe
+  sur la route avec sa vraie position (`DriveIn.real`) et suit la voie, pas le raccord que le calcul refait vers elle (`pilots.lane`).
 - **Aide d'un porteur** (`nav.mate`) : seule exception, elle vient au contact du blessé, donc ne repousse pas le porteur.
 - **Repos** : un garé n'a pas de route, tout contact le déplace ; sa place le rappelle (`parking.magnet`).
 

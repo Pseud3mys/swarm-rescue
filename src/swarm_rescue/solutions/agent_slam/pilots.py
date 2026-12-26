@@ -43,6 +43,7 @@ class DriveIn:
     soft: object = None               # rayons sur un blessé (approchés de plus près)
     carrying: bool = False
     want: object = None               # vitesse imposée (monde) : la route est ignorée
+    real: object = None               # où je suis sur la route (pos en est écartée par les murs vus : forces.bend)
     v_cap: object = None              # plafond de vitesse du mode
     seen: object = None               # px de route vus devant (s'arrêter avant l'inconnu)
     clear: object = None              # grille de place libre (px au mur), [ix, iy] ; route.RoutePlanner.clear
@@ -244,14 +245,34 @@ def racing_line(pos, vel, path, clear, origin, cell, *, reach=420.0, h=10.0, r_l
     return out, ended
 
 
-def smooth_line(pos, vel, path, clear, origin, cell, *, reach=420.0, h=10.0, r_line=22.0, band=12.0, sigma=2.0, from_pos=True):
+JOIN = 24.0           # px de côté : au-delà, c'est un vrai bout de route, pas un raccord (lane)
+
+
+def lane(path):
+    """La route sans son raccord : le calcul repart d'où je suis, puis rejoint la voie presque de côté. Refait tous les
+    quelques pas, ce raccord serait suivi sans fin : c'est au suivi de rattraper l'écart à la voie."""
+    P = np.asarray(path, float)
+    if len(P) < 3:
+        return P
+    u = P[2] - P[1]
+    n = float(np.linalg.norm(u))
+    u = u / max(n, 1e-6)
+    d = P[0] - P[1]
+    a = float(d @ u)                                       # pied de ma position sur la voie, depuis son premier point
+    if n < 20.0 or a > 0.5 * n or abs(float(d[0] * u[1] - d[1] * u[0])) > JOIN:
+        return P
+    return np.vstack((P[1] + a * u, P[2:] if a > -1.0 else P[1:]))
+
+
+def smooth_line(pos, vel, path, clear, origin, cell, *, reach=420.0, h=10.0, r_line=22.0, band=12.0, sigma=2.0, from_pos=True,
+                at=None):
     """Ligne lissée (moins chère que racing_line) : la route coupée à `reach`, des moyennes 1/4 1/2 1/4 répétées, chaque
     point gardé à `band` px au plus de son point de route et à `r_line` px au moins des murs. Premier point : le drone ;
     le deuxième est tiré vers le prolongement de sa vitesse (tangente de départ). Rend (points, fin de route atteinte)."""
     P = np.asarray(path, float)
     if len(P) < 2:
         return np.array([pos, P[-1]]), True
-    k, t = _project(P, pos)
+    k, t = _project(P, pos if at is None else at)           # at : là où je suis vraiment, pas la suite de la route
     start = P[k] + t * (P[k + 1] - P[k])
     rest = np.vstack((start, P[k + 1:]))
     seg = np.linalg.norm(np.diff(rest, axis=0), axis=1)
@@ -448,7 +469,7 @@ class Rapide(Pilot):
                                    r_line=self.R_LINE, band=self.BAND, w_ref=self.W_REF)
         else:
             P, ended = smooth_line(s.pos, s.vel, path, s.clear, s.origin, s.cell, reach=self.REACH,
-                                   r_line=self.R_LINE, band=self.BAND, sigma=self.SIGMA)
+                                   r_line=self.R_LINE, band=self.BAND, sigma=self.SIGMA, at=s.real)
         v_end = 0.0 if ended else vmax
         V = profile(P, acc, vmax, v_end, eta=self.ETA)
         self.line = Line(P, V, ended)
@@ -598,7 +619,7 @@ class Porteur(Pilot):
 
     def _line(self, s, acc, vmax):
         if self.line is None or s.path is not self._path or s.t - self._t >= 5 or self.err > 12.0:
-            P, ended = smooth_line(s.pos, s.vel, s.path, s.clear, s.origin, s.cell, reach=300.0,
+            P, ended = smooth_line(s.pos, s.vel, lane(s.path), s.clear, s.origin, s.cell, reach=300.0, at=s.real,
                                    r_line=self.R_LINE, band=self.BAND, sigma=2.0, from_pos=False)
             V = profile(P, acc, vmax, 0.0 if ended else vmax, w_max=self.W_MAX, eta=self.ETA)
             self.line = Line(P, V, ended)
@@ -646,7 +667,7 @@ class Porteur(Pilot):
             rot = None
         else:
             L = self._line(s, acc, vmax)
-            sp = L.locate(s.pos)
+            sp = L.locate(s.pos if s.real is None else s.real)
             speed = float(np.linalg.norm(s.vel))
             p0, t0, _ = L.at(sp)
             _, ta, va = L.at(sp + 0.5 * max(speed, 1.0) + 1.0)

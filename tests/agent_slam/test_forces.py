@@ -7,6 +7,7 @@ from swarm_rescue.solutions.agent_slam import forces as F
 from swarm_rescue.solutions.agent_slam.base import Navigator
 from swarm_rescue.solutions.agent_slam.config import CARRIER_LEVER, DRONE_R, WOUNDED_R
 from swarm_rescue.solutions.agent_slam.motion import safety, wall_faces
+from swarm_rescue.solutions.agent_slam.pilots import lane
 from swarm_rescue.solutions.agent_slam.slam import Frame, Pose
 
 E = np.array((1.0, 0.0))
@@ -114,7 +115,7 @@ def test_a_carried_wounded_rounds_the_tip_of_a_wall():
         want = np.array((3.4, 0.25 * (B[1] - P[1])))
         near = tip[np.linalg.norm(tip - P, axis=1) < 80.0]
         v, _, shift = F.glide(want, V, F.drive("porteur"), _disks(P, 1, True), [], near, E)
-        B = F.bend(B, shift)
+        B = F.bend(B, shift, E)
         dv = v - V
         V = V + dv * min(1.0, 0.18 / max(float(np.linalg.norm(dv)), 1e-9))
         P = P + V
@@ -126,11 +127,17 @@ def test_a_carried_wounded_rounds_the_tip_of_a_wall():
 def test_the_bend_is_bounded_and_forgotten():
     b = np.zeros(2)
     for _ in range(100):
-        b = F.bend(b, np.array((0.0, 1.0)))
+        b = F.bend(b, np.array((0.0, 1.0)), E)
     assert abs(b[1] - F.BEND_MAX) < 1e-6
     for _ in range(300):
-        b = F.bend(b, None)
+        b = F.bend(b, None, E)
     assert np.linalg.norm(b) < 0.5
+
+
+def test_the_bend_is_sideways_only():
+    """Au tournant, l'écart pris le long du mur précédent tombe ; l'écart de côté reste."""
+    b = F.bend(np.array((-20.0, 8.0)), np.zeros(2), E)
+    assert np.allclose(b, (0.0, 8.0))
 
 
 def test_a_wrong_route_beside_a_wall_still_advances():
@@ -143,7 +150,7 @@ def test_a_wrong_route_beside_a_wall_still_advances():
         x = np.arange(P[0] - 60.0, P[0] + 60.0, 4.0)
         mem = (mem + [np.column_stack((x, rng.normal(0.0, 2.5, len(x))))])[-5:]
         v, _, shift = F.glide(3.4 * way, V, F.drive("porteur"), _disks(P, -1, True), [], np.vstack(mem), way)
-        B = F.bend(B, shift)
+        B = F.bend(B, shift, way)
         dv = v - V
         V = V + dv * min(1.0, 0.18 / max(float(np.linalg.norm(dv)), 1e-9))
         P = P + V
@@ -218,3 +225,60 @@ def test_what_a_wall_refuses_goes_to_the_way_forward():
         r = np.minimum(np.where(np.sin(ang) > 1e-3, 18.0 / np.sin(ang), np.inf), 300.0)
     u = safety(np.array((0.9, 4.0)), np.array((3.0, 0.0)), r, ang, None, True)
     assert u[0] > 0.8 and u[1] < 0.5
+
+
+def _rays(p, walls, ang):
+    """Distances lidar exactes depuis p, murs = segments."""
+    D, r = np.column_stack((np.cos(ang), np.sin(ang))), np.full(len(ang), 300.0)
+    for a, b in walls:
+        e, w = np.subtract(b, a), np.subtract(a, p)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            den = D[:, 0] * e[1] - D[:, 1] * e[0]
+            t, s = (w[0] * e[1] - w[1] * e[0]) / den, (w[0] * D[:, 1] - w[1] * D[:, 0]) / den
+        ok = (t > 0) & (s >= 0) & (s <= 1) & (t < r)
+        r[ok] = t[ok]
+    return r
+
+
+def _enter(start, bias, bend, seed, n=150):
+    """Couloir de 43 px au bout d'un mur : le drone part de l'autre côté du mur, position fausse de `bias`, route écartée
+    de `bend`. -> pas où il est 100 px dans le couloir, ou None."""
+    walls = [((-120, 43), (400, 43)), ((0, 0), (400, 0)), ((0, 0), (0, -6)), ((0, -6), (400, -6)), ((-120, 43), (-120, -200))]
+    rng, ang = np.random.default_rng(seed), np.linspace(-math.pi, math.pi, 181)
+    nav = Navigator((4000, 1600), controller="pilotes")
+    nav.bend = np.array(bend, float)
+    p, v = np.array(start, float), np.zeros(2)
+    for t in range(1, n):
+        q = p + bias
+        if t % 5 == 1:                                      # la route repart de ma position, comme en partie
+            way = [(-26, -20), (-24, 12), (-8, 21), (300, 21)]
+            if q[1] > 2:
+                way = way[2:] if q[0] < -8 else [(q[0] + 4, 21), (300, 21)]
+            elif q[0] < -20:
+                way = way[1:]
+            nav.path = np.array([q] + way, float)
+        r = np.minimum(_rays(p, walls, ang), 300.0) + rng.normal(0.0, 2.5, len(ang))
+        nav.pose, nav.pos = Pose(q[0], q[1], 0.0, v[0], v[1]), q.copy()
+        f = Frame(t=t, odom=None, gps=None, compass=None, lidar=r, angles=ang, sem=None, carrying=False, last_cmd=(0.0, 0.0, 0.0))
+        v = 0.95 * v + 0.55 * np.array(nav.command(f)[:2])
+        p = p + v
+        if p[0] > 100.0 and p[1] > 0.0:
+            return t
+    return None
+
+
+def test_the_lane_leaves_out_the_way_back_to_it():
+    """Le raccord de ma position vers la voie, refait à chaque calcul, n'est pas la route ; un vrai bout de route, si."""
+    assert np.allclose(lane([(0, 10), (4, 0), (100, 0)]), [(0, 0), (4, 0), (100, 0)])
+    corner = [(0, 60), (4, 0), (100, 0)]
+    assert np.allclose(lane(corner), corner)
+
+
+def test_a_drone_enters_a_narrow_corridor_round_the_end_of_a_wall():
+    """F01 graine 7 : 500 pas perdus à l'entrée du couloir du haut. L'écart, gardé après le tournant, croyait le drone
+    déjà de l'autre côté du mur. Même parti d'un écart de cette taille, il entre sans détour."""
+    for start in ((18, -34), (40, -30), (-40, -80)):
+        for bias in ((0, 0), (0, 5), (5, 5)):
+            for bend in ((0, 0), (0, -20), (-20, -30)):
+                t = _enter(start, bias, bend, seed=1)
+                assert t is not None, (start, bias, bend)

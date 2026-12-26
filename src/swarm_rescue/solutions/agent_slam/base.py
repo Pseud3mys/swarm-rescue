@@ -18,7 +18,7 @@ from .config import ACC, ACC_CARRY, CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
 from .carry_side import route_dir
 from .control import SAFE, drive
-from .pilots import PILOTS, DriveIn, push_default, secure_default
+from .pilots import PILOTS, DriveIn, lane, push_default, secure_default
 from . import forces
 from .route import CELL, RoutePlanner
 from .tracks import DRONE
@@ -257,10 +257,14 @@ class Navigator:
         if want is None and m["stop_before_unseen"] and self.path is not None and len(self.path) > 1:
             seen = self.planner.seen_ahead(self.path, self.pos)
         on_route = want is None and path is not None and len(path) > 1
+        way = None                                               # sens de ma route, sans le raccord vers elle
+        if on_route:
+            P = lane(path)
+            way = route_dir(P, P[0])
         if not on_route or float(np.linalg.norm(path[-1] - self.pos)) < BEND_END:
             self.bend = np.zeros(2)                              # près du but : le but lui-même, pas une route écartée
-        s = DriveIn(pos=self.pos - self.bend, theta=pose.theta, vel=vel, path=path, lidar=f.lidar, angles=f.angles,
-                    ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
+        s = DriveIn(pos=self.pos - self.bend, real=self.pos, theta=pose.theta, vel=vel, path=path, lidar=f.lidar,
+                    angles=f.angles, ignore=ignore, soft=self.slam.tracker.on_wounded, carrying=f.carrying, want=want,
                     v_cap=m["v_cap"], seen=seen, clear=self.planner.clear, origin=self.planner.origin, cell=CELL,
                     load_off=self.load_off, load=self.load if f.carrying else None, t=f.t,
                     carry=self.carry_side, flip=self.carry_flip, pair=self.pair and f.carrying)
@@ -268,9 +272,9 @@ class Navigator:
         v_pilot, rule = np.array(v, float), ""
         who, on_body, body_vel = None, None, None
         if self.forces:                                          # couche par défaut : les autres drones et les murs vus
-            v, who, on_body, body_vel, shift = self._forces(f, pose, vel, v, ignore, want is None, path)
+            v, who, on_body, body_vel, shift = self._forces(f, pose, vel, v, ignore, want is None, path, way)
             if on_route and float(np.linalg.norm(path[-1] - self.pos)) >= BEND_END:
-                self.bend = forces.bend(self.bend, shift)
+                self.bend = forces.bend(self.bend, shift, way)
             rule = "F" if self.held else ""
         u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
         u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded,
@@ -289,8 +293,9 @@ class Navigator:
         self._lap("conduite", t0)
         return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()
 
-    def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None):
-        """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone). Forces des autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, rayons
+    def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None, way=None):
+        """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone) ; way : son sens. Forces des
+        autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, rayons
         posés sur un autre drone ou son blessé, vitesse (monde) de ce corps par rayon, écart de route dû aux murs)."""
         path = self.path if path is None else path
         mine = [(self.pos, DRONE_R)]
@@ -337,7 +342,6 @@ class Navigator:
             if kind == "repos" and self.path is None and path is not None:
                 kind = "retour"                                  # sans but, mais il sort d'une zone interdite : il avance
             k = forces.drive(kind)
-        way = route_dir(path, self.pos - self.bend) if on_route else None
         v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way, ACC_CARRY if f.carrying else ACC)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
