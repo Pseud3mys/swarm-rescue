@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : les murs vus sont des droites (`motion.wall_faces`), pour la sécurité et pour les forces, et la
+  commande est bornée après le filtre de sécurité. Un drone seul roule à pleine vitesse en couloir, et le couloir de 45 px de F01
+  ne mange plus la poussée d'un porteur. Remplace `_along_walls` et la mémoire de 5 pas des murs.
 - `agent_slam` (2026-12-25) : un seul système de forces entre drones et avec les murs vus (`forces.py`, README § 9.2). Chaque
   drone est une particule tirée par sa route ; la priorité est la force de route. Remplace `avoid.py` (file Q, glisser à droite,
   poussée au repos), la répulsion de `parking.magnet` et le glissement de `motion.safety`. Un réglage : `SLAM_FORCES`.

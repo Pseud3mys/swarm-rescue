@@ -495,7 +495,10 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
 - la route garde ses distances aux murs (§ 7) ;
 - le filtre de sécurité travaille sur le **lidar brut** : le drone doit toujours pouvoir s'arrêter avant chaque
   impact ;
-- un mur droit longé ne fait freiner que la vitesse vers lui ;
+- un mur vu est une **droite** (`motion.wall_faces`, commun à la sécurité et aux forces), pas une suite de rayons : un rayon se
+  trompe de 2,5 px, la droite de moins de 1. Il ne limite que la vitesse vers lui, donc le longer ne freine pas (couloir de
+  84 px : 10,5 px/pas au lieu de 8,0). Bouts de mur, piliers et coins restent traités rayon par rayon ;
+- la commande n'est bornée qu'après ce filtre : la poussée qu'un mur refuse sert à avancer ;
 - c'est un dernier frein : glisser le long d'un mur ou d'un drone est l'affaire des forces (9.2) ;
 - un blessé est approché de plus près qu'un mur : le toucher ne coûte rien.
 
@@ -514,7 +517,8 @@ l'arrêt complet doit rester rare.
   resserre jusqu'à ce que le plus faible recule. Personne n'a besoin de savoir qui est l'autre : ni radio, ni numéro.
 - **Glissement** : la marche perdue de face est rendue de côté, dans le même sens de rotation pour les deux. Deux forces
   égales face à face ne s'annulent donc pas. Il commence avant le contact, d'après la rencontre prévue.
-- **Murs vus** : les impacts du lidar repoussent aussi (à moins de 24 px du centre), et la part de la route qui entre dans un
+- **Murs vus** : ils repoussent aussi (à moins de 24 px du centre), chacun une fois, comme une droite : dans un passage à la
+  largeur du drone (45 px, couloir du haut de F01), les deux murs s'annulent au milieu et la poussée va vers l'avant. La part de la route qui entre dans un
   mur suit le mur. De face (bout de mur), il glisse vers le côté dégagé. Ces murs écartent aussi la route elle-même, comme un élastique
   (`forces.bend`, 40 px au plus, vite oublié) : sans cela, une route fausse le ramenait contre le mur à chaque pas.
 - **Aide d'un porteur** (`nav.mate`) : seule exception, elle vient au contact du blessé, donc ne repousse pas le porteur.

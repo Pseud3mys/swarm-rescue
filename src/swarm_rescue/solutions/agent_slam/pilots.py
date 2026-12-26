@@ -75,19 +75,19 @@ def _wrap(a):
 
 
 def push_default(v_next, vel, carrying, pair=False):
-    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant, ramenée au disque unité.
+    """Poussée (monde) du contrôleur par défaut : celle qui donne v_next au pas suivant. Pas bornée ici : le filtre de
+    sécurité retire d'abord ce qu'un mur refuse, puis ramène au disque unité.
     pair : blessé porté à deux (accélération ACC_PAIR)."""
     u = (np.asarray(v_next, float) - DRAG * np.asarray(vel, float)) / (
         (ACC_PAIR if pair else ACC_CARRY) if carrying else ACC)
-    n = float(np.linalg.norm(u))
-    return u / n if n > 1.0 else u
+    return u
 
 
 def secure_default(u, vel, theta, lidar, angles, ignore, carrying, soft=None, body=None, body_vel=None):
     """Filtre de sécurité du contrôleur par défaut (motion.safety : freiner avant chaque impact, longer un mur),
     en repère monde. body, body_vel : rayons sur un autre drone et sa vitesse (monde)."""
     if lidar is None:
-        return u
+        return u / max(float(np.linalg.norm(u)), 1.0)
     R = np.array(((math.cos(theta), math.sin(theta)), (-math.sin(theta), math.cos(theta))))
     return R.T @ motion.safety(R @ np.asarray(u, float), R @ np.asarray(vel, float), lidar, angles, ignore, carrying,
                                soft, body, None if body is None else np.asarray(body_vel, float) @ R.T)

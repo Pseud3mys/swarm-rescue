@@ -24,7 +24,8 @@ import math
 
 import numpy as np
 
-from .config import DRONE_R, WOUNDED_R
+from .motion import wall_faces
+from .config import ACC, DRONE_R, WOUNDED_R
 
 # Force avec laquelle chacun tient sa route (1 = un explorateur). Seul réglage de priorité.
 DRIVE = {"repos": 0.5, "explore": 1.0, "retour": 1.0, "blesse": 1.5, "porteur": 3.0, "binome": 4.0}
@@ -38,6 +39,7 @@ BLUNT = 0.6                # contre un mur, part de ma route le long de lui en d
 OPEN_R = 60.0              # px : murs regardés pour trouver le côté dégagé
 BEND_V, BEND_MAX = 1.0, 40.0   # px par pas de contact plein, et au plus (l'erreur de position sans GPS atteint 35 px)
 BEND_KEEP = 0.98           # par pas loin des murs : l'écart s'oublie en une centaine de px
+WALL_PUSH = 3.0            # pas de poussée pleine : vitesse que donne une force de mur de 1 (ce que je peux corriger vite)
 WALL_KEEP = 8.0            # px au-delà de WALL_REACH : le mur est encore à côté, l'écart est gardé
 HORIZON = 25.0             # pas : rencontres prévues
 MISS = 14.0                # px entre deux corps : en deçà, on va se frôler
@@ -66,13 +68,43 @@ def _sum(F, N):
     return (F @ N) * (float(F.max()) / s) if s > 1e-9 else np.zeros(2)
 
 
+def wall_push(mine, walls):
+    """-> (force des murs vus sur mes disques, un mur est à côté). Chaque mur droit compte une fois, pour le disque le plus
+    proche de lui ; les autres impacts (bout de mur, pilier) un par un, en moyenne pondérée."""
+    me = np.asarray(mine[0][0], float)
+    P = np.asarray(walls, float) - me
+    span = max(float(np.linalg.norm(np.asarray(c, float) - me)) + r for c, r in mine) + WALL_REACH + WALL_KEEP
+    W, near, rest = np.zeros(2), False, np.ones(len(P), bool)
+    for n, dist, on in wall_faces(P, span + 10.0):
+        t = np.array((-n[1], n[0]))
+        gaps = []
+        for c, r in mine:
+            q = np.asarray(c, float) - me
+            if int((np.abs(P[on] @ t - float(q @ t)) < r).sum()) >= 2:      # le mur est bien là, à côté de ce disque
+                gaps.append(dist - float(q @ n) - r)
+        rest &= ~on
+        if gaps:
+            near = near or min(gaps) < WALL_REACH + WALL_KEEP
+            W = W - n * float(contact(min(gaps), WALL_REACH))
+    F, N = [], []
+    for c, r in mine:
+        d = np.asarray(c, float) - me - P[rest]
+        dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
+        near = near or bool((dist - r < WALL_REACH + WALL_KEEP).any())
+        F.append(contact(dist - r, WALL_REACH))
+        N.append(d / dist[:, None])
+    F, N = np.concatenate(F), np.concatenate(N)
+    s = float(F.sum())
+    return (W + (F * F) @ N / s if s > 1e-9 else W), near
+
+
 def _slide(n, u):
     """Côté où glisser contre un solide (n : de lui vers moi). À droite, sauf si ma route va nettement à gauche."""
     right = np.array((-n[1], n[0]))                       # à droite de la ligne qui va de moi à lui
     return -right if float(right @ u) < -TURN else right
 
 
-def glide(want, vel, drive_me, mine, others, walls=None, way=None):
+def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC):
     """want : vitesse voulue par ma route (0 : repos) ; vel : ma vitesse ; mine : [(centre, rayon)] mes disques, le
     drone d'abord ; others : [[(centre, rayon), ...], vitesse] par drone vu (son corps, puis le blessé qu'il porte) ;
     walls : impacts lidar (n, 2) sur des murs ; way : sens de la route (unité), sans la correction de position du pilote,
@@ -129,18 +161,8 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
                 side = -side
             turn = turn + side * (AHEAD * k / drive_me)
     if walls is not None and len(walls):                   # un mur ne cède pas : même effet pour tous
-        F, N, close = [], [], False
-        for c, r in mine:
-            d = np.asarray(c, float) - walls
-            dist = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-3)
-            close = close or bool((dist - r < WALL_REACH + WALL_KEEP).any())
-            f = contact(dist - r, WALL_REACH)
-            on = f > 0.0
-            F.append(f[on])
-            N.append(d[on] / dist[on, None])
-        shift = np.zeros(2) if close else None
-        F, N = np.concatenate(F), np.concatenate(N)
-        W = (F * F) @ N / float(F.sum()) if len(F) else np.zeros(2)      # moyenne pondérée : un seul rayon bruité pèse peu
+        W, near = wall_push(mine, walls)
+        shift = np.zeros(2) if near else None
         f = float(np.linalg.norm(W))
         if f > 1e-6:
             n = W / f
@@ -163,7 +185,7 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None):
                     shift = n * min(into, 1.0) * min(4.0 * f, 1.0) + (t * g if blunt else 0.0)
                     shift = shift - float(shift @ way) * way
             turn = turn - n * min(float(turn @ n), 0.0) * g      # ne pas glisser dans le mur
-            push = push + W
+            push = push + W * (WALL_PUSH * acc / ref)
     v = want + ref * (push + turn)
     n = float(np.linalg.norm(v))
     return (v * (ref / n) if n > ref else v), min(lost, 1.0), shift

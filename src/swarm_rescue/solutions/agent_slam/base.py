@@ -14,7 +14,7 @@ import time
 
 import numpy as np
 
-from .config import CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
+from .config import ACC, ACC_CARRY, CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
 from .carry_side import route_dir
 from .control import SAFE, drive
@@ -35,7 +35,6 @@ MODES = {
 
 
 BEND_END = 60.0          # px du but : plus d'écart de route
-WALL_MEM = 5             # pas : impacts de mur gardés pour les forces
 MATE_R = 75.0            # px : l'aide choisie est le drone le plus proche de mon blessé, à moins de ça (attente à 70 px)
 
 
@@ -59,7 +58,6 @@ class Navigator:
         self.held = False                 # un autre drone m'enlève plus de la moitié de ma marche ce pas (forces.py)
         self.kind = "explore"             # ce que je fais : force avec laquelle je tiens ma route (forces.DRIVE)
         self.bend = np.zeros(2)           # écart de ma route, dû aux murs vus (forces.bend)
-        self._walls: list = []            # impacts de mur proches des derniers pas (le bruit d'un rayon ne décide pas seul)
         self.mate = False                 # j'ai une aide (pair.py) : le drone près de mon blessé ne me repousse pas
         self.tr_dbg = None                # trace des bouchons du dernier pas (voir _command_pilots), mesure seulement
         self.load_off = 0.0               # rad : blessé tenu par rapport au cap (handling.Hand.off)
@@ -279,7 +277,7 @@ class Navigator:
                            on_body, body_vel)
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
         # après les forces, commande avant / après le filtre de sécurité, règle (F : un drone me retient), drone le plus proche
-        self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), float(np.linalg.norm(u0)),
+        self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), min(float(np.linalg.norm(u0)), 1.0),
                        float(np.linalg.norm(u)), rule, who)
         if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
             print("PDBG", f.t, name, self.mode, "pos", np.round(self.pos).astype(int), "vel", np.round(vel, 2),
@@ -323,10 +321,7 @@ class Navigator:
                     wall &= ~ignore
                 if self.slam.tracker.on_wounded is not None:
                     wall &= ~self.slam.tracker.on_wounded
-                self._walls = (self._walls + [P[wall]])[-WALL_MEM:]
-                walls = np.concatenate(self._walls)
-            else:
-                self._walls = []
+                walls = P[wall]
         near = others
         if self.mate and f.carrying and len(mine) > 1 and others:     # mon aide : elle vient au contact de mon blessé
             i = min(range(len(others)), key=lambda i: float(np.linalg.norm(others[i][0][0][0] - mine[1][0])))
@@ -343,7 +338,7 @@ class Navigator:
                 kind = "retour"                                  # sans but, mais il sort d'une zone interdite : il avance
             k = forces.drive(kind)
         way = route_dir(path, self.pos - self.bend) if on_route else None
-        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way)
+        v, lost, shift = forces.glide(v, vel, k, mine, near, walls, way, ACC_CARRY if f.carrying else ACC)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
         return v, who if self.held else None, on_body, body_vel, shift
