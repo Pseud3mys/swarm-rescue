@@ -174,7 +174,7 @@ def test_a_slide_gives_one_wreck_a_red_capsule_and_a_second_death_is_still_confi
     assert len(z.wrecks) == 1 and z.wrecks[0].confirmed, z.wrecks
     reds = [d for d in z.discs if d[3]]
     assert len(reds) >= 3                                      # épave + capsule de la coupure à l'épave
-    assert min(np.hypot(d[0] - cut[0], d[1] - cut[1]) for d in reds) <= Z.KILL_R + 1.0
+    assert min(np.hypot(d[0] - cut[0], d[1] - cut[1]) for d in reds) <= Z.RED_R + 1.0
     assert len(z.confirmed_points()) == len(reds)
     # 2e mort, ailleurs, sans soupçon (pas entendue) : un muet de plus que les morts connues
     w.drones[2] = (95, 600.0, 300.0, "explore", False, True)
