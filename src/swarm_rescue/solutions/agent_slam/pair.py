@@ -355,7 +355,9 @@ class Pair:
             if c is None:
                 return []
             near = float(np.linalg.norm(c["w"] - pos))
-            cost = near / V_HELP if self.attached or near < REACH_AT or c["left"] < HANDOFF else self._cost(t, pos, self.helping)
+            cost = self._cost(t, pos, self.helping)             # le même calcul que pour s'offrir : sinon mon offre tombait en
+            if cost is None and (self.attached or near < REACH_AT or c["left"] < HANDOFF):   # partant, et le porteur
+                cost = near / V_HELP                            # hésitait entre deux aides (M02 g1)
             return [] if cost is None else [(self.helping, c["w"], cost * V_HELP)]
         if b.hand.state not in ("idle", "fini", "echec"):
             return []

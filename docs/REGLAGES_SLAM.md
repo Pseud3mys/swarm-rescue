@@ -21,6 +21,7 @@ La fusion des blessés n'a plus de variable : la v2 (`wfusion.py`, `docs/FUSION_
 | `SLAM_DRONES` | `2` | suivi des drones v2 (`tracks.py`, Kalman) ; autre valeur : ancien suivi | `tracks.py` |
 | `SLAM_ZDIFF` | `1` | zones mortelles et sans radio diffusées en « goutte d'eau » (`diffuse.py`) ; `0` : disques | `diffuse.py` |
 | `SLAM_NOCOM_PIX` | `1` | `zones.py` lit la forme diffusée de la zone sans radio (et non les lobes) ; `0` : lobes | `diffuse.py` |
+| `SLAM_TASTE` | `0.2` | goût de direction : chaque drone compte les frontières de son côté (fixé par son identifiant) jusqu'à 20 % plus proches, 100 px au plus ; `0` le coupe | `brains/enchere.py` |
 | `SLAM_FORCES` | `1` | forces entre drones et murs vus (`forces.py`) ; `0` : coupées, filtre de sécurité seul (essais) | `base.py` |
 | `PILOT_DBG` | coupé | trace du pilote tous les 10 pas (sans préfixe `SLAM_`) | `base.py` |
 | `SWARM_DEBUG`, `SWARM_RESCUE_ALLOW_TRUE_STATE` | `0` | réservés à l'agent `swarm` et aux bancs (`swarm_bench.py` les fixe) | `solutions/drone.py` |

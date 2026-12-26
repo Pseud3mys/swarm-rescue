@@ -9,7 +9,7 @@ import pytest
 from swarm_rescue.solutions.agent_slam.brains.auction import HELP
 from swarm_rescue.solutions.agent_slam.brains.enchere import HELP_LEAVE, EnchereBrain
 from swarm_rescue.solutions.agent_slam.missions import IDLE
-from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
+from swarm_rescue.solutions.agent_slam.pair import (AHEAD, FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
                                                     STALL_T, V_HELP, Pair)
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
@@ -276,6 +276,15 @@ def test_a_drone_offers_its_help_and_starts_once_named():
     d.pair.carriers[CARRIER]["partner"] = HELPER
     _decide(d, 110)
     assert d.pair.helping == CARRIER and d.body.brain.task[:2] == (HELP, CARRIER)
+
+
+def test_starting_to_help_only_changes_my_offer_by_the_rebate():
+    """M02 g1 (26/12) : devant le porteur, tout près, l'offre passait de 304 à -63 en partant ; le porteur changeait d'aide
+    tous les 2 pas."""
+    d = _choosing(-45.0, partner=HELPER)
+    before = d.pair.tasks(100)[0][2]
+    d.pair.start(100, CARRIER)
+    assert d.pair.tasks(100)[0][2] == pytest.approx(before) and before > AHEAD
 
 
 def test_no_offer_to_a_carrier_whose_helper_has_grasped():
