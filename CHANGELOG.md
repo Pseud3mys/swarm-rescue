@@ -14,6 +14,9 @@ All notable changes to this project will be documented in this file.
   les PV risqués (`Pair.worth`). Ce calcul remplace « personne n'explore plus » (`work_left`) et la route minimale (`MIN_LEFT`).
 - `agent_slam`, aide au porteur (2026-12-26) : l'aide n'accroche plus un blessé replié contre le porteur (`Pair.folded`). La chaîne
   y était trop courte : les deux drones se touchaient.
+- `agent_slam` (2026-12-26) : la place du blessé tenu (`pilots.Load`) part de la distance de contact (`GRASP_D`) et non de la piste,
+  4 px trop courte. Un blessé bien placé passait pour replié et l'aide suivait le porteur sans accrocher. Seuils `pair.FOLDED` :
+  15 px pour accrocher, 12 pour lâcher.
 - `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
   calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),

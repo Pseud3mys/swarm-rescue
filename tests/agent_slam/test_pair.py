@@ -11,6 +11,7 @@ from swarm_rescue.solutions.agent_slam.brains.enchere import HELP_LEAVE, Enchere
 from swarm_rescue.solutions.agent_slam.missions import IDLE
 from swarm_rescue.solutions.agent_slam.pair import (AHEAD, FRESH, HANDOFF, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
                                                     STALL_T, V_HELP, Pair)
+from swarm_rescue.solutions.agent_slam.pilots import Load
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 CARRIER, HELPER = 9, 3
@@ -367,9 +368,16 @@ def _slides(gap, holds=False):
 def test_no_grasp_when_the_wounded_is_folded_against_the_carrier():
     """F02 g2 (26/12) : pris d'un côté puis tiré de l'autre, le blessé est à 11 px du porteur au lieu de 27 ; la chaîne
     fait 38 px au lieu de 54 et les deux drones se touchent coin contre coin (6 PV)."""
-    assert _slides(27.0)[0] and not _slides(12.0)[0]
+    assert _slides(27.0)[0] and not _slides(11.0)[0]
     assert _slides(27.0, holds=True) == (True, "tient")
-    assert _slides(12.0, holds=True) == (False, "detache")                   # replié en tournant : elle lâche
+    assert _slides(11.0, holds=True) == (False, "detache")                   # replié en tournant : elle lâche
+
+
+def test_the_carried_wounded_is_placed_from_the_contact_distance():
+    """La liaison est à 0,7 de la distance de contact : 27,7 px du porteur déplié, 11 replié (porteur retourné)."""
+    load = Load(0.0, 0.0)
+    assert np.isclose(np.linalg.norm(load.center((0.0, 0.0), 0.0)), 27.7)
+    assert np.isclose(np.linalg.norm(load.center((0.0, 0.0), np.pi)), 0.4 * 27.7)
 
 
 def test_my_own_task_comes_before_helping():

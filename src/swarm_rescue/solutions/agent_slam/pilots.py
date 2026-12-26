@@ -359,20 +359,23 @@ def profile(P, acc, vmax, v_end, v0=None, w_max=None, eta=1.0):
 
 
 # ---------------------------------------------------------------------------------------------- blessé tenu
+GRASP_D = 27.7             # px : centre du drone -> centre du blessé à la saisie, toujours au contact (207 saisies du 26/12 :
+                          # 25 à 29). La piste, elle, traîne au contact : 4 px de moins en moyenne, jusqu'à 9
+
+
 class Load:
     """Où est le blessé tenu (le lidar et le sémantique ne le voient plus).
 
     À la saisie, la liaison est posée à 0,7 du chemin drone -> blessé (simulateur, grasper.py) : un point P fixe dans le
-    repère du drone, le centre du blessé à r = 0,3 d de P. Mesuré dans le vrai simulateur (pilot_bench.py) : le blessé,
+    repère du drone, le centre du blessé à r = 0,3 GRASP_D de P. Mesuré dans le vrai simulateur (pilot_bench.py) : le blessé,
     lourd, garde son orientation ; c'est le drone qui tourne autour. Donc la direction P -> blessé reste FIXE DANS LE
     MONDE : erreur p50 / p95 de 3 / 6 px, contre 13 / 16 pour un levier fixe dans le repère du drone, 12 / 17 pour une
     remorque à la traîne, 11 / 17 pour un pendule."""
 
-    def __init__(self, dist, off, theta):
-        """À la saisie : dist = centre du drone -> centre du blessé ; off = angle du blessé par rapport au cap ;
-        theta = cap du drone."""
-        self.p_loc = 0.7 * dist * np.array((math.cos(off), math.sin(off)))     # liaison, repère drone
-        self.r = 0.3 * dist
+    def __init__(self, off, theta):
+        """À la saisie : off = angle du blessé par rapport au cap ; theta = cap du drone."""
+        self.p_loc = 0.7 * GRASP_D * np.array((math.cos(off), math.sin(off)))     # liaison, repère drone
+        self.r = 0.3 * GRASP_D
         self.phi = theta + off                                                  # direction P -> blessé (monde)
 
     def pivot(self, pos, theta):

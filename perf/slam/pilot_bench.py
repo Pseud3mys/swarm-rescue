@@ -184,7 +184,7 @@ def run(a, pilot_name):
             wpos = np.array(held[0].true_position(), float)
             S["lever"] = float(np.linalg.norm(wpos - pos))
             dw = wpos - pos
-            S["load"] = pilots.Load(S["lever"], math.atan2(dw[1], dw[0]) - th, th)
+            S["load"] = pilots.Load(math.atan2(dw[1], dw[0]) - th, th)
         k = S["k"]
         if np.linalg.norm(pos - tour[k]) < (45.0 if k < len(tour) - 1 else 12.0):
             S["k"] = k = k + 1
