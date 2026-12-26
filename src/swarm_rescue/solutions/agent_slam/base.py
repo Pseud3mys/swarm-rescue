@@ -68,6 +68,8 @@ class Navigator:
         self.pair = False                 # blessé porté à deux (binôme accroché) : profil de vitesse à deux
         self.mode = "libre"
         self.forces = os.environ.get("SLAM_FORCES", "1") != "0"   # drones et murs vus (forces.py) ; 0 : coupé (essais)
+        self.file = os.environ.get("SLAM_FILE", "1") != "0"       # file de drones (forces.follow) ; 0 : coupée (essais)
+        self.alone = True                 # pas dans un binôme (pair.py) : un porteur et son aide ne font pas la file entre eux
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
         self.scans = guard.Scans()        # lidar débruité du dernier frein
@@ -305,8 +307,8 @@ class Navigator:
         on_route = want is None and path is not None and len(path) > 1
         way = None                                               # sens de ma route, sans le raccord vers elle
         if on_route:
-            P = lane(path)
-            way = route_dir(P, P[0])
+            ahead = lane(path)
+            way = route_dir(ahead, ahead[0])
         if not on_route or float(np.linalg.norm(path[-1] - self.pos)) < BEND_END:
             self.bend = np.zeros(2)                              # près du but : le but lui-même, pas une route écartée
         s = DriveIn(pos=self.pos - self.bend, real=self.pos, theta=pose.theta, vel=vel, path=path, lidar=f.lidar,
@@ -317,6 +319,8 @@ class Navigator:
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
         who = None
+        if self.forces and self.file and on_route and self.alone:   # file : ma vitesse derrière un drone qui roule comme moi
+            v = forces.follow(v, self.pos, ahead, self._scan(f)[0], ACC_CARRY if f.carrying else ACC)
         if self.forces:                                          # couche par défaut : les autres drones et les murs vus
             v, who, shift = self._forces(f, pose, vel, v, ignore, want is None, path, way)
             if on_route and float(np.linalg.norm(path[-1] - self.pos)) >= BEND_END:

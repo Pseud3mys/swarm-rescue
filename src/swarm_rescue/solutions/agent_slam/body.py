@@ -405,6 +405,7 @@ class Body:
         self.nav.kind, self.nav.mate = self._role(), self.pair is not None and self.pair.partner is not None
         h = self.hand
         P = self.pair
+        self.nav.alone = P is None or (P.partner is None and P.helping is None)
         if P is not None:                                  # binôme (pair.py) : aide, ou porteur qui en a une
             if P.helping is not None and P.may_leave(f):   # aide : le cerveau continue de choisir, comme pour les autres
                 self.nav.replan(f.t, False)

@@ -325,3 +325,63 @@ def test_no_half_turn_without_a_wounded_to_take():
     assert abs(face_motion((-3.0, 0.0), 0.0)) > 0.5
     for a in np.linspace(-math.pi, math.pi, 50):
         assert abs(turn_err(a, 0.3, nose=False)) <= math.pi / 4 + 1e-9
+
+
+# ------------------------------------------------------------------ file (forces.follow)
+def _lane(starts, want, stop=(), n=400, width=90.0, y=-16.0):
+    """Drones à vide dans un couloir, tous vers la droite. want : vitesse voulue ; stop : {drone: pas où il s'arrête pour de bon}.
+    -> positions (n, drones, 2)."""
+    P, V, H, stop = [np.array(p, float) for p in starts], [np.zeros(2) for _ in starts], [], dict(stop)
+    for t in range(n):
+        new = []
+        for i, p in enumerate(P):
+            w = want[i] if t < stop.get(i, n) else 0.0
+            others = [[_disks(P[j], 1.0, False), V[j]] for j in range(len(P)) if j != i]
+            v = np.array((w, 0.1 * (y - p[1]) if w else 0.0))
+            if w:
+                v = F.follow(v, p, np.array(((p[0], y), (p[0] + 400.0, y))), others)
+            v, _, _ = F.glide(v, V[i], F.drive("explore" if w else "repos"), _disks(p, 1.0, False), others, _walls(width, p),
+                              E if w else None)
+            dv = v - V[i]
+            new.append(V[i] + dv * min(1.0, 0.5 / max(float(np.linalg.norm(dv)), 1e-9)))
+        V = new
+        P = [p + v for p, v in zip(P, V)]
+        H.append(np.array(P))
+    return np.array(H)
+
+
+def test_file_keeps_room_to_stop_and_order():
+    """Trois drones qui se suivent : l'ordre reste, chacun à la distance où il peut s'arrêter si celui de devant meurt."""
+    x = _lane([(0, -16), (45, -16), (-45, -16)], [8.0, 5.0, 8.0], n=250)[:, :, 0]
+    gap = min((x[120:, 1] - x[120:, 0]).min(), (x[120:, 0] - x[120:, 2]).min())
+    assert gap > 5.0 * F.FILE_T + 5.0 ** 2 / 1.1 + DRONE_R           # réaction, freinage, et mon corps devant lui
+
+
+def test_file_side_by_side_only_one_gives_way():
+    """Côte à côte (M02 graine 4, deux morts à 45 px) : un seul ralentit, d'un côté comme de l'autre."""
+    for lat in (45.0, -45.0):
+        x = _lane([(0, -lat / 2), (5, lat / 2)], [6.0, 6.0], n=200, width=120.0, y=0.0)[-1, :, 0]
+        assert abs(x[0] - x[1]) > 80.0 and x.max() > 1100.0
+
+
+def test_file_never_waits_behind_a_stopped_drone():
+    """L'ancienne file attendait derrière un garé. Ici : la tête s'arrête, ou deux drones sont garés sur ma voie, je passe."""
+    x = _lane([(0, -16), (90, -16)], [8.0, 6.0], {1: 80})[:, :, 0]
+    assert (x[:, 0] > x[:, 1] + 30.0).any() and np.diff(x[60:, 0]).min() > 1.0
+    x = _lane([(0, -16), (400, -16), (440, -16)], [8.0, 0.0, 0.0], {1: 0, 2: 0})[-1, :, 0]
+    assert x[0] > 2500.0
+
+
+def test_file_ignores_slow_oncoming_and_off_route():
+    v, path = 8.0 * E, np.array(((0.0, 0.0), (300.0, 0.0)))
+    for q, vo in (((60, 0), (0, 0)), ((60, 0), (2.3, 0)), ((60, 0), (-6, 0)), ((60, 60), (6, 0)), ((-60, 0), (6, 0))):
+        assert np.allclose(F.follow(v, np.zeros(2), path, [[_disks(q, 1.0, False), np.array(vo, float)]]), v)
+    slow = F.follow(v, np.zeros(2), path, [[_disks((60, 0), 1.0, False), np.array((6.0, 0.0))]])
+    assert 3.0 - 1e-6 <= slow[0] < 6.0                              # jamais moins de la moitié de sa vitesse
+
+
+def test_file_follows_the_route_around_a_corner():
+    """Il a déjà tourné : ma route dit qu'il est devant moi, pas ma marche."""
+    path = np.array(((0.0, 0.0), (50.0, 0.0), (50.0, 200.0)))
+    v = F.follow(8.0 * E, np.zeros(2), path, [[_disks((50, 40), 1.0, False), np.array((0.0, 6.0))]])
+    assert v[0] < 6.0
