@@ -181,7 +181,7 @@ class PairDrone(SlamDrone):
         return pk
 
     def _real(self):
-        """--real : le vrai agent des deux côtés (pair.py). L'aide n'a pas de mission (cerveau coupé : IDLE)."""
+        """--real : le vrai agent des deux côtés (pair.py). L'aide n'a pas d'autre mission qu'aider."""
         if self.identifier == 1 and CFG["solo"]:
             self._t += 1
             return {"forward": 0.0, "lateral": 0.0, "rotation": 0.0, "grasper": 0}
@@ -191,7 +191,7 @@ class PairDrone(SlamDrone):
             return cmd
         if self.identifier == 1 and not getattr(self, "_idle_patched", False):
             self._idle_patched = True
-            b.brain.decide = lambda body, f, pos: (body.go_idle(), False)[1]
+            b.brain.generate_tasks = lambda body, t: b.brain.help_tasks(body, t)
             b.go_idle()
         held = len(self.grasped_wounded_persons()) > 0
         tv = np.array(self.true_velocity(), float)

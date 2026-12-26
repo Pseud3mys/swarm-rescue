@@ -2,8 +2,8 @@
 TÂCHES mises aux enchères ; l'agent (body.py) ne fait qu'exécuter (route, évitement, saisie, dépose).
 
 Une tâche est un tuple `(sorte, clé, position)` :
-  - à vide (`generate_tasks`) : "f" explorer un morceau de frontière, "w" aller chercher un blessé, ou toute sorte
-    qu'un cerveau ajoute ;
+  - à vide (`generate_tasks`) : "f" explorer un morceau de frontière, "w" aller chercher un blessé, "a" aider un porteur
+    (pair.py), ou toute sorte qu'un cerveau ajoute ;
   - blessé en main (`carry_tasks`, à la saisie) : "d" le livrer au centre de secours, "p" le poser à un point
     (relais). Deux missions distinctes : le cerveau choisit, l'agent exécute (`execute_carry`).
 
@@ -26,6 +26,9 @@ from __future__ import annotations
 import numpy as np
 
 from .common import BrainBase
+
+
+HELP = "a"                  # sorte de tâche : aider un porteur (pair.py) ; clé : son numéro
 
 
 class AuctionBase(BrainBase):
@@ -90,8 +93,9 @@ class AuctionBase(BrainBase):
         kind, key, x, y, score = it.data
         if kind is not None:                                 # positions reçues : son repère -> le mien
             x, y = body.slam.to_mine(it.origin, (x, y))
-            key = self.rekey_remote(body, kind, (x, y))
-            self._work_t = max(self._work_t, it.t)
+            if kind != HELP:                                 # la clé d'une aide est le numéro du porteur
+                key = self.rekey_remote(body, kind, (x, y))
+                self._work_t = max(self._work_t, it.t)
         self.bids[it.origin] = (it.t, kind, key, x, y, score)
         mine = self._pend[0] if self._pend is not None else self.task
         if mine is None or kind is None:
@@ -160,27 +164,34 @@ class AuctionBase(BrainBase):
 
     def auction(self, body, t):
         """-> (tâche, offre, extra) : ma meilleure tâche (rabais HOLD sur la mienne) que personne ne me bat ; None."""
-        best = None
+        best, br = None, 0.0
         for task, score, extra in self.generate_tasks(body, t):
-            if self.is_held(task):
+            held = self.is_held(task)
+            if held:
                 score -= self.HOLD
-            if best is None or score < best[1]:
+            r = self.rank(task, score, held)
+            if best is None or r < br:
                 if not self.beaten(body, t, task, score):
-                    best = (task, score, extra)
+                    best, br = (task, score, extra), r
         return best
+
+    def rank(self, task, score, held) -> float:
+        """Ordre de mes tâches entre elles (l'offre, elle, départage les drones sur une même tâche)."""
+        return score
 
     def offer_nothing(self, body, t) -> None:
         self.task, self._pend = None, None
         self._publish(body, t, None, 0.0)
 
     def active_bids(self, body, t) -> bool:
-        """Une offre d'un autre compte encore (la même règle que `beaten`) : l'essaim travaille encore."""
-        return any(self.bid_live(body, o, b, t) for o, b in self.bids.items())
+        """Une offre d'un autre compte encore (la même règle que `beaten`) : l'essaim travaille encore. Aider un porteur
+        n'en est pas une : c'est finir ce qui est déjà en main."""
+        return any(b[1] != HELP and self.bid_live(body, o, b, t) for o, b in self.bids.items())
 
     def work_left(self, body, t) -> bool:
         """Il reste à explorer ou un blessé à prendre : moi ou un autre a une tâche, ou vient d'en rendre une. Un drone
         sans tâche n'est pas la même chose : il a seulement perdu ses enchères pour l'instant."""
-        return (self.task is not None or self._pend is not None or self.active_bids(body, t)
+        return ((self.task is not None and self.task[0] != HELP) or self._pend is not None or self.active_bids(body, t)
                 or t - self._work_t < self.WORK_GAP)
 
     def commit(self, body, t, best) -> bool:
@@ -206,3 +217,19 @@ class AuctionBase(BrainBase):
         """« Je le prends » : mon offre bat tout et ne vit que LOCK_T pas (pas LEASE)."""
         self._my_score = self.LOCK
         self._publish(body, t, task, self.LOCK)
+
+    # ------------------------------------------------------------------ aider un porteur (tâche "a")
+    def help_bids(self, body, t) -> dict:
+        return {o: b[5] for o, b in self.bids.items() if b[1] == HELP and b[2] == body.me and self.bid_live(body, o, b, t)}
+
+    def end_help(self, body, t) -> None:
+        if self.task is not None and self.task[0] == HELP:
+            self.release(body, t)
+
+    def help_tasks(self, body, t) -> list:
+        """Tâches d'aide. Une nouvelle seulement s'il n'y a plus rien à explorer ni à prendre pour personne (Alexandre,
+        26/12) ; accrochée : la mienne, que personne ne peut me prendre."""
+        P = getattr(body, "pair", None)
+        if P is None or (not P.attached and self.work_left(body, t)):
+            return []
+        return [((HELP, o, w), self.LOCK if P.attached else cost, None) for o, w, cost in P.tasks(t)]

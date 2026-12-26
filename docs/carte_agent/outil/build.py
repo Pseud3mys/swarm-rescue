@@ -127,7 +127,7 @@ if __name__=='__main__':
                 if best is None or sc<best[0]: best=(sc,x,y1,w)
         LB.append((best[1],best[2],best[3],10))
         ov['e'].append(dict(a=f[0],b=f[1],t=f[2],p=pts,end=end,l=[round(best[1],1),round(best[2],1)]))
-    STEP=[('perçoit','slam.py::Slam.step'),('lit et répond à la radio','body.py::Body._radio_in'),('surveille les zones','body.py::Body._watch_zones'),('écarte les blessés fantômes','body.py::Body._ghosts'),('aide un porteur','pair.py::Pair.offer'),('porte','body.py::Body._hand_step'),('refait la route','base.py::Navigator.replan'),('décide','brains/enchere.py::EnchereBrain.decide'),('laisse passer','body.py::Body._yield_check'),('conduit','base.py::Navigator._command_pilots')]
+    STEP=[('perçoit','slam.py::Slam.step'),('lit et répond à la radio','body.py::Body._radio_in'),('surveille les zones','body.py::Body._watch_zones'),('écarte les blessés fantômes','body.py::Body._ghosts'),('aide un porteur','pair.py::Pair.help_step'),('porte','body.py::Body._hand_step'),('refait la route','base.py::Navigator.replan'),('décide','brains/enchere.py::EnchereBrain.decide'),('laisse passer','body.py::Body._yield_check'),('conduit','base.py::Navigator._command_pilots')]
     # ---- sortie
     ED=[]
     for (a,b,t),(v,n) in E.items(): ED.append([ix[a],ix[b],t,v,n])

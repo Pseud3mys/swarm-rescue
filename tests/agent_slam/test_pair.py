@@ -6,10 +6,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from swarm_rescue.solutions.agent_slam.brains.common import BrainBase
+from swarm_rescue.solutions.agent_slam.brains.auction import HELP
+from swarm_rescue.solutions.agent_slam.brains.enchere import HELP_LEAVE, EnchereBrain
 from swarm_rescue.solutions.agent_slam.missions import IDLE
-from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, REACH_N,
-                                                    STALL_FREE, STALL_T, V_HELP, Pair)
+from swarm_rescue.solutions.agent_slam.pair import (AHEAD, FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, STALL_FREE,
+                                                    STALL_T, V_HELP, Pair)
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 CARRIER, HELPER = 9, 3
@@ -38,8 +39,10 @@ class _Drone:
         nav = SimpleNamespace(pos=np.array((x, 0.0)), path=None, load=None, pair=False,
                               pose=SimpleNamespace(theta=np.pi, vx=0.0, vy=0.0), request_replan=lambda t: None)
         self.body = SimpleNamespace(
-            me=me, kind=IDLE, nav=nav, hand=_Hand(), events=[], brain=BrainBase(),
+            me=me, kind=IDLE, nav=nav, hand=_Hand(), events=[], brain=EnchereBrain(), budget=None, t=0,
+            request_replan=lambda *a: None,
             net=SimpleNamespace(publish=lambda st, key, data, t=None, ttl=None: self.sent.append((key, data))),
+            zones=SimpleNamespace(fleet=SimpleNamespace(lost_at=lambda o, t: None), neigh={}),
             slam=SimpleNamespace(to_mine=lambda o, p: np.array(p, float), tracker=SimpleNamespace(carried_now=[])))
         self.pair = Pair(self.body)
 
@@ -48,13 +51,18 @@ class _Drone:
                                lidar=None, angles=None)
 
 
+def _bid(d, t, who, cost, kind=HELP, key=CARRIER):
+    """Le drone d entend l'offre de `who`."""
+    d.body.brain.bids[who] = (t, kind, key, 0.0, 0.0, cost)
+
+
 class _Duo:
     def __init__(self, left, partner=None):
         self.t, self.C, self.H = 100, _Drone(CARRIER, True, left), _Drone(HELPER, False, left + 55.0)
         self.C.pair.partner = partner
         self.H.pair.helping, self.H.pair.state = CARRIER, "glisse"
         self.left, self.helper_out = left, None
-        self.C.pair.offers[HELPER] = (self.t, CARRIER, 1, 0.0, 1)
+        self.C.pair.offers[HELPER] = (self.t, CARRIER, 1)
         self.carrier_only()                                     # première annonce
         self.radio()
 
@@ -110,7 +118,7 @@ def test_carrier_keeps_pulling_until_handoff_without_a_grasp():
     """Pas de « trop tard » : l'aide qui n'a pas encore accroché reste l'aide jusqu'à HANDOFF."""
     d = _Duo(HANDOFF + 150.0, HELPER)
     while d.left > HANDOFF + 5.0:
-        d.C.pair.offers[HELPER] = (d.t, CARRIER, 1, 0.0, 1)
+        d.C.pair.offers[HELPER] = (d.t, CARRIER, 1)
         d.step()
         assert d.C.pair.partner == HELPER and d.C.body.hand.pair_hold
     d.step(10.0)
@@ -168,11 +176,11 @@ def test_a_carrier_that_no_longer_advances_sends_its_helper_away():
         d.step(0.0)
     assert not d.H.holds and d.helper_out == "ouvre" and d.C.holds and not d.C.body.hand.pair_hold
     d.C.body.hand.stall = 0
-    d.C.pair.offers[HELPER] = (d.t + 1, CARRIER, 1, 0.0, 0)
+    _bid(d.C, d.t + 1, HELPER, 0.0)
     d.step(0.0)
     assert d.C.pair.partner is None and d.H.pair.carriers[CARRIER]["partner"] == NOBODY
     d.step(STALL_FREE + 1.0)
-    d.C.pair.offers[HELPER] = (d.t + 1, CARRIER, 1, 0.0, 0)
+    _bid(d.C, d.t + 1, HELPER, 0.0)
     d.step()
     assert d.C.pair.partner == HELPER
 
@@ -188,7 +196,7 @@ def _helper(x, others=(), heard=(), room=100.0):
                                          plan=lambda p, c: None, nearest_reachable=lambda p, r: None)
     tracks = [SimpleNamespace(kind=DRONE, lost=False, t=100, at=lambda t, q=q: np.array(q, float)) for q in others]
     d.body.slam.tracker = SimpleNamespace(carried_now=[], tracks=tracks)
-    d.body.zones = SimpleNamespace(neigh={i + 20: (100, np.array(q, float)) for i, q in enumerate(heard)})
+    d.body.zones = SimpleNamespace(fleet=d.body.zones.fleet, neigh={i + 20: (100, np.array(q, float)) for i, q in enumerate(heard)})
     d.body.hand.state = "idle"
     d.pair.carriers[CARRIER] = dict(t=100, pos=np.zeros(2), vel=np.zeros(2), w=np.array((28.0, 0.0)), left=800.0,
                                     target=None, partner=HELPER, path=[np.array((-k * 40.0, 0.0)) for k in range(6)])
@@ -220,36 +228,130 @@ def test_the_mission_goes_to_the_better_placed_helper_until_one_has_grasped():
     l'aide reste."""
     d = _Duo(800.0, HELPER)
     P, between = d.C.pair, 5
-    def offers(cost, mine, code):
-        P.offers = {HELPER: (d.t, CARRIER, 1, mine, code), between: (d.t, CARRIER, 1, cost, 0)}
+    def chosen(cost, mine, code):
+        P.offers = {HELPER: (d.t, CARRIER, code)}
+        _bid(d.C, d.t, HELPER, mine)
+        _bid(d.C, d.t, between, cost)
         d.carrier_only()
         return P.partner
-    assert offers(40.0, 45.0, 0) == HELPER                                   # à peine mieux : pas de va-et-vient
-    assert offers(20.0, 45.0 + ON_WAY, 0) == between
+    assert chosen(180.0, 160.0, 0) == HELPER
+    assert chosen(80.0, 160.0 + ON_WAY * V_HELP, 0) == between
     P.partner = HELPER
-    assert offers(0.0, 45.0, 2) == HELPER
+    assert chosen(0.0, 160.0, 2) == HELPER
 
 
-def test_an_idle_drone_offers_even_if_another_is_chosen_but_not_once_it_has_grasped():
-    for code, n in ((0, 1), (2, 0)):
-        d = _helper(150.0)
-        d.body.budget = None
-        d.pair._direct = lambda o, t, pos: True
-        d.pair.carriers[CARRIER]["partner"] = 7
-        d.pair.offers[7] = (100, CARRIER, 1, 90.0, code)
-        d.pair.offer(d.frame(100))
-        assert len(d.sent) == n and d.pair.helping is None
+# ---------------------------------------------------------------------------------------------- aider : une tâche de l'enchère
+def _choosing(x=150.0, partner=None, tasks=()):
+    """Drone au repos qui entend un porteur ; `tasks` : ses autres tâches [(sorte, coût)]."""
+    d = _helper(x)
+    d.pair._direct = lambda o, t, pos: True
+    d.pair.carriers[CARRIER]["partner"] = partner
+    b = d.body
+    b.pair, b.blacklist, b.goal = d.pair, [], None
+    b.world = SimpleNamespace(own_closed=lambda: [])
+    b.go_idle = b.go_home = lambda: True
+    b.request_replan_at = lambda t: None
+    b.set_mission = lambda kind, *a, **k: setattr(b, "kind", kind) or True
+    br = b.brain
+    br.start = lambda body, t, pos: False
+    br.others = list(tasks)
+    br.generate_tasks = lambda body, t: (br.help_tasks(body, t)
+                                         + [((k, (1, 1), np.array((300.0, 0.0))), c, None) for k, c in br.others])
+    return d
 
 
-def test_nobody_helps_while_there_is_work_left():
-    """Au repos mais quelqu'un explore encore : pas d'aide ; et une aide en route s'arrête si du travail réapparaît."""
-    d = _helper(220.0)
-    assert d.pair.eligible(d.frame(100))
-    d.body.brain.work_left = lambda body, t: True
-    assert not d.pair.eligible(d.frame(100))
-    d.pair.helping, d.pair.state = CARRIER, "approche"
-    assert d.pair.help_step(d.frame(100)) is None
-    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "reste du travail")
+def _decide(d, t):
+    d.pair.carriers[CARRIER]["t"] = t
+    d.body.brain.decide(d.body, d.frame(t), d.body.nav.pos)
+
+
+def _kinds(d):
+    return [v[0] for k, v in d.sent if k == EnchereBrain.KEY]
+
+
+def test_a_drone_offers_its_help_and_starts_once_named():
+    d = _choosing(partner=7)
+    _decide(d, 100)
+    assert _kinds(d) == [HELP] and d.pair.helping is None                    # 7 est choisie : je m'offre seulement
+    d.pair.carriers[CARRIER]["partner"] = HELPER
+    _decide(d, 110)
+    assert d.pair.helping == CARRIER and d.body.brain.task[:2] == (HELP, CARRIER)
+
+
+def test_starting_to_help_only_changes_my_offer_by_the_rebate():
+    """M02 g1 (26/12) : devant le porteur, tout près, l'offre passait de 304 à -63 en partant ; le porteur changeait d'aide
+    tous les 2 pas."""
+    d = _choosing(-45.0, partner=HELPER)
+    before = d.pair.tasks(100)[0][2]
+    d.pair.start(100, CARRIER)
+    assert d.pair.tasks(100)[0][2] == pytest.approx(before) and before > AHEAD
+
+
+def test_no_offer_to_a_carrier_whose_helper_has_grasped():
+    d = _choosing(partner=7)
+    d.pair.offers[7] = (100, CARRIER, 2)
+    _decide(d, 100)
+    assert _kinds(d) == [None]
+
+
+def test_nobody_starts_to_help_while_there_is_work():
+    """Quelqu'un explore encore, ou j'ai une tâche, même loin."""
+    d = _choosing(partner=HELPER)
+    _bid(d, 95, 4, 10.0, kind="f", key=(3, 3))
+    _decide(d, 100)
+    assert _kinds(d) == [None] and d.pair.helping is None
+    d = _choosing(partner=HELPER, tasks=[("f", 5000.0)])
+    _decide(d, 100)
+    assert _kinds(d) == ["f"] and d.pair.helping is None
+
+
+def test_helping_is_not_work_for_the_others():
+    """Une offre d'aide ne retient ni les autres aides, ni la fin de l'essaim."""
+    d = _choosing()
+    _bid(d, 100, 4, 10.0)
+    assert not d.body.brain.work_left(d.body, 100) and not d.body.brain.active_bids(d.body, 100)
+
+
+@pytest.mark.parametrize("state, held", [("approche", False), ("tient", True)])
+@pytest.mark.parametrize("cost, leaves", [(HELP_LEAVE - 10.0, True), (HELP_LEAVE + 10.0, False)])
+def test_a_helper_leaves_for_another_mission_with_a_small_cost(state, held, cost, leaves):
+    """Même accrochée, elle quitte le porteur pour une tâche ; pas pour un reste à l'autre bout de la carte."""
+    d = _choosing(partner=HELPER)
+    _decide(d, 100)
+    d.pair.state, d.holds, d.body.brain.others = state, held, [("f", cost)]
+    _decide(d, 110)
+    assert d.pair.helping == CARRIER                                         # une décision isolée ne suffit pas
+    _decide(d, 120)
+    assert (d.pair.helping is None) is leaves
+    if leaves:
+        assert d.body.events[-1][1:] == ("fin aide", "autre mission") and d.body.brain.task is None
+
+
+def test_nobody_takes_the_place_of_an_attached_helper():
+    for state, stays in (("tient", True), ("approche", False)):
+        d = _choosing(partner=HELPER)
+        _decide(d, 100)
+        d.pair.state = state
+        for t in (110, 120):
+            _bid(d, t, 1, -500.0)
+            _decide(d, t)
+        assert (d.pair.helping == CARRIER) is stays
+
+
+def test_an_attached_helper_finishes_when_the_relay_is_near():
+    d = _choosing(partner=HELPER)
+    _decide(d, 100)
+    d.pair.state, d.holds, d.body.nav.period_over = "tient", True, lambda t: True
+    for left, free in ((900.0, True), (HANDOFF + 50.0, False)):
+        d.pair.carriers[CARRIER]["left"] = left
+        assert d.pair.may_leave(d.frame(110)) is free
+
+
+def test_no_help_without_radio():
+    d = _choosing(partner=HELPER)
+    d.pair._direct = lambda o, t, pos: False                                 # balise du porteur pas entendue
+    _decide(d, 100)
+    assert _kinds(d) == [None] and d.pair.helping is None
 
 
 def test_a_helper_in_front_needs_room_to_let_the_chain_pass():
@@ -259,18 +361,11 @@ def test_a_helper_in_front_needs_room_to_let_the_chain_pass():
 
 
 def test_helping_ends_when_the_helper_would_be_late():
-    d = _helper(220.0, others=[(150.0, 5.0)])
-    d.pair.helping, d.pair.state = CARRIER, "approche"
+    d = _choosing(190.0, partner=HELPER)
+    _decide(d, 100)
+    assert d.pair.helping == CARRIER
+    d.body.slam.tracker.tracks = [SimpleNamespace(kind=DRONE, lost=False, t=110, at=lambda t: np.array((150.0, 5.0)))]
     d.pair.carriers[CARRIER]["left"] = 400.0
-    d.body.nav.command = lambda f, want=None: (0.0, 0.0)
-    d.body.nav.due = lambda t: False
-    d.pair._goal_t, d.pair._goal = 99, np.array((98.0, 0.0))
-    d.body.nav.rotation = lambda: 0.0
-    for t in range(100, 100 + REACH_N + 6):
-        d.pair.carriers[CARRIER]["t"] = t
-        for q in d.body.slam.tracker.tracks:
-            q.t = t
-        if d.pair.helping is None:
-            break
-        d.pair.help_step(d.frame(t))
-    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "pas à temps")
+    for t in (110, 112):
+        _decide(d, t)
+    assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "perdue")

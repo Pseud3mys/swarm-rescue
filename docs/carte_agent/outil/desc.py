@@ -105,7 +105,7 @@ pair.py::thrust|Poussée nécessaire pour atteindre une vitesse.
 pair.py::Pair.heard_carrier|Reçoit l'état d'un porteur (position, blessé, route).
 pair.py::Pair.heard_helper|Reçoit l'offre ou l'état d'une aide.
 pair.py::Pair._carrier_end|Porteur : fin du binôme, remet les réglages.
-pair.py::Pair.eligible|Suis-je libre pour aider un porteur ?
+pair.py::Pair.tasks|Quels porteurs puis-je aider, et à quel coût ?
 pair.py::Pair._direct|Le porteur est-il en liaison radio directe et fraîche ?
 pair.py::Pair._say|Aide : annonce mon état au porteur.
 pair.py::Pair.stop_helping|Aide : arrête d'aider et le dit.
