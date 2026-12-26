@@ -73,6 +73,12 @@ def test_a_carrier_turning_next_to_a_wall_does_not_swing_into_it(rot, heading):
         assert _drive(WALL, (0, -18.5), (0, 0), heading, (0, 0, rot), carry=0.0, seed=seed)[2] > 0.3
 
 
+def test_turning_near_the_end_of_a_wall_does_not_swing_another_corner_into_it():
+    """F01 graine 3 pas 2341 : seul mon point le plus proche du bout de mur était surveillé."""
+    for seed in range(6):
+        assert _drive([((-300, 0), (6, 0))], (1.5, -15.6), (-2.0, 0.6), 0.0, (1.0, 0.3, 1.0), seed=seed, n=12)[2] > 0.0
+
+
 def test_without_the_guard_the_same_turn_hits_the_wall():
     p, v, th, w = np.array((0.0, -18.0)), np.zeros(2), 0.0, 0.0
     gap = 1e9

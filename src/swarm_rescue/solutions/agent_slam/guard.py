@@ -224,13 +224,13 @@ def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w
             if t[0] > side.min() or t[-1] < side.max():    # pas en face de tout mon corps : j'ai peut-être son bout à côté
                 q, m, gap = contacts(S)
                 i = int(gap.argmin())
-                options.append(limits(q[i:i + 1], m[i:i + 1], gap[i:i + 1]))
+                near = [m[i]]                                # tous mes coins comptent : tourner en amène un autre
                 if speed > SLOW:
                     m = np.array((-ahead[1], ahead[0])) / speed
                     m = m if float(m @ S[i]) > 0.0 else -m
-                    gap = float((S @ m).min()) - BODY @ m
-                    if gap.min() > GAP:
-                        options.append(limits(BODY, np.broadcast_to(m, BODY.shape), gap))
+                    if float((S @ m).min()) - float((BODY @ m).max()) > GAP:
+                        near.append(m)
+                options += [limits(BODY, np.broadcast_to(m, BODY.shape), float((S @ m).min()) - BODY @ m) for m in near]
             a, h = least(options)
             rows.append((FIRM * a, FIRM * h))
     at = np.flatnonzero(loose)
