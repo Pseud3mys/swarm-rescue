@@ -52,73 +52,70 @@ def follow(path, pos, carrying: bool, v_cap: float = None, seen: float = None) -
     return u * v
 
 
-SWEEP = 16.0          # px : demi-largeur balayée ; au-delà, un mur longé ne limite que la vitesse de côté
+FACE_REACH = 95.0      # px : murs cherchés jusque-là
+TIGHT = 3.0            # px laissés de chaque côté quand le passage ne permet pas SAFE_R
 GUARD_BODY = DRONE_R + 1.0   # px : idem SAFE_R pour un rayon sur un drone ou un blessé porté (les forces tiennent l'écart)
 
 
-def _fit_line(x, y):
-    mx = float(x.mean())
-    my = float(y.mean())
-    dx = x - mx
-    den = float(dx @ dx)
-    slope = float(dx @ (y - my)) / den if den > 1e-12 else 0.0
-    return slope, my - slope * mx
+FACE_BAND = 6.0        # px : écart d'un impact à la droite de son mur (bruit du lidar : 2,5 px)
+FACE_FOOT = 12.0       # px : le mur est vu à moins de ça du pied de la perpendiculaire (sinon c'est son bout que j'ai devant)
 
 
-def _along_walls(P, guard):
-    """P : impacts (le long de la marche, de côté). Pour chaque côté où ils forment une droite parallèle ou rasante
-    (non frontale) à la marche : (normale dans (u, side), distance au mur, indices des rayons de ce mur).
-    Isole la bande latérale la plus proche en cas de coin en L (entrée de couloir fin) tout en gardant les rayons du
-    mur perpendiculaire comme contraintes brutes."""
+def wall_faces(P, reach, most=4):
+    """Murs vus comme des droites. P : impacts (n, 2) autour de moi ; reach : jusqu'à quelle distance chercher un mur.
+    -> [(normale vers le mur, distance, rayons de ce mur)]. Un rayon seul se trompe de 2,5 px,
+    et le plus proche d'un mur est toujours le plus faux : la droite, elle, est juste à moins de 1 px. Les impacts
+    restants (bouts de mur, piliers, coins) sont à traiter un par un."""
     out = []
-    px, py = P[:, 0], P[:, 1]
-    r = np.hypot(px, py)
-    front_ok = (px > -35.0) & (r < 95.0)
-    for k in (1.0, -1.0):
-        idx = np.flatnonzero((py * k >= BODY - 2.0) & front_ok)
-        if len(idx) < 5:
+    r = np.hypot(P[:, 0], P[:, 1])
+    left = r < reach
+    allp = np.ones(len(P), bool)
+    for _ in range(most):
+        if int(left.sum()) < 5:
+            break
+        i = int(np.argmin(np.where(left, r, np.inf)))
+        n = P[i] / max(float(r[i]), 1e-6)
+        near = allp & (np.hypot(P[:, 0] - P[i, 0], P[:, 1] - P[i, 1]) < 25.0)
+        on = near
+        for band in (None, 1.0, 1.0):                      # droite des voisins, puis de tout le mur
+            if band is not None:
+                on = allp & (np.abs(P @ n - dist) < FACE_BAND)
+            if int(on.sum()) < 5:
+                break
+            Q = P[on]
+            c = Q.mean(0)
+            X = Q - c
+            sxx, syy, sxy = float(X[:, 0] @ X[:, 0]), float(X[:, 1] @ X[:, 1]), float(X[:, 0] @ X[:, 1])
+            a = 0.5 * math.atan2(2.0 * sxy, sxx - syy)      # direction du mur
+            n = np.array((-math.sin(a), math.cos(a)))
+            dist = float(c @ n)
+            if dist < 0.0:
+                n, dist = -n, -dist
+        left[i] = False
+        if int(on.sum()) < 5:
             continue
-        x_idx = px[idx]
-        if float(x_idx.max() - x_idx.min()) < 16.0:
+        t = P[on] @ np.array((-n[1], n[0]))
+        lo, hi = float(t.min()), float(t.max())
+        rms = math.sqrt(float(np.mean((P[on] @ n - dist) ** 2)))
+        if hi - lo < 16.0 or rms > 3.5 or int((np.abs(t) < FACE_FOOT).sum()) < 3:
             continue
-        y_idx = py[idx]
-        slope, off = _fit_line(x_idx, y_idx)
-        err = y_idx - slope * x_idx - off
-        if math.sqrt(float(np.mean(err * err))) >= 2.5:     # coin en L (entrée de couloir) : isoler le mur latéral proche
-            ys = y_idx * k
-            band = ys <= float(np.percentile(ys, 15)) + 12.0
-            x_fit = x_idx[band]
-            if len(x_fit) < 5 or float(x_fit.max() - x_fit.min()) < 16.0:
-                continue
-            slope, off = _fit_line(x_fit, y_idx[band])
-            err = y_idx - slope * x_idx - off
-        if abs(slope) >= 0.35 or slope * k < -0.28:      # mur frontal (> ~19°) : garder les rayons bruts
-            continue
-        inv = 1.0 / math.sqrt(1.0 + slope * slope)
-        dist = abs(off) * inv                            # distance à la droite ajustée (lisse le bruit lidar 2,5 px)
-        if dist < BODY + 1.5:                            # mur trop près du corps : garder les rayons bruts
-            continue
-        err_all = np.abs(err)
-        in_mask = err_all < 4.5
-        if int(in_mask.sum()) < 5:
-            continue
-        x_in = x_idx[in_mask]
-        x_lo, x_hi = float(x_in.min()), float(x_in.max())
-        if x_hi - x_lo < 16.0:
-            continue
-        e_in = err_all[in_mask]
-        if math.sqrt(float(np.mean(e_in * e_in))) < 3.0:
-            nu, ns = -slope * k * inv, k * inv           # vraie normale au mur, vers le mur
-            wall_rays = idx[(err_all < 6.2) & (x_idx >= x_lo - 3.0) & (x_idx <= x_hi + 3.0)]   # ~2,5 sigma bruit lidar
-            out.append((nu, ns, dist, wall_rays))
+        on = allp & (np.abs(P @ n - dist) < FACE_BAND + 0.02 * r)
+        out.append((n, dist, on))
+        allp &= ~on
+        left &= ~on
     return out
+
+
+def _unit(u):
+    return u / max(math.hypot(float(u[0]), float(u[1])), 1.0)
 
 
 def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, carrying: bool, soft=None, body=None,
            body_vel=None) -> np.ndarray:
     """cmd, vitesse : repère du drone. Chaque rayon limite la vitesse vers lui à ce qu'on peut encore freiner.
 
-    Une exception (reprise de swarm/controller.py) : un mur qu'on longe ne limite que la vitesse vers lui, pas la marche.
+    Un mur droit (wall_faces) compte pour une seule limite, vers lui : le longer ne freine pas la marche. cmd peut dépasser
+    le disque unité : ce qu'un mur refuse est retiré d'abord, et la poussée ainsi libérée va au reste.
     Dernier frein seulement : glisser le long d'un mur ou d'un drone est l'affaire des forces (forces.py).
     soft : rayons sur un blessé, approchés de plus près (le toucher ne coûte rien).
     body, body_vel : rayons sur un autre drone ou le blessé qu'il porte, et sa vitesse (n, 2) dans mon repère : s'il
@@ -131,7 +128,7 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     if ignore is not None:
         use &= ~ignore
     if not use.any():
-        return cmd_body.copy()
+        return _unit(cmd_body)
     au = angles[use]
     N = np.column_stack((np.cos(au), np.sin(au)))
     d = r[use]
@@ -142,27 +139,30 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
     if body is not None:
         room = np.where(body[use], d - GUARD_BODY, room)
         away = np.maximum((body_vel[use] * N).sum(1), 0.0) * body[use]
-    want = DRAG * vel_body + acc * cmd_body       # vitesse voulue après la commande
-    speed = math.hypot(float(want[0]), float(want[1]))
-    if speed > 0.3:
-        u = want / speed
-        side = np.array((-u[1], u[0]))
-        keep = np.ones(len(d), bool)
-        extra_n, extra_room = [], []
-        for nu, ns, dist, idx in _along_walls(np.column_stack((d * (N @ u), d * (N @ side))), guard):
-            keep[idx] = False
-            extra_n.append(nu * u + ns * side)
-            extra_room.append(dist - guard)
-        if extra_n:
-            N = np.vstack((N[keep], extra_n))
-            room = np.concatenate((room[keep], extra_room))
-            away = np.concatenate((away[keep], np.zeros(len(extra_n))))
+    P = d[:, None] * N
+    solid = np.ones(len(d), bool) if body is None else ~body[use]
+    if soft is not None:
+        solid &= ~soft[use]
+    at = np.flatnonzero(solid)
+    keep = np.ones(len(d), bool)
+    faces = wall_faces(P[at], FACE_REACH)
+    if faces:                                          # un mur : une seule limite, vers lui (le longer ne freine pas)
+        g = [guard] * len(faces)
+        for i, fi in enumerate(faces):                 # passage étroit : la garde se partage entre les deux murs
+            for fj in faces:
+                if float(fi[0] @ fj[0]) < -0.9:
+                    g[i] = min(g[i], 0.5 * (fi[1] + fj[1]) - TIGHT)
+        for f in faces:
+            keep[at[f[2]]] = False
+        N = np.vstack((N[keep], [f[0] for f in faces]))
+        room = np.concatenate((room[keep], [f[1] - gi for f, gi in zip(faces, g)]))
+        away = np.concatenate((away[keep], np.zeros(len(faces))))
     vlim = np.where(room > 0, np.sqrt(2.0 * brake * np.maximum(room, 0.0)), np.maximum(0.2 * room, -1.0)) + away
     b = (vlim - DRAG * (N @ vel_body)) / acc      # contrainte : N u <= b
 
     def solve(c):
         c = c.copy()
-        for _ in range(20):
+        for k in range(20):
             viol = N @ c - b
             i = int(np.argmax(viol))
             vi = float(viol[i])
@@ -170,8 +170,8 @@ def safety(cmd_body: np.ndarray, vel_body: np.ndarray, lidar, angles, ignore, ca
                 break
             c = c - vi * N[i]
             m = math.hypot(float(c[0]), float(c[1]))
-            if m > 1.0:
+            if m > 1.0 and k > 4:
                 c = c / m
-        return c
+        return _unit(c)
 
     return solve(cmd_body)
