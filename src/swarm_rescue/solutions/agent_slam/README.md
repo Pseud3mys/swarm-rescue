@@ -456,8 +456,9 @@ aide sur 9 avait accroché en 150 pas, contre 18 sur 42 sinon ; et un porteur co
 que son aide restait à côté. Quatre règles, sans cas particulier de carte :
   - **l'aide est pour la fin de partie** (Alexandre, 26/12). Elle demande qu'il n'y ait plus de travail pour personne :
     aucune offre d'exploration ou de blessé ne vit à l'enchère (`AuctionBase.work_left`). Être sans tâche ne suffit pas : c'est
-    souvent avoir perdu ses enchères pour l'instant. Une aide en route s'arrête si du travail réapparaît ; accrochée, elle finit.
-    Limite : un drone ne sait pas ce que font ceux qu'il n'entend plus ; sans rien à faire sur sa propre carte, il peut aider ;
+    souvent avoir perdu ses enchères pour l'instant. Une aide en route s'arrête si du travail réapparaît. Un
+    drone qui explore hors de portée n'empêche pas d'aider ; si l'aide apprend qu'il reste une tâche pour elle, elle quitte le
+    porteur, même accrochée (`task_for_me`), sauf juste avant le relais. Jamais d'aide en zone sans communication ;
   - **la mission d'aide est remise en jeu jusqu'à l'accroche** (demande d'Alexandre). Tous les drones au repos s'offrent
     avec leur coût en pas (`Pair._cost` : chemin jusqu'à l'arrière du blessé, plus `ON_WAY` par drone sur ce chemin, plus
     `AHEAD` devant la chaîne), et le porteur garde le moins cher. Un drone au repos qui arrive entre l'aide et le porteur

@@ -183,6 +183,12 @@ class AuctionBase(BrainBase):
         return (self.task is not None or self._pend is not None or self.active_bids(body, t)
                 or t - self._work_t < self.WORK_GAP)
 
+    def task_for_me(self, body, t) -> bool:
+        """Une tâche que personne ne me bat, d'après ma carte et les offres entendues. Pour un drone occupé hors des enchères
+        (aide d'un porteur, pair.py) : `decide` ne tourne pas pour lui. N'annonce rien."""
+        body.nav.replan(t, False)
+        return self.auction(body, t) is not None
+
     def commit(self, body, t, best) -> bool:
         """Annonce ma meilleure tâche ; une nouvelle n'est suivie qu'après ACT_WAIT pas sans être battue.
         -> True : c'est ma tâche, y aller maintenant (self.task posé)."""

@@ -18,7 +18,9 @@ Règles (choix d'Alexandre, 19/12) :
     et celle qui tient est l'aide du porteur, choisie ou pas ;
   - l'aide est pour la FIN (Alexandre, 26/12) : tant que quelqu'un explore ou va prendre un blessé (une offre vit à
     l'enchère, `brain.work_left`), personne n'aide. Avant, un drone qui avait seulement perdu ses enchères partait aider, et
-    une aide en route ne décidait plus rien (32 parties : 131 aides sur 155 parties pendant l'exploration) ;
+    une aide en route ne décidait plus rien (32 parties : 131 aides sur 155 parties pendant l'exploration). Un drone
+    qui explore hors de portée radio n'empêche pas d'aider ; si l'aide apprend qu'il reste une tâche POUR ELLE, elle
+    quitte le porteur, même accrochée (`brain.task_for_me`). Jamais d'aide sans radio (zone sans communication) ;
   - tant que personne n'a accroché, la mission d'aide est REMISE EN JEU (Alexandre, 25/12) : tous les drones au repos
     s'offrent avec leur coût (`_cost`, en pas : chemin jusqu'à l'arrière du blessé, plus ON_WAY par drone dessus), et le
     porteur garde le moins cher. Un drone au repos entre l'aide et le porteur est plus près : la mission devient la
@@ -100,6 +102,8 @@ REACH_C = 38.0            # ... le porteur : ça (son blessé tourne avec lui) .
 REACH_END = 15.0          # ... sauf aux deux bouts (px de chemin) : celui qui est à côté de moi n'est pas devant moi
 REACH_EVERY = 5           # pas entre deux examens
 REACH_N = 25              # pas de suite sans pouvoir arriver à temps : fin de l'aide
+WORK_EVERY = 10           # pas entre deux questions « ai-je une mission normale ? » (comme une décision du cerveau) ...
+WORK_N = 2                # ... et réponses de suite avant de quitter le porteur
 SAME_D = 40.0             # px : un drone vu et un drone entendu à moins de ça : le même (poses sans GPS, 16 px d'écart)
 REACH_AT = 60.0           # px : plus près que ça du blessé, j'y suis : le chemin n'est plus jugé
 ASIDE_CLEAR = 48.0        # px : aide devant la chaîne, sa place d'attente au moins à ça de la route ...
@@ -238,6 +242,7 @@ class Pair:
         self.n_fold = 0
         self._aside, self._aside_t = None, -10 ** 9
         self._goal, self._goal_t = np.zeros(2), -1
+        self._work_n = 0                # aide : réponses de suite où j'ai une mission normale
         self._shut_n = 0                # aide : pas de suite où je n'arriverais pas à temps
         self._my_cost = 0.0             # aide : mon coût (pas), redit au porteur à chaque annonce
         self._stalled = None            # porteur : (route restante, pas) du dernier blocage, tant que je refuse les aides
@@ -507,7 +512,7 @@ class Pair:
         self.body.events.append((t, "fin aide", why))
         self.body.net.publish("etat", ("aide",), None, t=t, ttl=TTL)
         self.helping, self.state = None, None
-        self._shut_n = 0
+        self._shut_n = self._work_n = 0
         self._ignored_n = 0
         self.body.nav.request_replan(t)
 
@@ -535,6 +540,10 @@ class Pair:
             return None                                        # en main : il est à moi, la main reprend (livrer)
         if not f.comm_ok or t - c["t"] > (FRESH if held else LOST):
             return self._quit(t, "radio", held)
+        if t % WORK_EVERY == 0 and c["left"] > HANDOFF + 60.0:  # contact retrouvé, zone pas finie : une mission normale pour
+            self._work_n = self._work_n + 1 if b.brain.task_for_me(b, t) else 0   # moi passe avant, même accrochée (le
+            if self._work_n >= WORK_N:                          # porteur tient et continue seul) ; pas juste avant le relais
+                return self._quit(t, "mission normale", held)
         named = c["partner"] == b.me
         self._ignored_n = self._ignored_n + 1 if held and not named else 0
         if self._ignored_n > PICK_KEEP or (not held and not named and c["partner"] is not None):

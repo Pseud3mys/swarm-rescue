@@ -9,7 +9,7 @@ import pytest
 from swarm_rescue.solutions.agent_slam.brains.common import BrainBase
 from swarm_rescue.solutions.agent_slam.missions import IDLE
 from swarm_rescue.solutions.agent_slam.pair import (FRESH, HANDOFF, MIN_LEFT, NOBODY, ON_WAY, PICK_KEEP, REACH_N,
-                                                    STALL_FREE, STALL_T, V_HELP, Pair)
+                                                    STALL_FREE, STALL_T, V_HELP, WORK_EVERY, WORK_N, Pair)
 from swarm_rescue.solutions.agent_slam.tracks import DRONE
 
 CARRIER, HELPER = 9, 3
@@ -250,6 +250,25 @@ def test_nobody_helps_while_there_is_work_left():
     d.pair.helping, d.pair.state = CARRIER, "approche"
     assert d.pair.help_step(d.frame(100)) is None
     assert d.pair.helping is None and d.body.events[-1][1:] == ("fin aide", "reste du travail")
+
+
+@pytest.mark.parametrize("left, out", [(900.0, True), (HANDOFF + 90.0, False)])
+def test_a_helper_leaves_even_attached_for_a_normal_mission(left, out):
+    """Une tâche pour elle : l'aide accrochée ouvre, le porteur garde le blessé ; juste avant le relais, elle finit."""
+    d = _Duo(left, HELPER)
+    d.H.holds = True
+    d.step()
+    d.H.body.brain.task_for_me = lambda body, t: True
+    for _ in range(WORK_EVERY * WORK_N if out else 9):
+        d.step()
+    assert d.C.holds and d.H.holds is not out
+    assert (("fin aide", "mission normale") in [e[1:] for e in d.H.body.events]) is out
+
+
+def test_no_help_without_radio():
+    d = _helper(220.0)
+    d.comm_ok = False
+    assert not d.pair.eligible(d.frame(100))
 
 
 def test_a_helper_in_front_needs_room_to_let_the_chain_pass():
