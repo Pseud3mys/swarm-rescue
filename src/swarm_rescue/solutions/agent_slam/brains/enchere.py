@@ -30,8 +30,10 @@ import os
 
 import numpy as np
 
+from ..finish import to_finish
 from ..frontiers import piece_key
 from ..missions import IDLE, RETURN
+from ..tracks import MOBILE
 from .auction import HELP, AuctionBase
 from .common import StartSpread
 
@@ -62,6 +64,8 @@ POCKET_DIST = 280.0     # px : poche proche de moi -> finie avant de repartir ai
 POCKET_BONUS = 150.0    # px : bonus de coût pour ne pas laisser de petits bouts oubliés derrière soi
 TASTE = float(os.environ.get("SLAM_TASTE", "0.2"))   # goût de direction : part du trajet, au plus (0 : coupé)
 TASTE_MAX = 500.0 * TASTE   # px de coût : et jamais plus que ça
+FINISH = os.environ.get("SLAM_FINISH", "0") != "0"   # finir sa zone avant de prendre un blessé (finish.py) ; coupé
+FIRST = 1e5             # rang : ce qui reste de ma zone passe avant mes autres tâches
 GOLDEN = math.pi * (3.0 - math.sqrt(5.0))   # rad : angle d'or, des directions bien réparties quel que soit le nombre
 
 
@@ -86,7 +90,11 @@ class EnchereBrain(AuctionBase):
         self.start = StartSpread()
         self.budget = None              # EndOfGameBudget (Body.budget), pris au premier decide
         self._late = False              # l'heure de rentrer (EndOfGameBudget.must_go_home)
+        self._busy = False              # j'aide un porteur : pas de zone à finir
+        self._tasks: list = []          # mes tâches et leurs offres à cette décision
         self._no_radio = False          # ce pas, je suis en zone sans radio : le goût de direction joue
+        self.zone = None                # la zone que je finis avant le reste (finish.Zone), ou None
+        self._zone_keys: set = set()    # ses frontières (clés) et ses blessés mobiles (clés) : FIRST
         self._lost = 0                  # décisions de suite sans tâche (enchère perdue)
         self._at_goal = None            # (point, nb de décisions de suite à < REACHED) : évite de fermer au passage
 
@@ -119,8 +127,11 @@ class EnchereBrain(AuctionBase):
         return task[1] == self.task[1] or float(np.hypot(*(task[2] - self.task[2]))) < SAME_R
 
     def rank(self, task, score, held) -> float:
-        """Aider vient après toute autre tâche ; déjà en train d'aider : HELP_LEAVE."""
-        return score if task[0] != HELP else HELP_LEAVE if held else 1e9 + score
+        """Ce qui reste de la zone que je finis vient d'abord (un blessé mobile qui y est, avant) ; aider vient après toute
+        autre tâche ; déjà en train d'aider : HELP_LEAVE."""
+        if task[0] == HELP:
+            return HELP_LEAVE if held else 1e9 + score
+        return score - (FIRST if (task[0], task[1]) in self._zone_keys else 0.0) * (2 if task[0] == "w" else 1)
 
     def _close(self, body, t, pt) -> None:
         """Frontière atteinte et restée frontière : fermée, chez moi et chez tous (world.add_closed)."""
@@ -140,33 +151,71 @@ class EnchereBrain(AuctionBase):
         jusqu'à 0 en 500 pas faisait que personne ne le cherchait plus (F01 g11)."""
         return W_PRIO
 
+    def _open_frontiers(self, body, t, pos) -> list:
+        closed = body.world.closed_points()                  # miennes et reçues, moins celles rouvertes depuis
+        return [fr for fr in body.frontiers()
+                if not body.banned(fr.point, t)
+                and not any(np.hypot(fr.point[0] - q[0], fr.point[1] - q[1]) < CLOSED_R for q in closed)
+                and (pos is None or self._fits_time(body, t, pos, fr.point, fr.cost))]
+
+    def _zone_to_finish(self, body, t, pos, frs, hurt):
+        """La zone que je finis avant de prendre un blessé (finish.py) ; None aussi s'il ne resterait plus le temps de
+        le ramener après."""
+        if not FINISH or pos is None or not frs:
+            return None
+        others = [(b[3], b[4]) for o, b in self.bids.items() if b[1] == "f" and self.bid_live(body, o, b, t)]
+        taken = [("w", None, np.array((b[3], b[4]))) for o, b in (*self.bids.items(), *self.nexts.items())
+                 if b[1] == "w" and self.bid_live(body, o, b, t)]
+        left = [w.pos for w, _ in sorted(hurt, key=lambda h: h[1])
+                if not any(self.is_same_task(("w", None, w.pos), q) for q in taken)]
+        z = to_finish(body.sem, pos, frs, others, left[1:], HOLD if self.zone is not None else 0.0)
+        if z is None or not all(self._fits_time(body, t, pos, w.pos, c + z.finish, carry=True) for w, c in hurt):
+            return None
+        return z
+
     def generate_tasks(self, body, t) -> list:
         """[(tâche, offre, extra)] : porteurs à aider, blessés libres / perdus, puis morceaux de frontière ouverts."""
         out = self.help_tasks(body, t)
         pos = body.nav.pos
+        hurt = []                                            # (blessé, coût du trajet)
         for w in body.world.wounded(body.slam.tracker.tracks, t):     # au sol (Present non annulés), relais compris
             if body.banned(w.pos, t):
                 continue
             cost = body.nav.cost_to(w.pos, radius=40.0, sight=True)
             if cost is not None and (pos is None or self._fits_time(body, t, pos, w.pos, cost, carry=True)):
-                key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
-                out.append((("w", key, np.array(w.pos, float)), cost - self.priority(w, t), w))
-        if self._late:                                       # l'heure de rentrer : plus que les blessés faisables
-            return out
-        closed = body.world.closed_points()                  # miennes et reçues, moins celles rouvertes depuis
-        for fr in body.frontiers():
-            pt = fr.point
-            if body.banned(pt, t) or any(np.hypot(pt[0] - q[0], pt[1] - q[1]) < CLOSED_R for q in closed):
-                continue
-            if pos is not None and not self._fits_time(body, t, pos, pt, fr.cost):
-                continue
+                hurt.append((w, cost))
+        frs = [] if self._late else self._open_frontiers(body, t, pos)       # l'heure de rentrer : plus que les blessés
+        z = self.zone = self._zone_to_finish(body, t, pos, frs, hurt) if not self._busy else None
+        self._zone_keys = set()
+        for w, cost in hurt:
+            key = (int(round(w.pos[0] / WNEAR)), int(round(w.pos[1] / WNEAR)))
+            if z is not None:
+                if w.cat == MOBILE and body.sem.gid_at(w.pos) in z.regions:
+                    self._zone_keys.add(("w", key))          # il ne sera plus là : pris tout de suite
+                else:
+                    cost += z.finish                         # je le prends en sortant : un autre plus vite là passe devant
+            out.append((("w", key, np.array(w.pos, float)), cost - self.priority(w, t), w))
+        for i, fr in enumerate(frs):
+            pt, key = fr.point, tuple(int(k) for k in fr.key)
             bonus = min(VAL * fr.behind, VAL_MAX)
-            if 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
+            if not FINISH and 0 < fr.pocket <= POCKET_MAX and fr.cost < POCKET_DIST:
                 bonus += POCKET_BONUS
             if self._no_radio and pos is not None:
                 bonus += taste(body.me, pos, pt, fr.cost)
-            out.append((("f", tuple(int(k) for k in fr.key), np.array(pt, float)), fr.cost - bonus, None))
+            if z is not None and i in z.todo:
+                self._zone_keys.add(("f", key))
+            out.append((("f", key, np.array(pt, float)), fr.cost - bonus, None))
+        self._tasks = out
         return out
+
+    def _reserve_next(self, body, t, best) -> None:
+        """Je finis ma zone : le blessé que je prendrai en sortant est annoncé, avec son vrai délai."""
+        if self.zone is None or best is None or best[0][0] != "f":
+            self.reserve(body, t, None, 0.0)
+            return
+        left = [(s, task) for task, s, _ in self._tasks if task[0] == "w" and not self.beaten(body, t, task, s)]
+        s, task = min(left, key=lambda o: o[0], default=(0.0, None))
+        self.reserve(body, t, task, s)
 
     # ------------------------------------------------------------------ décision
     def decide(self, body, f, pos) -> bool:
@@ -198,7 +247,9 @@ class EnchereBrain(AuctionBase):
                 self.task = None
         else:
             self._at_goal = None
+        self._busy = helping
         best = self.auction(body, t)
+        self._reserve_next(body, t, best)
         if helping:
             self._helping(body, t, P, best)
             return False

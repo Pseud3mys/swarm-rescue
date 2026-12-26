@@ -22,6 +22,7 @@ La fusion des blessés n'a plus de variable : la v2 (`wfusion.py`, `docs/FUSION_
 | `SLAM_ZDIFF` | `1` | zones mortelles et sans radio diffusées en « goutte d'eau » (`diffuse.py`) ; `0` : disques | `diffuse.py` |
 | `SLAM_NOCOM_PIX` | `1` | `zones.py` lit la forme diffusée de la zone sans radio (et non les lobes) ; `0` : lobes | `diffuse.py` |
 | `SLAM_TASTE` | `0.2` | goût de direction, seulement en zone sans radio : chaque drone compte les frontières de son côté (fixé par son identifiant) jusqu'à 20 % plus proches, 100 px au plus ; `0` le coupe | `brains/enchere.py` |
+| `SLAM_FINISH` | `0` | `1` : finir ce qui reste de sa zone avant de prendre un blessé, si c'est moins cher que d'y revenir. En pause : trouve les blessés plus tôt, ne les ramène pas plus tôt (F03, 26/12) | `finish.py`, `brains/enchere.py` |
 | `SLAM_FORCES` | `1` | forces entre drones et murs vus (`forces.py`) ; `0` : coupées, filtre de sécurité seul (essais) | `base.py` |
 | `PILOT_DBG` | coupé | trace du pilote tous les 10 pas (sans préfixe `SLAM_`) | `base.py` |
 | `SWARM_DEBUG`, `SWARM_RESCUE_ALLOW_TRUE_STATE` | `0` | réservés à l'agent `swarm` et aux bancs (`swarm_bench.py` les fixe) | `solutions/drone.py` |

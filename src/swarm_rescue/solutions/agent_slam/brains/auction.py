@@ -34,6 +34,7 @@ HELP = "a"                  # sorte de tâche : aider un porteur (pair.py) ; cl�
 class AuctionBase(BrainBase):
     name = "auction"
     KEY = ("cerveau", "offre")
+    NEXT = ("cerveau", "ensuite")   # la tâche que je prendrai après la mienne : réservée à son offre, elle se bat pareil
     LEASE = 60              # pas : durée de vie d'une offre
     HOLD = 100.0            # coût : rabais de la tâche que je tiens
     ACT_WAIT = 2            # pas : tenir une nouvelle tâche, annoncée, avant d'y aller
@@ -45,10 +46,12 @@ class AuctionBase(BrainBase):
     def __init__(self):
         self.state = "idle"             # ce que fait le cerveau (vue, débogage)
         self.bids: dict = {}            # origine -> (pas, sorte, clé, x, y, offre)
+        self.nexts: dict = {}           # origine -> pareil, sa tâche d'après
         self.task = None                # (sorte, clé, position) : ma tâche
         self.carry = None               # tâche de portage en cours ("d" livrer, "p" poser)
         self._pend = None               # (tâche, pas) : nouvelle tâche annoncée, pas encore suivie
         self._pubd = (None, -10 ** 9)
+        self._next_pub = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
         self._last_active = 0
         self._work_t = -10 ** 9         # dernière offre reçue pour une vraie tâche (pas) : work_left
@@ -88,7 +91,7 @@ class AuctionBase(BrainBase):
 
     # ------------------------------------------------------------------ canal radio
     def on_item(self, body, it) -> None:
-        if it.key != self.KEY:
+        if it.key not in (self.KEY, self.NEXT):
             return
         kind, key, x, y, score = it.data
         if kind is not None:                                 # positions reçues : son repère -> le mien
@@ -96,6 +99,9 @@ class AuctionBase(BrainBase):
             if kind != HELP:                                 # la clé d'une aide est le numéro du porteur
                 key = self.rekey_remote(body, kind, (x, y))
                 self._work_t = max(self._work_t, it.t)
+        if it.key == self.NEXT:
+            self.nexts[it.origin] = (it.t, kind, key, x, y, score)
+            return
         self.bids[it.origin] = (it.t, kind, key, x, y, score)
         mine = self._pend[0] if self._pend is not None else self.task
         if mine is None or kind is None:
@@ -113,6 +119,16 @@ class AuctionBase(BrainBase):
         body.net.publish("etat", self.KEY, data, t=t, ttl=self.lease_for(kind, score))
         self._pubd = (val, t)
 
+    def reserve(self, body, t, task, score) -> None:
+        """La tâche que je prendrai après la mienne (None : aucune), annoncée comme une offre."""
+        val = None if task is None else (task[0], task[1], round(score))
+        if val == self._next_pub[0] and (val is None or t - self._next_pub[1] < self.REFRESH):
+            return
+        data = ((None, None, 0.0, 0.0, 0.0) if task is None
+                else (task[0], task[1], float(task[2][0]), float(task[2][1]), float(score)))
+        body.net.publish("etat", self.NEXT, data, t=t, ttl=self.LEASE)
+        self._next_pub = (val, t)
+
     # ------------------------------------------------------------------ sécurités et main (BrainBase)
     def release(self, body, t) -> None:
         """Ma tâche rendue aux autres tout de suite (offre vide, publiée sans attendre REFRESH)."""
@@ -120,6 +136,7 @@ class AuctionBase(BrainBase):
         self._my_score = 0.0
         self._pubd = (("force",), -10 ** 9)
         self._publish(body, t, None, 0.0)
+        self.reserve(body, t, None, 0.0)
 
     def suspend(self, body, t, reason) -> None:
         self.release(body, t)
@@ -154,8 +171,9 @@ class AuctionBase(BrainBase):
         return lost is None or b[0] > lost
 
     def beaten(self, body, t, task, score) -> bool:
-        """Une offre fraîche d'un autre sur la même tâche est meilleure que la mienne (égalité : identifiant)."""
-        for o, b in self.bids.items():
+        """Une offre fraîche d'un autre sur la même tâche, pour maintenant ou pour après, est meilleure que la mienne
+        (égalité : identifiant)."""
+        for o, b in (*self.bids.items(), *self.nexts.items()):
             if not self.bid_live(body, o, b, t):
                 continue
             if self.is_same_task(task, (b[1], b[2], np.array((b[3], b[4])))) and (b[5], o) < (score, body.me):
