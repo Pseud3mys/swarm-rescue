@@ -194,6 +194,8 @@ class Slam(MapEvents, SlamComm):
 
         pose = ekf.pose()
         loc = np.array((pose.x, pose.y, pose.theta))
+        if f.lidar is not None:
+            self.tracker.recale(f.t, g0, compose(self.T_gl, loc))
         self.traj_local.append((f.t, *loc))
         new_submap = False
         if f.lidar is not None and self._should_insert(f.t, pose):

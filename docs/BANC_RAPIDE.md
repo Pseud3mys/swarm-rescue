@@ -20,7 +20,7 @@ Linux sans écran, rien d'autre à régler.
 | | |
 |---|---|
 | Agent (SLAM, route, enchères, main, radio) | **vrai code**, à chaque pas |
-| Physique, chocs, saisie, portage, dépose, sauvetage | **vrai simulateur** : elle coûte moins de 5 % du temps, l'enlever ne ferait rien gagner |
+| Physique, chocs, saisie, portage, dépose, sauvetage | **vrai simulateur** : elle coûte quelques % du temps, l'enlever ne ferait rien gagner |
 | Radio, zones, bruit des capteurs, score | **vrai simulateur** |
 | Lidar et sémantique | recalculés (`rapide.Rayons`) : décor dessiné une fois, drones et blessés cherchés à part avec leur vrai dessin. 99,6 % des rayons sont à moins de 3 px de ceux du simulateur ; le reste frôle un bras de drone |
 | Fenêtre, vidéo du simulateur | absentes (`--video` ne marche pas ; `bb.py video` après coup, oui) |
@@ -31,21 +31,21 @@ divergent. Ce sont les moyennes sur plusieurs graines qui se comparent.
 
 ## Comparé aux vraies parties (F01, 3 zones, 2026-12-26)
 
-17 vraies parties et 12 rapides (goût de direction à 0, 20, 35 ou 50 % ; moyenne ± erreur type) :
+17 vraies parties et 11 rapides (goût de direction à 0, 20, 35 ou 50 % ; moyenne ± erreur type) :
 
 | | vraies | rapides |
 |---|---|---|
-| score | 96,00 ± 0,10 | 95,93 ± 0,15 |
-| dernier sauvetage (pas) | 2742 ± 64 | 2821 ± 99 |
-| fin de l'exploration (pas) | 2428 ± 83 | 2519 ± 112 |
-| exploration refaite sans radio (drone x pas) | 6107 ± 517 | 6749 ± 387 |
-| exploration refaite avec radio (drone x pas) | 4143 ± 169 | 4212 ± 237 |
-| vitesse en exploration (px/pas) | 5,23 ± 0,03 | 5,26 ± 0,04 |
-| approche et saisie (pas) | 14,5 ± 0,4 | 14,2 ± 0,7 |
+| score | 96,00 ± 0,10 | 95,88 ± 0,16 |
+| dernier sauvetage (pas) | 2742 ± 64 | 2850 ± 105 |
+| fin de l'exploration (pas) | 2428 ± 83 | 2583 ± 113 |
+| exploration refaite sans radio (drone x pas) | 6107 ± 517 | 6725 ± 426 |
+| exploration refaite avec radio (drone x pas) | 4143 ± 169 | 4302 ± 250 |
+| vitesse en exploration (px/pas) | 5,23 ± 0,03 | 5,29 ± 0,04 |
+| approche et saisie (pas) | 14,5 ± 0,4 | 14,3 ± 0,7 |
 | vitesse d'un porteur avant le pas 1000 (px/pas) | 2,38 ± 0,01 | 2,40 ± 0,01 |
-| vie perdue (pv) | 3,7 ± 0,6 | 2,8 ± 0,8 |
+| vie perdue (pv) | 3,7 ± 0,6 | 3,0 ± 0,8 |
 
-Seul écart vu : l'aide au porteur (`pair.py`) s'accroche dans 7 parties rapides sur 9 contre 4 vraies sur 11, à code égal. C'est
+Seul écart vu : l'aide au porteur (`pair.py`) s'accroche dans 8 parties rapides sur 11 contre 4 vraies sur 11, à code égal. C'est
 peut-être le hasard. À revérifier avant de s'en servir pour régler cette aide.
 
 ## D'où vient le temps, et pourquoi pas plus vite

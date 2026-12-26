@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
   calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
+- `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
+  toujours arrêté aux murs et là où un vivant est passé. À 90 px, une bande restait libre au bord de la zone (G01).
+- `agent_slam` (2026-12-26) : la force des murs vus compte la distance de freinage et les coins du drone
+  (`forces.wall_push`, `forces.body_reach`), et un drone seul ne fait plus de demi-tour sur lui-même quand sa route
+  s'inverse (`pilots.turn_err`). Moins de chocs contre les murs.
+- `agent_slam`, aide au porteur (2026-12-26) : une aide annonce le rabais de la tâche tenue (`HOLD`) dès son départ. Il n'arrivait
+  qu'à sa décision suivante ; un drone un peu plus proche passait devant entre-temps, et le porteur changeait d'aide tous les 9 pas.
 - `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
   choix à part entre porteur et drones libres. Une aide, même accrochée, quitte le porteur pour une mission assez proche
   (`HELP_LEAVE`).
@@ -24,6 +31,11 @@ All notable changes to this project will be documented in this file.
   poussée au repos), la répulsion de `parking.magnet` et le glissement de `motion.safety`. Un réglage : `SLAM_FORCES`.
 - `agent_slam` (2026-12-26) : la dépose au centre commence quand une bande de la largeur d'un drone est libre de murs jusqu'à la
   face ; l'angle du blessé tenu vient des rayons qui ont fermé la pince. `docs/arrivee_base.md`.
+- `agent_slam`, zones mortelles (2026-12-26) : hors zone sans radio connue, une épave regardée passe au rouge en 40 pas
+  (`KILL_CONFIRM`) même si son mort n'a pas été entendu près de là. Il fallait 120 pas.
+- `agent_slam`, suivi des drones (2026-12-26) : une épave ne saute plus de 10 à 20 px. Les pistes sont corrigées après le
+  recalage du pas (`Tracker.recale`) : elles étaient placées avec le cap prévu, qui tremble. Et un impact tout près du point
+  touché est sur le drone même si la carte dit « mur » (`tracks.ON_IT`) : l'épave est souvent gravée avant d'être reconnue.
 
 ### Removed
 - `agent_slam` : les règles de bouchon B, E, F, S et C (`avoid.TrafficController`, `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F`,

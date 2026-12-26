@@ -205,8 +205,8 @@ class EnchereBrain(AuctionBase):
         if best is not None and best[0][0] == HELP:
             if P.named(t, best[0][1]):                       # le porteur m'a choisie : c'est ma tâche
                 self.task, self._pend, self._lost = best[0], None, 0
-                self._bid_help(body, t, best)
-                self.state = "aide"
+                self._bid_help(body, t, (best[0], best[1] - self.HOLD, best[2]))   # le rabais dès le départ, pas à la
+                self.state = "aide"                                                # décision suivante : un autre passait devant
                 P.start(t, best[0][1])
                 return False
             self.task, self._pend = None, None               # je m'offre ; en attendant, repos comme sans tâche

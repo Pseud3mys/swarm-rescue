@@ -91,3 +91,30 @@ def test_drone_qui_roule_suivi_avec_sa_vitesse():
     drones = [q for q in tr.tracks if q.kind == T.DRONE and not q.lost]
     assert len(drones) == 1
     assert abs(float(drones[0].vel[0]) - 2.0) < 0.3 and abs(float(drones[0].vel[1])) < 0.3
+
+
+def test_piste_corrigee_par_la_pose_recalee():
+    """Le suivi mesure avec le cap prévu, qui tremble ; corrigé par la pose recalée, il donne exactement la piste qu'on
+    aurait eue en mesurant avec elle (G01 graine 2, 2026-12-26 : l'épave sautait de 10 à 20 px)."""
+    rng = np.random.default_rng(5)
+    c, a, b = (120.0 * math.cos(0.5), 120.0 * math.sin(0.5)), T.Tracker(), T.Tracker()
+    vide = lambda p: np.zeros(len(p), bool)  # noqa: E731
+    for t in range(1, 60):
+        lid, sem = _scene([c], rng, noise=2.5)
+        prevue = (float(rng.normal(0, 0.3)), 0.0, float(rng.normal(0, 0.02)))
+        a.update(t, prevue, lid, LIDAR_A, sem, vide)
+        a.recale(t, prevue, (0.0, 0.0, 0.0))
+        b.update(t, (0.0, 0.0, 0.0), lid, LIDAR_A, sem, vide)
+        qa, qb = a.tracks[0], b.tracks[0]
+        assert len(a.tracks) == len(b.tracks) == 1
+        assert math.hypot(*(qa.pos - qb.pos)) < 0.3
+
+
+def test_epave_gravee_dans_la_carte_garde_ses_impacts():
+    """La carte a gravé une partie de l'épave comme un mur : sa position ne change pas."""
+    c = (120.0 * math.cos(0.3), 120.0 * math.sin(0.3))
+    lid, sem = _scene([c])
+    libre, grave = T.Tracker(), T.Tracker()
+    libre.update(1, (0.0, 0.0, 0.0), lid, LIDAR_A, sem, lambda p: np.zeros(len(p), bool))
+    grave.update(1, (0.0, 0.0, 0.0), lid, LIDAR_A, sem, lambda p: np.asarray(p)[:, 1] > c[1] - 4.0)
+    assert math.hypot(*(libre.tracks[0].pos - grave.tracks[0].pos)) < 1.0
