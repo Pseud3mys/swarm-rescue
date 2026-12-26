@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : la force des murs vus compte la distance de freinage et les coins du drone
+  (`forces.wall_push`, `forces.body_reach`), et un drone seul ne fait plus de demi-tour sur lui-même quand sa route
+  s'inverse (`pilots.turn_err`). Moins de chocs contre les murs.
 - `agent_slam`, aide au porteur (2026-12-26) : une aide annonce le rabais de la tâche tenue (`HOLD`) dès son départ. Il n'arrivait
   qu'à sa décision suivante ; un drone un peu plus proche passait devant entre-temps, et le porteur changeait d'aide tous les 9 pas.
 - `agent_slam`, aide au porteur (2026-12-26) : aider est une tâche de l'enchère comme les autres (tâche "a"), à la place d'un
