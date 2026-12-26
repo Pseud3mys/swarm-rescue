@@ -189,6 +189,7 @@ class Hand(WallDrop):
                                         # +20 à 45 pas d'approche, rien de gagné au portage ; MapBlesse01 1942 -> 2119)
         self.toward = None              # où le blessé sera porté (choix du côté de saisie)
         self._side_u = None
+        self._ray = None                # (pas, relèvement dans le monde) du blessé, lu aux rayons pendant la saisie
         self.off = 0.0                  # rad : angle du blessé tenu par rapport au cap, mesuré à la saisie
         self.stand = None               # place d'arrivée d'une dépose (body._drop_point), None : la cible
         self._has_rescue = False        # True si target est bien le centre de secours (pas la maison)
@@ -394,7 +395,10 @@ class Hand(WallDrop):
         w = self._wounded_at(f.t)                          # où il est vraiment par rapport au cap (le sémantique
         if w is not None:                                  # ne le verra plus)
             d = w - self.nav.pos
-            self.off = float(np.clip(_wrap(math.atan2(d[1], d[0]) - self.nav.pose.theta), -0.8, 0.8))
+            a = math.atan2(d[1], d[0])
+            if self._ray is not None and f.t - self._ray[0] <= 2:      # la mesure qui a fermé la pince : la piste traîne au
+                a = self._ray[1]                                       # contact (0,8 rad d'erreur, F03 graine 2 : le blessé
+            self.off = float(np.clip(_wrap(a - self.nav.pose.theta), -0.8, 0.8))   # arrivait de travers contre le centre)
             self.nav.load = Load(float(np.linalg.norm(d)), self.off, self.nav.pose.theta)
         at = self._pre_take if self._pre_take is not None else self.load()
         self._pre_take = None
@@ -671,6 +675,7 @@ class Hand(WallDrop):
         if sb is not None:                                 # tout près : le relèvement vu ce pas, pas la piste
             rel = sb
             a = nav.pose.theta + rel
+            self._ray = (f.t, a)
             d = n * np.array((math.cos(a), math.sin(a)))
         err = abs(rel)
         aligned = err < GRASP_ALIGN
