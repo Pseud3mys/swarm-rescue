@@ -27,10 +27,12 @@ B = 16                  # cases par côté de bloc (96 px)
 M = 8                   # marge pour la distance au mur autour d'un bloc (48 px > soft)
 RUN = 8                 # un point de passage par tranche de 8 cases d'ouverture
 K = 8                   # numéros fixes par côté : 8 = le maximum possible sur 16 cases, aucune ouverture n'est perdue
-UNKNOWN = 4.0           # surcoût de l'inconnu
+UNKNOWN = 4.0           # l'inconnu coûte 4 fois le connu : un explorateur peut y tenter un raccourci
+UNKNOWN_CARRY = 60.0    # portant un blessé : 1 px d'inconnu vaut 60 px connus de détour. 100 px d'inconnu (6 000 px) perdent
+                        # donc contre tout chemin déjà vu, et l'inconnu reste permis s'il n'y a rien d'autre (sous _max_cost)
 DONE_CHANGED = 6        # bloc entièrement vu : fini, il faut un vrai changement de mur
 OCC_CHANGED = 3         # un bloc est refait si autant de cases ont changé entre libre et mur ...
-KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues
+KNOWN_CHANGED = 12      # ... ou si autant de cases sont devenues connues (une seule suffit tous les REFRESH_PLANS calculs)
 REFRESH_PLANS = 20      # blocs changés refaits tous les 20 calculs (100 pas), ou si la route traverse un mur neuf
 TIGHT = 1e5             # coût d'un passage où le corps ne tient pas (ou d'un blessé) : pris seulement pour s'en dégager
 ZONE = 1e7              # coût d'une case de zone interdite : traversée seulement par un drone déjà pris dedans
@@ -58,7 +60,7 @@ def cost_of(occ, known, clear, carrying: bool, margin: float = 2.0, wall=None, z
     soft = hard + 24.0
     c = 1.0 + 2.0 * np.clip((soft - clear) / (soft - hard), 0.0, 1.0)
     c = np.where(clear < hard, 15.0, c)
-    c = np.where(known, c, UNKNOWN * c)      # seuls les explorateurs y vont, et par une frontière
+    c = np.where(known, c, c + UNKNOWN_CARRY if carrying else UNKNOWN * c)
     c = np.where(occ | (clear < BODY), TIGHT, c)
     if zone is not None:
         c = np.where(zone, ZONE, c)
@@ -258,9 +260,11 @@ class RoutePlanner:
         d_occ = self.occ != self._occ0
         done = per_block(self._known0) >= 0.97 * B * B
         new_wall = self._mocc & ~self._occ0
+        # un reste de quelques cases crues inconnues fermerait un chemin connu à un porteur (UNKNOWN_CARRY)
+        known_min = 1 if (self.stats["plans"] + 1) % REFRESH_PLANS == 0 else KNOWN_CHANGED
         moved = ((per_block(d_occ) >= np.where(done, DONE_CHANGED, OCC_CHANGED))
                  | (per_block(new_wall) >= 2)
-                 | (per_block(self.known != self._known0) >= KNOWN_CHANGED))
+                 | (per_block(self.known != self._known0) >= known_min))
         if self._zone_dirty:
             moved |= per_block(self._zone != self._zone0) >= 1
         if not moved.any():
@@ -315,10 +319,10 @@ class RoutePlanner:
     # ------------------------------------------------------------------ blocs (cache)
     def _cost_block(self, bx, by):
         s = (slice(bx * B, (bx + 1) * B), slice(by * B, (by + 1) * B))
-        return self._cost(s).ravel()
+        return self._cost(s, self._known0).ravel()       # _known0 : ce que update() compare pour savoir s'il faut refaire
 
-    def _cost(self, s):
-        return cost_of(self.occ[s], self.known[s], self.clear[s], self.carrying, self.margin, self._mocc[s], self._zone[s])
+    def _cost(self, s, known):
+        return cost_of(self.occ[s], known[s], self.clear[s], self.carrying, self.margin, self._mocc[s], self._zone[s])
 
     def _border(self, m, axis, bx, by):
         """Points de passage entre (bx, by) et son voisin selon `axis` ; refait les liaisons du graphe entre les deux."""
@@ -537,7 +541,7 @@ class RoutePlanner:
             self._win = (*w0, size)
             G, src, dst, half = _NEIGH_WIN
             cost = np.full((size, size), WALL, np.float32)
-            cost[g[0].start - w0[0]:g[0].stop - w0[0], g[1].start - w0[1]:g[1].stop - w0[1]] = self._cost(g)
+            cost[g[0].start - w0[0]:g[0].stop - w0[0], g[1].start - w0[1]:g[1].stop - w0[1]] = self._cost(g, self.known)
             cost = cost.ravel()
         G.data = half * (cost[src] + cost[dst])
         self._sd, self._sp = dijkstra(G, indices=(sx - self._win[0]) * self._win[2] + sy - self._win[1],
@@ -1021,7 +1025,9 @@ class RoutePlanner:
         ids = np.full(L.shape, -1, np.int32)
         sel = mask > 0
         ids[sel] = np.arange(n)
-        cost = cost_of(occ, np.abs(L) > 0.3, clear, self.carrying, self.margin, wall, zone)
+        # connu : le même qu'à la passe 1 (6 px), sinon des trous d'une case de 3 px feraient zigzaguer un porteur
+        kx, ky = ((lo[a] + np.arange(L.shape[a])) // 2 for a in (0, 1))
+        cost = cost_of(occ, self.known[np.ix_(kx, ky)], clear, self.carrying, self.margin, wall, zone)
         Wd, Hd = L.shape
         rows, cols, vals = [], [], []
         for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):

@@ -6,7 +6,7 @@ import numpy as np
 
 from swarm_rescue.solutions.agent_slam.base import Navigator
 from swarm_rescue.solutions.agent_slam.config import DRONE_R
-from swarm_rescue.solutions.agent_slam.route import CELL, RoutePlanner
+from swarm_rescue.solutions.agent_slam.route import B, CELL, REFRESH_PLANS, RoutePlanner
 
 RES = 3.0
 W, H = 900, 480                       # px ; couloir du haut : y de 390 à 474, ouvert à l'ouest (x < 150) sur la pièce
@@ -188,3 +188,65 @@ def test_a_drone_leaving_a_zone_holds_its_route_like_one_going_home(monkeypatch)
     k, way = seen[-1]
     assert nav.path is None and k == forces.DRIVE["retour"]
     assert way is not None and way[0] < 0.0                          # vers l'ouest, le côté libre
+
+
+# ---------------------------------------------------------------------------------------------- inconnu
+def shortcut_map():
+    """Deux salles : par un long chemin connu (3 000 px environ), ou tout droit par 120 px jamais vus.
+    F01, blessé du coin en bas à droite : le couloir inconnu était sans issue."""
+    w, h = 1800, 1200
+    walls = np.zeros((int(w / RES), int(h / RES)), bool)
+    walls[:2, :] = walls[-2:, :] = walls[:, :2] = walls[:, -2:] = True
+    walls[int(100 / RES):int(1700 / RES), int(600 / RES):int(612 / RES)] = True       # mur du milieu, ouvert aux deux bouts
+    walls[int(880 / RES):int(890 / RES), :int(600 / RES)] = True                      # deux salles en bas
+    walls[int(880 / RES):int(890 / RES), int(200 / RES):int(280 / RES)] = False       # porte entre elles
+    L = np.where(walls, 3.0, -2.0).astype(np.float32)
+    L[int(820 / RES):int(940 / RES), :int(600 / RES)] = 0.0                           # la porte et son mur : jamais vus
+    P = RoutePlanner(np.zeros(2), L.shape, 1.0)
+    P.update(L)
+    return P
+
+
+def unknown_px(P, path):
+    path = np.asarray(path, float)
+    s = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))))
+    q = np.arange(0.0, s[-1], 3.0)
+    c = ((np.stack([np.interp(q, s, path[:, i]) for i in (0, 1)], 1) - P.origin) // CELL).astype(int)
+    return 3.0 * float((~P.known[c[:, 0], c[:, 1]]).sum())
+
+
+def test_carrier_takes_the_known_way_not_an_unseen_shortcut():
+    start, goal = np.array((700.0, 240.0)), np.array((1100.0, 240.0))
+    P = shortcut_map()
+    P.plan(start, True)
+    path = P.path(P.nearest_reachable(goal, 30.0)[1])
+    assert unknown_px(P, path) == 0.0 and path[:, 1].max() > 612.0           # par le chemin connu
+    P.plan(start, False)
+    assert unknown_px(P, P.path(P.nearest_reachable(goal, 30.0)[1])) > 0.0   # à vide : le raccourci reste permis
+
+
+def test_carrier_still_crosses_the_unknown_when_nothing_else_leads_there():
+    P = shortcut_map()
+    P.known[int(100 / CELL):, int(612 / CELL):] = False
+    P._flush()
+    P.plan(np.array((700.0, 240.0)), True)
+    found = P.nearest_reachable(np.array((1100.0, 240.0)), 30.0)
+    assert found is not None
+    assert unknown_px(P, P.path(found[1])) > 0.0
+
+
+def test_a_few_cells_just_seen_are_no_longer_unknown_for_the_route():
+    """Moins de KNOWN_CHANGED cases dans un bloc : son coût gardé les croyait inconnues sans fin, ce qui fermerait un
+    chemin connu à un porteur."""
+    P = shortcut_map()
+    start = np.array((700.0, 240.0))
+    spot = (slice(300, 304), slice(300, 308))                        # 2 x 4 cases de 6 px, dans la salle du haut
+    seen = P.L[spot].copy()
+    k = (150 // B, 150 // B)
+    for value, top in ((0.0, True), (seen, False)):                  # jamais vue, puis vue
+        P.L[spot] = value
+        for _ in range(2 * REFRESH_PLANS):
+            P.update(P.L)
+            P.plan(start, True)
+        assert P.known[150, 150] != top
+        assert (P._mode[1]["cost"][k].max() > 60.0) == top

@@ -349,6 +349,9 @@ places d'attente aux portes (§ 9.2), postes de la com sans radio (`docs/com_san
   lissage : il coupait les murs).
 - **Coûts** : proximité des murs, inconnu plus cher, blessés suivis contournés. Puis trois prix bien séparés, du moins
   au plus cher : passage où le corps ne tient pas (`TIGHT`), case de zone interdite (`ZONE`), mur (`WALL`).
+- **Portant un blessé, le chemin connu d'abord** (`UNKNOWN_CARRY`) : 1 px d'inconnu vaut 60 px de détour connu. À vide, le
+  facteur reste 4 : un explorateur peut tenter un raccourci. Avant le 26/12, un porteur payait aussi 4, et partait dans un
+  couloir jamais vu et sans issue plutôt que par le chemin déjà vu (F01, blessé du coin en bas à droite).
 - **Une route ne traverse jamais un mur** : une cible qui l'exige est refusée. Avant le 25/12, mur et zone avaient le même
   prix, et un drone pris dans une zone étirée le long d'un couloir partait à travers le mur, plus mince (F01 graine 3).
 - **Pris dans une zone interdite** (le corps la touche, `in_zone`) : la route en sort par le côté libre le plus proche,
