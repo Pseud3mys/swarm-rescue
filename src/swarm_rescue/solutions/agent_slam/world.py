@@ -16,6 +16,9 @@ Ce que chaque drone publie (clé -> données), en SON repère global (corrigé �
   ("centre",)           (x0, y0, x1, y1)                               boîte des points de sa surface vus par mon
                                                                        sémantique, à chaque changement : corps plein, rien à explorer
                                                                        dedans (frontiers.py)
+  ("depose",)           octets (drop_zone.DropZone.pack)               ma zone de dépose ouverte : cases d'où mon
+                                                                       sémantique a touché le centre ; tous les PUB_EVERY
+                                                                       pas si elle a grandi
   ("epave", (x, y), n)  (pas de la coupure, x, y, numéro du mort)      épave confirmée (zones.py), une fois par mort ;
                                                                        numéro None : inconnu
   ("oranges",)          [(x, y, pas)]                                  mes épaves possibles (orange), remplacées à chaque
@@ -56,6 +59,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import wfusion as wf
+from .drop_zone import DropZone
 from .tracks import FIXED, GATE, KEEP_N, MOBILE, UNKNOWN, V_WOUNDED, WOUNDED
 
 DRONE_EVERY = 10        # pas entre deux annonces de ma position
@@ -129,6 +133,7 @@ class World:
         self.drones: dict = {}          # origine -> (pas, x, y, mission, porte), en mon repère
         self.wounded_rx: dict = {}      # (origine, id) -> (pas vu, x, y, cat, tag) : Present reçus non annulés
         self.rescue_rx: dict = {}       # origine -> (x, y)
+        self.drop = DropZone()          # zone de dépose ouverte : la mienne et les reçues
         self.centre_rx: dict = {}       # origine -> (x0, y0, x1, y1) : boîte du centre de secours vue par lui
         self.wrecks_rx: dict = {}       # (origine, clé) -> (pas de la coupure, x, y, numéro du mort ou None)
         self.oranges_rx: dict = {}      # origine -> [(x, y, pas)] : épaves possibles vues par les autres
@@ -204,6 +209,8 @@ class World:
             self.rescue_rx[it.origin] = move(*it.data)
         elif k == "centre":
             self.centre_rx[it.origin] = (*move(*it.data[:2]), *move(*it.data[2:]))
+        elif k == "depose":
+            self.drop.receive(it.origin, it.data, move)
         elif k == "epave":
             t, x, y, who = it.data
             self.wrecks_rx[(it.origin, *it.key[1:])] = (t, *move(x, y), who)
@@ -349,6 +356,9 @@ class World:
         if centre is not None and centre != self._pub_ce:   # boîte du centre vue par moi (Body.centre_box)
             self._pub_ce = centre
             out.append(("etat", ("centre",), centre))
+        drop = self.drop.pack(t)
+        if drop is not None:
+            out.append(("etat", ("depose",), drop))
         for w in wrecks:
             key = (int(round(w[0] / 20)), int(round(w[1] / 20)))
             who, t_dead = (w[2], w[3]) if len(w) > 2 else (None, -1)
