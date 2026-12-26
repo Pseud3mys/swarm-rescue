@@ -705,8 +705,7 @@ class Pair:
                 self.state, self._t_slide = "glisse", t
             self._say(t, 0 if self.state == "approche" else 3)
             u = push_default(v_des, vel, False)
-            if f.lidar is not None:
-                u = secure_default(u, vel, th, f.lidar, f.angles, None, False)
+            u = secure_default(u, vel, th, f.lidar, f.angles, None, False)
             fwd, lat = to_body(u, th)
             return fwd, lat, rot, 0
         # glisse : contact en douceur par l'arrière, dans l'axe de la route derrière le blessé, nez face à lui
