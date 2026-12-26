@@ -39,7 +39,7 @@ class SoloBrain(BrainBase):
                     near = [fr for fr in fronts if np.linalg.norm(fr.point - body.goal) < 40.0]
                     if near and near[0].cost < 1.3 * best.cost + 10.0:
                         best = near[0]
-                if body.set_mission("explore", best.point):
+                if body.set_mission("explore", best.point, sight=True):
                     return False
         if not body.go_home():
             body.go_idle()

@@ -1,7 +1,10 @@
 """Étape 2 (docs/AUDIT_UNIFICATION_AGENT_SLAM.md § 10) : correctifs conduite, route et trafic."""
 import math
+from types import SimpleNamespace
+
 import numpy as np
 
+from swarm_rescue.solutions.agent_slam.brains.enchere import EnchereBrain
 from swarm_rescue.solutions.agent_slam.config import DRONE_R
 from swarm_rescue.solutions.agent_slam.pilots import DriveIn, Rapide
 from swarm_rescue.solutions.agent_slam.route import B, CELL, RoutePlanner
@@ -69,3 +72,25 @@ def test_keep_right_never_simplified_into_wall():
         for k in range(n + 1):
             ix, iy = P.cell(a + d * k / n)
             assert not P._mocc[ix, iy]
+
+
+def test_explore_mission_never_stops_behind_a_wall():
+    """Couloir ouvert à l'ouest seulement, point à explorer au fond : la route entre dans le couloir au lieu de s'arrêter
+    au plus près derrière le mur, d'où le drone ne voit rien (F01 graine 2)."""
+    walls = box(1500, 480)
+    walls[int(150 / RES):, int(378 / RES):int(390 / RES)] = True    # couloir y > 390, entrée x < 150
+    P = planner_from(walls)
+    P.plan(np.array((1300.0, 200.0)), False)
+    ends = []
+
+    class Body:
+        blacklist = []
+
+        def set_mission(self, kind, target, radius=60.0, sight=False):
+            found = P.nearest_reachable(target, radius, sight=sight)
+            if found is not None:
+                ends.append(P.center(*found[1]))
+            return found is not None
+
+    EnchereBrain.execute_task(SimpleNamespace(), Body(), 0, ("f", 0, np.array((1300.0, 420.0))), None)
+    assert ends and ends[0][1] > 390.0
