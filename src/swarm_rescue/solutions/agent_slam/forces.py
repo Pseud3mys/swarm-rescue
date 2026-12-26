@@ -13,7 +13,7 @@ Chaque drone est une particule amortie. Sa route le tire ; ce qu'il touche le re
   - rencontre prévue : le glissement commence avant le contact, d'après la distance où nous allons nous croiser.
 
 Tout vient des capteurs de ce pas (lidar et pistes, dans mon repère) : une carte ou une position fausse, ou l'absence
-de radio, n'y changent rien. Le filtre `motion.safety` reste derrière, comme dernier frein.
+de radio, n'y changent rien. Derrière elles, un dernier frein à la vraie forme du drone : guard.py.
 
     v, held, shift = glide(want, vel, drive, mine, others, walls, way)
     ecart = bend(ecart, shift, way)                        # le pilote suit sa route écartée d'autant
@@ -25,7 +25,7 @@ import math
 import numpy as np
 
 from .motion import wall_faces
-from .config import ACC, DRONE_CORNER, DRONE_R, DRONE_SIDE, WOUNDED_R
+from .config import ACC, ACC_CARRY, DRONE_CORNER, DRONE_R, DRONE_SIDE, WOUNDED_R
 
 # Force avec laquelle chacun tient sa route (1 = un explorateur). Seul réglage de priorité.
 DRIVE = {"repos": 0.5, "explore": 1.0, "retour": 1.0, "blesse": 1.5, "porteur": 3.0, "binome": 4.0}
@@ -33,7 +33,6 @@ NEAR_GOAL = 0.5            # un porteur tout près de son but tient sa route plu
 NEAR_GOAL_D = 200.0        # ... et de moins en moins sur cette longueur de route (px) : départage deux porteurs
 REACH = 16.0               # px entre deux corps : le contact commence
 REACH_REST = 11.0          # idem au repos ou vers ma place de parking : deux garés voisins, à 40 px, ne se poussent pas
-STOP_ACC = 2.0 * ACC       # px/pas² : deux drones qui se rapprochent freinent tous les deux
 STOP_MAX = 24.0            # px : distance de freinage comptée au plus (loin, c'est la rencontre prévue qui dévie)
 WALL_STOP = 12.0           # px : idem devant un mur (3,6 px/pas) ; plus vite, c'est un virage que le pilote a déjà prévu
 WALL_REACH = 10.0          # px entre un corps et un mur (centre à 24 px : une route normale ne sent rien)
@@ -65,10 +64,11 @@ def contact(gap, reach):
     return STIFF * x * x
 
 
-def stop_dist(closing, acc=STOP_ACC, most=STOP_MAX):
+def stop_dist(closing, acc=2.0 * ACC, most=STOP_MAX):
     """Distance (px) que deux corps mangent encore pendant qu'ils freinent ; closing : vitesse de rapprochement. La force de
     contact se juge sur l'écart qui restera, pas sur celui d'aujourd'hui : à l'écart seul, elle vient trop tard. acc : le
-    freinage possible (contre un mur, le mien seulement) ; closing : un nombre ou un tableau."""
+    freinage possible (le mien contre un mur, plus le sien contre un drone : un porteur freine trois fois moins) ; closing : un
+    nombre ou un tableau."""
     return np.minimum(np.maximum(closing, 0.0) ** 2 / (2.0 * acc), most)
 
 
@@ -135,8 +135,9 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC, thet
     """want : vitesse voulue par ma route (0 : repos) ; vel : ma vitesse ; mine : [(centre, rayon)] mes disques, le
     drone d'abord ; others : [[(centre, rayon), ...], vitesse] par drone vu (son corps, puis le blessé qu'il porte) ;
     walls : impacts lidar (n, 2) sur des murs ; way : sens de la route (unité), sans la correction de position du pilote,
-    qui peut être fausse (None : le sens de want) ; theta : mon cap (wall_push). -> (vitesse, part de ma marche que d'autres
-    drones me prennent, écart que les murs vus imposent à ma route, None loin d'eux)."""
+    qui peut être fausse (None : le sens de want) ; acc : mon freinage ; theta : mon cap, pour mes coins
+    (None : un rond). -> (vitesse, part de ma marche que d'autres drones me prennent, écart que les murs vus imposent à ma
+    route, None loin d'eux)."""
     want = np.asarray(want, float)
     vel = np.asarray(vel, float)
     sp = float(np.linalg.norm(want))
@@ -158,12 +159,14 @@ def glide(want, vel, drive_me, mine, others, walls=None, way=None, acc=ACC, thet
         return front
 
     for disks, vo in others:
-        F, N = [], []
-        for c, r in mine:
+        F, N, brake = [], [], acc + (ACC_CARRY if len(disks) > 1 else ACC)
+        for i, (c, r) in enumerate(mine):
             for q, rq in disks:
                 d = np.asarray(c, float) - np.asarray(q, float)
                 dist = max(float(np.linalg.norm(d)), 1e-3)
-                F.append(float(contact(dist - r - rq - stop_dist(float((np.asarray(vo, float) - vel) @ d) / dist), reach)))
+                b = r if theta is None or i else float(body_reach(-d / dist, theta))     # mes coins ; les siens : le lidar,
+                stop = stop_dist(float((np.asarray(vo, float) - vel) @ d) / dist, brake)  # vus par le dernier frein
+                F.append(float(contact(dist - b - rq - stop, reach + r - b)))
                 N.append(d / dist)
         lost += touch(_sum(np.array(F), np.array(N)) / drive_me)
         if sp <= 0.3:

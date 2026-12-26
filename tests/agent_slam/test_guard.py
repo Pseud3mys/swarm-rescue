@@ -1,0 +1,161 @@
+"""Dernier frein (agent_slam/guard.py) : vraie forme du drone, rotation et portage compris."""
+import math
+
+import numpy as np
+import pytest
+
+from swarm_rescue.solutions.agent_slam import guard as G
+
+A = np.linspace(-math.pi, math.pi, 181)
+
+
+def _rays(walls, p, th, rng, noise=2.5):
+    D, r = np.column_stack((np.cos(A + th), np.sin(A + th))), np.full(len(A), 300.0)
+    for a, b in walls:
+        e, w = np.subtract(b, a), np.subtract(a, p)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            den = D[:, 0] * e[1] - D[:, 1] * e[0]
+            t, s = (w[0] * e[1] - w[1] * e[0]) / den, (w[0] * D[:, 1] - w[1] * D[:, 0]) / den
+        ok = (t > 0) & (s >= 0) & (s <= 1) & (t < r)
+        r[ok] = t[ok]
+    return r + rng.normal(0.0, noise, len(A))
+
+
+def _gap(walls, p, th):
+    """Écart vrai entre le corps du drone et les murs (négatif : choc)."""
+    c, s = math.cos(th), math.sin(th)
+    R = np.array(((c, s), (-s, c)))
+    k = np.linspace(0.0, 1.0, 600)[:, None]
+    return min(float(G.contacts((np.array(a) + k * np.subtract(b, a) - p) @ R.T)[2].min()) for a, b in walls)
+
+
+def _drive(walls, p, v, th, cmd, carry=None, n=60, seed=0):
+    """cmd : poussée (monde) et rotation demandées à chaque pas. -> (positions, vitesses, écart le plus petit)."""
+    rng, p, v, w, P, V, gap = np.random.default_rng(seed), np.array(p, float), np.array(v, float), 0.0, [], [], 1e9
+    scans, wall = G.Scans(), np.ones(len(A), bool)
+    for t in range(n):
+        c, s = math.cos(th), math.sin(th)
+        R = np.array(((c, s), (-s, c)))
+        r = scans.step(t, _rays(walls, p, th, rng), A, wall, R @ v, w)
+        u = G.guard((*(R @ np.array(cmd[:2], float)), cmd[2]), R @ v, r, A, w=w, carry=carry)
+        assert math.hypot(u[0], u[1]) <= 1.0 + 1e-9 and abs(u[2]) <= 1.0
+        c0, M = G.motion_model(R @ v, w, carry)
+        x = c0 + M @ u
+        v, w = R.T @ x[:2], x[2]
+        p, th = p + v, th + w
+        gap = min(gap, _gap(walls, p, th))
+        P.append(p.copy())
+        V.append(v.copy())
+    return np.array(P), np.array(V), gap
+
+
+WALL = [((-300, 0), (300, 0))]
+
+
+def _tube(w):
+    return WALL + [((-300, -w), (300, -w))]
+
+
+@pytest.mark.parametrize("rot", [1.0, -1.0])
+@pytest.mark.parametrize("heading", [0.0, math.pi / 2, math.pi])
+def test_a_carrier_turning_next_to_a_wall_does_not_swing_into_it(rot, heading):
+    """Avec un blessé tenu, tourner pousse le drone de côté : F01 pas 1138, F02 pas 2424, G01 pas 5725."""
+    for seed in range(4):
+        assert _drive(WALL, (0, -18.5), (0, 0), heading, (0, 0, rot), carry=0.0, seed=seed)[2] > 0.3
+
+
+def test_without_the_guard_the_same_turn_hits_the_wall():
+    p, v, th, w = np.array((0.0, -18.0)), np.zeros(2), 0.0, 0.0
+    gap = 1e9
+    for _ in range(30):
+        c, s = math.cos(th), math.sin(th)
+        R = np.array(((c, s), (-s, c)))
+        c0, M = G.motion_model(R @ v, w, 0.0)
+        x = c0 + M @ np.array((0.0, 0.0, -1.0))
+        v, w = R.T @ x[:2], x[2]
+        p, th = p + v, th + w
+        gap = min(gap, _gap(WALL, p, th))
+    assert gap < 0.0
+
+
+@pytest.mark.parametrize("v, y, carry", [(10.5, -200.0, None), (4.0, -110.0, 0.0), (4.0, -110.0, math.pi)])
+def test_full_thrust_at_a_wall_stops_short_of_it(v, y, carry):
+    P, V, gap = _drive(WALL, (0, y), (0, v), 0.3, (0, 1, 0), carry=carry, n=90)
+    assert 0.0 < gap < 5.0 and abs(V[-1][1]) < 0.5
+
+
+def test_following_a_wall_costs_nothing():
+    P, V, gap = _drive(WALL, (-280, -19), (10.5, 0), 0.0, (1, 0, 0), n=50)
+    assert V[:, 0].min() > 10.0 and gap > 2.0
+
+
+def test_the_push_a_wall_refuses_goes_to_the_way_forward():
+    r = _rays(WALL, np.array((0.0, -16.0)), 0.0, np.random.default_rng(0))
+    u = G.guard((0.9, 4.0, 0.0), (3.0, 0.0), r, A)
+    assert u[0] > 0.8 and u[1] < 0.6
+
+
+def test_narrow_passages_stay_open():
+    assert _drive(_tube(39), (-280, -19.5), (5, 0), 0.0, (1, 0, 0), n=60)[1][30:, 0].mean() > 7.0
+    P, V, gap = _drive(_tube(33), (-280, -16.5), (5, 0), 0.0, (1, 0.3, 0.1), n=60)       # de biais, 3 px de chaque côté
+    assert V[30:, 0].mean() > 4.0 and gap > 0.0
+    door = [((0, 22), (0, 300)), ((0, -22), (0, -300))]
+    P, V, gap = _drive(door, (-150, 3), (8, 0), 0.0, (1, 0, 0), n=40)                    # une porte : pas de coup de frein
+    assert V[:, 0].min() > 7.5 and gap > 2.0
+
+
+def test_the_tip_of_a_wall_is_measured_to_a_pixel():
+    """F02 pas 3513, M02 pas 912 : au bruit d'un seul scan, le coin d'un mur est vu 2 px trop loin une fois sur trois."""
+    tip = [((-21, 3), (-300, 3)), ((-21, 3), (-21, 20)), ((-21, 20), (-300, 20))]
+    err = []
+    for seed in range(40):
+        rng, scans, v = np.random.default_rng(seed), G.Scans(), np.array((-1.0, 0.5))
+        for t in range(6):                                 # j'arrive en tournant ; mon repère au pas 5 est celui du monde
+            p, th = v * (t - 5), 0.05 * (t - 5)
+            c, s = math.cos(th), math.sin(th)
+            r = scans.step(t, _rays(tip, p, th, rng), A, np.ones(181, bool), np.array(((c, s), (-s, c))) @ v, 0.05)
+        near = r < 100.0
+        err.append(float(G.contacts(r[near, None] * np.stack((np.cos(A[near]), np.sin(A[near])), 1))[2].min()) - _gap(tip, p, th))
+    assert -2.0 < np.mean(err) < 0.3 and np.std(err) < 1.0          # plutôt trop près que trop loin
+
+
+def test_nothing_near_leaves_the_command_alone():
+    for r in (None, np.full(181, 300.0), np.full(181, np.nan)):
+        assert np.allclose(G.guard((0.3, -0.4, 0.5), (8.0, 0.0), r, A), (0.3, -0.4, 0.5))
+    assert np.allclose(G.guard((3.0, 4.0, 2.0), (0.0, 0.0), None, A), (0.6, 0.8, 1.0))
+
+
+def _on(d, half=0.35):
+    """Rayons sur un corps à d px devant moi."""
+    r = np.full(181, 300.0)
+    on = np.abs(A) < half
+    r[on] = d
+    return r, on
+
+
+def test_a_drone_is_kept_at_a_distance_and_a_carried_wounded_only_not_pushed():
+    r, on = _on(16.0)
+    v = np.zeros((181, 2))
+    assert G.guard((1.0, 0.0, 0.0), (0.0, 0.0), r, A, body=on, body_vel=v)[0] < 0.3
+    assert G.guard((1.0, 0.0, 0.0), (1.5, 0.0), r, A, soft=on)[0] < 0.3
+    r, on = _on(14.8)                                      # presque au contact : je recule du drone, pas du blessé
+    assert G.guard((0.0, 0.0, 0.0), (0.0, 0.0), r, A, body=on, body_vel=v)[0] < -0.1
+    assert abs(G.guard((0.0, 0.0, 0.0), (0.0, 0.0), r, A, soft=on)[0]) < 0.1
+    assert G.guard((1.0, 0.0, 0.0), (0.0, 0.0), r, A, free=on)[0] == 1.0                  # un blessé au sol
+
+
+def test_a_drone_moving_away_can_be_followed():
+    r, on = _on(18.0)
+    v = np.zeros((181, 2))
+    slow = G.guard((1.0, 0.0, 0.0), (4.0, 0.0), r, A, body=on, body_vel=v)[0]
+    v[on] = (4.0, 0.0)
+    assert slow < -0.5 and G.guard((1.0, 0.0, 0.0), (4.0, 0.0), r, A, body=on, body_vel=v)[0] > 0.3
+
+
+def test_the_body_is_the_one_of_the_simulator():
+    from swarm_rescue.solutions.agent_slam.drone import SlamDrone
+    shape = SlamDrone().base._pm_shapes[0]
+    S = np.array([list(p) for p in shape.get_vertices()])
+    a = np.linspace(-math.pi, math.pi, 73)
+    N = np.stack((np.cos(a), np.sin(a)))
+    assert np.abs((S @ N).max(0) - (G.BODY @ N).max(0)).max() < 0.7

@@ -382,7 +382,7 @@ par ce que le drone voit (pouvoir s'arrêter avant) et par les virages.
 
 | Option | Principe | État |
 |---|---|---|
-| `pilotes` (par défaut) | le contrôleur par défaut (forces entre drones et murs vus `forces.py`, poussée, sécurité `motion.safety`, les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
+| `pilotes` (par défaut) | le contrôleur par défaut (forces entre drones et murs vus `forces.py`, poussée ; dernier frein `guard.py`, § 9.1 ; les mêmes pour tous) ; seul le suivi de la ligne et le cap changent selon le pilote (`pilots.py`) : `porteur` si un blessé est tenu devant, `remorque` s'il est tenu derrière (`nav.carry_side`, posé par la main, `carry_side.py`), `sprint` si `nav.fast`, `rapide` sinon ; `SLAM_PILOT` impose le pilote sans blessé | -14 % de pas sur MapBouchon01 (un drone), cap vers la ligne devant |
 | `ancien` | les mêmes couches avec le pilote `ancien` partout, porté compris : suivi de route et filtre de sécurité (`motion.py`), comme avant | le moins cher (0,3 ms/pas) |
 | `courbe` | route lissée, vitesse selon la courbure | essai : plus lent en zone connue |
 | `mpc` | conduites candidates simulées avec la physique exacte (`control.py`) | 6 à 10 ms/pas |
@@ -500,14 +500,27 @@ Un contact coûte 1 point de vie quelle que soit la vitesse : le but est zéro c
 
 **Fait** :
 - la route garde ses distances aux murs (§ 7) ;
-- le filtre de sécurité travaille sur le **lidar brut** : le drone doit toujours pouvoir s'arrêter avant chaque
-  impact ;
-- un mur vu est une **droite** (`motion.wall_faces`, commun à la sécurité et aux forces), pas une suite de rayons : un rayon se
-  trompe de 2,5 px, la droite de moins de 1. Il ne limite que la vitesse vers lui, donc le longer ne freine pas (couloir de
-  84 px : 10,5 px/pas au lieu de 8,0). Bouts de mur, piliers et coins restent traités rayon par rayon ;
-- la commande n'est bornée qu'après ce filtre : la poussée qu'un mur refuse sert à avancer ;
-- c'est un dernier frein : glisser le long d'un mur ou d'un drone est l'affaire des forces (9.2) ;
-- un blessé est approché de plus près qu'un mur : le toucher ne coûte rien.
+- un **dernier frein** (`guard.py`, 26/12, demande d'Alexandre : peu tolérant aux chocs lents et simples à éviter, sans
+  immobiliser ni freiner quand il n'y a rien) : la commande (avant, latéral, rotation) est changée le moins possible pour que le
+  corps ne touche rien. Il est à la sortie de l'agent (`Body.act`), donc tout y passe : pilote, main, parking, aide en approche.
+  Seule l'aide accrochée n'y passe pas (elle pousse la chaîne, `pair.py`) ;
+- il juge la **vraie forme** du drone (`guard.BODY`, le contour du simulateur : 12 à 13 px sur les côtés, 16,3 aux coins, tourné
+  comme lui) contre les impacts lidar du pas : ni carte, ni position, ni radio. Un autre drone est vu avec sa vraie forme aussi,
+  puisque ce sont les rayons posés sur lui ;
+- il juge le **vrai mouvement** (`guard.motion_model`). Tourner fait avancer un coin. Et **avec un blessé tenu, tourner pousse le
+  drone de côté**, presque autant que sa poussée latérale : il pivote autour de la prise. C'était la cause de la plupart des
+  chocs lents des porteurs contre un mur après la PR 46 (F01, F02, G01 : le porteur tournait à 3 à 6 px d'un mur) ;
+- **il ne freine pas pour rien** : un solide que la marche laisse de côté ne limite que l'écart vers lui (longer un mur, passer une
+  porte ou un bout de mur). Une porte de 40 px se passe en 26 pas au lieu de 41 avec l'ancien filtre (`motion.safety`, un rond de
+  18 px) ;
+- coincé entre deux solides (un drone et un mur), l'écart manquant est partagé entre eux ;
+- un mur vu est une **droite** (`motion.wall_faces`, commun au frein et aux forces), pas une suite de rayons : un rayon se
+  trompe de 2,5 px, la droite de moins de 1. Les scans des 5 derniers pas sont moyennés (`guard.Scans`), ramenés à la place du
+  drone par sa vitesse et sa rotation : sans cela, un bout de mur était vu 2 px trop loin une fois sur trois ;
+- la commande n'est bornée qu'après ce frein : la poussée qu'un mur refuse sert à avancer ;
+- le centre de secours et les blessés au sol n'y comptent pas (les toucher ne coûte rien, la route les contourne) ; un blessé porté
+  est approché jusqu'au contact, pas plus : son porteur est juste derrière ;
+- glisser le long d'un mur ou d'un drone est l'affaire des forces (9.2). Tests : `tests/agent_slam/test_guard.py`.
 
 Aucun point de vie perdu sur les boucles d'essai des trois finales. (Écrit le 10/12 : les drones entre eux sont traités depuis, voir 9.2.)
 
@@ -521,6 +534,7 @@ l'arrêt complet doit rester rare.
   corps et le blessé. La force est la même des deux côtés. L'écart jugé est celui qui restera après le freinage
   (`forces.stop_dist`, d'après la vitesse de rapprochement) : à l'écart seul, la force venait trop tard, et deux drones d'un
   convoi se touchaient encore à 2 ou 3 px/pas quand le premier ralentissait (M02, 27 points de vie perdus en 8 parties).
+  Le freinage compté est celui des deux drones, trois fois plus faible pour un porteur, et mes coins comptent (`body_reach`).
 - **Priorité** : chacun divise la force reçue par celle avec laquelle il tient sa route (`forces.DRIVE`) : repos 0,5 ;
   explorateur et retour 1 ; vers un blessé 1,5 ; porteur 3, un peu plus près du but ; portage à deux 4. L'écart se
   resserre jusqu'à ce que le plus faible recule. Personne n'a besoin de savoir qui est l'autre : ni radio, ni numéro.
@@ -544,7 +558,7 @@ l'arrêt complet doit rester rare.
 - **Repos** : un garé n'a pas de route, tout contact le déplace ; sa place le rappelle (`parking.magnet`).
 
 Remplace : la file `Q`, « glisser à droite » (`give_way`), la poussée au repos (`idle_push`), la répulsion propre au parking
-et le glissement du filtre de sécurité. `motion.safety` reste derrière, comme dernier frein.
+et le glissement du filtre de sécurité. Le dernier frein (`guard.py`, 9.1) reste derrière.
 
 **Limite connue** : dans un passage à un seul drone, deux forces égales face à face restent bloquées ; `Body._stuck` finit par
 changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête de `forces.py`.

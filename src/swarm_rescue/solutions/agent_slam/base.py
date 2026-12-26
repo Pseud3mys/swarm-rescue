@@ -18,10 +18,11 @@ from .config import ACC, ACC_CARRY, CARRIER_MATCH_R, DRONE_R, WOUNDED_R, Params
 from . import curve
 from .carry_side import route_dir
 from .control import SAFE, drive
-from .pilots import PILOTS, DriveIn, face_motion, lane, push_default, secure_default
-from . import forces
+from .pilots import PILOTS, DriveIn, face_motion, lane, push_default
+from . import forces, guard
+from .gridmap import mask_rescue
 from .route import CELL, RoutePlanner
-from .tracks import DRONE
+from .tracks import DRONE, WOUNDED
 from .slam import Frame, Slam
 
 PLAN_PERIOD = 5
@@ -69,6 +70,8 @@ class Navigator:
         self.forces = os.environ.get("SLAM_FORCES", "1") != "0"   # drones et murs vus (forces.py) ; 0 : coupé (essais)
         self.bodies: list = []            # blessés suivis [position, dernier pas] : la route les contourne
         self.traj = self._smoothed = None  # trajectoire courbe (contrôleur « courbe »)
+        self.scans = guard.Scans()        # lidar débruité du dernier frein
+        self._scanned = (None, None)      # impacts du pas : (pas, _scan)
         self.pose = None
         self.pos = None
         self.goal = None
@@ -188,12 +191,39 @@ class Navigator:
         return self.kind == "blesse" or self.load is not None
 
     def command(self, f: Frame, want=None, ignore=None):
-        """-> (avant, latéral), chacun dans [-1, 1] quel que soit le contrôleur (le simulateur refuse au-delà ; le passage
-        monde -> drone d'un vecteur du disque unité peut dépasser 1 d'un arrondi). `want` : vitesse imposée (approche à
-        vue) ; `ignore` : rayons du corps qu'on vise."""
+        """-> (avant, latéral) souhaités, pas encore bornés : c'est le dernier frein (`guard`), à la sortie de l'agent, qui
+        retire ce qu'un mur ou un drone refuse, puis borne. `want` : vitesse imposée (approche à vue) ; `ignore` : rayons du
+        corps qu'on vise."""
         self.held = False
         fwd, lat = self._command(f, want, ignore)
-        return float(np.clip(fwd, -1.0, 1.0)), float(np.clip(lat, -1.0, 1.0))
+        return float(fwd), float(lat)
+
+    def guard(self, f: Frame, fwd, lat, rot):
+        """Dernier frein (guard.py), sur la commande finale du pas, d'où qu'elle vienne. -> (avant, latéral, rotation)"""
+        t0 = time.perf_counter()
+        r = body = body_vel = free = soft = None
+        c, s = math.cos(self.pose.theta), math.sin(self.pose.theta)
+        R = np.array(((c, s), (-s, c)))                          # monde -> drone
+        vel = R @ np.array((self.pose.vx, self.pose.vy))
+        w = 0.0 if f.odom is None or not np.isfinite(f.odom[2]) else float(f.odom[2])
+        if f.lidar is not None:
+            _, P, hit, body, body_vel = self._scan(f)
+            def on(points):
+                m = np.zeros(len(hit), bool)
+                for q in points:
+                    m |= hit & (np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < WOUNDED_R + 4.0)
+                return m
+            tr = self.slam.tracker
+            soft = on(tr.carried_now)                            # blessé porté : son porteur est juste derrière
+            free = mask_rescue(f.lidar, f.angles, f.sem)         # le centre et un blessé au sol : les toucher ne coûte rien,
+            free |= on(q.pos for q in tr.seen(f.t) if q.kind == WOUNDED) & ~soft     # et la route les contourne déjà
+            body_vel = body_vel @ R.T
+            r = self.scans.step(f.t, f.lidar, f.angles, ~(body | soft | free), vel, w)
+        u = guard.guard((fwd, lat, rot), vel, r, f.angles, free, soft, body, body_vel, w, self.load_off if f.carrying else None)
+        if self.tr_dbg is not None:
+            self.tr_dbg = self.tr_dbg[:3] + (math.hypot(u[0], u[1]),) + self.tr_dbg[4:]
+        self._lap("conduite", t0)
+        return float(u[0]), float(u[1]), float(u[2])
 
     def _command(self, f: Frame, want=None, ignore=None):
         t0 = time.perf_counter()
@@ -278,37 +308,32 @@ class Navigator:
                     carry=self.carry_side, nose=self.nose, flip=self.carry_flip, pair=self.pair and f.carrying)
         v, rot = pilot.want(s)                                   # suivi de trajectoire
         v_pilot, rule = np.array(v, float), ""
-        who, on_body, body_vel = None, None, None
+        who = None
         if self.forces:                                          # couche par défaut : les autres drones et les murs vus
-            v, who, on_body, body_vel, shift = self._forces(f, pose, vel, v, ignore, want is None, path, way)
+            v, who, shift = self._forces(f, pose, vel, v, ignore, want is None, path, way)
             if on_route and float(np.linalg.norm(path[-1] - self.pos)) >= BEND_END:
                 self.bend = forces.bend(self.bend, shift, way)
             rule = "F" if self.held else ""
-        u0 = push_default(v, vel, f.carrying, self.pair and f.carrying)                 # poussée et sécurité du défaut, pour tous
-        u = secure_default(u0, vel, pose.theta, f.lidar, f.angles, ignore, f.carrying, self.slam.tracker.on_wounded,
-                           on_body, body_vel)
+        u = push_default(v, vel, f.carrying, self.pair and f.carrying)                   # poussée du défaut, pour tous
         # trace des bouchons (lue par perf/slam/bb.py, aucun effet sur la conduite) : vitesse voulue par le pilote,
-        # après les forces, commande avant / après le filtre de sécurité, règle (F : un drone me retient), drone le plus proche
-        self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), min(float(np.linalg.norm(u0)), 1.0),
-                       float(np.linalg.norm(u)), rule, who)
+        # après les forces, commande avant / après le dernier frein (`guard`), règle (F : un drone me retient), drone proche
+        self.tr_dbg = (float(np.linalg.norm(v_pilot)), float(np.linalg.norm(v)), min(float(np.linalg.norm(u)), 1.0),
+                       min(float(np.linalg.norm(u)), 1.0), rule, who)
         if os.environ.get("PILOT_DBG") and f.t % 10 == 0:
             print("PDBG", f.t, name, self.mode, "pos", np.round(self.pos).astype(int), "vel", np.round(vel, 2),
                   "want", None if want is None else np.round(want, 2), "path", None if self.path is None else
                   (len(self.path), np.round(self.path[-1]).astype(int)), "seen", seen, "v", np.round(v, 2),
-                  "u0", np.round(u0, 2), "u", np.round(u, 2))
+                  "u", np.round(u, 2))
         self.pilot_rot = rot if name in ("porteur", "remorque") or want is None else None   # cap du pilote (sinon : marche)
         c, sn = math.cos(pose.theta), math.sin(pose.theta)
         self._lap("conduite", t0)
-        return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné dans command()
+        return c * u[0] + sn * u[1], -sn * u[0] + c * u[1]               # borné par le dernier frein (guard)
 
-    def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None, way=None):
-        """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone) ; way : son sens. Forces des
-        autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, rayons
-        posés sur un autre drone ou son blessé, vitesse (monde) de ce corps par rayon, écart de route dû aux murs)."""
-        path = self.path if path is None else path
-        mine = [(self.pos, DRONE_R)]
-        if f.carrying and self.load is not None:
-            mine.append((self.load.center(self.pos, pose.theta), WOUNDED_R))
+    def _scan(self, f):
+        """Ce que le lidar touche ce pas, une fois par pas. -> (drones vus [[disques], vitesse], impacts (monde), rayons à moins
+        de 150 px, rayons posés sur un autre drone ou le blessé qu'il porte, vitesse (monde) de ce corps par rayon)."""
+        if self._scanned[0] == f.t:
+            return self._scanned[1]
         seen = [q for q in self.slam.tracker.tracks if q.kind == DRONE and not q.lost and f.t - q.t <= 3]
         others = [[[(q.at(f.t), DRONE_R)], q.vel] for q in seen]
         for c in self.slam.tracker.carried_now:                  # blessé porté : un disque de son porteur
@@ -316,11 +341,11 @@ class Navigator:
                 o = min(others, key=lambda o: float(np.linalg.norm(o[0][0][0] - c)))
                 if float(np.linalg.norm(o[0][0][0] - c)) < CARRIER_MATCH_R:
                     o[0].append((np.asarray(c, float), WOUNDED_R))
-        walls = on_body = body_vel = None
+        P = hit = on_body = body_vel = None
         if f.lidar is not None:
             r = np.asarray(f.lidar, float)
             hit = np.isfinite(r) & (r < 150.0)
-            a = f.angles + pose.theta
+            a = f.angles + self.pose.theta
             P = self.pos + np.where(hit, r, 0.0)[:, None] * np.stack((np.cos(a), np.sin(a)), 1)
             on_body, body_vel = np.zeros(len(r), bool), np.zeros((len(r), 2))
             for disks, vo in others:
@@ -328,8 +353,22 @@ class Navigator:
                     on = hit & (np.hypot(P[:, 0] - q[0], P[:, 1] - q[1]) < rq + 6.0)
                     on_body |= on
                     body_vel[on] = vo
+        self._scanned = (f.t, (others, P, hit, on_body, body_vel))
+        return self._scanned[1]
+
+    def _forces(self, f, pose, vel, v, ignore, on_route: bool, path=None, way=None):
+        """path : la route suivie (self.path, ou la sortie d'une zone interdite, leave_zone) ; way : son sens. Forces des
+        autres drones et des murs vus (forces.glide). -> (vitesse, drone le plus proche ou None, écart de route
+        dû aux murs)."""
+        path = self.path if path is None else path
+        mine = [(self.pos, DRONE_R)]
+        if f.carrying and self.load is not None:
+            mine.append((self.load.center(self.pos, pose.theta), WOUNDED_R))
+        others, P, hit, on_body, _ = self._scan(f)
+        walls = None
+        if P is not None:
             if on_route or ignore is None:                       # manœuvre au contact d'un corps : le filtre de sécurité seul
-                wall = hit & ~on_body & (r < 80.0)
+                wall = hit & ~on_body & (np.hypot(*(P - self.pos).T) < 80.0)
                 if ignore is not None:                           # rayons sur le blessé visé ou le centre de secours
                     wall &= ~ignore
                 if self.slam.tracker.on_wounded is not None:
@@ -354,7 +393,7 @@ class Navigator:
                                        pose.theta)
         self.held = lost > 0.5
         who = min((o[0][0][0] for o in others), key=lambda q: float(np.linalg.norm(q - self.pos)), default=None)
-        return v, who if self.held else None, on_body, body_vel, shift
+        return v, who if self.held else None, shift
 
     def room(self, p) -> float:
         """Place libre autour de p (distance au mur, px ; grille de route)."""

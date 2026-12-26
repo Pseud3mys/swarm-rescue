@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : un seul dernier frein pour toutes les commandes (`guard.py`, README § 9.1), à la vraie forme du
+  drone et avec son vrai mouvement : tourner avec un blessé tenu pousse le drone de côté, ce que l'évitement ignorait. Il ne
+  freine plus devant une porte ou un bout de mur que la marche laisse de côté. Remplace `motion.safety` dans la conduite.
 - `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
   calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),

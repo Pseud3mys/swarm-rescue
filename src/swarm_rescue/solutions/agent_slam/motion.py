@@ -1,7 +1,8 @@
 """Suivi de la route et filtre de sécurité. Version grossière (README § 7 à 9 : la cible).
 
 - follow : vitesse voulue le long de la route (freine avant les virages et l'arrivée).
-- safety : commande modifiée le moins possible pour pouvoir s'arrêter avant chaque impact lidar.
+- wall_faces : les murs vus comme des droites (forces.py, guard.py).
+- safety : ancien filtre de sécurité, un rond ; en partie, c'est guard.py (reste : bancs, approche de pair.py).
 """
 from __future__ import annotations
 

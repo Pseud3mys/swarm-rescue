@@ -1,0 +1,236 @@
+"""Dernier frein : la commande (avant, latéral, rotation) changée le moins possible pour que mon corps ne touche rien.
+
+Un seul filtre, à la sortie de l'agent (Body.act), pour tout ce qui commande le drone : pilote, main, parking, aide en
+approche. Il juge la vraie forme du drone (BODY, un carré aux coins coupés, tourné comme lui) et le vrai mouvement :
+  - tourner fait avancer un coin ;
+  - avec un blessé tenu, tourner pousse aussi le drone de côté (il pivote autour de la prise), presque autant que sa
+    poussée latérale. C'était la cause des chocs lents des porteurs contre un mur (mesuré, 26/12/2026).
+
+Chaque mur droit et chaque impact lidar proche est un contact possible : le point de mon corps le plus près, l'écart, et la
+vitesse à laquelle il se fermera au pas suivant, une fonction affine de la commande. Elle ne doit pas dépasser ce que je peux
+encore freiner. Un solide que ma marche laisse de côté ne limite que mon écart vers lui. Loin de tout, ou en longeant un mur,
+aucune limite n'est atteinte et la commande ne change pas. Coincé entre deux solides, les limites sont incompatibles : l'écart
+manquant est partagé entre elles.
+
+Le centre de secours et les blessés au sol ne comptent pas : les toucher ne coûte rien. Un blessé porté non plus, mais son
+porteur est juste derrière : il est approché jusqu'au contact, pas plus (SOFT).
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from .config import ACC, DRAG, ROT_MAX
+from .motion import wall_faces
+
+# Contour du drone dans son repère (px) : celui du simulateur (DroneBase), le même que voient les chocs.
+BODY = np.array([(-12.0, -5.0), (-11.0, -12.0), (11.0, -12.0), (13.0, -10.0), (13.0, 10.0), (10.0, 13.0), (-10.0, 13.0),
+                 (-12.0, 11.0)])
+_EDGE = np.roll(BODY, -1, axis=0) - BODY
+_LEN2 = (_EDGE ** 2).sum(1)
+_OUT = np.stack((_EDGE[:, 1], -_EDGE[:, 0]), 1) / np.sqrt(_LEN2)[:, None]      # normales sortantes
+
+# Mouvement d'un porteur au pas suivant, mesuré sur 38 000 pas de 6 parties (écart type 0,10 px/pas ; 0,4° en cap).
+# Axe : du drone vers le blessé tenu. Droite : à droite de cet axe. rot : commande ; w : rotation du pas d'avant (rad).
+CARRY_AXIS = (0.946, 0.19)                     # vitesse, poussée -> vitesse le long de l'axe
+CARRY_SIDE = (0.905, 0.41, 0.565, -2.94)       # vitesse, poussée, rot, w -> vitesse vers la droite
+CARRY_TURN = (0.635, 0.018, 0.053)             # w, poussée vers la droite, rot -> rotation
+
+REACH = 150.0              # px : impacts regardés
+GAP = 2.5                  # px gardés entre mon corps et un mur ou un drone (bruit du lidar lissé : 1 px)
+SOFT = 0.5                 # px : idem avec un blessé porté
+BRAKE = 0.6                # part de ma poussée comptée pour freiner
+BACK = 0.25                # trop près : part de l'écart manquant reprise à chaque pas
+HARD = 1000.0              # poids d'une limite dépassée, contre 1 pour un écart à la commande demandée
+FACE_REACH = 95.0          # px : murs droits cherchés jusque-là
+SLOW = 0.5                 # px/pas : en deçà, ma marche n'a pas de sens net
+PAST = 4                   # scans d'avant gardés
+SAME = 8.0                 # px : deux rayons sur la même surface
+HOLE = 26.0                # px : trou d'un mur droit plus étroit que mon corps
+
+
+def motion_model(vel, w=0.0, carry=None):
+    """-> (c, M) : (vx, vy, rotation) au pas suivant = c + M @ (avant, latéral, rot), repère du drone.
+    vel : ma vitesse (repère du drone) ; carry : direction (rad) du blessé tenu, None à vide ; w : ma rotation du pas."""
+    vel = np.asarray(vel, float)
+    if carry is None:
+        return np.array((DRAG * vel[0], DRAG * vel[1], 0.0)), np.diag((ACC, ACC, ROT_MAX))
+    e = np.array((math.cos(carry), math.sin(carry)))
+    r = np.array((e[1], -e[0]))
+    c, M = np.zeros(3), np.zeros((3, 3))
+    c[:2] = e * (CARRY_AXIS[0] * float(vel @ e)) + r * (CARRY_SIDE[0] * float(vel @ r) + CARRY_SIDE[3] * w)
+    M[:2, :2] = CARRY_AXIS[1] * np.outer(e, e) + CARRY_SIDE[1] * np.outer(r, r)
+    M[:2, 2] = CARRY_SIDE[2] * r
+    c[2] = CARRY_TURN[0] * w
+    M[2, :2], M[2, 2] = CARRY_TURN[1] * r, CARRY_TURN[2]
+    return c, M
+
+
+def contacts(P):
+    """Pour chaque point P (n, 2) du repère du drone : (point de mon corps le plus proche, normale vers P, écart ;
+    négatif : P est dans mon corps)."""
+    P = np.asarray(P, float)
+    d = P[:, None, :] - BODY[None]
+    s = np.clip((d * _EDGE).sum(2) / _LEN2, 0.0, 1.0)
+    q = BODY[None] + s[:, :, None] * _EDGE[None]
+    h = P[:, None, :] - q
+    dist = np.hypot(h[:, :, 0], h[:, :, 1])
+    k = dist.argmin(1)
+    i = np.arange(len(P))
+    q, gap = q[i, k], dist[i, k]
+    inside = (d * _OUT[None]).sum(2).max(1) < 0.0
+    n = np.where((inside | (gap < 0.5))[:, None], _OUT[k], h[i, k] / np.maximum(gap, 1e-6)[:, None])
+    return q, n, np.where(inside, -gap, gap)
+
+
+class Scans:
+    """Lidar débruité : 2,5 px d'erreur par rayon, c'est l'écart que je garde, et le plus proche de plusieurs rayons est
+    toujours le plus faux (un bout de mur surtout, vu par peu de rayons). Les murs ne bougent pas : chaque rayon est moyenné
+    avec les PAST derniers scans, ramenés à ma place d'après ma vitesse et ma rotation (ni carte ni position), et avec ses
+    deux voisins, s'ils touchent la même surface."""
+
+    def __init__(self):
+        self.past, self.t = [], None               # impacts sur des murs (k, 2), dans mon repère de ce pas
+
+    def step(self, t, r, angles, fixed, vel, w):
+        """r, angles : lidar du pas t ; fixed : rayons sur un mur ; vel : ma vitesse (mon repère), w : ma rotation du pas.
+        -> distances débruitées (les autres rayons ne sont moyennés qu'avec leurs voisins)."""
+        if self.t != t - 1:
+            self.past = []
+        self.t = t
+        c, s = math.cos(w), math.sin(w)
+        self.past = [P @ np.array(((c, -s), (s, c))) - np.asarray(vel, float) for P in self.past[-PAST:]]
+        r = np.where(np.isfinite(r), r, 1e6)
+        total, count = r.copy(), np.ones(len(r))
+
+        def add(o, ok):
+            same = ok & (np.abs(o - r) < SAME)
+            total[same] += o[same]
+            count[same] += 1.0
+        add(np.roll(r, 1), True)
+        add(np.roll(r, -1), True)
+        for P in self.past:
+            a = np.arctan2(P[:, 1], P[:, 0])
+            k = np.argsort(a)
+            add(np.interp(angles, a[k], np.hypot(P[k, 0], P[k, 1]), period=2.0 * math.pi), fixed)
+        on = np.flatnonzero(fixed & (r < REACH))
+        if len(on) > 2:
+            self.past.append(r[on, None] * np.stack((np.cos(angles[on]), np.sin(angles[on])), 1))
+        else:
+            self.past = []
+        return total / count
+
+
+def _pieces(P, n, dist):
+    """Morceaux du mur droit (n, dist) vus par les impacts P : [impacts posés sur la droite]. Un trou plus étroit que moi
+    n'en est pas un."""
+    t = np.array((-n[1], n[0]))
+    s = np.sort(P @ t)
+    step = np.maximum(HOLE, 0.09 * (s[1:] ** 2 + dist * dist) / dist)      # rayons rasants : impacts espacés (2° par rayon)
+    return [q[:, None] * t + dist * n for q in np.split(s, np.flatnonzero(np.diff(s) > step) + 1)]
+
+
+def _unit(x):
+    m = math.hypot(x[0], x[1])
+    return np.array((x[0] / m, x[1] / m, min(max(x[2], -1.0), 1.0))) if m > 1.0 else \
+        np.array((x[0], x[1], min(max(x[2], -1.0), 1.0)))
+
+
+def _solve(A, b, x0, rot, bounded):
+    """Commande la plus proche de x0 avec A x <= b ; limites incompatibles : dépassements au carré les plus petits.
+    rot : bornes de la rotation ; bounded : poussée dans le disque unité (une limite comme les autres)."""
+    x = x0.copy()
+    for k in range(12):
+        G, h = A, b
+        if bounded:
+            m = max(math.hypot(x[0], x[1]), 1e-9)
+            G, h = np.vstack((A, (x[0] / m, x[1] / m, 0.0))), np.append(b, 1.0)
+        on = G @ x > h + 1e-6
+        if not on.any():
+            break
+        V = G[on]
+        H, y = np.eye(3) + HARD * V.T @ V, x0 + HARD * V.T @ h[on]
+        z = np.linalg.solve(H, y)
+        if not rot[0] <= z[2] <= rot[1]:
+            z[2] = min(max(z[2], rot[0]), rot[1])
+            z[:2] = np.linalg.solve(H[:2, :2], y[:2] - H[:2, 2] * z[2])
+        if float(np.abs(z - x).max()) < 1e-4:
+            break
+        x = 0.5 * (x + z) if k > 6 else z                   # deux jeux de limites en alternance : entre les deux
+    return x
+
+
+def guard(cmd, vel, r, angles, free=None, soft=None, body=None, body_vel=None, w=0.0, carry=None):
+    """-> (avant, latéral, rotation) dans le disque unité et [-1, 1]. cmd peut dépasser : ce qu'un mur refuse est retiré
+    d'abord, et la poussée ainsi libérée va au reste. La rotation n'est que réduite, jamais ajoutée. Repère du drone.
+    r, angles : lidar, débruité par Scans ; free : rayons à ne pas compter ; soft : rayons sur un blessé
+    porté ; body, body_vel : rayons sur un autre drone ou le blessé qu'il porte, et sa vitesse (n, 2) ; w, carry : voir motion_model."""
+    x0 = np.asarray(cmd, float)
+    if r is None:
+        return _unit(x0)
+    r = np.asarray(r, float)
+    use = np.isfinite(r) & (r < REACH)
+    if free is not None:
+        use &= ~free
+    if not use.any():
+        return _unit(x0)
+    body = np.zeros(len(r), bool) if body is None else body
+    soft = np.zeros(len(r), bool) if soft is None else soft
+    U = np.stack((np.cos(angles), np.sin(angles)), 1)
+    c, M = motion_model(vel, w, carry)
+    want = _unit(x0)
+
+    def limits(q, n, gap, vo=0.0, keep=GAP):
+        """Lignes A x <= b : la vitesse de fermeture de chaque contact reste celle que je peux encore freiner."""
+        J = np.column_stack((n, q[:, 0] * n[:, 1] - q[:, 1] * n[:, 0]))      # fermeture = J @ (vx, vy, rotation)
+        room, brake = gap - keep, BRAKE * np.hypot(*(n @ M[:2, :2]).T)
+        most = np.where(room > 0.0, np.sqrt(brake * brake + 2.0 * brake * np.maximum(room, 0.0)) - brake, BACK * room)
+        return J @ M, most + vo - J @ c
+
+    def least(options):
+        """La moins gênante des séparations possibles : une seule suffit pour ne pas se toucher."""
+        return min(options, key=lambda o: float((o[0] @ want - o[1]).max()))
+
+    ahead = (c + M @ want)[:2]                             # ma vitesse au pas suivant, si rien ne me freine
+    rows, wall = [], np.flatnonzero(use & ~body & ~soft)
+    raw = r[wall, None] * U[wall]
+    loose = use.copy()
+    speed = math.hypot(ahead[0], ahead[1])
+    for n, dist, on in wall_faces(raw, FACE_REACH):        # un mur droit : le longer ne freine pas, avancer vers lui, si
+        loose[wall[on]] = False
+        along = np.array((-n[1], n[0]))
+        side = BODY @ along
+        for S in _pieces(raw[on], n, dist):
+            options, t = [limits(BODY, np.broadcast_to(n, BODY.shape), dist - BODY @ n)], S @ along
+            if t[0] > side.max() or t[-1] < side.min():    # pas en face de moi : je passe peut-être à côté de son bout
+                q, m, gap = contacts(S)
+                i = int(gap.argmin())
+                options.append(limits(q[i:i + 1], m[i:i + 1], gap[i:i + 1]))
+                if speed > SLOW:
+                    m = np.array((-ahead[1], ahead[0])) / speed
+                    m = m if float(m @ S[i]) > 0.0 else -m
+                    options.append(limits(BODY, np.broadcast_to(m, BODY.shape), float((S @ m).min()) - BODY @ m))
+            rows.append(least(options))
+    at = np.flatnonzero(loose)
+    if len(at):
+        P = r[at, None] * U[at]
+        keep = np.where(soft[at], SOFT, GAP)
+        v = np.zeros((len(at), 2)) if body_vel is None else np.asarray(body_vel, float)[at] * body[at, None]
+
+        def point(q, n, gap):                              # il s'éloigne : je peux le suivre ; il vient : à chacun la moitié
+            vo = (v * n).sum(1)
+            return limits(q, n, gap, np.where(vo > 0.0, vo, 0.5 * vo), keep)
+
+        A, b = point(*contacts(P))
+        rel = ahead - v                                    # il passera à côté de moi : seul mon écart de côté compte
+        m = np.stack((-rel[:, 1], rel[:, 0]), 1) / np.maximum(np.hypot(rel[:, 0], rel[:, 1]), 1e-6)[:, None]
+        m = np.where(((m * P).sum(1) > 0.0)[:, None], m, -m)
+        q = BODY[(m @ BODY.T).argmax(1)]
+        A2, b2 = point(q, m, ((P - q) * m).sum(1))
+        pick = (np.hypot(rel[:, 0], rel[:, 1]) > SLOW) & (A2 @ want - b2 < A @ want - b)
+        rows.append((np.where(pick[:, None], A2, A), np.where(pick, b2, b)))
+    A, b = np.vstack([a for a, _ in rows]), np.concatenate([h for _, h in rows])
+    rot = (min(want[2], 0.0), max(want[2], 0.0))
+    x = _solve(A, b, np.array((x0[0], x0[1], want[2])), rot, False)
+    return _unit(_solve(A, b, _unit(x), rot, True))

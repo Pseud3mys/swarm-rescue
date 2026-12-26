@@ -83,11 +83,6 @@ def test_command_clipped_for_every_controller(controller):
     for _ in range(10):
         th = rng.uniform(-math.pi, math.pi)
         nav.pose = Pose(0.0, 0.0, th, *rng.uniform(-11.0, 11.0, 2))
-        fwd, lat = nav.command(_frame(rng))
-        assert abs(fwd) <= 1.0 and abs(lat) <= 1.0
-
-
-def test_command_clip_wraps_inner_output(monkeypatch):
-    nav = _nav("mpc")
-    monkeypatch.setattr(nav, "_command", lambda f, want=None, ignore=None: (1.0000004, -1.3))
-    assert nav.command(None) == (1.0, -1.0)
+        f = _frame(rng)
+        fwd, lat, rot = nav.guard(f, *nav.command(f), 3.0)
+        assert math.hypot(fwd, lat) <= 1.0 + 1e-9 and abs(rot) <= 1.0
