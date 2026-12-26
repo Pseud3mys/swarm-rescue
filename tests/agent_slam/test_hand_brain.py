@@ -358,6 +358,20 @@ def test_a_wounded_bid_counts_the_same_for_the_auction_and_for_the_end_of_the_sw
         assert br.active_bids(body, t) is live and br.beaten(body, t, task, 0.0) is live
 
 
+def test_work_is_left_while_someone_has_a_task_and_just_after():
+    br, body = EnchereBrain(), _bid_body()
+    assert not br.work_left(body, 100)
+    body.slam = SimpleNamespace(to_mine=lambda o, p: p)
+    br.rekey_remote = lambda body, kind, xy: (1, 1)
+    def heard(t, *data):
+        br.on_item(body, SimpleNamespace(key=br.KEY, origin=3, t=t, data=data))
+    heard(100, "f", (1, 1), 45.0, 45.0, 10.0)
+    assert br.work_left(body, 100)
+    for t in (108, 118, 128):                                                # tâche rendue, puis rien de neuf
+        heard(t, None, None, 0.0, 0.0, 0.0)
+    assert br.work_left(body, 100 + br.WORK_GAP - 1) and not br.work_left(body, 128)
+
+
 def test_the_bid_of_a_lost_drone_frees_the_wounded_unless_he_bids_again():
     br, body = EnchereBrain(), _bid_body(lost=110)
     task = ("w", (1, 1), np.array((45.0, 45.0)))

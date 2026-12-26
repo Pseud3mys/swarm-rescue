@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, aide au porteur (2026-12-26) : personne n'aide tant qu'un drone explore ou va prendre un blessé
+  (`AuctionBase.work_left`). Avant, un drone qui avait seulement perdu ses enchères partait aider (131 aides sur 155).
 - `agent_slam` (2026-12-26) : la force entre deux drones compte la distance de freinage (`forces.stop_dist`) : bien moins
   de petits chocs en convoi.
 - `agent_slam` (2026-12-26) : les murs vus sont des droites (`motion.wall_faces`), pour la sécurité et pour les forces, et la

@@ -37,6 +37,7 @@ class AuctionBase(BrainBase):
     REFRESH = 10            # pas entre deux annonces identiques
     LOCK = -1e9             # offre « je le prends » : bat toute offre
     LOCK_T = 300            # pas : durée d'une offre « je le prends » sans autre nouvelle de son auteur
+    WORK_GAP = 20           # pas : une tâche vient d'être rendue, la suivante n'est peut-être pas encore annoncée (2 REFRESH)
 
     def __init__(self):
         self.state = "idle"             # ce que fait le cerveau (vue, débogage)
@@ -47,6 +48,7 @@ class AuctionBase(BrainBase):
         self._pubd = (None, -10 ** 9)
         self._my_score = 0.0            # mon offre annoncée (tâche en cours ou nouvelle)
         self._last_active = 0
+        self._work_t = -10 ** 9         # dernière offre reçue pour une vraie tâche (pas) : work_left
 
     # ------------------------------------------------------------------ à fournir par le cerveau
     def generate_tasks(self, body, t) -> list:
@@ -89,6 +91,7 @@ class AuctionBase(BrainBase):
         if kind is not None:                                 # positions reçues : son repère -> le mien
             x, y = body.slam.to_mine(it.origin, (x, y))
             key = self.rekey_remote(body, kind, (x, y))
+            self._work_t = max(self._work_t, it.t)
         self.bids[it.origin] = (it.t, kind, key, x, y, score)
         mine = self._pend[0] if self._pend is not None else self.task
         if mine is None or kind is None:
@@ -173,6 +176,12 @@ class AuctionBase(BrainBase):
     def active_bids(self, body, t) -> bool:
         """Une offre d'un autre compte encore (la même règle que `beaten`) : l'essaim travaille encore."""
         return any(self.bid_live(body, o, b, t) for o, b in self.bids.items())
+
+    def work_left(self, body, t) -> bool:
+        """Il reste à explorer ou un blessé à prendre : moi ou un autre a une tâche, ou vient d'en rendre une. Un drone
+        sans tâche n'est pas la même chose : il a seulement perdu ses enchères pour l'instant."""
+        return (self.task is not None or self._pend is not None or self.active_bids(body, t)
+                or t - self._work_t < self.WORK_GAP)
 
     def commit(self, body, t, best) -> bool:
         """Annonce ma meilleure tâche ; une nouvelle n'est suivie qu'après ACT_WAIT pas sans être battue.
