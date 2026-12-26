@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam`, aide au porteur (2026-12-26) : une aide part si le temps qu'elle fait gagner sur la fin de la partie vaut plus que
+  les PV risqués (`Pair.worth`). Ce calcul remplace « personne n'explore plus » (`work_left`) et la route minimale (`MIN_LEFT`).
+- `agent_slam`, aide au porteur (2026-12-26) : l'aide n'accroche plus un blessé replié contre le porteur (`Pair.folded`). La chaîne
+  y était trop courte : les deux drones se touchaient.
 - `agent_slam` (2026-12-26) : lignes d'entrée des zones sans radio (`diffuse.py`) et fusion des régions (`semantic_regions.py`)
   calculées par lots ; mêmes résultats, un quart de temps de calcul en moins en milieu de partie.
 - `agent_slam`, zones mortelles (2026-12-26) : le disque rouge d'une épave confirmée passe de 90 à 110 px (`zones.RED_R`),
