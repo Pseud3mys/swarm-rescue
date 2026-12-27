@@ -600,7 +600,13 @@ derrière un garé, et sans radio). Avant les forces, la vitesse du pilote est r
   ralentit, sans se parler (M02 graine 4 : deux morts entrés à 5 pas d'écart) ;
 - **pas** pendant une manœuvre sans route (saisie, dépose, place de parking), ni pour un porteur et son aide (`nav.alone`).
 
-`SLAM_FILE=0` la coupe (essais). Mesures : @@MES@@
+`SLAM_FILE=0` la coupe (essais). Mesures (27/12, banc rapide et une partie filmée, mêmes graines sans / avec : M02
+graines 1 à 4, F01 graine 3, F02 graine 2, F03 graine 1) : suivis trop serrés pour s'arrêter, 45 % -> 14 % ; dépassements entre drones
+pareils, 79 -> 39 ; pas-drone à l'arrêt près d'un autre en voulant rouler, 2899 -> 2267, presque tous au parking ; vitesse en
+exploration, 4,73 -> 4,60 px/pas ; score moyen, 93,9 -> 94,3, tout l'écart vient de M02 graine 4 (2 morts -> 1) ; 0 PV perdu des
+deux côtés. Rejouée sur la vraie trajectoire de cette double mort, la file arrête le second drone à 25 px de la zone.
+
+**Limite** : deux drones qui arrivent par des côtés opposés ne sont pas une file, la règle n'y fait rien.
 
 #### Avant : l'ancien agent et la proposition du 10/12 (historique, non retenue)
 
