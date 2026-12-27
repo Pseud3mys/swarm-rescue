@@ -583,10 +583,30 @@ et le glissement du filtre de sécurité. Le dernier frein (`guard.py`, 9.1) res
 **Limite connue** : dans un passage à un seul drone, deux forces égales face à face restent bloquées ; `Body._stuck` finit par
 changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête de `forces.py`.
 
-**À faire plus tard** (demande d'Alexandre, 26/12/2026, pas maintenant) : une seule petite règle de file, pour que deux drones
-qui vont dans le même sens ne se doublent pas dans un petit couloir et ne s'y cognent pas. Mesuré sans règle, sur 9 parties :
-un drone qui en suit un autre est à l'arrêt 1 % du temps (13 % avec l'ancienne file `Q`), mais 10 points de vie perdus en
-file au lieu de 3.
+**File** (`forces.follow`, 26/12, demande d'Alexandre : des drones espacés, qui n'essaient pas trop de se doubler, sans attendre
+derrière un garé, et sans radio). Avant les forces, la vitesse du pilote est réduite derrière un drone qui va dans mon sens :
+- **qui** : vu par mes capteurs, devant moi, à moins de 45 px de *ma route* (pas de ma marche : il compte encore après un virage)
+  ou en passe de la rejoindre d'ici 15 pas (M02 graine 4 : deux drones se rejoignaient de biais devant la zone mortelle) ;
+- **et qui roule** : pas du tout compté sous 1,8 px/pas, pleinement à partir de 3 (30 et 50 % de ma vitesse, comptée 6 px/pas au
+  plus). Un garé, un drone bloqué ou qui saisit n'est donc jamais une tête de file. Comparé aux 11 px/pas que le pilote demande en
+  ligne droite, un explorateur à 3 ou 4 passait pour lent et se faisait doubler. Un porteur ne compte que pour un autre
+  porteur : à vide, je le double comme avant, les forces le contournent ;
+- **à quelle distance** (`file_gap`) : 8 pas de réaction (4 pas de silence avant de comprendre qu'il est mort, la radio, la route)
+  plus la distance de freinage, plus les deux corps : environ 95 px à 5 px/pas. S'il meurt dans une zone mortelle, j'ai la place
+  de m'arrêter ;
+- **jamais d'arrêt** : trop près, je garde au moins la moitié de sa vitesse, l'écart se creuse en roulant. L'ancienne file `Q`
+  prenait la vitesse du premier, même nulle : c'est ce qui la bloquait ;
+- **côte à côte** : l'avance le long de la route, plus 0,3 px par px à droite, est de signe opposé pour les deux drones. Un seul
+  ralentit, sans se parler (M02 graine 4 : deux morts entrés à 5 pas d'écart) ;
+- **pas** pendant une manœuvre sans route (saisie, dépose, place de parking), ni pour un porteur et son aide (`nav.alone`).
+
+`SLAM_FILE=0` la coupe (essais). Mesures (27/12, banc rapide et une partie filmée, mêmes graines sans / avec : M02
+graines 1 à 4, F01 graine 3, F02 graine 2, F03 graine 1) : suivis trop serrés pour s'arrêter, 45 % -> 14 % ; dépassements entre drones
+pareils, 79 -> 39 ; pas-drone à l'arrêt près d'un autre en voulant rouler, 2899 -> 2267, presque tous au parking ; vitesse en
+exploration, 4,73 -> 4,60 px/pas ; score moyen, 93,9 -> 94,3, tout l'écart vient de M02 graine 4 (2 morts -> 1) ; 0 PV perdu des
+deux côtés. Rejouée sur la vraie trajectoire de cette double mort, la file arrête le second drone à 25 px de la zone.
+
+**Limite** : deux drones qui arrivent par des côtés opposés ne sont pas une file, la règle n'y fait rien.
 
 #### Avant : l'ancien agent et la proposition du 10/12 (historique, non retenue)
 

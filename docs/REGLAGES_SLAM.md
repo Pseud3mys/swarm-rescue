@@ -22,10 +22,11 @@ La fusion des blessés n'a plus de variable : la v2 (`wfusion.py`, `docs/FUSION_
 | `SLAM_ZDIFF` | `1` | zones mortelles et sans radio diffusées en « goutte d'eau » (`diffuse.py`) ; `0` : disques | `diffuse.py` |
 | `SLAM_NOCOM_PIX` | `1` | `zones.py` lit la forme diffusée de la zone sans radio (et non les lobes) ; `0` : lobes | `diffuse.py` |
 | `SLAM_FORCES` | `1` | forces entre drones et murs vus (`forces.py`) ; `0` : coupées, filtre de sécurité seul (essais) | `base.py` |
+| `SLAM_FILE` | `1` | file de drones (`forces.follow`, README de l'agent § 9.2) ; `0` : coupée (essais) | `base.py` |
 | `PILOT_DBG` | coupé | trace du pilote tous les 10 pas (sans préfixe `SLAM_`) | `base.py` |
 | `SWARM_DEBUG`, `SWARM_RESCUE_ALLOW_TRUE_STATE` | `0` | réservés à l'agent `swarm` et aux bancs (`swarm_bench.py` les fixe) | `solutions/drone.py` |
 
-Retirées : `SLAM_AVOID`, `SLAM_FILE`, `SLAM_GW_CARRIED`, `SLAM_GW_NARROW`, `SLAM_STOP_MEM`, `SLAM_BEHIND_D`, `SLAM_LEAD_V` (file et
+Retirées : `SLAM_AVOID`, `SLAM_GW_CARRIED`, `SLAM_GW_NARROW`, `SLAM_STOP_MEM`, `SLAM_BEHIND_D`, `SLAM_LEAD_V` (ancienne file `Q` et
 glisser à droite, remplacés par `forces.py`, 25/12), `SLAM_FUSION` (fusion v2 seule, 18/12), `SLAM_GAP`, `SLAM_GAP_MIN`, `SLAM_JAM_F` (règles de bouchon B, E, F, S, C
 supprimées, `CHANGELOG.md`).
 

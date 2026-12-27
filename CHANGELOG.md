@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- `agent_slam` (2026-12-26) : file de drones (`forces.follow`, README § 9.2, `SLAM_FILE`). Derrière un drone qui roule comme moi sur ma
+  route, je garde de quoi m'arrêter s'il meurt devant moi. Un drone lent, arrêté ou garé n'est jamais une tête de file. Sans radio.
 - `agent_slam`, aide au porteur (2026-12-26) : le dernier frein laisse l'aide toucher le blessé qu'elle est en train de prendre
   (`Pair.touch`). Il l'arrêtait à 36-39 px, la pince ne se fermait presque plus.
 - `agent_slam` (2026-12-26) : un seul dernier frein pour toutes les commandes (`guard.py`, README § 9.1), à la vraie forme du

@@ -10,11 +10,14 @@ Chaque drone est une particule amortie. Sa route le tire ; ce qu'il touche le re
   - glissement : la vitesse que le contact m'enlève de face m'est rendue sur le côté (`_slide`). Le sens est une rotation
     commune autour du point de contact, vers ma droite : les deux drones partent donc de côtés opposés, et deux forces
     égales face à face ne s'annulent pas. S'il est déjà nettement d'un côté, je passe de l'autre ;
-  - rencontre prévue : le glissement commence avant le contact, d'après la distance où nous allons nous croiser.
+  - rencontre prévue : le glissement commence avant le contact, d'après la distance où nous allons nous croiser ;
+  - file (`follow`) : derrière un drone qui roule comme moi sur ma route, je garde de quoi m'arrêter s'il meurt devant moi.
+    Un drone lent ou arrêté (garé, porteur, blocage) n'est jamais une tête de file : je le contourne.
 
 Tout vient des capteurs de ce pas (lidar et pistes, dans mon repère) : une carte ou une position fausse, ou l'absence
 de radio, n'y changent rien. Derrière elles, un dernier frein à la vraie forme du drone : guard.py.
 
+    v = follow(v, pos, lane, others)                       # la file d'abord : ma vitesse le long de ma route
     v, held, shift = glide(want, vel, drive, mine, others, walls, way)
     ecart = bend(ecart, shift, way)                        # le pilote suit sa route écartée d'autant
 """
@@ -47,6 +50,15 @@ HORIZON = 25.0             # pas : rencontres prévues
 MISS = 14.0                # px entre deux corps : en deçà, on va se frôler
 AHEAD = 1.5                # force d'une rencontre prévue juste devant
 V_REST = 2.2               # px/pas : vitesse que la force d'un explorateur donne à un drone qui ne veut rien
+FILE_T = 8.0               # pas entre la mort d'un drone devant et mon freinage : 4 de silence (zones.LEASE), radio et route
+FILE_W = 45.0              # px de ma route : au-delà, il n'est pas dans ma file
+FILE_SOON = 15.0           # pas : ... ou il y sera d'ici là (deux drones qui se rejoignent de biais)
+FILE_K = 0.12              # (px/pas) par px d'écart en trop ou en moins
+FILE_MIN = 0.5             # part de sa vitesse que je garde toujours : l'écart se creuse sans que je m'arrête
+FILE_LIKE = (0.3, 0.5)     # sa vitesse / la mienne : file coupée en deçà, pleine au-delà
+FILE_V = 6.0               # px/pas : ma vitesse comptée au plus. Le pilote demande 11 dès que c'est droit, on roule à 5 en moyenne
+FILE_SIDE = 0.3            # côte à côte : px d'avance que vaut un px à droite (l'un des deux passe, les deux le savent)
+FILE_BACK = 60.0           # px de route prolongée derrière moi
 TURN = 0.35                # je ne tourne à gauche que si ma route y va nettement (part de la vitesse voulue)
 
 
@@ -123,6 +135,57 @@ def wall_push(mine, walls, theta=None, vel=(0.0, 0.0), acc=ACC):
     F, N = np.concatenate(F), np.concatenate(N)
     s = float(F.sum())
     return (W + (F * F) @ N / s if s > 1e-9 else W), near
+
+
+def file_gap(v, acc=ACC):
+    """Écart (px, entre centres) gardé derrière un drone à la vitesse v : le temps de comprendre, puis de freiner."""
+    return 2.0 * DRONE_R + FILE_T * v + v * v / (2.0 * acc)
+
+
+def _along(P, seg, L, s, p):
+    """-> (abscisse, écart à droite, sens) du point p sur la route P."""
+    t = np.clip(((p - P[:-1]) * seg).sum(1) / (L * L), 0.0, 1.0)
+    d = p - P[:-1] - seg * t[:, None]
+    k = int(np.argmin((d * d).sum(1)))
+    u = seg[k] / L[k]
+    return float(s[k] + t[k] * L[k]), float(d[k, 0] * u[1] - d[k, 1] * u[0]), u
+
+
+def follow(v, pos, path, others, acc=ACC):
+    """File : la vitesse v de mon pilote, réduite pour garder mon écart (`file_gap`) derrière qui roule comme moi devant moi
+    sur ma route. path : ma route à partir d'ici ; others : comme `glide`. Rien que mes capteurs.
+    Seul compte un drone qui avance, et je garde au moins FILE_MIN de sa vitesse : personne ne s'arrête ici. Deux drones côte
+    à côte jugent la même quantité, de signe opposé : un seul des deux laisse passer l'autre."""
+    v = np.asarray(v, float)
+    sp = float(np.linalg.norm(v))
+    if sp < 0.3 or not others or path is None or len(path) < 2:
+        return v
+    P = np.asarray(path, float)
+    P = P[np.concatenate(([True], np.linalg.norm(np.diff(P, axis=0), axis=1) > 1e-3))]
+    if len(P) < 2:
+        return v
+    pos = np.asarray(pos, float)
+    u = (P[1] - P[0]) / float(np.linalg.norm(P[1] - P[0]))
+    P = np.vstack((P[0] - FILE_BACK * u, P))
+    seg = np.diff(P, axis=0)
+    L = np.linalg.norm(seg, axis=1)
+    s = np.concatenate(([0.0], np.cumsum(L)))
+    s0, r0, _ = _along(P, seg, L, s, pos)
+    part = 1.0
+    for disks, vo in others:
+        if len(disks) > 1 and acc > ACC_CARRY:
+            continue                                       # un porteur est lent : à vide, je le double
+        q = np.asarray(disks[0][0], float)
+        s1, r1, u = _along(P, seg, L, s, q)
+        vl = float(np.asarray(vo, float) @ u)
+        soon = r1 + FILE_SOON * float(vo[0] * u[1] - vo[1] * u[0])
+        off = 0.0 if r1 * soon < 0.0 else min(abs(r1), abs(soon))        # le plus près de ma route, d'ici FILE_SOON pas
+        like = min(max((vl / min(sp, FILE_V) - FILE_LIKE[0]) / (FILE_LIKE[1] - FILE_LIKE[0]), 0.0), 1.0)
+        if like <= 0.0 or off > FILE_W or s1 - s0 + FILE_SIDE * (r1 - r0) <= 0.0:
+            continue
+        lim = max(vl + FILE_K * (float(np.linalg.norm(q - pos)) - file_gap(vl, acc)), FILE_MIN * vl)
+        part = min(part, 1.0 - like * (1.0 - min(lim / sp, 1.0)))
+    return v * part
 
 
 def _slide(n, u):
