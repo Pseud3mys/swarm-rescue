@@ -55,7 +55,8 @@ FILE_W = 45.0              # px de ma route : au-delà, il n'est pas dans ma fil
 FILE_SOON = 15.0           # pas : ... ou il y sera d'ici là (deux drones qui se rejoignent de biais)
 FILE_K = 0.12              # (px/pas) par px d'écart en trop ou en moins
 FILE_MIN = 0.5             # part de sa vitesse que je garde toujours : l'écart se creuse sans que je m'arrête
-FILE_LIKE = (0.3, 0.5)     # sa vitesse / celle que je veux : file coupée en deçà, pleine au-delà
+FILE_LIKE = (0.3, 0.5)     # sa vitesse / la mienne : file coupée en deçà, pleine au-delà
+FILE_V = 6.0               # px/pas : ma vitesse comptée au plus. Le pilote demande 11 dès que c'est droit, on roule à 5 en moyenne
 FILE_SIDE = 0.3            # côte à côte : px d'avance que vaut un px à droite (l'un des deux passe, les deux le savent)
 FILE_BACK = 60.0           # px de route prolongée derrière moi
 TURN = 0.35                # je ne tourne à gauche que si ma route y va nettement (part de la vitesse voulue)
@@ -172,12 +173,14 @@ def follow(v, pos, path, others, acc=ACC):
     s0, r0, _ = _along(P, seg, L, s, pos)
     part = 1.0
     for disks, vo in others:
+        if len(disks) > 1 and acc > ACC_CARRY:
+            continue                                       # un porteur est lent : à vide, je le double
         q = np.asarray(disks[0][0], float)
         s1, r1, u = _along(P, seg, L, s, q)
         vl = float(np.asarray(vo, float) @ u)
         soon = r1 + FILE_SOON * float(vo[0] * u[1] - vo[1] * u[0])
         off = 0.0 if r1 * soon < 0.0 else min(abs(r1), abs(soon))        # le plus près de ma route, d'ici FILE_SOON pas
-        like = min(max((vl / sp - FILE_LIKE[0]) / (FILE_LIKE[1] - FILE_LIKE[0]), 0.0), 1.0)
+        like = min(max((vl / min(sp, FILE_V) - FILE_LIKE[0]) / (FILE_LIKE[1] - FILE_LIKE[0]), 0.0), 1.0)
         if like <= 0.0 or off > FILE_W or s1 - s0 + FILE_SIDE * (r1 - r0) <= 0.0:
             continue
         lim = max(vl + FILE_K * (float(np.linalg.norm(q - pos)) - file_gap(vl, acc)), FILE_MIN * vl)

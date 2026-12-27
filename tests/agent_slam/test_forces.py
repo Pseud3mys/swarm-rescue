@@ -374,8 +374,11 @@ def test_file_never_waits_behind_a_stopped_drone():
 
 def test_file_ignores_slow_oncoming_and_off_route():
     v, path = 8.0 * E, np.array(((0.0, 0.0), (300.0, 0.0)))
-    for q, vo in (((60, 0), (0, 0)), ((60, 0), (2.3, 0)), ((60, 0), (-6, 0)), ((60, 60), (6, 0)), ((-60, 0), (6, 0))):
+    for q, vo in (((60, 0), (0, 0)), ((60, 0), (1.7, 0)), ((60, 0), (-6, 0)), ((60, 60), (6, 0)), ((-60, 0), (6, 0))):
         assert np.allclose(F.follow(v, np.zeros(2), path, [[_disks(q, 1.0, False), np.array(vo, float)]]), v)
+    carrier = [[_disks((60, 0), 1.0, True), 3.0 * E]]                # un porteur : à vide je le double, porteur je le suis
+    assert np.allclose(F.follow(v, np.zeros(2), path, carrier), v)
+    assert F.follow(3.5 * E, np.zeros(2), path, carrier, F.ACC_CARRY)[0] < 3.0
     slow = F.follow(v, np.zeros(2), path, [[_disks((60, 0), 1.0, False), np.array((6.0, 0.0))]])
     assert 3.0 - 1e-6 <= slow[0] < 6.0                              # jamais moins de la moitié de sa vitesse
 
