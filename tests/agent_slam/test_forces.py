@@ -385,3 +385,12 @@ def test_file_follows_the_route_around_a_corner():
     path = np.array(((0.0, 0.0), (50.0, 0.0), (50.0, 200.0)))
     v = F.follow(8.0 * E, np.zeros(2), path, [[_disks((50, 40), 1.0, False), np.array((0.0, 6.0))]])
     assert v[0] < 6.0
+
+
+def test_file_sees_a_drone_joining_from_the_side():
+    """M02 graine 4 : deux drones se rejoignent de biais devant la zone mortelle. Encore loin de ma route, il y sera bientôt."""
+    path = np.array(((0.0, 0.0), (300.0, 0.0)))
+    joins = [[_disks((55, 65), 1.0, False), np.array((6.0, -3.0))]]
+    leaves = [[_disks((55, 65), 1.0, False), np.array((6.0, 3.0))]]
+    assert F.follow(6.5 * E, np.zeros(2), path, joins)[0] < 6.0
+    assert np.allclose(F.follow(6.5 * E, np.zeros(2), path, leaves), 6.5 * E)

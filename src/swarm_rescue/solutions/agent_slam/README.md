@@ -583,10 +583,22 @@ et le glissement du filtre de sécurité. Le dernier frein (`guard.py`, 9.1) res
 **Limite connue** : dans un passage à un seul drone, deux forces égales face à face restent bloquées ; `Body._stuck` finit par
 changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête de `forces.py`.
 
-**À faire plus tard** (demande d'Alexandre, 26/12/2026, pas maintenant) : une seule petite règle de file, pour que deux drones
-qui vont dans le même sens ne se doublent pas dans un petit couloir et ne s'y cognent pas. Mesuré sans règle, sur 9 parties :
-un drone qui en suit un autre est à l'arrêt 1 % du temps (13 % avec l'ancienne file `Q`), mais 10 points de vie perdus en
-file au lieu de 3.
+**File** (`forces.follow`, 26/12, demande d'Alexandre : des drones espacés, qui n'essaient pas trop de se doubler, sans attendre
+derrière un garé, et sans radio). Avant les forces, la vitesse du pilote est réduite derrière un drone qui va dans mon sens :
+- **qui** : vu par mes capteurs, à moins de 45 px de *ma route* (pas de ma marche : il compte encore après un virage), devant moi le
+  long d'elle, et qui **roule à peu près comme moi**. À moins de 30 % de la vitesse que je veux, il ne compte pas du tout ; à partir
+  de 50 %, pleinement. Un garé, un drone bloqué ou qui saisit n'est donc jamais une tête de file, et un porteur lent se double
+  comme avant : les forces le contournent ;
+- **à quelle distance** (`file_gap`) : 8 pas de réaction (4 pas de silence avant de comprendre qu'il est mort, la radio, la route)
+  plus la distance de freinage, plus les deux corps : environ 95 px à 5 px/pas. S'il meurt dans une zone mortelle, j'ai la place
+  de m'arrêter ;
+- **jamais d'arrêt** : trop près, je garde au moins la moitié de sa vitesse, l'écart se creuse en roulant. L'ancienne file `Q`
+  prenait la vitesse du premier, même nulle : c'est ce qui la bloquait ;
+- **côte à côte** : l'avance le long de la route, plus 0,3 px par px à droite, est de signe opposé pour les deux drones. Un seul
+  ralentit, sans se parler (M02 graine 4 : deux morts entrés à 5 pas d'écart) ;
+- **pas** pendant une manœuvre sans route (saisie, dépose, place de parking), ni pour un porteur et son aide (`nav.alone`).
+
+`SLAM_FILE=0` la coupe (essais). Mesures : @@MES@@
 
 #### Avant : l'ancien agent et la proposition du 10/12 (historique, non retenue)
 

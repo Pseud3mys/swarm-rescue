@@ -52,7 +52,8 @@ AHEAD = 1.5                # force d'une rencontre prévue juste devant
 V_REST = 2.2               # px/pas : vitesse que la force d'un explorateur donne à un drone qui ne veut rien
 FILE_T = 8.0               # pas entre la mort d'un drone devant et mon freinage : 4 de silence (zones.LEASE), radio et route
 FILE_W = 45.0              # px de ma route : au-delà, il n'est pas dans ma file
-FILE_K = 0.08              # (px/pas) par px d'écart en trop ou en moins
+FILE_SOON = 15.0           # pas : ... ou il y sera d'ici là (deux drones qui se rejoignent de biais)
+FILE_K = 0.12              # (px/pas) par px d'écart en trop ou en moins
 FILE_MIN = 0.5             # part de sa vitesse que je garde toujours : l'écart se creuse sans que je m'arrête
 FILE_LIKE = (0.3, 0.5)     # sa vitesse / celle que je veux : file coupée en deçà, pleine au-delà
 FILE_SIDE = 0.3            # côte à côte : px d'avance que vaut un px à droite (l'un des deux passe, les deux le savent)
@@ -174,8 +175,10 @@ def follow(v, pos, path, others, acc=ACC):
         q = np.asarray(disks[0][0], float)
         s1, r1, u = _along(P, seg, L, s, q)
         vl = float(np.asarray(vo, float) @ u)
+        soon = r1 + FILE_SOON * float(vo[0] * u[1] - vo[1] * u[0])
+        off = 0.0 if r1 * soon < 0.0 else min(abs(r1), abs(soon))        # le plus près de ma route, d'ici FILE_SOON pas
         like = min(max((vl / sp - FILE_LIKE[0]) / (FILE_LIKE[1] - FILE_LIKE[0]), 0.0), 1.0)
-        if like <= 0.0 or abs(r1) > FILE_W or s1 - s0 + FILE_SIDE * (r1 - r0) <= 0.0:
+        if like <= 0.0 or off > FILE_W or s1 - s0 + FILE_SIDE * (r1 - r0) <= 0.0:
             continue
         lim = max(vl + FILE_K * (float(np.linalg.norm(q - pos)) - file_gap(vl, acc)), FILE_MIN * vl)
         part = min(part, 1.0 - like * (1.0 - min(lim / sp, 1.0)))
