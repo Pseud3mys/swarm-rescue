@@ -585,10 +585,12 @@ changer de but. Tests : `tests/agent_slam/test_forces.py`. Réglages : en tête 
 
 **File** (`forces.follow`, 26/12, demande d'Alexandre : des drones espacés, qui n'essaient pas trop de se doubler, sans attendre
 derrière un garé, et sans radio). Avant les forces, la vitesse du pilote est réduite derrière un drone qui va dans mon sens :
-- **qui** : vu par mes capteurs, à moins de 45 px de *ma route* (pas de ma marche : il compte encore après un virage), devant moi le
-  long d'elle, et qui **roule à peu près comme moi**. À moins de 30 % de la vitesse que je veux, il ne compte pas du tout ; à partir
-  de 50 %, pleinement. Un garé, un drone bloqué ou qui saisit n'est donc jamais une tête de file, et un porteur lent se double
-  comme avant : les forces le contournent ;
+- **qui** : vu par mes capteurs, devant moi, à moins de 45 px de *ma route* (pas de ma marche : il compte encore après un virage)
+  ou en passe de la rejoindre d'ici 15 pas (M02 graine 4 : deux drones se rejoignaient de biais devant la zone mortelle) ;
+- **et qui roule** : pas du tout compté sous 1,8 px/pas, pleinement à partir de 3 (30 et 50 % de ma vitesse, comptée 6 px/pas au
+  plus). Un garé, un drone bloqué ou qui saisit n'est donc jamais une tête de file. Comparé aux 11 px/pas que le pilote demande en
+  ligne droite, un explorateur à 3 ou 4 passait pour lent et se faisait doubler. Un porteur ne compte que pour un autre
+  porteur : à vide, je le double comme avant, les forces le contournent ;
 - **à quelle distance** (`file_gap`) : 8 pas de réaction (4 pas de silence avant de comprendre qu'il est mort, la radio, la route)
   plus la distance de freinage, plus les deux corps : environ 95 px à 5 px/pas. S'il meurt dans une zone mortelle, j'ai la place
   de m'arrêter ;
